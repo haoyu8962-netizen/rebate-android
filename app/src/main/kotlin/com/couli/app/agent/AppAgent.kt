@@ -875,6 +875,11 @@ class AppAgent(
         routing.router.open(RouteRequest(AGENT_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
     }
 
+    /** AI 页【订单帮助】胶囊与订单页右上角入口都跳到 Help（in_app、无参数），不发消息、不带归属，所以不核对票据。 */
+    fun openOrderHelp() {
+        routing.router.open(RouteRequest(HELP_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
+    }
+
     // ---------------------------------------------------------------- 配置与提示
 
     private fun agentConfig(): JsonObject? = configData()?.get(CONFIG_AGENT) as? JsonObject
@@ -901,6 +906,7 @@ class AppAgent(
 
     companion object {
         const val AGENT_ROUTE = "AgentChat"
+        private const val HELP_ROUTE = "Help"
         const val AGENT_CONTROLLER_CLEANER = "agent_controller"
         const val RECORD_CONSENT = "recordConsent"
         const val AI_CONSENT_TYPE = "ai_third_party"

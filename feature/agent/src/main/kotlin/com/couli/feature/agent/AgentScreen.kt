@@ -1,10 +1,15 @@
 package com.couli.feature.agent
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +33,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,7 +48,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -76,9 +85,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * 底部 Tab「AgentChat」的页面（APP-10，03 §7.5）：顶部标题与【新对话】、公示（config.agent.filing_text，空串不显示）、空态（agent.welcome +「你可以这样问我」示例）、
- * 消息列表（LazyColumn，时间顺序即读屏顺序）、快捷胶囊（粘贴查返利 / 查订单）、输入框（500 字，发送中禁用并显示【停止】）、自动滚动与「回到底部」（读屏开启时
- * 不自动滚动，改为播报文字）。「未开放」态（G01）不显示输入框、不弹同意框、不发请求。数据、票据与文字都由 Core 的 [AgentController] 给（视图只展示）。
+ * 底部 Tab「AgentChat」（APP-10，03 §7.5）：顶部保留标题、【新对话】与非空公示。空对话显示欢迎横幅与示例列表卡，有消息后按时间顺序展示和读屏。
+ * 底部快捷胶囊可横滑（粘贴查返利、查订单、订单帮助、查余额），输入框旁的发送图标在发送中换成【停止】。读屏开启时只播报文字，用户可点「回到底部」。
+ * 「未开放」态（G01）不显示输入框、不弹同意框、不发请求。数据、票据与文字由 Core 的 [AgentController] 和页面注入的 [AgentPageUi] 提供。
  *
  * 回调捕获**渲染时取出的普通不可变值**（APP-09 第 63 条）：票据从这一次的快照里取出再交给 [controller]；[controller] 是这个页面实例构造时那一个（App 按控制器编号
  * 整块重建），旧回调只会打到已作废的旧控制器、被它拒绝，不会转交新控制器（APP-11 第 1 条）。大屏内容区限宽 600dp 居中（03 §10.4）。
@@ -178,7 +187,7 @@ private fun Header(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(CouliColors.backgroundSurface)
+                .background(CouliColors.backgroundCanvas)
                 .padding(start = CouliSpacing.space4, end = CouliSpacing.space2, top = CouliSpacing.space1, bottom = CouliSpacing.space1),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
@@ -202,43 +211,14 @@ private fun Header(
             }
         }
         if (s.filingText.isNotEmpty()) {
-            Text(
-                text = s.filingText,
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.padding(end = CouliSpacing.space2).testTag(AgentTags.FILING),
-            )
-        }
-    }
-}
-
-/** 空态：agent.welcome +「你可以这样问我」示例（点示例即发送；config.agent.examples 为空不显示分组，G30）。 */
-@Composable
-private fun Welcome(
-    s: AgentSnapshot,
-    controller: AgentController,
-    ui: AgentPageUi,
-) {
-    val texts = ui.texts
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
-    ) {
-        Text(
-            text = texts.text(WELCOME_KEY),
-            style = CouliTypography.body,
-            color = CouliColors.textPrimary,
-            modifier = Modifier.testTag(AgentTags.WELCOME),
-        )
-        if (s.examples.isNotEmpty()) {
-            Text(text = texts.text("agent.draft.examples_title"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-            ChipRow(
-                chips = s.examples,
-                enabled = s.canCompose,
-                scope = "example",
-                onChip = controller::chip,
-                modifier = Modifier.testTag(AgentTags.EXAMPLES),
-            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(end = CouliSpacing.space2).testTag(AgentTags.FILING),
+                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+            ) {
+                s.filingText.lines().forEach { line ->
+                    Text(text = line, style = CouliTypography.caption, color = CouliColors.textSecondary)
+                }
+            }
         }
     }
 }
@@ -391,8 +371,9 @@ private fun MessageList(
 }
 
 /**
- * 快捷胶囊 + 输入框（G29、G30）：「粘贴查返利」自绘按钮（BR-ID-16）读到的文字**填进输入框**，由用户点发送（不自动发送剪贴板内容）；「查订单」按普通消息发送；
- * 发送中、42901 禁用期、AI 同意没记录成功时置灰。输入只写进渲染时那一个对话票据（APP-09 第 59 条），超过 500 字不让发送（Core 再拦一次）。
+ * 快捷胶囊与输入框（G29、G30）：粘贴只填草稿（BR-ID-16），查订单和查余额按普通消息发送，订单帮助只跳页。输入只写进渲染时的对话票据（APP-09 第 59 条）。
+ * 发送中、42901 禁用期、AI 同意没记录成功、额度用完或会话只读时，会发消息的胶囊和发送键置灰，【订单帮助】不受影响。
+ * 超过 500 字不允许发送，Core 会再拦一次。
  */
 @Composable
 private fun Composer(
@@ -418,8 +399,8 @@ private fun Composer(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(CouliColors.backgroundSurface)
-                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
+                .background(CouliColors.backgroundCanvas)
+                .padding(vertical = CouliSpacing.space2),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
         s.contextLabelKey?.let { key ->
@@ -429,38 +410,27 @@ private fun Composer(
                 color = CouliColors.textSecondary,
                 modifier =
                     Modifier
+                        .padding(horizontal = CouliSpacing.space4)
                         .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.pill))
                         .padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
                         .testTag(AgentTags.CONTEXT),
             )
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        ) {
-            Chip(
-                text = texts.text("agent.draft.chip.paste"),
-                enabled = enabled,
-                onClick = { ui.paste()?.let { pasted -> if (s.page == page) write(pasted) } },
-                modifier = Modifier.testTag(AgentTags.PASTE),
-            )
-            s.ordersChip?.let { chip: AgentChipTap ->
-                Chip(
-                    text = chip.text,
-                    enabled = enabled,
-                    onClick = { controller.chip(chip) },
-                    modifier = Modifier.testTag(AgentTags.ORDERS_CHIP),
-                )
-            }
+        ComposerTools(s, controller, ui) {
+            ui.paste()?.let { pasted -> if (s.page == page) write(pasted) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+        Row(
+            modifier = Modifier.padding(horizontal = CouliSpacing.space4),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        ) {
             val placeholder = texts.text(if (s.quotaExhausted) "agent.draft.quota.input_disabled" else "agent.draft.input_placeholder")
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
                         .heightIn(min = CouliSizes.touchTarget)
+                        .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.button))
                         .border(CouliSizes.hairline, CouliColors.borderControl, RoundedCornerShape(CouliRadius.button))
                         .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
                 contentAlignment = Alignment.CenterStart,
@@ -488,19 +458,144 @@ private fun Composer(
                     modifier = Modifier.testTag(AgentTags.STOP),
                 )
             } else {
-                CouliButton(
-                    text = texts.text("agent.draft.send"),
-                    onClick = ::submit,
-                    enabled = enabled && draft.isNotBlank(),
-                    size = CouliButtonSize.COMPACT,
-                    modifier = Modifier.testTag(AgentTags.SEND),
-                )
+                SendButton(label = texts.text("agent.draft.send"), enabled = enabled && draft.isNotBlank(), onClick = ::submit)
             }
         }
     }
 }
 
-/** 一行快捷胶囊（追问、示例、notice 的 actions、「换一批」）：点了才发（Core 比对话世代 / 卡片动作世代）。 */
+@Composable
+private fun ComposerTools(
+    s: AgentSnapshot,
+    controller: AgentController,
+    ui: AgentPageUi,
+    onPaste: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(AgentTags.TOOLS)
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = CouliSpacing.space4),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ToolChip(
+            text = ui.texts.text("agent.draft.chip.paste"),
+            icon = CouliIcons.link,
+            enabled = s.canCompose,
+            onClick = onPaste,
+            modifier = Modifier.testTag(AgentTags.PASTE),
+            emphasis = true,
+        )
+        s.ordersChip?.let { chip ->
+            ToolChip(
+                text = chip.text,
+                icon = CouliIcons.orders,
+                enabled = s.canCompose,
+                onClick = { controller.chip(chip) },
+                modifier = Modifier.testTag(AgentTags.ORDERS_CHIP),
+            )
+        }
+        ui.openOrderHelp?.let { openHelp ->
+            ToolChip(
+                text = ui.texts.text("agent.draft.chip.help"),
+                icon = CouliIcons.info,
+                enabled = true,
+                onClick = openHelp,
+                modifier = Modifier.testTag(AgentTags.HELP_CHIP),
+            )
+        }
+        s.balanceChip?.let { chip ->
+            ToolChip(
+                text = chip.text,
+                icon = CouliIcons.trend,
+                enabled = s.canCompose,
+                onClick = { controller.chip(chip) },
+                modifier = Modifier.testTag(AgentTags.BALANCE_CHIP),
+            )
+        }
+    }
+}
+
+/** 外层保留完整命中区，内层用同一交互源把涟漪画在胶囊内。 */
+@Composable
+private fun ToolChip(
+    text: String,
+    icon: ImageVector,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    emphasis: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(CouliRadius.pill)
+    val color =
+        when {
+            !enabled -> CouliColors.textSecondary
+            emphasis -> CouliColors.brandEmphasis
+            else -> CouliColors.textPrimary
+        }
+    Box(
+        modifier =
+            modifier
+                .heightIn(min = CouliSizes.touchTarget)
+                .widthIn(min = CouliSizes.touchTarget)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = CouliSizes.visualTarget)
+                    .clip(shape)
+                    .background(CouliColors.backgroundSurface)
+                    .border(CouliSizes.hairline, CouliColors.borderSubtle, shape)
+                    .indication(interaction, LocalIndication.current)
+                    .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space1),
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(CouliSizes.iconSmall))
+            Text(text = text, style = CouliTypography.footnote, color = color, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
+private fun SendButton(
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    FilledIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(CouliSizes.touchTarget).testTag(AgentTags.SEND).semantics { contentDescription = label },
+        shape = RoundedCornerShape(CouliRadius.button),
+        interactionSource = interaction,
+        colors =
+            IconButtonDefaults.filledIconButtonColors(
+                containerColor = if (pressed) CouliColors.buttonPrimaryPressedBackground else CouliColors.buttonPrimaryDefaultBackground,
+                contentColor = if (pressed) CouliColors.buttonPrimaryPressedText else CouliColors.buttonPrimaryDefaultText,
+                disabledContainerColor = CouliColors.buttonPrimaryDisabledBackground,
+                disabledContentColor = CouliColors.buttonPrimaryDisabledText,
+            ),
+    ) {
+        Icon(AgentIcons.send, contentDescription = null, modifier = Modifier.size(CouliSizes.iconLarge))
+    }
+}
+
+/** 卡片与追问使用的可换行胶囊（Core 比对话世代 / 卡片动作世代）。 */
 @Composable
 internal fun ChipRow(
     chips: List<AgentChipTap>,
@@ -573,7 +668,6 @@ private const val BOTTOM_SLACK_DIVISOR = 4
 private const val INPUT_MAX_LINES = 4
 private const val TOAST_MILLIS = 2_000L
 private const val NAME_KEY = "agent.name"
-private const val WELCOME_KEY = "agent.welcome"
 private const val NEW_CHAT_KEY = "agent.draft.new_chat"
 private const val UNAVAILABLE_KEY = "error.30501"
 private const val RETRY_KEY = "agent.draft.retry"
