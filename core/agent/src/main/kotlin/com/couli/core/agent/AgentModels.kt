@@ -362,6 +362,8 @@ data class AgentSnapshot(
     val page: AgentPageTicket = AgentPageTicket(0, 0),
     val examples: List<AgentChipTap> = emptyList(),
     val ordersChip: AgentChipTap? = null,
+    /** 【查余额】：显示短名、发送 BR-AI-01 的收益问句（只读会话为 null）。 */
+    val balanceChip: AgentChipTap? = null,
     val filingText: String = "",
     /** 情境入口的提示文案键（G27：附在用户发的第一条上，不自动发送）。 */
     val contextLabelKey: String? = null,
