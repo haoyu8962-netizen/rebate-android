@@ -25,6 +25,14 @@ object AgentTags {
     const val STOP = "agent_stop"
     const val PASTE = "agent_paste"
     const val ORDERS_CHIP = "agent_orders_chip"
+    const val HELP_CHIP = "agent_help_chip"
+    const val BALANCE_CHIP = "agent_balance_chip"
+
+    /** 单行横向滑动的快捷胶囊行。 */
+    const val TOOLS = "agent_tools"
+
+    /** 空态横幅。 */
+    const val BANNER = "agent_banner"
     const val CONTEXT = "agent_context"
     const val BACK_TO_BOTTOM = "agent_back_to_bottom"
     const val UNAVAILABLE = "agent_unavailable"
@@ -219,4 +227,6 @@ class AgentPageUi(
     val consumeToast: (Long) -> Unit = {},
     val memory: AgentPageMemory = AgentPageMemory(),
     val readonly: Boolean = false,
+    /** 【订单帮助】胶囊：打开帮助页（不发消息）；App 没接时为 null，不显示这个胶囊。 */
+    val openOrderHelp: (() -> Unit)? = null,
 )

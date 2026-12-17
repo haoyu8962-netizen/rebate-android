@@ -475,6 +475,20 @@ class AppAgentIntegrationTest {
         assertEquals("WithdrawRecords", topRoute())
     }
 
+    /** 第 4 批【订单帮助】胶囊：与订单页右上角入口同一去处（Help，in_app、无参数），不发消息；游客也能打开。 */
+    @Test
+    fun orderHelpChipOpensHelpThroughRouterWithoutSending() {
+        launch(user = null)
+        click(AgentTags.HELP_CHIP)
+        val outcome = routing.router.lastOutcome.value!!
+        assertEquals("Help", outcome.request.route)
+        assertEquals(JsonObject(emptyMap()), outcome.request.params)
+        assertEquals(RouteSource.IN_APP.raw, outcome.request.source)
+        assertEquals(GuardKind.OPEN, outcome.decision.kind)
+        assertEquals("Help", topRoute())
+        assertTrue(port.streams.isEmpty())
+    }
+
     @Test
     fun guestTapOnWalletGuideGoesLoginWithAgentCardPendingThenOpensOnceAfterLogin() {
         launch(user = null)
