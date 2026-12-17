@@ -475,7 +475,7 @@ class AppAgentIntegrationTest {
         assertEquals("WithdrawRecords", topRoute())
     }
 
-    /** 第 4 批【订单帮助】胶囊：与订单页右上角入口同一去处（Help，in_app、无参数），不发消息；游客也能打开。 */
+    /** 第 4 批【订单帮助】胶囊：打开帮助中心首页（Help，in_app、无参数），不发消息；游客也能打开。 */
     @Test
     fun orderHelpChipOpensHelpThroughRouterWithoutSending() {
         launch(user = null)

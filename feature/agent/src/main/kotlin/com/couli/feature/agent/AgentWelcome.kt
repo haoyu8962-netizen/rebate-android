@@ -156,7 +156,7 @@ private fun ExampleCard(
                 Icon(
                     CouliIcons.chat,
                     contentDescription = null,
-                    tint = CouliColors.brandEmphasis,
+                    tint = if (enabled) CouliColors.brandEmphasis else CouliColors.textSecondary,
                     modifier = Modifier.size(CouliSizes.iconMedium),
                 )
                 Text(
