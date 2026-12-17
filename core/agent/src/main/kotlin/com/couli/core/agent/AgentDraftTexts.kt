@@ -60,9 +60,14 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.amount_hidden" to "金额已隐藏",
             // ---- 页面骨架（设计稿 Agent / AgentStreaming / AgentDisconnected）
             "agent.draft.new_chat" to "新对话",
+            "agent.draft.hero_title" to "今天想买什么？",
             "agent.draft.examples_title" to "你可以这样问我",
             "agent.draft.chip.paste" to "粘贴查返利",
             "agent.draft.chip.orders" to "查订单",
+            "agent.draft.chip.help" to "订单帮助",
+            // 查余额显示短名，发送 BR-AI-01 收益例句。服务端无模型时会把「查余额」三个字分流成商品搜索。
+            "agent.draft.chip.balance" to "查余额",
+            "agent.draft.chip.balance_send" to "我余额还有多少",
             "agent.draft.input_placeholder" to "说说想买什么，或粘贴商品链接",
             "agent.draft.send" to "发送",
             "agent.draft.stop" to "停止",

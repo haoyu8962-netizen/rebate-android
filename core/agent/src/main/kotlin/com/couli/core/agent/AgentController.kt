@@ -2791,6 +2791,8 @@ class AgentController(
         if (!alive()) return AgentSnapshot(owner = serial, conversation = conversation, phase = phase, revision = revision, page = page)
         val masked = deps.masked.value
         val orders = AgentDraftTexts.text("agent.draft.chip.orders")
+        val balance = AgentDraftTexts.text("agent.draft.chip.balance")
+        val balanceSend = AgentDraftTexts.text("agent.draft.chip.balance_send")
         val p = pager
         return AgentSnapshot(
             owner = serial,
@@ -2808,6 +2810,7 @@ class AgentController(
             page = page,
             examples = if (readOnly) emptyList() else deps.examples().map { AgentChipTap(serial, conversation, it, it) },
             ordersChip = if (readOnly) null else AgentChipTap(serial, conversation, orders, orders),
+            balanceChip = if (readOnly) null else AgentChipTap(serial, conversation, balance, balanceSend),
             filingText = deps.filingText(),
             contextLabelKey = contextLabel(),
             loadErrorText = loadErrorText,

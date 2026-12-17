@@ -79,6 +79,7 @@ fun AgentRoute(
                 consumeToast = agent::consumeToast,
                 memory = agent.memory,
                 readonly = readonly,
+                openOrderHelp = agent::openOrderHelp,
             )
         }
     key(controller.serial) { AgentScreen(controller, ui) }
