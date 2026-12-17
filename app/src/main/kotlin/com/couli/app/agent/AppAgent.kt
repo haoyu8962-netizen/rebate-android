@@ -875,7 +875,7 @@ class AppAgent(
         routing.router.open(RouteRequest(AGENT_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
     }
 
-    /** AI 页【订单帮助】胶囊与订单页右上角入口都跳到 Help（in_app、无参数），不发消息、不带归属，所以不核对票据。 */
+    /** AI 页【订单帮助】胶囊，打开帮助中心首页（Help，in_app、无参数）；不发消息、不带归属，所以不核对票据。 */
     fun openOrderHelp() {
         routing.router.open(RouteRequest(HELP_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
     }

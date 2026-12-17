@@ -557,7 +557,7 @@ private fun ToolChip(
                     .heightIn(min = CouliSizes.visualTarget)
                     .clip(shape)
                     .background(CouliColors.backgroundSurface)
-                    .border(CouliSizes.hairline, CouliColors.borderSubtle, shape)
+                    .border(CouliSizes.hairline, CouliColors.borderControl, shape)
                     .indication(interaction, LocalIndication.current)
                     .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space1),
             horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),

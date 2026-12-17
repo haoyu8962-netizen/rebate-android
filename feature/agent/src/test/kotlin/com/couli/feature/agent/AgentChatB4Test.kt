@@ -30,9 +30,11 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.agent.AgentConsentGate
 import com.couli.core.agent.AgentController
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -65,10 +67,18 @@ class AgentChatB4Test {
         controller: AgentController,
         fontScale: Float = 1f,
         help: (() -> Unit)? = { helpOpens += 1 },
+        blocked: Boolean = false,
     ) {
         current = controller
         val base = kit.ui()
-        val ui = AgentPageUi(mapCard = base.mapCard, memory = base.memory, paste = base.paste, openOrderHelp = help)
+        val ui =
+            AgentPageUi(
+                mapCard = base.mapCard,
+                blocked = MutableStateFlow(blocked),
+                memory = base.memory,
+                paste = base.paste,
+                openOrderHelp = help,
+            )
         composeRule.setContent { Host(ui, fontScale) }
         idle()
     }
@@ -211,7 +221,11 @@ class AgentChatB4Test {
         idle()
         composeRule.runOnIdle { c.newChat(c.snapshot.value.page) }
         idle()
-        assertTrue("前提：空对话且在禁用期", c.snapshot.value.turns.isEmpty() && c.snapshot.value.limited)
+        assertTrue(
+            "前提：空对话且在禁用期",
+            c.snapshot.value.turns
+                .isEmpty() && c.snapshot.value.limited,
+        )
         listOf(AgentTags.chip("example", 0), AgentTags.PASTE, AgentTags.ORDERS_CHIP, AgentTags.BALANCE_CHIP).forEach {
             composeRule.onNodeWithTag(it).assertIsNotEnabled()
         }
@@ -335,6 +349,29 @@ class AgentChatB4Test {
             composeRule.onNodeWithTag(it).assertIsNotEnabled()
         }
         assertTrue("今日次数已用完，明天恢复" in pageTexts())
+    }
+
+    /** AI 同意还没答完（同意框被别的弹层挡着）：会发消息的胶囊全部置灰，只有【订单帮助】可点。 */
+    @Test
+    fun pendingAiConsentDisablesSendingChipsButKeepsHelp() {
+        val c = kit.controller()
+        show(c, blocked = true)
+        composeRule.runOnIdle {
+            c.send(c.snapshot.value.page, "帮我找纯牛奶")
+            val s = kit.port.streams.last()
+            s.sink.onHeaders(403, mapOf("Content-Type" to "application/json"))
+            s.sink.onData("""{"code":10004,"msg":"m","data":{"consent_type":"ai_third_party"},"trace_id":"t"}""")
+            s.sink.onEnd()
+        }
+        idle()
+        assertEquals("前提：同意还没答", AgentConsentGate.AWAITING, c.consentState)
+        val before = kit.port.streams.size
+        listOf(AgentTags.PASTE, AgentTags.ORDERS_CHIP, AgentTags.BALANCE_CHIP).forEach {
+            composeRule.onNodeWithTag(it).assertIsNotEnabled().performClick()
+        }
+        idle()
+        composeRule.onNodeWithTag(AgentTags.HELP_CHIP).assertIsEnabled()
+        assertEquals("没答同意前不再发请求", before, kit.port.streams.size)
     }
 
     // ---------------------------------------------------------------- 大字号
