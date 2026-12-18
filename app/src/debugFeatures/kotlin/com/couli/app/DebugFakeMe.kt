@@ -34,6 +34,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal class DebugFakeMe(
     private val stateFile: File,
 ) {
+    @Volatile private var inviteBound = false
+
     @Volatile private var nickname: String? = null
 
     @Volatile private var nicknameChanges = 0
@@ -72,6 +74,7 @@ internal class DebugFakeMe(
     ): Triple<Int, String, Map<String, String>>? =
         when {
             path == "/v1/me" && method == "GET" -> ok(me(realname, phoneBound).toString())
+            path == "/v1/me/inviter" && method == "POST" -> bindSample(body, phoneBound)
             path == "/v1/me/appeals" && method == "POST" -> submit(body)
             path == "/v1/me/appeals" -> ok(appeals().toString())
             path == "/v1/config" -> ok(config())
@@ -79,6 +82,24 @@ internal class DebugFakeMe(
             path == "/v1/consents" || path == "/v1/devices/push-token" -> ok("{}")
             else -> null
         }
+
+    @Synchronized
+    private fun bindSample(
+        body: JsonObject,
+        phoneBound: Boolean,
+    ): Triple<Int, String, Map<String, String>> {
+        val code = (body["invite_code"] as? JsonPrimitive)?.content
+        val status =
+            when {
+                !phoneBound -> 10005
+                scene() != "unbound" || inviteBound -> 30402
+                code == "K7M3QX" -> 30403
+                code != "K7M2QX" -> 30401
+                else -> 0
+            }
+        if (status == 0) inviteBound = true
+        return Triple(status, "{}", mapOf(MARKER_HEADER to FAKE_ME_SERVER_MARKER))
+    }
 
     private fun me(
         realname: String,
@@ -98,6 +119,7 @@ internal class DebugFakeMe(
                 "frozen" -> state()["reason"] ?: "abnormal_trade"
                 else -> state()["reason"] ?: "malicious_rights"
             }
+        val eligible = scene == "unbound" && !inviteBound
         val until = if (scene == "frozen") JsonPrimitive("2026-10-15T00:00:00+08:00") else null
         return JsonObject(
             linkedMapOf(
@@ -105,9 +127,15 @@ internal class DebugFakeMe(
                 "nickname" to JsonPrimitive(nickname ?: "凑狸用户"),
                 "avatar_url" to JsonPrimitive(""),
                 "invite_code" to if (scene == "minor") kotlinx.serialization.json.JsonNull else JsonPrimitive("K7M3QX"),
-                "inviter_bound" to JsonPrimitive(scene != "unbound"),
+                "inviter_bound" to JsonPrimitive(!eligible),
                 "invite_backfill" to
-                    JsonObject(mapOf("eligible" to JsonPrimitive(false), "deadline_at" to kotlinx.serialization.json.JsonNull)),
+                    JsonObject(
+                        mapOf(
+                            "eligible" to JsonPrimitive(eligible),
+                            "deadline_at" to
+                                if (eligible) JsonPrimitive("2040-01-04T20:00:00+08:00") else kotlinx.serialization.json.JsonNull,
+                        ),
+                    ),
                 "identity_level" to JsonPrimitive("normal"),
                 "phone_bound" to JsonPrimitive(phoneBound),
                 // B1-02zzza：绑定手机号的脱敏展示（样例号 138****5678），没绑为 null
@@ -131,7 +159,9 @@ internal class DebugFakeMe(
                             "frozen_until" to (until ?: kotlinx.serialization.json.JsonNull),
                         ),
                     ),
-            ),
+            ).apply {
+                if (scene == "minor") put("invite_blocked_reason", JsonPrimitive("self_minor"))
+            },
         )
     }
 

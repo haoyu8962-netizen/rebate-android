@@ -95,3 +95,17 @@ internal fun Modifier.walletRings(): Modifier {
         }
     }
 }
+
+private const val SHARE_TINT = 0.18f
+
+/** 使用当前主题的浅色面与强调色，深色模式不直接使用浅色插画底色。 */
+@Composable
+fun Modifier.shareBanner(): Modifier {
+    val start = CouliColors.statusWarningBackground
+    val end = lerp(start, CouliColors.brandPrimary, SHARE_TINT)
+    return drawWithCache {
+        val fill = Brush.linearGradient(listOf(start, end))
+        val edge = CouliRadius.card.toPx()
+        onDrawBehind { drawRoundRect(fill, cornerRadius = CornerRadius(edge)) }
+    }
+}

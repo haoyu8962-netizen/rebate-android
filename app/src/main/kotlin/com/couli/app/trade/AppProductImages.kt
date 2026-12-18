@@ -78,6 +78,19 @@ class AppProductImages(
         return image
     }
 
+    /**
+     * 分享页（APP-13s F4 / F6）：取一张图的原始字节，同一套「只取 https、不带凭据、大小上限」与「环境 + 替身许可」核对（取回后来源变了即丢弃）。
+     * 不进位图缓存：分享页自己持有这份字节，显示（页内解码）与交给系统分享用的是同一份。
+     */
+    @Suppress("ReturnCount") // 非 https、来源未知、取不到、来源已变四个出口
+    suspend fun loadBytes(url: String): ByteArray? {
+        if (!url.startsWith(HTTPS)) return null
+        val started = sourceNow()
+        if (started == UNKNOWN_SOURCE) return null
+        val bytes = fetch(url) ?: return null
+        return bytes.takeIf { sourceNow() == started }
+    }
+
     private suspend fun fetch(url: String): ByteArray? {
         val request =
             runCatching {

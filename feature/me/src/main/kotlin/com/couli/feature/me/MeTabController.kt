@@ -60,10 +60,12 @@ import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.memberCanvas
 import com.couli.core.me.GridCell
 import com.couli.core.me.MeDraftTexts
+import com.couli.core.me.MePromotionCells
 import com.couli.core.me.MeRecordsCell
 import com.couli.core.me.MeView
 import com.couli.core.me.MeViewModel
 import com.couli.core.me.NotifyGuideBar
+import com.couli.core.me.promotionEntries
 import com.couli.core.wallet.WalletRoutes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -111,9 +113,20 @@ class MeTabController(
         val me = snapshot.me?.takeIf { snapshot.identity == identity }
         val routes = deps.env.availableRoutes()
         val view = MeView.model(identity.level, me?.raw, masked, routes, deps.env.earningsFlag())
-        if (!identity.member || MeRecordsCell.ROUTE !in routes) return view
+        if (!identity.member) return view
+        val records = listOf(MeRecordsCell.cell).filter { it.route in routes }
+        val saved = listOf(MePromotionCells.favorites).filter { it.route in routes }
         // 钱包入口在余额卡上（app-me D-21），宫格里把提现记录排在订单之后；找回订单等原有入口都保留
-        return view.copy(grid = MeRecordsCell.withRecords(view.grid))
+        val (first, others) = view.grid.partition { it.route == "OrderList" || it.route == MeView.WALLET }
+        val (promo, rest) = others.partition { it.group == MeView.GROUP_PROMO }
+        val (orders, more) = rest.partition { it.group == MeView.GROUP_ORDERS }
+        // 资料没取到时保留原来的推广入口，取到后按本人资格重算（BR-INV-07、BR-INV-19）
+        val promotions = me?.promotionEntries(routes, deps.env.earningsFlag()) ?: promo
+        // 30413 时不显示本人邀请码；邀请人「已绑定 / 未绑定」照常显示（BR-INV-18）
+        return view.copy(
+            grid = first + records + orders + promotions + saved + more,
+            inviteCode = view.inviteCode.takeUnless { me?.hidePromotion == true },
+        )
     }
 
     /** 引导条是否显示（G28）：已登录 && 系统通知未开启（拒绝过）&& 被拒满 48 小时 && 关闭满 7 天。 */
@@ -133,7 +146,8 @@ class MeTabController(
     ) {
         if (!alive()) return
         val snapshot = deps.repo.state.value
-        if (snapshot.version != version || snapshot.identity != identity || snapshot.me?.inviteCode != code) return
+        val current = snapshot.version == version && snapshot.identity == identity && snapshot.me?.hidePromotion == false
+        if (!current || snapshot.me?.inviteCode != code) return
         val ok = deps.env.copy(code)
         mutableToast.value = MeNotice(if (ok) COPIED else COPY_FAILED, ++toastIds, assertive = false)
     }
@@ -158,6 +172,8 @@ class MeTabController(
             return
         }
         val route = cell.route ?: return
+        // 推广入口点击时按最新资格再判一次，渲染后资格变了不打开
+        if (cell.group == MeView.GROUP_PROMO && cell !in view(deps.repo.state.value, true).grid) return
         deps.env.open(route)
     }
 
@@ -415,6 +431,13 @@ private fun MemberBody(
         me != null -> {
             val version = snapshot.version
             IdentityCard(deps, controller, me.nickname, meAvatarUrl(me), view, version)
+            view.backfillEntry()?.let { entry ->
+                BackfillShortcut(
+                    texts.text("me.backfill.hint"),
+                    texts.text("me.backfill.go"),
+                    Modifier.testTag("me.backfill"),
+                ) { controller.tap(entry) }
+            }
             HeroCard(texts, controller, view, mask, version, eye)
         }
 
@@ -671,8 +694,13 @@ private fun MeGrid(
     val labels = view.grid.mapNotNull { MeDraftTexts.gridKey(it.item)?.let { key -> texts.text(key) } }.toSet()
     val extra = moreServiceItems(controller.moreServices, snapshot, labels)
     val wallet = view.walletEntry()
-    val visible = view.grid.filterNot { it == wallet || (it.route == "Settings" && !view.loginPrompt) }
+    val saved = view.grid.firstOrNull { it.route == FAVORITES }
+    val single = listOfNotNull(wallet, saved, view.backfillEntry())
+    val visible = view.grid.filterNot { it in single || (it.route == "Settings" && !view.loginPrompt) }
     visible.groupBy { it.group }.forEach { (group, cells) ->
+        if (group == MeView.GROUP_MORE && saved != null) {
+            FavoritesShortcut(texts.text("me.grid.favorites"), Modifier.testTag("me.favorites")) { controller.tap(saved) }
+        }
         val items = cells.mapNotNull { meGridEntry(it, texts, controller) }
         val entries = if (group == MeView.GROUP_MORE) items + extra else items
         if (entries.isNotEmpty()) {
@@ -703,9 +731,14 @@ private fun meGridEntry(
 }
 
 private const val MAX_GRID_COLUMNS = 4
+private const val FAVORITES = MePromotionCells.FAVORITES
+private const val BACKFILL = MePromotionCells.BACKFILL
 
 /** 只有已加载余额卡才承接钱包入口。未加载、失败时继续在宫格打开钱包。 */
 private fun MeViewModel.walletEntry(): GridCell? = grid.firstOrNull { it.route == MeView.WALLET && withdrawableFen != null }
+
+/** 补填提示条与收藏一行单独显示，不再占宫格。 */
+private fun MeViewModel.backfillEntry(): GridCell? = grid.firstOrNull { it.route == BACKFILL }
 
 private fun gridIcon(key: String) =
     when (key) {
@@ -714,6 +747,7 @@ private fun gridIcon(key: String) =
         "me.grid.ledger" -> MePersonalIcons.ledger
         "me.grid.find_order" -> CouliIcons.claim
         "me.grid.withdraw_records" -> MePersonalIcons.bank
+        "me.grid.share" -> CouliIcons.share
         "me.grid.invite" -> CouliIcons.gift
         "me.grid.earnings" -> CouliIcons.trend
         "me.grid.help" -> CouliIcons.help

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +38,9 @@ import com.couli.core.designsystem.BuyButton
 import com.couli.core.designsystem.BuyButtonModel
 import com.couli.core.designsystem.BuyButtonOverride
 import com.couli.core.designsystem.BuyButtonState
+import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
+import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
@@ -74,6 +77,7 @@ interface ProductTexts : ProductCardTexts {
 }
 
 /** 详情页的出口（App 给）。 */
+@Suppress("LongParameterList") // 各出口逐项给，都有缺省
 class ProductPageActions(
     val onBack: () -> Unit = {},
     /** 【购买】：交给 App 层的购买流程（APP-06b：feature:trade 的 OpenPurchaseController，open、外跳、授权）。 */
@@ -89,6 +93,11 @@ class ProductPageActions(
      * 为 false 时不绘制按钮，也没有可点的回退回调。
      */
     val askAiVisible: StateFlow<Boolean>? = null,
+    /**
+     * 底栏组合胶囊左段【分享赚】（商品详情 v3、ProductPublic-v2；APP-13s F1）：App 只在本构建的 Router 能打开 ProductShare 时给（since 有值，
+     * 或 Debug / Staging 的路由可用性覆盖打开）；null 不绘制（内测、Release 看不到入口，AC-S1-138）。参数为此刻的商品卡。
+     */
+    val onShare: ((product: JsonObject) -> Unit)? = null,
 )
 
 /** 没给 [ProductPageActions.askAiVisible] 时的常量「可见」。 */
@@ -217,12 +226,16 @@ object ProductTags {
     const val DISCLAIMER = "product_disclaimer"
     const val COMPARE_REASON = "product_compare_reason"
     const val ASK_AI = "product_ask_ai"
+    const val SHARE = "product_share"
 }
 
 private object ProductKeys {
     const val TITLE = "product.title"
     const val BACK = "product.back"
     const val ASK_AI = "product.ask_ai"
+
+    /** 底栏【分享赚】：契约字典 share_hub.title「分享赚」（分享赚入口的名字，详情 v3 组合胶囊左段同一叫法）。 */
+    const val SHARE = "share_hub.title"
     const val IMAGE = "product.image"
     const val RESEARCH = "product.research"
     const val RETRY = "external_page.retry"
@@ -237,7 +250,10 @@ private object ProductKeys {
 
 /** 商品详情（设计稿 Product-v2、ProductJd、ProductDark、ProductOffShelf-v3、ProductPublic-v2 底栏、A11yFocusProduct；APP-06v-a）。 */
 @Composable
-fun ProductDetailScreen(config: ProductPageConfig) {
+fun ProductDetailScreen(
+    config: ProductPageConfig,
+    canShare: () -> Boolean = { true },
+) {
     val model: ProductDetailViewModel = viewModel { ProductDetailViewModel(config, createSavedStateHandle()) }
     model.update(config)
     val state by model.controller.state.collectAsStateWithLifecycle()
@@ -270,7 +286,7 @@ fun ProductDetailScreen(config: ProductPageConfig) {
         when (state.phase) {
             ProductPhase.LOADING -> LoadingSkeleton(texts.text(ProductKeys.LOADING), Modifier.weight(1f))
             ProductPhase.ERROR -> ErrorContent(state, model, texts)
-            else -> Content(state, model, texts, buyFocus)
+            else -> Content(state, model, texts, buyFocus, canShare)
         }
     }
     if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
@@ -342,6 +358,7 @@ private fun ColumnScope.Content(
     model: ProductDetailViewModel,
     texts: ProductTexts,
     buyFocus: FocusRequester,
+    canShare: () -> Boolean,
 ) {
     val product = state.product ?: return
     val view = state.view ?: return
@@ -398,7 +415,7 @@ private fun ColumnScope.Content(
     Box(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth().windowInsetsPadding(horizontalSafeArea)) {
         model.config.purchase.banner()
     }
-    BottomBar(card, view, model, texts, buyFocus)
+    BottomBar(card, view, model, texts, buyFocus, product, canShare)
 }
 
 @Composable
@@ -428,12 +445,15 @@ private const val OFF_SHELF = "off_shelf"
  * （A11yFocusProduct）。收藏位不绘制（G-D01，APP-16 插入）。
  */
 @Composable
+@Suppress("LongParameterList") // 详情卡展示数据与分享资格分开更新，资格变化不重取商品
 private fun BottomBar(
     card: MappedProductCard,
     view: ProductDetailView,
     model: ProductDetailViewModel,
     texts: ProductTexts,
     buyFocus: FocusRequester,
+    product: JsonObject,
+    canShare: () -> Boolean,
 ) {
     val purchaseOverride = model.config.purchase.button()
     val cardState =
@@ -454,6 +474,7 @@ private fun BottomBar(
     val base = override?.text?.takeIf { buyState == BuyButtonState.NORMAL } ?: card.data.buyBase
     val ask = model.config.actions.onAskAi
     val askShown by (model.config.actions.askAiVisible ?: ASK_AI_ALWAYS).collectAsStateWithLifecycle()
+    val shareGuard = remember(model) { ShareEntryGuard(model.config.clock) }
     BottomBarFrame { inner ->
         BottomBarLayout(
             modifier = inner,
@@ -465,23 +486,110 @@ private fun BottomBar(
                     null
                 },
         ) {
-            BuyButton(
-                base = base,
-                rebate = card.data.displayedRebate,
-                onClick = {
-                    model.controller.state.value.product
-                        ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
-                },
-                modifier = Modifier.couliFocusTarget(buyFocus).testTag(ProductTags.BUY),
-                context = BuyButtonModel.CONTEXT_DETAIL,
-                state = buyState,
-                // 覆盖文字（如「安装X后下单才有返利」）时不拼返利金额
-                amountHidden = override?.text != null,
-                retryLaterText = retryLater,
-                size = CouliButtonSize.STANDARD,
-                // 动词已含同卡返利金额（btn.buy.rebate）：不再拼后缀、读屏不再追加；购买流程换了文字时不算
-                amountVerbSpoken = card.data.amountVerbSpoken(base),
-            )
+            // 组合胶囊（商品详情 v3）：左段【分享赚】只在 App 给了 onShare 时绘制（Router 能打开 ProductShare）；下架的商品不给分享
+            ShareAndBuy(
+                shareLabel = texts.text(ProductKeys.SHARE),
+                onShare = shareClick(product, model, shareGuard, canShare).takeIf { shareAllowed(cardState, override) },
+            ) { buyModifier ->
+                BuyButton(
+                    base = base,
+                    rebate = card.data.displayedRebate,
+                    onClick = {
+                        model.controller.state.value.product
+                            ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
+                    },
+                    modifier = buyModifier.couliFocusTarget(buyFocus).testTag(ProductTags.BUY),
+                    context = BuyButtonModel.CONTEXT_DETAIL,
+                    state = buyState,
+                    // 覆盖文字（如「安装X后下单才有返利」）时不拼返利金额
+                    amountHidden = override?.text != null,
+                    retryLaterText = retryLater,
+                    size = CouliButtonSize.STANDARD,
+                    // 动词已含同卡返利金额（btn.buy.rebate）：不再拼后缀、读屏不再追加；购买流程换了文字时不算
+                    amountVerbSpoken = card.data.amountVerbSpoken(base),
+                )
+            }
         }
+    }
+}
+
+/**
+ * 【分享赚】只在购买按钮原样可买时出现：价格不可用、平台维护、下架时不出；没装平台 App、本设备不支持时购买按钮换了文字，
+ * 与平台维护一样不出（2026-12-06 X-23）。
+ */
+private fun shareAllowed(
+    cardState: BuyButtonState,
+    override: BuyButtonOverride?,
+): Boolean {
+    val degraded = override?.state == BuyButtonState.NORMAL && override.text != null
+    return cardState == BuyButtonState.NORMAL && !degraded
+}
+
+/**
+ * 【分享赚】的点击（APP-13s F1）：App 没给 onShare（Router 打不开 ProductShare）或此刻的卡已下架时为 null（不绘制）；点击交出点击这一刻的卡。
+ * 连点合并：一次点击已经交给 Router 之后的短时间内再点不再打开第二个分享页（shopping-flow §3「生成在途时重复点击合并」）。
+ */
+private fun shareClick(
+    product: JsonObject,
+    model: ProductDetailViewModel,
+    guard: ShareEntryGuard,
+    canShare: () -> Boolean,
+): (() -> Unit)? {
+    val open = model.config.actions.onShare
+    return if (open == null || !canShare() || product.textOf("availability") == OFF_SHELF) {
+        null
+    } else {
+        {
+            model.controller.state.value.product
+                ?.let { current -> if (canShare() && current.textOf("availability") != OFF_SHELF && guard.accept()) open(current) }
+        }
+    }
+}
+
+/**
+ * 底栏主按钮区（商品详情 v3 组合胶囊）：有【分享赚】时左段是描边次按钮、右段是购买按钮（占余宽）；没有时只有购买按钮（与改动前同一布局）。
+ * [buy] 收到的 Modifier 已按有无分享段给好宽度。
+ */
+@Composable
+private fun ShareAndBuy(
+    shareLabel: String,
+    onShare: (() -> Unit)?,
+    buy: @Composable (Modifier) -> Unit,
+) {
+    if (onShare == null) {
+        buy(Modifier)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+        CouliButton(
+            text = shareLabel,
+            onClick = onShare,
+            variant = CouliButtonVariant.SECONDARY,
+            size = CouliButtonSize.STANDARD,
+            modifier = Modifier.testTag(ProductTags.SHARE),
+        )
+        buy(Modifier.weight(1f))
+    }
+}
+
+/**
+ * 【分享赚】的连点合并：上一次被接受的点击之后 [windowMillis] 内的点击丢弃（第一下已经交给 Router 打开分享页，分享页自己持有本次的幂等键）。
+ */
+class ShareEntryGuard(
+    private val clock: () -> Long,
+    private val windowMillis: Long = SHARE_TAP_WINDOW_MILLIS,
+) {
+    private var last: Long? = null
+
+    fun accept(): Boolean {
+        val now = clock()
+        val previous = last
+        if (previous != null && now - previous in 0 until windowMillis) return false
+        last = now
+        return true
+    }
+
+    private companion object {
+        const val SHARE_TAP_WINDOW_MILLIS = 1_000L
     }
 }

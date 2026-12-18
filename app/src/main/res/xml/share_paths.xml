@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 出向系统分享的临时图片（APP-13s F6）：只暴露应用缓存目录下的 share_handoff/（与 ShareFiles.DIR 一致）。 -->
+<paths>
+    <cache-path
+        name="share_handoff"
+        path="share_handoff/" />
+</paths>

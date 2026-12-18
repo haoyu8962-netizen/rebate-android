@@ -66,5 +66,19 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!--
+            出向系统分享（APP-13s F6）：分享页把本页显示的同一份图片字节写到 cacheDir/share_handoff/ 下，经它换成 content URI 交给系统选择器
+            （ACTION_SEND_MULTIPLE + FLAG_GRANT_READ_URI_PERMISSION）。不导出，只经临时读授权访问；只暴露 share_paths.xml 里的那一个缓存子目录。
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shareprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_paths" />
+        </provider>
     </application>
 </manifest>

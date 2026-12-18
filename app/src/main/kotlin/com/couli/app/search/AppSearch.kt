@@ -25,10 +25,13 @@ import com.couli.app.clipboard.SearchSubmitShown
 import com.couli.app.clipboard.SearchTypingPasteEntry
 import com.couli.app.clipboard.SearchTypingPasteResult
 import com.couli.app.home.AppHome
+import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
 import com.couli.app.orders.PendingPageLifecycle
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.app.share.AppShare
+import com.couli.app.share.detailShareCheck
 import com.couli.app.trade.AppTrade
 import com.couli.app.trade.TradeDraftTexts
 import com.couli.app.variantBuyIntentNotice
@@ -118,6 +121,7 @@ class AppSearch(
     /** 订单（APP-08）：发起购买的页面在外跳回到前台后显示同平台的待跟单卡（G07）；没有接时不显示。 */
     val orders: AppOrders? = null,
     private val enableHotWords: Boolean = false,
+    val share: AppShare? = null,
 ) {
     /** 回退栈条目 id → 该页的购买执行器（随页面出栈作废）。 */
     private val purchases = mutableMapOf<String, PurchasePage>()
@@ -298,6 +302,7 @@ class AppSearch(
     /** 回退栈变了（主线程、同一条消息里）：已登记的页面条目不在栈里了 → 立即作废它的在途请求（含购买执行器）。 */
     fun followBackStack(entries: List<NavBackStackEntry>) {
         if (entries.isEmpty()) return
+        share?.followBackStack(entries)
         followBackStackIds(entries.map { it.id }.toSet())
     }
 
@@ -532,6 +537,7 @@ class AppSearch(
                     onAskAi =
                         agent?.askEntry(askSources, entryId, { entryId in leaves }, JsonObject(mapOf("product_key" to JsonPrimitive(key)))),
                     askAiVisible = agent?.askVisibleState,
+                    onShare = share?.takeIf { it.entryAvailable() }?.let { s -> { product -> s.openFromDetail(platform, key, product) } },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
             creditEnabled = ::creditEnabled,
@@ -700,6 +706,7 @@ fun SearchRoute(
 fun ProductDetailRoute(
     search: AppSearch,
     destination: RouteDestination,
+    me: AppMe? = null,
     onBack: () -> Unit,
 ) {
     val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
@@ -708,7 +715,8 @@ fun ProductDetailRoute(
         LaunchedEffect(Unit) { onBack() }
         return
     }
-    ProductDetailScreen(config)
+    val canShare = if (me != null && config.actions.onShare != null) detailShareCheck(me) else ({ false })
+    ProductDetailScreen(config, canShare)
     // 回到前台：执行器先 onForeground，再试认领冷启动恢复槽（D10-3690）
     PurchaseLifecycle(search.purchaseController(entryId), onStart = { search.claimColdAuthResume(entryId) })
     PendingPageLifecycle(search.orders?.pendingFor(entryId))

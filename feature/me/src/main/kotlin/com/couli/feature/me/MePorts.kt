@@ -225,13 +225,15 @@ class MeGates(
     clock: () -> Long = System::currentTimeMillis,
     val read: WalletRateGate = WalletRateGate(scope, clock),
 ) {
+    val discovery = WalletRateGate(scope, clock)
+    val invite = WalletRateGate(scope, clock)
     val appeal = WalletRateGate(scope, clock)
     val nickname = WalletRateGate(scope, clock)
     val notify = WalletRateGate(scope, clock)
     val consent = WalletRateGate(scope, clock)
     val resetTip = WalletRateGate(scope, clock)
 
-    fun reset() = listOf(read, appeal, nickname, notify, consent, resetTip).forEach(WalletRateGate::reset)
+    fun reset() = listOf(read, discovery, invite, appeal, nickname, notify, consent, resetTip).forEach(WalletRateGate::reset)
 }
 
 /**
