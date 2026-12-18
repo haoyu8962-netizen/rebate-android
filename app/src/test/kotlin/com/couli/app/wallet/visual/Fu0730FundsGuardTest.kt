@@ -93,7 +93,11 @@ class Fu0730FundsGuardTest {
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val DESIGN_SYSTEM_DIGEST = "18fe24281dcc47a1a29d7e95df41b5a4bc270253aef3c75c8f11ad47108029d7"
+        // 第 4 批（B4 第三部分）重钉。组件库这次改了四份文件，新参数都带默认值、默认关，钱包页和提现页不传，画面不变：
+        // CouliButtons.kt 加胶囊圆角 pill；CouliIcons.kt 加礼物图标、设置图标换成齿轮（用到设置图标的地方跟着变）；
+        // WalletComponents.kt 的余额主卡加 decorated（弧线、分隔线、【提现】用胶囊）和宫格图标着色 iconTint；
+        // DeckSurface.kt 加「我的」页头底色 memberCanvas 与主卡弧线 walletRings。旧值 0002ad4f…155e
+        const val DESIGN_SYSTEM_DIGEST = "65c84794cd57323ad9d1dd71f4010e2077a2a5ffe476358fe2f01774f6af7806"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
