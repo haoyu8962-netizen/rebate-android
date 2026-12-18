@@ -141,24 +141,30 @@ class HomeVisualNativeTest {
         assertPasteCard()
     }
 
+    /**
+     * 第 4 批首页卡（B4-03）：卡上多了标题区和【手动输入链接】，这两处只打开查返利页、不读剪贴板
+     * （RebateHomeTest.everyLookupEntryOpensTheSamePageWithoutReadingTheClipboard）；读剪贴板的仍然只有【粘贴查返利】一个。
+     */
     private fun assertPasteCard() {
         val inCard = hasAnyAncestor(hasTestTag(ClipboardUi.HOME_PASTE_CARD))
         rule.onAllNodesWithTag(ClipboardUi.HOME_PASTE_CARD).assertCountEquals(1)
         rule.onNodeWithTag(ClipboardUi.HOME_PASTE_CARD).assertHasNoClickAction()
         rule.onAllNodesWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertCountEquals(1)
         rule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assert(inCard).assertTextEquals("粘贴查返利")
-        rule.onAllNodes(hasClickAction() and inCard).assertCountEquals(1)
+        rule.onAllNodes(hasClickAction() and inCard).assertCountEquals(3)
+        rule.onAllNodes(hasClickAction() and inCard and hasText("手动输入链接")).assertCountEquals(1)
+        rule.onAllNodes(hasClickAction() and inCard and hasText("这件能返多少？")).assertCountEquals(1)
         rule.onAllNodes(hasClickAction() and hasText("粘贴查返利")).assertCountEquals(1)
         val outsideIllustration = !hasAnyAncestor(hasTestTag(HomeVisualFixtures.PASTE_ILLUSTRATION))
         rule
             .onAllNodes(
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and inCard and outsideIllustration,
                 useUnmergedTree = true,
-            ).assertCountEquals(2)
+            ).assertCountEquals(4)
         rule.onAllNodes(hasText("支持淘宝、京东、拼多多", substring = true), useUnmergedTree = true).assertCountEquals(0)
         rule
             .onAllNodes(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText("粘贴查返利") and inCard,
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText("这件能返多少？") and inCard,
                 useUnmergedTree = true,
             ).assertCountEquals(1)
         val illustration = rule.onNodeWithTag(HomeVisualFixtures.PASTE_ILLUSTRATION, useUnmergedTree = true)
