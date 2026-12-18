@@ -92,7 +92,7 @@ class SearchVisualR1DisabledTest {
         assertNoRequestAfterClicks(listOf(SearchTags.COUPON, SearchTags.PRICE))
     }
 
-    @Test fun limitedSelectedTabUnderlineUsesDisabledBorderColor() {
+    @Test fun limitedSelectedTabIndicatorUsesTheDisabledBackground() {
         launchLimited()
         val tag = SearchTags.TAB_PREFIX + "taobao"
         val node =
@@ -104,11 +104,12 @@ class SearchVisualR1DisabledTest {
         val rect = node.layoutInfo.coordinates.searchR1Rect()
         val pixels = rule.searchPixels(node)
         try {
-            val y = (rect.bottom - node.layoutInfo.density.density).toInt()
+            // 第 4 批：选中指示由下划线改为浅底胶囊；置灰时换成禁用底，不留品牌色
+            val y = (rect.top + 4 * node.layoutInfo.density.density).toInt()
             listOf(.25f, .5f, .75f).forEach { fraction ->
                 assertEquals(
-                    "禁用下划线 = borderSubtle，保留整条指示线",
-                    host.subtleBorder,
+                    "禁用的选中底 = backgroundMuted",
+                    host.muted,
                     pixels.getPixel((rect.left + rect.width * fraction).toInt(), y),
                 )
             }

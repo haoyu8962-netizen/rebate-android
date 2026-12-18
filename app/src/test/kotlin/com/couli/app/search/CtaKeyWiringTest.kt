@@ -64,7 +64,7 @@ import org.robolectric.shadows.ShadowLog
 
 /**
  * FU-X-CTA-KEY-DRIFT（D10-856 / D10-861）App 接线：每处画购买按钮的地方用的真实文案函数与真实页面，遇到锁内没有的 cta 键都显示「购买」、可点、
- * 记一条只带键的诊断；btn.buy.rebate 显示「购买预估返 ¥2.69」。
+ * 记一条只带键的诊断；btn.buy.rebate 显示「购买预估返 ¥2.69」，搜索结果卡与 AI 卡采用第 4 批金额按钮、显示「预估返 ¥2.69」。
  * - 文案函数：搜索结果卡 [searchTexts]（已同意 = [SearchDraftTexts]，基本模式 = BasicModeSearchTexts）；详情大卡 / 底栏 AppSearch 的 ProductPageConfig
  *   （[SearchDraftTexts]）；剪贴板多卡弹层 ClipboardScreens（[SearchDraftTexts]）；首页商品卡 AppModule 的 cardTexts（[SearchDraftTexts]；首页卡不画按钮，
  *   只判映射结果不漏键名）；AI 卡 AgentRoute.mapCard（[SearchDraftTexts]；AI 卡列表 / 网格两种画法另见 feature:agent 的 CtaKeyAgentCardTest）。
@@ -165,7 +165,7 @@ class CtaKeyWiringTest {
             assertEquals("点了照常发出购买意图", listOf("tb:cta-unknown"), bought.map { it.string("product_key") })
             assertDiagnosed("btn.buy.future_search", unknown)
             val rebate = buyButtonIn(SearchTags.CARD_PREFIX + "tb:cta-rebate")
-            assertEquals("搜索结果卡整行（向量 known.rebate.list title.list）", "购买预估返 ¥2.69", rebate.visible())
+            assertEquals("搜索结果卡整行（第 4 批金额按钮，BR-TEXT-12 2026-12-16）", "预估返 ¥2.69", rebate.visible())
             assertSpeaksVerbFirstAndAmountOnce(rebate)
         } finally {
             rule.runOnIdle { leave() }
@@ -276,10 +276,10 @@ class CtaKeyWiringTest {
         return nodes.single()
     }
 
-    /** 读屏（D10-861 ⑤只钉三条）：以可见动词开头、不读花括号、金额只读一次。 */
+    /** 读屏（D10-861 ⑤只钉三条）：以购买动作开头、不读花括号、金额只读一次。 */
     private fun assertSpeaksVerbFirstAndAmountOnce(node: SemanticsNode) {
         val spoken = node.spoken()
-        assertTrue("读屏以可见动词开头：$spoken", spoken.startsWith("购买"))
+        assertTrue("读屏以购买动作开头：$spoken", spoken.startsWith("购买"))
         assertFalse("读屏不读花括号：$spoken", spoken.contains('{') || spoken.contains('}'))
         assertEquals("「预估返」只读一次：$spoken", 1, spoken.split("预估返").size - 1)
         assertEquals("金额只读一次：$spoken", 1, spoken.split("2.69").size - 1)
