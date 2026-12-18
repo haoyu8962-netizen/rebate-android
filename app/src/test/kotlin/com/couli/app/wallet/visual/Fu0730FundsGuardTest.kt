@@ -97,7 +97,10 @@ class Fu0730FundsGuardTest {
         // CouliButtons.kt 加胶囊圆角 pill；CouliIcons.kt 加礼物图标、设置图标换成齿轮（用到设置图标的地方跟着变）；
         // WalletComponents.kt 的余额主卡加 decorated（弧线、分隔线、【提现】用胶囊）和宫格图标着色 iconTint；
         // DeckSurface.kt 加「我的」页头底色 memberCanvas 与主卡弧线 walletRings。旧值 0002ad4f…155e
-        const val DESIGN_SYSTEM_DIGEST = "65c84794cd57323ad9d1dd71f4010e2077a2a5ffe476358fe2f01774f6af7806"
+        // 第 4 批（B4 第四部分）重钉。组件库这次改了三份文件，钱包页和提现页都不用，画面不变：
+        // CouliIcons.kt 加分享图标；ProductCard.kt 加可选的 detailOnly（默认关，收藏、榜单的整卡进详情不画下单按钮）；
+        // DeckSurface.kt 加分享赚页横幅底色 shareBanner。旧值 65c84794…7806
+        const val DESIGN_SYSTEM_DIGEST = "9391b8579e64a2e707d5b77a3508c1c3e669a56324461d1f5e52dd02cad096dc"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
