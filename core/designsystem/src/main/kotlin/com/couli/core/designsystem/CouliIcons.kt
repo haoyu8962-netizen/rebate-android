@@ -209,6 +209,14 @@ object CouliIcons {
         )
     }
 
+    val gift: ImageVector by lazy {
+        lineIcon(
+            "Gift",
+            "M3 8h18v4H3zM5 12v9h14v-9M12 8v13",
+            "M12 8C10 2 6 2 6 5s4 3 6 3c2-6 6-6 6-3s-4 3-6 3Z",
+        )
+    }
+
     val invite: ImageVector by lazy {
         lineIcon(
             "Invite",
@@ -257,7 +265,8 @@ object CouliIcons {
         lineIcon(
             "Settings",
             "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z",
-            "M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18",
+            "M10 2h4l.7 2.2 2.1 1.2 2.3-.5 2 3.5-1.6 1.7v3.8l1.6 1.7-2 3.5-2.3-.5-2.1 1.2L14 22h-4" +
+                "l-.7-2.2-2.1-1.2-2.3.5-2-3.5 1.6-1.7v-3.8L2.9 8.4l2-3.5 2.3.5 2.1-1.2Z",
         )
     }
 

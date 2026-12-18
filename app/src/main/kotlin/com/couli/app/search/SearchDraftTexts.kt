@@ -81,6 +81,10 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "product.back" to "返回",
             "product.ask_ai" to "问问 AI",
             "product.image" to "商品图片，{title}",
+            "product.image.view" to "查看大图",
+            "product.image.close" to "关闭大图",
+            "product.image.zoom" to "放大商品图片",
+            "product.image.reset" to "还原商品图片",
             "product.research" to "重新搜索",
             // 入账说明（BR-TEXT-04「ProductDetail『确认收货后随联盟月度结算入账』文案（texts，无变量）」、F-PROD-05；契约字典未入键）
             "product.credit_note" to "确认收货后随联盟月度结算入账",

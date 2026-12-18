@@ -71,20 +71,22 @@ fun CouliButton(
     leadingIconSize: Dp = CouliSizes.iconMedium,
     /** 文字样式覆盖（APP-09v-b：记录页 14/500 链接与描边按钮）；null 按种类与尺寸取默认样式。 */
     textStyle: TextStyle? = null,
+    pill: Boolean = false,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val ring = focusRingVisible(interaction)
     val active = enabled && !loading
     val colors = buttonColors(variant, enabled = enabled, pressed = pressed)
-    val shape = RoundedCornerShape(CouliRadius.button)
+    val radius = if (pill) CouliRadius.pill else CouliRadius.button
+    val shape = RoundedCornerShape(radius)
     val padding = buttonPadding(variant, size)
     val style = textStyle ?: buttonTextStyle(variant, size)
     Box(
         modifier =
             modifier
                 .defaultMinSize(minWidth = CouliSizes.touchTarget, minHeight = CouliSizes.touchTarget)
-                .couliFocusRing(ring, CouliRadius.button)
+                .couliFocusRing(ring, radius)
                 .clip(shape)
                 .background(colors.background)
                 .then(

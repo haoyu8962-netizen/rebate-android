@@ -1,4 +1,4 @@
-// 「我的」资料卡头像（FU-AND-ME-AVATAR，D10-644；BR-ID-39）：显示 /v1/me 下发的 avatar_url，内置人形只作加载中 / 失败 / 空值 / 非 https 的兜底。
+// 「我的」资料卡头像（FU-AND-ME-AVATAR，D10-644；BR-ID-39）：显示 /v1/me 下发的 avatar_url，品牌标志只作加载中 / 失败 / 空值 / 非 https 的兜底。
 // 页面私有件（不进 DS）：图片经 App 在根部提供的 [LocalProductImageLoader] 加载，不新增依赖。
 
 package com.couli.feature.me
@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,7 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliLogo
+import com.couli.core.designsystem.CouliLogoVariant
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.me.Me
@@ -29,7 +29,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * 头像（Me / MeDark / MeGuest 画板）：56 圆、muted 底；有图时圆内满铺服务端图（Crop、不染色），否则人形 32 次文字色。
+ * 头像（Me / MeDark / MeGuest 画板）：56 圆、会员 surface 底，游客用浅品牌底；有图时圆内满铺服务端图（Crop、不染色），否则使用主题对应的品牌标志。
  * - 只加载 `https://` 开头的地址（与 App 图片客户端同一口径、大小写敏感）；空值、非 https、没有图片源时不调用加载，直接兜底。
  * - 状态按 [owner]（身份）+ 地址 + 图片源取键：换号、退出、同账号换地址都从兜底重新开始，同一地址换号也重新加载；
  *   旧的加载随键变化取消，迟到结果写不进新状态。
@@ -49,9 +49,9 @@ internal fun MeAvatar(
         val loaded = runCatching { loader.load(target) }.getOrNull()
         if (isActive) bitmap = loaded
     }
+    val background = if (owner == null) CouliColors.brandSubtle else CouliColors.backgroundSurface
     Box(
-        // 底与兜底态和原内置头像逐像素一致（只给图片裁圆），旧「我的」整页快照零变化
-        modifier = Modifier.size(SIZE).background(CouliColors.backgroundMuted, CircleShape),
+        modifier = Modifier.size(SIZE).background(background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         val image = bitmap
@@ -63,10 +63,9 @@ internal fun MeAvatar(
                 modifier = Modifier.matchParentSize().clip(CircleShape),
             )
         } else {
-            Icon(
-                CouliIcons.user,
+            CouliLogo(
+                CouliLogoVariant.MARK,
                 contentDescription = null,
-                tint = CouliColors.textSecondary,
                 modifier = Modifier.size(CouliSpacing.space8),
             )
         }

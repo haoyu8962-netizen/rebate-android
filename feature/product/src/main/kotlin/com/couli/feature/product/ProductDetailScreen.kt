@@ -376,18 +376,23 @@ private fun ColumnScope.Content(
                     .widthIn(
                         max = CONTENT_MAX_WIDTH.dp,
                     ).fillMaxWidth()
-                    .windowInsetsPadding(horizontalSafeArea)
-                    .detailContentPadding(),
+                    .windowInsetsPadding(horizontalSafeArea),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
             ProductHero(
                 data = card.data,
                 description = texts.format(ProductKeys.IMAGE, mapOf("title" to card.data.title)),
                 grayscale = offShelfLabel != null,
+                texts = texts,
             )
-            ProductCardLarge(data = card.data, rebateOverride = compareReason, offShelfLabel = offShelfLabel)
-            // 口径说明常驻全文（BR-PRICE-03：详情常驻）+ 入账说明（钟表图标，BR-TEXT-04、F-PROD-05，D7）；下架不显示
-            if (offShelfLabel == null) DetailDisclaimer(product, card, model, texts)
+            Column(
+                modifier = Modifier.fillMaxWidth().detailContentPadding(),
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+            ) {
+                ProductCardLarge(data = card.data, rebateOverride = compareReason, offShelfLabel = offShelfLabel)
+                // 口径说明常驻全文（BR-PRICE-03）与入账说明（BR-TEXT-04）仅在架时展示。
+                if (offShelfLabel == null) DetailDisclaimer(product, card, model, texts)
+            }
         }
     }
     Box(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth().windowInsetsPadding(horizontalSafeArea)) {
