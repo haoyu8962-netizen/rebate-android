@@ -13,6 +13,7 @@ import com.couli.core.me.MeLevel
 import com.couli.feature.me.MeTags
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,16 +32,17 @@ class MeVisualPaletteGuestTest {
     @Test fun m13GuestPaddingTitleAndButtonGapMatchDrawing() {
         host.env.identityFlow.value = host.env.identity().copy(level = MeLevel.GUEST, account = null)
         host.launch()
+        // B4 定稿：游客卡改成居中的一列（头像、标题与说明、按钮），标题放大到 20/700（原 17/600），按钮收窄成胶囊并居中
         val title = rule.onNodeWithText("还没有登录", useUnmergedTree = true)
         assertEquals(
-            17f,
+            20f,
             title
                 .textLayout()
                 .layoutInput.style.fontSize.value,
             0f,
         )
         assertEquals(
-            600,
+            700,
             title
                 .textLayout()
                 .layoutInput.style.fontWeight!!
@@ -48,9 +50,14 @@ class MeVisualPaletteGuestTest {
         )
         val button = rule.meTag(MeTags.ME_LOGIN)
         val column = commonLayout(title.fetchSemanticsNode().layoutInfo, button.fetchSemanticsNode().layoutInfo)
-        val row = column.meChildren().first()
-        assertMeDp(16f, button.meBounds().top - outerBounds(row).bottom, title.meDensity())
-        assertMeDp(16f, button.meBounds().left - outerBounds(column).left, title.meDensity())
+        val avatar = outerBounds(column.meChildren()[0])
+        val texts = outerBounds(column.meChildren()[1])
+        val card = outerBounds(column)
+        assertMeDp(24f, avatar.top - card.top, title.meDensity())
+        assertMeDp(16f, texts.top - avatar.bottom, title.meDensity())
+        assertMeDp(16f, button.meBounds().top - texts.bottom, title.meDensity())
+        assertMeDp(0f, button.meBounds().center.x - card.center.x, title.meDensity())
+        assertTrue("登录按钮最宽 256", button.meBounds().width / title.meDensity() <= 256.5f)
         host.assertReads(0)
     }
 

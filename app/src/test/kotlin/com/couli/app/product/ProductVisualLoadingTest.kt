@@ -41,7 +41,8 @@ class ProductVisualLoadingTest {
             }
         assertTrue("头图、40%价格、返利、两行标题、底栏按钮：实际 $blocks", blocks.size >= 6)
         val hero = blocks.maxBy { it.width * it.height }
-        assertTrue("头图骨架同比例", abs(hero.width / hero.height - 358f / 262f) < .02f)
+        // B4 定稿头图改成 1:1，骨架跟着同一比例，加载完不跳
+        assertTrue("头图骨架同比例", abs(hero.width / hero.height - 1f) < .02f)
         val priceCardWidth = 326 * density
         assertTrue("40%价格行", blocks.any { abs(it.width - priceCardWidth * .4f) < 4 * density })
         assertTrue("70%标题行", blocks.any { abs(it.width - priceCardWidth * .7f) < 4 * density })

@@ -3,10 +3,10 @@ package com.couli.app.me
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliLogo
+import com.couli.core.designsystem.CouliLogoVariant
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.me.MeDraftTexts
@@ -48,7 +49,7 @@ internal class MeAvatarTestHost(
     val showReference = mutableStateOf(true)
     lateinit var deps: MeDeps
     var surface = Color.Unspecified
-    var muted = Color.Unspecified
+    var guestCircle = Color.Unspecified
 
     fun launch(
         url: String? = MeAvatarImages.A,
@@ -77,11 +78,14 @@ internal class MeAvatarTestHost(
             ) {
                 CouliTheme(darkTheme = dark) {
                     surface = CouliColors.backgroundSurface
-                    muted = CouliColors.backgroundMuted
+                    guestCircle = CouliColors.brandSubtle
                     Box(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         MeTabScreen(deps)
                         if (showReference.value) {
-                            AvatarFallbackReference(Modifier.align(Alignment.BottomEnd))
+                            Column(Modifier.align(Alignment.BottomEnd)) {
+                                AvatarFallbackReference(guest = false)
+                                AvatarFallbackReference(guest = true)
+                            }
                         }
                     }
                 }
@@ -142,17 +146,16 @@ internal class MeAvatarTestHost(
     )
 }
 
-/** 画板规定的内置图标参照，不参与图片加载或产品状态判定；截图前移除。 */
+/** B4 定稿的默认头像参照：品牌标志 32，会员 surface 底、游客浅品牌底；不参与图片加载或产品状态判定；截图前移除。 */
 @Composable
-private fun AvatarFallbackReference(modifier: Modifier = Modifier) {
-    Box(modifier.background(CouliColors.backgroundSurface).testTag(AVATAR_REFERENCE)) {
-        Box(
-            Modifier.size(56.dp).background(CouliColors.backgroundMuted, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(CouliIcons.user, contentDescription = null, tint = CouliColors.textSecondary, modifier = Modifier.size(32.dp))
+private fun AvatarFallbackReference(guest: Boolean) {
+    val circle = if (guest) CouliColors.brandSubtle else CouliColors.backgroundSurface
+    Box(Modifier.background(CouliColors.backgroundSurface).testTag(if (guest) AVATAR_REFERENCE_GUEST else AVATAR_REFERENCE)) {
+        Box(Modifier.size(56.dp).background(circle, CircleShape), contentAlignment = Alignment.Center) {
+            CouliLogo(CouliLogoVariant.MARK, contentDescription = null, modifier = Modifier.size(32.dp))
         }
     }
 }
 
 internal const val AVATAR_REFERENCE = "me-avatar-test-reference"
+internal const val AVATAR_REFERENCE_GUEST = "me-avatar-test-reference-guest"

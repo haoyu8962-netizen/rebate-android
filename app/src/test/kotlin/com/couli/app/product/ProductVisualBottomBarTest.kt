@@ -151,8 +151,9 @@ class ProductVisualBottomBarTest {
         assertEquals(left + 16, ai.boundsInRoot.left / density, 1f)
         assertEquals(left + 584, buy.boundsInRoot.right / density, 1f)
         val hero = rule.onNode(SemanticsMatcher("头图") { it.readableText().startsWith("商品图片，") }).fetchSemanticsNode()
-        assertEquals(left + 16, hero.boundsInRoot.left / density, 1f)
-        assertEquals(left + 584, hero.boundsInRoot.right / density, 1f)
+        // B4 定稿头图通栏：在居中的 600 这一栏里顶到两边，不再左右各留 16
+        assertEquals(left, hero.boundsInRoot.left / density, 1f)
+        assertEquals(left + 600, hero.boundsInRoot.right / density, 1f)
         val pixels = rule.productPixels()
         try {
             val y =

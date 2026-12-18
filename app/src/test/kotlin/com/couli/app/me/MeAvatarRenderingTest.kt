@@ -26,20 +26,20 @@ class MeAvatarRenderingTest {
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.MAGENTA)
+        rule.assertAvatarImage(Color.MAGENTA)
         rule.assertAvatarDecorative()
     }
 
-    @Test fun pendingLoadKeepsBuiltInPersonAndIsDecorative() {
+    @Test fun pendingLoadKeepsTheDefaultMarkAndIsDecorative() {
         host.launch()
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         rule.assertAvatarDecorative()
         host.finish(0, Color.CYAN)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
     }
 
-    @Test fun failedLoadKeepsBuiltInPersonInsteadOfBlank() {
+    @Test fun failedLoadKeepsTheDefaultMarkInsteadOfBlank() {
         host.launch()
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         host.finish(0, null)
@@ -59,12 +59,12 @@ class MeAvatarRenderingTest {
         host.launch(dark = true, fontScale = 2f)
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.MAGENTA)
+        rule.assertAvatarImage(Color.MAGENTA)
         rule.assertAvatarDecorative()
     }
 
     /** 没有提供图片源（目录页、旧快照宿主 MeVisualTestHost）：一律兜底、不崩；保证现有「我的」整页快照零变化。 */
-    @Test fun withoutLoaderKeepsBuiltInPerson() {
+    @Test fun withoutLoaderKeepsTheDefaultMark() {
         host.launch(withLoader = false)
         rule.assertAvatarFallback(host)
         rule.assertAvatarDecorative()
@@ -74,19 +74,19 @@ class MeAvatarRenderingTest {
         host.launch()
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.MAGENTA)
+        rule.assertAvatarImage(Color.MAGENTA)
         host.refresh(MeAvatarImages.B)
         assertEquals(listOf(MeAvatarImages.A, MeAvatarImages.B), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         host.finish(1, Color.CYAN)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
     }
 
     @Test fun sameAccountRefreshToRejectedUrlDropsPreviousImage() {
         host.launch()
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.MAGENTA)
+        rule.assertAvatarImage(Color.MAGENTA)
         host.refresh("http://avatar.invalid/account-a.png")
         assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)

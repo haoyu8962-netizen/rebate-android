@@ -3,6 +3,7 @@ package com.couli.app.me
 import android.app.Application
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -77,8 +78,9 @@ class MeVisualAdaptationTest {
                 .layoutInput.density.fontScale,
             0f,
         )
+        // B4 定稿昵称 20（原 17）；放大两倍后仍然换行、不截断
         assertEquals(
-            17f,
+            20f,
             nick
                 .textLayout()
                 .layoutInput.style.fontSize.value,
@@ -91,7 +93,10 @@ class MeVisualAdaptationTest {
         for (text in listOf("¥99999.99", "¥999999.99")) {
             rule.onNodeWithText(text, useUnmergedTree = true).performScrollTo().assertNoTextOverflow()
         }
-        for (cell in MeView.MEMBER_GRID.filter { it.route != "Earnings" }) {
+        // B4 定稿：【钱包】在余额卡右上角、【设置】是标题栏的齿轮，都不在宫格里，单独看
+        rule.onNodeWithText("钱包", useUnmergedTree = true).performScrollTo().assertNoTextOverflow()
+        rule.onNodeWithTag("me.settings").assertExists()
+        for (cell in MeView.MEMBER_GRID.filter { it.route !in setOf("Earnings", MeView.WALLET, "Settings") }) {
             val item = rule.onNodeWithText(cell.item, useUnmergedTree = true).performScrollTo()
             item.assertNoTextOverflow()
             assertEquals(
