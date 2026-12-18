@@ -30,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
@@ -38,7 +37,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -51,11 +49,7 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTag
-import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ProductCardData
-import com.couli.core.designsystem.ProductThumbnail
 import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.StatusCapsule
 import com.couli.core.designsystem.couliCard
@@ -63,56 +57,20 @@ import com.couli.core.designsystem.couliCard
 /** 内容列最大宽（大屏居中，D14）。 */
 internal const val CONTENT_MAX_WIDTH = 600
 
-/** 头图比例：画板 358 × 262（Product-v2 头图 264 含上下 1 描边），单图、contain（D2，G-D03）。 */
-internal const val HERO_RATIO = 358f / 262f
+/** B4 单图通栏，加载骨架与主图等高。 */
+internal const val HERO_RATIO = 1f
 
 private const val SKELETON_PRICE = 0.4f
 private const val SKELETON_REBATE = 0.55f
 private const val SKELETON_TITLE_SECOND = 0.7f
 
-/** 详情内容区的内边距（Product-v2：上 8、左右 16、下 16；块间距 12）。 */
+/** 主图独占整行，价格和说明卡片两侧保留内边距。 */
 internal fun Modifier.detailContentPadding(): Modifier =
-    padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2, bottom = CouliSpacing.space4)
+    padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = CouliSpacing.space4)
 
 /** 横向安全区（横屏刘海）；底部安全区由底栏按 max(导航栏, 16) 自己处理（D9）。 */
 internal val horizontalSafeArea: WindowInsets
     @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
-
-/**
- * 头图（D2 / D3 / D6）：contain 整图可见、空白处露出占位底色；下架去色。推广角标（ad_label 原样，BR-TEXT-17，G-D04）固定左上 8，
- * 白底 + 1 描边（GUIDE §6）；读屏把角标读在图片名前（合并为一项）。
- */
-@Composable
-internal fun ProductHero(
-    data: ProductCardData,
-    description: String,
-    grayscale: Boolean,
-) {
-    val ad = data.adLabel
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(HERO_RATIO)
-                .semantics(mergeDescendants = true) {
-                    // 合并节点就是读屏的「图片」：有图、加载失败占位、带推广角标都给图片角色（brief §2.2）
-                    role = Role.Image
-                    if (ad != null) contentDescription = ad
-                },
-    ) {
-        ProductThumbnail(
-            label = data.imageLabel,
-            modifier = Modifier.matchParentSize(),
-            description = description,
-            imageUrl = data.imageUrl,
-            contentScale = ContentScale.Fit,
-            grayscale = grayscale,
-        )
-        if (ad != null) {
-            CouliTag(text = ad, tone = CouliTagTone.OUTLINE, modifier = Modifier.align(Alignment.TopStart).padding(CouliSpacing.space2))
-        }
-    }
-}
 
 /**
  * 比价无返利的原因行（ProductPriceCompareCancelled-v2，D5）：价格卡内、返利标签的位置，灰胶囊「这次被判为比价，没有返利」+
@@ -265,13 +223,17 @@ internal fun LoadingSkeleton(
                         .widthIn(
                             max = CONTENT_MAX_WIDTH.dp,
                         ).fillMaxWidth()
-                        .windowInsetsPadding(horizontalSafeArea)
-                        .detailContentPadding(),
+                        .windowInsetsPadding(horizontalSafeArea),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
                 Skeleton(Modifier.fillMaxWidth().aspectRatio(HERO_RATIO))
                 Column(
-                    modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .detailContentPadding()
+                            .couliCard()
+                            .padding(CouliSpacing.space4),
                     verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
                 ) {
                     Skeleton(Modifier.fillMaxWidth(SKELETON_PRICE).height(CouliSpacing.space10))

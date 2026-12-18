@@ -57,8 +57,10 @@ import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WalletHeroCard
 import com.couli.core.designsystem.WalletHeroTexts
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.memberCanvas
 import com.couli.core.me.GridCell
 import com.couli.core.me.MeDraftTexts
+import com.couli.core.me.MeRecordsCell
 import com.couli.core.me.MeView
 import com.couli.core.me.MeViewModel
 import com.couli.core.me.NotifyGuideBar
@@ -78,6 +80,7 @@ class MeTabController(
     private val deps: MeDeps,
     val identity: MeIdentity,
 ) : MeReader {
+    internal val moreServices = MoreServicesFeed(deps, identity)
     private var left = false
     private var toastIds = 0L
     private val mutableToast = MutableStateFlow<MeNotice?>(null)
@@ -106,7 +109,11 @@ class MeTabController(
         masked: Boolean,
     ): MeViewModel {
         val me = snapshot.me?.takeIf { snapshot.identity == identity }
-        return MeView.model(identity.level, me?.raw, masked, deps.env.availableRoutes(), deps.env.earningsFlag())
+        val routes = deps.env.availableRoutes()
+        val view = MeView.model(identity.level, me?.raw, masked, routes, deps.env.earningsFlag())
+        if (!identity.member || MeRecordsCell.ROUTE !in routes) return view
+        // 钱包入口在余额卡上（app-me D-21），宫格里把提现记录排在订单之后；找回订单等原有入口都保留
+        return view.copy(grid = MeRecordsCell.withRecords(view.grid))
     }
 
     /** 引导条是否显示（G28）：已登录 && 系统通知未开启（拒绝过）&& 被拒满 48 小时 && 关闭满 7 天。 */
@@ -196,6 +203,7 @@ class MeTabController(
     fun leave() {
         if (left) return
         left = true
+        moreServices.close()
         deps.repo.release(this)
     }
 
@@ -260,7 +268,7 @@ fun MeTabScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .background(CouliColors.backgroundCanvas)
+                .memberCanvas()
                 .statusBarsPadding()
                 .testTag(MeTags.ME_PAGE),
     ) {
@@ -282,16 +290,27 @@ fun MeTabScreen(
                         .verticalScroll(scroll)
                         .testTag(MeTags.ME_SCROLL),
             ) {
+                val settings = view.grid.firstOrNull { it.route == "Settings" && !view.loginPrompt }
                 PageTitleBar(
                     title = texts.text("me.title"),
                     trailing = {
-                        if (view.bell) {
-                            CouliIconButton(
-                                icon = CouliIcons.bell,
-                                label = texts.text("me.bell"),
-                                onClick = controller::bell,
-                                modifier = Modifier.testTag(MeTags.ME_BELL),
-                            )
+                        Row {
+                            if (view.bell) {
+                                CouliIconButton(
+                                    icon = CouliIcons.bell,
+                                    label = texts.text("me.bell"),
+                                    onClick = controller::bell,
+                                    modifier = Modifier.testTag(MeTags.ME_BELL),
+                                )
+                            }
+                            if (settings != null) {
+                                CouliIconButton(
+                                    CouliIcons.settings,
+                                    texts.text("me.grid.settings"),
+                                    { controller.tap(settings) },
+                                    modifier = Modifier.testTag("me.settings"),
+                                )
+                            }
                         }
                     },
                 )
@@ -311,7 +330,7 @@ fun MeTabScreen(
                     } else {
                         MemberBody(deps, controller, snapshot, view, mask, blocked, resumes, eye)
                     }
-                    MeGrid(deps, controller, view)
+                    MeGrid(deps, controller, view, snapshot)
                 }
             }
             PullToRefreshDefaults.Indicator(
@@ -328,7 +347,7 @@ fun MeTabScreen(
     }
 }
 
-/** 游客卡（MeGuest）：内边距 16、头像行与按钮间 16；标题 17/600、说明 14 次文字。 */
+/** 游客只展示登录引导，设置与帮助仍走原有访客路由。 */
 @Composable
 private fun GuestCard(
     deps: MeDeps,
@@ -340,21 +359,34 @@ private fun GuestCard(
             Modifier
                 .fillMaxWidth()
                 .couliCard()
-                .padding(CouliSpacing.space4)
+                .padding(horizontal = CouliSpacing.space5, vertical = CouliSpacing.space6)
                 .testTag(MeTags.ME_GUEST),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3), verticalAlignment = Alignment.CenterVertically) {
-            MeAvatar()
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                Text(text = texts.text("me.guest.title"), style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
-                Text(text = texts.text("me.guest.desc"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-            }
+        MeAvatar()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            Text(
+                text = texts.text("me.guest.title"),
+                style = CouliTextStyles.sheetTitle,
+                color = CouliColors.textPrimary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Text(
+                text = texts.text("me.guest.desc"),
+                style = CouliTypography.footnote,
+                color = CouliColors.textSecondary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
         }
         CouliButton(
             text = texts.text("me.guest.login"),
             onClick = controller::login,
-            modifier = Modifier.fillMaxWidth().testTag(MeTags.ME_LOGIN),
+            modifier = Modifier.widthIn(max = GUEST_LOGIN_MAX_WIDTH).fillMaxWidth().testTag(MeTags.ME_LOGIN),
+            pill = true,
         )
     }
 }
@@ -404,7 +436,7 @@ private fun MemberBody(
 }
 
 /**
- * 余额主卡（M9–M12）：首行紧凑（眼睛 20、48 命中区外溢，已有参数 compactHeader）；【提现】至少 96 宽；预估块钟表 14 +「预估收益」14 常规、数值 22/600、纵向 2。
+ * 余额主卡（M9–M12）：首行紧凑，眼睛保持 48 命中区，【提现】至少 96 宽。预估收益放在分隔线下，金额整段换行。
  * 眼睛切换后 polite 播报一次「金额已隐藏 / 金额已显示」（G-M13）：只在用户点眼睛、且开关确实变了时播，进入页面不播。
  */
 @Composable
@@ -429,7 +461,7 @@ private fun HeroCardBody(
     version: Long,
     announce: (String) -> Unit,
 ) {
-    val withdrawable = view.withdrawableFen ?: 0L
+    val withdrawable = view.withdrawableFen ?: return
     val hidden = texts.text("me.amount_hidden")
     WalletHeroCard(
         texts =
@@ -438,12 +470,13 @@ private fun HeroCardBody(
                 amount = CouliFormat.money(withdrawable),
                 amountSpoken = texts.text("me.withdrawable") + " " + CouliFormat.moneySpoken(withdrawable),
                 withdraw = texts.text("me.withdraw"),
-                records = null,
+                records = view.walletEntry()?.let { texts.text("me.balance.wallet_entry") },
                 hideLabel = texts.text("amount_mask.hide"),
                 showLabel = texts.text("amount_mask.show"),
                 hiddenSpoken = texts.text("me.withdrawable") + " " + hidden,
             ),
         onWithdraw = { controller.withdraw(version) },
+        onRecords = view.walletEntry()?.let { entry -> { controller.tap(entry) } },
         amountHidden = view.masked,
         hiddenMask = MeView.MASK,
         onToggleHidden =
@@ -460,6 +493,7 @@ private fun HeroCardBody(
         modifier = Modifier.testTag(MeTags.ME_BALANCE),
         withdrawModifier = Modifier.widthIn(min = WITHDRAW_MIN_WIDTH).testTag(MeTags.ME_WITHDRAW),
         compactHeader = true,
+        decorated = true,
         bottom = { Estimated(texts, view, hidden) },
     )
 }
@@ -470,29 +504,24 @@ private fun Estimated(
     view: MeViewModel,
     hidden: String,
 ) {
-    val estimated = view.estimatedFen ?: 0L
-    Column(
+    val estimated = view.estimatedFen ?: return
+    val label = texts.text("me.estimated")
+    androidx.compose.foundation.layout.FlowRow(
         modifier =
             Modifier
+                .fillMaxWidth()
                 .semantics(mergeDescendants = true) {
-                    contentDescription =
-                        texts.text("me.estimated") + " " + if (view.masked) hidden else CouliFormat.moneySpoken(estimated)
+                    contentDescription = label + " " + if (view.masked) hidden else CouliFormat.moneySpoken(estimated)
                 }.testTag(MeTags.ME_ESTIMATED),
-        verticalArrangement = Arrangement.spacedBy(ESTIMATED_GAP),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            Icon(
-                CouliIcons.clock,
-                contentDescription = null,
-                tint = CouliColors.rebateSolidText,
-                modifier = Modifier.size(CouliSizes.iconTiny),
-            )
-            Text(text = texts.text("me.estimated"), style = CouliTypography.footnote, color = CouliColors.rebateSolidText)
-        }
-        // 判据 1：预估收益金额经共用整段数字件，整段不断；放不下才框内横滑（全限定名引用：本文件前 192 行受 gm18 冻结，不加 import）
+        Text(text = label, style = CouliTypography.footnote, color = CouliColors.rebateSolidText)
+        // 大字下金额优先独占一行，整行仍放不下时使用设计系统的框内横滑。
         com.couli.core.designsystem.WholeNumberText(
             text = if (view.masked) MeView.MASK else CouliFormat.money(estimated),
-            style = CouliTextStyles.amountTitle,
+            style = CouliTextStyles.amountBody,
             color = CouliColors.rebateSolidText,
         )
     }
@@ -589,7 +618,7 @@ private fun GuideBar(
     }
 }
 
-/** 身份卡（M5–M8）：内边距 16、头像与文字间 12；昵称 17/600 可折行；邀请码行见 [InviteFlow]。 */
+/** 昵称与邀请人状态同行，长昵称和大字下状态标签整体换行。复制按钮保留 48 的实际点击区。 */
 @Composable
 private fun IdentityCard(
     deps: MeDeps,
@@ -601,51 +630,30 @@ private fun IdentityCard(
 ) {
     val texts = deps.texts
     Row(
-        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
+        modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space1),
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // 服务端头像（FU-AND-ME-AVATAR）：按身份取键，换号 / 退出不残留
         MeAvatar(avatarUrl, controller.identity)
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            Text(
-                text = nickname,
-                style = CouliTextStyles.bodySemibold,
-                color = CouliColors.textPrimary,
-                modifier = Modifier.testTag(MeTags.ME_NICKNAME),
-            )
-            // G05：invite_code 为 null 时码与复制都不显示（不显示原因）
-            val code = view.inviteCode
-            val inviterKey = view.inviterTextKey
-            if (code != null || inviterKey != null) {
-                InviteFlow(hasCode = code != null) { onCodeLayout ->
-                    if (code != null) {
-                        Text(
-                            text = inviteCodeText(texts.text("me.invite_code"), code, CouliColors.textPrimary),
-                            style = CouliTypography.caption,
-                            color = CouliColors.textSecondary,
-                            onTextLayout = onCodeLayout,
-                            modifier = Modifier.testTag(MeTags.ME_INVITE_CODE),
-                        )
-                        CouliIconButton(
-                            icon = CouliIcons.copy,
-                            label = texts.text("me.copy") + texts.text("me.invite_code"),
-                            // 捕获渲染时的码与版本（共性第 63 条）
-                            onClick = { controller.copyInviteCode(version, code) },
-                            tint = CouliColors.textLink,
-                            iconSize = CouliSizes.iconSmall,
-                            // 视觉 16、48 命中区以图标为中心外溢（不撑高本行，照 WalletHeroHeader 紧凑眼睛）
-                            modifier = Modifier.meCompactHit().testTag(MeTags.ME_COPY),
-                        )
-                    }
-                    if (inviterKey != null) {
-                        Text(
-                            text = texts.text(inviterKey),
-                            style = CouliTypography.caption,
-                            color = CouliColors.textSecondary,
-                            modifier = Modifier.testTag(MeTags.ME_INVITER),
-                        )
-                    }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(COPY_CLEARANCE)) {
+            IdentityTitle(nickname, view.inviterTextKey?.let { texts.text(it) })
+            view.inviteCode?.let { code ->
+                InviteFlow { onCodeLayout ->
+                    Text(
+                        text = inviteCodeText(texts.text("me.invite_code"), code, CouliColors.textPrimary),
+                        style = CouliTypography.caption,
+                        color = CouliColors.textSecondary,
+                        onTextLayout = onCodeLayout,
+                        modifier = Modifier.testTag(MeTags.ME_INVITE_CODE),
+                    )
+                    CouliIconButton(
+                        icon = CouliIcons.copy,
+                        label = texts.text("me.copy") + texts.text("me.invite_code"),
+                        onClick = { controller.copyInviteCode(version, code) },
+                        tint = CouliColors.textLink,
+                        iconSize = CouliSizes.iconSmall,
+                        modifier = Modifier.meCompactHit().testTag(MeTags.ME_COPY),
+                    )
                 }
             }
         }
@@ -657,37 +665,68 @@ private fun MeGrid(
     deps: MeDeps,
     controller: MeTabController,
     view: MeViewModel,
+    snapshot: MeSnapshot,
 ) {
     val texts = deps.texts
-    view.grid.groupBy { it.group }.forEach { (group, cells) ->
-        val items =
-            cells.mapNotNull { cell ->
-                val key = MeDraftTexts.gridKey(cell.item) ?: return@mapNotNull null
-                EntryItem(icon = gridIcon(key), label = texts.text(key)) { controller.tap(cell) }
-            }
-        if (items.isNotEmpty()) {
-            EntryGrid(items = items, title = texts.text("me.group.$group"), modifier = Modifier.testTag(MeTags.ME_GRID_PREFIX + group))
+    val labels = view.grid.mapNotNull { MeDraftTexts.gridKey(it.item)?.let { key -> texts.text(key) } }.toSet()
+    val extra = moreServiceItems(controller.moreServices, snapshot, labels)
+    val wallet = view.walletEntry()
+    val visible = view.grid.filterNot { it == wallet || (it.route == "Settings" && !view.loginPrompt) }
+    visible.groupBy { it.group }.forEach { (group, cells) ->
+        val items = cells.mapNotNull { meGridEntry(it, texts, controller) }
+        val entries = if (group == MeView.GROUP_MORE) items + extra else items
+        if (entries.isNotEmpty()) {
+            EntryGrid(
+                items = entries,
+                title = texts.text("me.group.$group"),
+                columns = entries.size.coerceIn(1, MAX_GRID_COLUMNS),
+                topPadding = CouliSpacing.space2,
+                modifier = Modifier.testTag(MeTags.ME_GRID_PREFIX + group),
+            )
         }
     }
 }
 
+@Composable
+private fun meGridEntry(
+    cell: GridCell,
+    texts: com.couli.core.me.MeTexts,
+    controller: MeTabController,
+): EntryItem? {
+    val key = MeDraftTexts.gridKey(cell.item) ?: return null
+    val accent = key == "me.grid.withdraw_records" || key == "me.grid.invite"
+    return EntryItem(
+        icon = gridIcon(key),
+        label = texts.text(key),
+        iconTint = if (accent) CouliColors.brandPrimary else null,
+    ) { controller.tap(cell) }
+}
+
+private const val MAX_GRID_COLUMNS = 4
+
+/** 只有已加载余额卡才承接钱包入口。未加载、失败时继续在宫格打开钱包。 */
+private fun MeViewModel.walletEntry(): GridCell? = grid.firstOrNull { it.route == MeView.WALLET && withdrawableFen != null }
+
 private fun gridIcon(key: String) =
     when (key) {
-        "me.grid.orders" -> CouliIcons.orders
+        "me.grid.orders" -> MePersonalIcons.receipt
         "me.grid.wallet" -> CouliIcons.wallet
-        "me.grid.ledger" -> CouliIcons.ledger
+        "me.grid.ledger" -> MePersonalIcons.ledger
         "me.grid.find_order" -> CouliIcons.claim
-        "me.grid.invite" -> CouliIcons.invite
-        "me.grid.earnings" -> CouliIcons.barChart
+        "me.grid.withdraw_records" -> MePersonalIcons.bank
+        "me.grid.invite" -> CouliIcons.gift
+        "me.grid.earnings" -> CouliIcons.trend
         "me.grid.help" -> CouliIcons.help
         "me.grid.cs" -> CouliIcons.headset
-        "me.grid.auth" -> CouliIcons.link
+        "me.grid.auth" -> CouliIcons.shieldCheck
         else -> CouliIcons.settings
     }
 
 private val AVATAR = CouliSpacing.space12 + CouliSpacing.space2
 private val WITHDRAW_MIN_WIDTH = CouliSpacing.space16 + CouliSpacing.space8
-private val ESTIMATED_GAP = CouliSpacing.space1 / 2
+private val COPY_CLEARANCE = (CouliSizes.touchTarget - CouliSizes.iconSmall) / 2
+private const val GUEST_LOGIN_WIDTH_UNITS = 4
+private val GUEST_LOGIN_MAX_WIDTH = CouliSpacing.space16 * GUEST_LOGIN_WIDTH_UNITS
 private val SKELETON_NAME_WIDTH = CouliSpacing.space16 + CouliSpacing.space8
 private val SKELETON_INVITE_WIDTH = CouliSpacing.space16 * 2 + CouliSpacing.space4
 private val SKELETON_BALANCE_HEIGHT = CouliSpacing.space16 * 2 + CouliSpacing.space12

@@ -1,11 +1,19 @@
 package com.couli.core.designsystem
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.dp
 
 /**
  * UI-r3 叠卡插画的固定底色，取值在令牌 `color.deck.*`（v0.5.4 起）。
@@ -28,6 +36,8 @@ enum class DeckSurface(
 private fun deckColor(name: String): Color = CouliColors.all.getValue("deck.$name")
 
 private const val HALO_WIDTH = 0.68f
+private const val HEADER_WARMTH = 0.62f
+private const val HEADER_DEPTH = 320
 
 /** 渐变与纹理只在尺寸改变时重建，调用方负责裁圆角。 */
 fun Modifier.deckSurface(art: DeckSurface): Modifier =
@@ -49,3 +59,39 @@ fun Modifier.deckSurface(art: DeckSurface): Modifier =
             }
         }
     }
+
+/** 个人区和分享工作台复用的暖色页头。由主题的浅强调色和画布色插值。 */
+@Composable
+fun Modifier.memberCanvas(): Modifier {
+    val canvas = CouliColors.backgroundCanvas
+    val tint = lerp(canvas, CouliColors.statusWarningBackground, HEADER_WARMTH)
+    return drawWithCache {
+        val brush = Brush.verticalGradient(listOf(tint, canvas), endY = HEADER_DEPTH.dp.toPx())
+        onDrawBehind { drawRect(brush) }
+    }
+}
+
+internal const val HERO_LINE_OPACITY = 0.24f
+private const val RING_COUNT = 3
+private const val RING_ALPHA = 0.085f
+private const val RING_CENTER = 0.66f
+private const val RING_INSET = 0.22f
+private const val RING_STEP = 0.075f
+
+@Composable
+internal fun Modifier.walletRings(): Modifier {
+    val line = CouliColors.rebateSolidText.copy(alpha = RING_ALPHA)
+    return drawWithCache {
+        val center = Offset(size.width, size.height * RING_CENTER)
+        val pen = Stroke(CouliSizes.hairline.toPx())
+        val edge = CouliRadius.card.toPx()
+        val card = Path().apply { addRoundRect(RoundRect(Rect(Offset.Zero, size), CornerRadius(edge))) }
+        onDrawBehind {
+            clipPath(card) {
+                repeat(RING_COUNT) { index ->
+                    drawCircle(line, size.width * (RING_INSET + index * RING_STEP), center, style = pen)
+                }
+            }
+        }
+    }
+}

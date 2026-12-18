@@ -471,10 +471,17 @@ fun WalletHeroCard(
      * 命中区靠系统最小触控扩展。默认关（「我的」页首行仍按 48 排）。
      */
     compactHeader: Boolean = false,
+    /** 个人中心使用带弧线的主卡，钱包详情仍可独立选择。 */
+    decorated: Boolean = false,
     bottom: @Composable () -> Unit = {},
 ) {
     Column(
-        modifier = modifier.fillMaxWidth().couliCard(background = CouliColors.rebateSolidBackground).padding(CouliSpacing.space5),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .couliCard(background = CouliColors.rebateSolidBackground)
+                .then(if (decorated) Modifier.walletRings() else Modifier)
+                .padding(CouliSpacing.space5),
         verticalArrangement = Arrangement.spacedBy(contentGap),
     ) {
         WalletHeroHeader(
@@ -507,9 +514,13 @@ fun WalletHeroCard(
                     variant = CouliButtonVariant.ON_SOLID,
                     enabled = withdrawEnabled,
                     modifier = withdrawModifier.heightIn(min = CouliSizes.touchTarget),
+                    pill = decorated,
                 )
             },
         )
+        if (decorated) {
+            androidx.compose.material3.HorizontalDivider(color = CouliColors.rebateSolidText.copy(alpha = HERO_LINE_OPACITY))
+        }
         bottom()
     }
 }
@@ -588,6 +599,7 @@ data class EntryItem(
     val icon: ImageVector,
     val label: String,
     val modifier: Modifier = Modifier,
+    val iconTint: Color? = null,
     val onClick: () -> Unit,
 )
 
@@ -660,7 +672,12 @@ private fun EntryCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1, Alignment.CenterVertically),
     ) {
-        Icon(item.icon, contentDescription = null, tint = CouliColors.textPrimary, modifier = Modifier.size(CouliSizes.iconLarge))
+        Icon(
+            item.icon,
+            contentDescription = null,
+            tint = item.iconTint ?: CouliColors.textPrimary,
+            modifier = Modifier.size(CouliSizes.iconLarge),
+        )
         Text(text = item.label, style = CouliTypography.footnote, color = CouliColors.textPrimary, textAlign = TextAlign.Center)
     }
 }

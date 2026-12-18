@@ -614,6 +614,8 @@ class AppMe(
         // 路由可用性（APP-13a G01）：since 满足或 Debug 覆盖（Release 恒为空集），与守卫同一判定
         override fun availableRoutes(): Set<String> = routing.availableRoutes()
 
+        override fun moreServicesEnabled(): Boolean = true
+
         override fun earningsFlag(): Boolean? {
             val flags = (configData()?.get(FEATURES) as? JsonObject)?.get(FLAGS) as? JsonObject
             return (flags?.get(EARNINGS_FLAG) as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()

@@ -6,6 +6,7 @@ package com.couli.feature.me
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -47,7 +48,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliColors
@@ -55,6 +55,7 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
+import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.me.MeTexts
@@ -97,33 +98,50 @@ internal fun inviteCodeText(
         ) { append(code) }
     }
 
-/**
- * 邀请码流式行（M8 / M20）：码段 → 复制（紧随码末字后 4；码段折行时跟在末行末字后，末行放不下才换到下一行行首，不停在多行文字中部）→ 邀请人
- * （与复制同一行放得下就同行、间距 16，使复制 48 命中区不压邀请人；另起一行时若与命中区横向相交，下移到命中区以下）。行间 4。
- * [content] 依次放码段 Text（把 onCodeLayout 接到它的 onTextLayout）、复制按钮、邀请人；没有码时只放邀请人。
- */
+/** 昵称优先完整呈现。未成年等无邀请资格的账号不绘制邀请人标签。 */
 @Composable
-internal fun InviteFlow(
-    hasCode: Boolean,
-    content: @Composable (onCodeLayout: (TextLayoutResult) -> Unit) -> Unit,
+internal fun IdentityTitle(
+    nickname: String,
+    inviter: String?,
 ) {
-    // 码段的排版结果只在同一次测量里同步读取（Text 测量时回调），不进状态、不触发重组
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = nickname,
+            style = CouliTextStyles.sheetTitle,
+            color = CouliColors.textPrimary,
+            modifier = Modifier.testTag(MeTags.ME_NICKNAME),
+        )
+        if (inviter != null) {
+            Text(
+                text = inviter,
+                style = CouliTypography.caption,
+                color = CouliColors.textSecondary,
+                modifier =
+                    Modifier
+                        .background(CouliColors.brandSubtle, RoundedCornerShape(CouliRadius.small))
+                        .padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
+                        .testTag(MeTags.ME_INVITER),
+            )
+        }
+    }
+}
+
+/** 复制按钮跟随邀请码末字，最后一行放不下时另起一行。文字和按钮间距 4。 */
+@Composable
+internal fun InviteFlow(content: @Composable (onCodeLayout: (TextLayoutResult) -> Unit) -> Unit) {
+    // 只在同一次测量里同步读取，不进状态、不触发重组。
     val holder = remember { CodeLayoutHolder() }
     Layout(content = { content { holder.result = it } }) { measurables, constraints ->
-        if (hasCode) inviteFlow(measurables, constraints, holder) else inviterOnly(measurables, constraints)
+        inviteFlow(measurables, constraints, holder)
     }
 }
 
 private class CodeLayoutHolder {
     var result: TextLayoutResult? = null
-}
-
-private fun MeasureScope.inviterOnly(
-    measurables: List<Measurable>,
-    constraints: Constraints,
-): MeasureResult {
-    val only = measurables.single().measure(constraints.copy(minWidth = 0, minHeight = 0))
-    return layout(constraints.maxWidth.coerceAtLeast(only.width), only.height) { only.place(0, 0) }
 }
 
 private fun MeasureScope.inviteFlow(
@@ -136,29 +154,16 @@ private fun MeasureScope.inviteFlow(
     val gap = CouliSpacing.space1.roundToPx()
     val code = measurables[0].measure(loose)
     val copy = measurables[1].measure(Constraints())
-    val inviter = measurables.getOrNull(2)?.measure(loose)
     val line = lastLine(holder.result, code)
     val inline = line.right + gap + copy.width <= maxWidth
     val copyX = if (inline) line.right + gap else 0
     val lineCenter = if (inline) (line.top + line.bottom) / 2 else code.height + gap + copy.height / 2
     val copyY = lineCenter - copy.height / 2
-    val inviterAt =
-        inviter?.let {
-            inviterPosition(
-                InviteRow(copyX, copy.width, lineCenter, maxOf(code.height, copyY + copy.height) + gap),
-                it.width,
-                it.height,
-                maxWidth,
-            )
-        }
-    // 同行的邀请人若比码段末行高，整体下移，不画到本行之上
-    val shift = maxOf(0, -(inviterAt?.y ?: 0), -copyY)
-    val inviterBottom = if (inviter != null && inviterAt != null) inviterAt.y + inviter.height else 0
-    val height = shift + maxOf(code.height, copyY + copy.height, inviterBottom)
+    val shift = maxOf(0, -copyY)
+    val height = shift + maxOf(code.height, copyY + copy.height)
     return layout(maxWidth, height) {
         code.place(0, shift)
         copy.place(copyX, copyY + shift)
-        if (inviter != null && inviterAt != null) inviter.place(inviterAt.x, inviterAt.y + shift)
     }
 }
 
@@ -176,28 +181,6 @@ private fun lastLine(
     if (text == null) return CodeLine(code.width, 0, code.height)
     val last = text.lineCount - 1
     return CodeLine(ceil(text.getLineRight(last)).toInt(), text.getLineTop(last).toInt(), ceil(text.getLineBottom(last)).toInt())
-}
-
-/** 复制所在行：复制左端、宽、行中线，以及另起一行时的最低起点。 */
-private data class InviteRow(
-    val copyX: Int,
-    val copyWidth: Int,
-    val center: Int,
-    val below: Int,
-)
-
-private fun MeasureScope.inviterPosition(
-    row: InviteRow,
-    width: Int,
-    height: Int,
-    maxWidth: Int,
-): IntOffset {
-    val sameLineX = row.copyX + row.copyWidth + CouliSpacing.space4.roundToPx()
-    if (sameLineX + width <= maxWidth) return IntOffset(sameLineX, row.center - height / 2)
-    val half = (CouliSizes.touchTarget / 2).roundToPx()
-    // 另起一行：与复制命中区横向相交时下移到命中区之下（命中区不重叠）
-    val crosses = row.copyX + row.copyWidth / 2 - half < width
-    return IntOffset(0, if (crosses) maxOf(row.below, row.center + half) else row.below)
 }
 
 /**

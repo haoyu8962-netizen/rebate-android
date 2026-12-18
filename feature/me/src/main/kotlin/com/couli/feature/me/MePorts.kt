@@ -62,6 +62,9 @@ interface MeEnv {
     /** 本端路由表里有、since 满足的路由（宫格裁剪，G31）。 */
     fun availableRoutes(): Set<String>
 
+    /** 仅宿主已接入运营服务读取时启用。 */
+    fun moreServicesEnabled(): Boolean = false
+
     /** 收益看板开关（features.flags earnings.dashboard.visible；G31，没有为 null）。 */
     fun earningsFlag(): Boolean?
 
