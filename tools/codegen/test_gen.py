@@ -508,10 +508,11 @@ class TokensPipeGeneratorTest(SnapshotCase):
 
     def test_v051_every_leaf_matches_checked_in_generated_constants(self):
         data = json.loads(Path(self.snapshot, "design/design-tokens.json").read_text(encoding="utf-8"))
-        self.assertEqual("0.5.3", data["metadata"]["version"], "本用例须在 c404003 升锁副本跑")
+        self.assertEqual("0.5.4", data["metadata"]["version"], "本用例须在 07d8543 升锁副本跑")
         leaves = dict(token_nodes(data["tokens"]))
-        # v0.5.3 全部 131 叶子 = 生成的 116（含 font.family、空阴影和 component，不能默默排除）+ 跳过的顶层 motion 15。
-        self.assertEqual(131, len(leaves), "v0.5.3 全部叶子数变了：先核新增的是哪段，不能默默排除")
+        # v0.5.4 全部 141 叶子 = 生成的 126（含 font.family、空阴影和 component，不能默默排除；比 v0.5.3 多 color.deck.* 10 个）
+        # + 跳过的顶层 motion 15。
+        self.assertEqual(141, len(leaves), "v0.5.4 全部叶子数变了：先核新增的是哪段，不能默默排除")
         skipped = {path for path in leaves if path.startswith("motion.")}
         self.assertEqual(V053_MOTION_LEAVES, skipped, "跳过只限顶层 motion 下这 15 个叶子（D10-3147）")
         source = Path(gen.ROOT, gen.MAIN_KOTLIN, "DesignTokens.kt").read_text(encoding="utf-8")
@@ -525,7 +526,7 @@ class TokensPipeGeneratorTest(SnapshotCase):
             with self.subTest(section=prefix):
                 self.assertEqual(expected, generated_token_map(source, map_name))
         self.assertEqual(set(leaves) - skipped, covered)
-        self.assertEqual(116, len(covered))
+        self.assertEqual(126, len(covered))
         with self.subTest(section="componentNumber"):
             expected = {path[len("component."):]: leaf["value"] for path, leaf in leaves.items()
                         if path.startswith("component.") and leaf["type"] == "number"}
@@ -547,7 +548,7 @@ class TokensPipeGeneratorTest(SnapshotCase):
             with self.subTest(path=path):
                 self.assertIn(path, leaves)
                 self.assertEqual(value, leaves[path]["value"])
-        # 只钉 value / dark，描述文案和 JSON 排版不影响断言。摘要来自 git show c404003，口径与生成一致：
+        # 只钉 value / dark，描述文案和 JSON 排版不影响断言。摘要来自 git show 07d8543，口径与生成一致：
         # 不含跳过的顶层 motion（motion 只由 V053_MOTION_LEAVES 钉路径；原生不读它的值）。
         canonical = {path: {key: leaf[key] for key in ("value", "dark") if key in leaf}
                      for path, leaf in leaves.items() if not path.startswith("motion.")}
@@ -571,8 +572,9 @@ class TokensPipeGeneratorTest(SnapshotCase):
                 self.assertEqual(mutated, output.read_text(encoding="utf-8"), "--check 不得覆盖漂移证据")
 
 
-# 名字沿用 v051（用例链路好查）；值随锁 c404003（v0.5.3）更新，旧 b54f40e9…ce35（f088f04）。
-V051_LEAF_DIGEST = "d56e2ca979853478da3c4808f51338ed368a46174b610e31a2b502224231c1f5"
+# 名字沿用 v051（用例链路好查）；值随锁 07d8543（v0.5.4，加首页叠卡底色 color.deck.* 10 个，负责人 2026-12-18 同意加进令牌）更新，
+# 旧 d56e2ca9…c1f5（c404003，v0.5.3）。
+V051_LEAF_DIGEST = "3f907ad90d8b4461b9a190dbfc97c47c2f3fb354a77fe0c71606f1be1dc500ee"
 # v0.5.3 新增的顶层 motion：10 个 duration + 5 个 cubicBezier，原生按平台默认动效、不读（00 D37 / D10-837），gen.py 跳过（D10-3147）。
 V053_MOTION_LEAVES = {
     "motion.duration.instant", "motion.duration.fast", "motion.duration.normal", "motion.duration.emphasized",
@@ -624,9 +626,9 @@ def leaf_at(tokens, dotted):
 class TokensPipeStrictTokensTest(SnapshotCase):
     """S2-2：令牌源里任何生成器不认识的分组 / type 都必须带路径报 GenError，不得静默丢弃。"""
 
-    # 默认版本须跟真实快照同步（c404003 = 0.5.3）：--check 用例写回源后要与副本生成物的 version 行一致，
+    # 默认版本须跟真实快照同步（07d8543 = 0.5.4）：--check 用例写回源后要与副本生成物的 version 行一致，
     # real_tokens 在写回后重读也要过版本断言。
-    def write_tokens(self, tokens, version="0.5.3"):
+    def write_tokens(self, tokens, version="0.5.4"):
         Path(self.snapshot, "design/design-tokens.json").write_text(
             json.dumps({"metadata": {"version": version}, "tokens": tokens}, ensure_ascii=False), encoding="utf-8")
 
@@ -644,7 +646,7 @@ class TokensPipeStrictTokensTest(SnapshotCase):
 
     def real_tokens(self):
         data = json.loads(Path(self.snapshot, "design/design-tokens.json").read_text(encoding="utf-8"))
-        self.assertEqual("0.5.3", data["metadata"]["version"], "本用例须在 c404003 升锁副本跑")
+        self.assertEqual("0.5.4", data["metadata"]["version"], "本用例须在 07d8543 升锁副本跑")
         return data["tokens"]
 
     def test_samples_are_valid_positive_controls(self):
@@ -727,7 +729,7 @@ class TokensPipeStrictTokensTest(SnapshotCase):
     def test_v051_every_leaf_is_consumed_exactly_once(self):
         tokens = self.real_tokens()
         leaves = dict(token_nodes(tokens))
-        self.assertEqual(131, len(leaves))
+        self.assertEqual(141, len(leaves))
         skipped = {path for path in leaves if path.startswith("motion.")}
         self.assertEqual(V053_MOTION_LEAVES, skipped)
         source = self.gen_tokens(tokens)
