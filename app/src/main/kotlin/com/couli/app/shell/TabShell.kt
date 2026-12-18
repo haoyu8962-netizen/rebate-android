@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.recalculateWindowInsets
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -105,7 +106,15 @@ fun TabShell(
     tabRoot: @Composable (ShellTab) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(CouliColors.backgroundCanvas).testTag(TAB_SHELL_TAG)) {
-        val insets = if (showTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+        // 内容区在底栏上方：底栏（连同它铺到的导航条区域）已经占掉的那一段要从 inset 里扣掉。recalculateWindowInsets 按内容区
+        // 到窗口底边的实际距离重算——键盘弹起时 Tab 页里的 imePadding 只补「键盘高出底栏」的部分，输入框贴着键盘、不再多空出一条底栏的高度。
+        // 不显示底栏时内容区一直铺到底，没有要扣的，inset 原样下传。
+        val insets =
+            if (showTabs) {
+                Modifier.recalculateWindowInsets().consumeWindowInsets(WindowInsets.navigationBars)
+            } else {
+                Modifier
+            }
         Box(modifier = Modifier.weight(1f).fillMaxWidth().then(insets)) {
             tabRoot(selected)
         }
