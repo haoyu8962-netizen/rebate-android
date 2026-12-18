@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "3bccd65a956cc8d34005f27a752b1c16e3efe5f8a3659cc85859f85f5e0aa00e"
+      "h": "561e11bed4dbcce0709860dc8a54807b2ddd13f678e8930767377e4ddcdcb89c"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -243,7 +243,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliButtons.kt",
-      "h": "c7f68febae4b25b4baa5ad97d4fa449bbee319ecb4a4ae6f70a4d9b8e7847cf7"
+      "h": "a4407e33507c682beaf6f8687f432898a10e63e705842ea88a454c54393b38c2"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliCategoryIcons.kt",
@@ -267,7 +267,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliIcons.kt",
-      "h": "2b2935347dd19d436ea2bbe72c0c41ab4dd01b0810ae850d3110f13cc95939a0"
+      "h": "ac5283e5d11b445eb17453ee99feddf5b6ae7e81dd30a3519d8f8cdabb325b43"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
@@ -307,7 +307,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/DeckSurface.kt",
-      "h": "e0d6bac79ff430aff14c00b29d75d513bca77a3222a87a63c2fd50ea62561ebf"
+      "h": "07b7d7ebf9652b61ed07bc376d50b93980ee373a47ec80d9fa422feed2698450"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/DisclaimerNote.kt",
@@ -359,7 +359,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt",
-      "h": "c05adc8af581f6f48ed367ebd7c3f5fd05e98a8760c4353eda510c952b77532b"
+      "h": "0a5cf65461983d23bcc05d56f253a558e1ca5a481abd220417a96feecfa56983"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WholeNumbers.kt",
@@ -820,6 +820,10 @@
     "product.back",
     "product.credit_note",
     "product.image",
+    "product.image.close",
+    "product.image.reset",
+    "product.image.view",
+    "product.image.zoom",
     "product.research",
     "product.title",
     "search.back",
