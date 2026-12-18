@@ -93,8 +93,8 @@ class ImeInsetTabShellTest {
                     tabRoot = {
                         // 与 AgentScreen 同构：顶部让状态栏、底部输入区让键盘
                         Box(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-                            Box(modifier = block(HEADER).align(Alignment.TopCenter))
-                            Box(modifier = block(COMPOSER).align(Alignment.BottomCenter))
+                            Box(modifier = Modifier.block(HEADER).align(Alignment.TopCenter))
+                            Box(modifier = Modifier.block(COMPOSER).align(Alignment.BottomCenter))
                         }
                     },
                 )
@@ -123,7 +123,7 @@ class ImeInsetTabShellTest {
     private fun node(tag: String): SemanticsNode = rule.onNodeWithTag(tag).fetchSemanticsNode()
 
     /** 40dp 高的通栏占位块（顶部一块代表标题、底部一块代表输入区）。 */
-    private fun block(tag: String): Modifier = Modifier.fillMaxWidth().height(BLOCK_DP.dp).testTag(tag)
+    private fun Modifier.block(tag: String): Modifier = fillMaxWidth().height(BLOCK_DP.dp).testTag(tag)
 
     private fun insets(
         navDp: Int,
