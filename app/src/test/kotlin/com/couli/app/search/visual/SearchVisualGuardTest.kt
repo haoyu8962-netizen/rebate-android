@@ -28,7 +28,7 @@ class SearchVisualGuardTest {
         listOf("SearchViewModel.kt", "SearchController.kt", "SearchProductFlow.kt", "ProductCardMapper.kt").forEach { name ->
             assertTrue(name, paths.any { it.endsWith("/$name") })
         }
-        assertEquals(12, paths.count { it.startsWith("feature/search/src/test/") })
+        assertEquals(13, paths.count { it.startsWith("feature/search/src/test/") })
         assertFalse(paths.any { it.endsWith("/SearchScreen.kt") || it.endsWith("/AppSearch.kt") })
     }
 

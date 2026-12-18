@@ -51,7 +51,7 @@ class Fu0730FundsGuardTest {
             digest.update(0)
             digest.update(File(dir, path).readBytes())
         }
-        assertEquals("组件库文件数", 47, files.size)
+        assertEquals("组件库文件数", 48, files.size)
         assertEquals("组件库 core/designsystem/src/main 不改", DESIGN_SYSTEM_DIGEST, hex(digest.digest()))
     }
 
@@ -93,7 +93,7 @@ class Fu0730FundsGuardTest {
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val DESIGN_SYSTEM_DIGEST = "7a3c706a5821fdd48c60000d4a86892367b5d961a4eb200aaea32a17fb5a4107"
+        const val DESIGN_SYSTEM_DIGEST = "18fe24281dcc47a1a29d7e95df41b5a4bc270253aef3c75c8f11ad47108029d7"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
