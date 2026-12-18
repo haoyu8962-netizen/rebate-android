@@ -14,6 +14,8 @@ data class PriceTagContent(
     val presaleLabel: String?,
     /** 读屏名称：「券后 29.9 元」（副行另读）。 */
     val mainSpoken: String,
+    /** 单独展示券标签时复用副行的已格式化券额，不从副行截字或反算。 */
+    val couponAmount: String? = null,
 )
 
 /** 价格标签模型（BR-PRICE-04 / 05 / 22）：客户端只格式化，不重算价格。 */
@@ -39,10 +41,11 @@ object PriceTagModel {
                 pdd -> PriceTerms.PDD_PRICE
                 else -> PriceTerms.SALE_PRICE
             }
+        val couponAmount = if (hasCoupon) CouliFormat.money(couponFen) else null
         val subLine =
-            if (hasCoupon) {
+            if (couponAmount != null) {
                 val before = if (pdd) PriceTerms.PDD_BEFORE_COUPON else PriceTerms.BEFORE_COUPON
-                "$before ${CouliFormat.money(priceFen)}${PriceTerms.DOT_SEPARATOR}${PriceTerms.COUPON} ${CouliFormat.money(couponFen)}"
+                "$before ${CouliFormat.money(priceFen)}${PriceTerms.DOT_SEPARATOR}${PriceTerms.COUPON} $couponAmount"
             } else {
                 null
             }
@@ -50,6 +53,7 @@ object PriceTagModel {
             mainLabel = label,
             mainAmount = CouliFormat.money(finalPriceFen),
             subLine = subLine,
+            couponAmount = couponAmount,
             noCoupon = !hasCoupon,
             presaleLabel = if (isPresale) PriceTerms.PRESALE else null,
             mainSpoken = "$label ${CouliFormat.moneySpoken(finalPriceFen)}",

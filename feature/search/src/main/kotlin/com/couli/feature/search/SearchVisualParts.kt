@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.HorizontalAlignmentLine
@@ -69,10 +70,7 @@ internal fun SearchDivider() {
     Box(Modifier.fillMaxWidth().height(CouliSizes.hairline).background(CouliColors.borderSubtle))
 }
 
-/**
- * 平台 Tab 一项（Search-v2）：20 官方平台图标（装饰，读屏不读）+ 6 + 名称 17；选中 `brand.emphasis` 600 + 通宽 2 `brand.primary` 下划线，
- * 未选次文字 400。`Role.Tab`、选中态、[enabled] 由调用方原样给。选中项在选中值 / 自身尺寸 / 行视口宽（[revealKey]）变化时滚入横滑视口。
- */
+/** 平台图标由授权资源提供。选择保留标签语义、禁用态与自动滚入可视区的行为。 */
 @Composable
 internal fun SearchPlatformTab(
     platform: String,
@@ -89,32 +87,30 @@ internal fun SearchPlatformTab(
                 .selectedReveal(rememberSelectedReveal(selected, revealKey))
                 .heightIn(min = CouliSizes.touchTarget)
                 .widthIn(min = CouliSizes.touchTarget)
-                .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick),
+                .clip(RoundedCornerShape(CouliRadius.button))
+                .background(
+                    when {
+                        !selected -> CouliColors.backgroundSurface
+
+                        enabled -> CouliColors.brandSubtle
+
+                        // 限流置灰时仍看得出选中的是哪家，但不留品牌色（与筛选胶囊的禁用底一致）
+                        else -> CouliColors.backgroundMuted
+                    },
+                ).selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(vertical = UNDERLINE.dp),
+            modifier = Modifier.padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space1),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(TAB_ICON_GAP.dp),
         ) {
             PlatformIcon(platformCode = platform, size = PlatformIconSize.SELECT)
             Text(
                 text = name,
-                style = if (selected) CouliTextStyles.bodySemibold else CouliTypography.body,
+                style = if (selected) CouliTextStyles.footnoteSemibold else CouliTypography.footnote,
                 color = if (selected && enabled) CouliColors.brandEmphasis else CouliColors.textSecondary,
             )
-        }
-        // 下划线与本项同宽（画板 border-bottom 2px），只画选中项
-        if (selected) {
-            Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(
-                            UNDERLINE.dp,
-                        ).background(if (enabled) CouliColors.brandPrimary else CouliColors.borderSubtle),
-                )
-            }
         }
     }
 }
@@ -349,7 +345,6 @@ internal fun SearchDisclaimerLines(lines: List<String>) {
 private val PriceInputStyle: TextStyle =
     with(CouliTextStyles) { CouliTypography.body.copy(fontWeight = FontWeight.Normal).tabular() }
 
-private const val UNDERLINE = 2
 private const val TAB_ICON_GAP = 6
 private const val CAPSULE_HEIGHT = 32
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -25,8 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,9 +43,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -107,7 +110,9 @@ import com.couli.core.designsystem.RestoreLanding
 import com.couli.core.designsystem.SkeletonProductCard
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.awaitLanding
+import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusTarget
+import com.couli.core.designsystem.offersQuoteButton
 import com.couli.core.network.ResultSignals
 import com.couli.generated.Sort
 import kotlinx.coroutines.flow.combine
@@ -160,6 +165,10 @@ internal object SearchKeys {
     const val PLACEHOLDER = "search.placeholder"
     const val CLEAR = "search.clear"
     const val SUBMIT = "search.submit"
+    const val LAYOUT_GRID = "search.layout.grid"
+    const val LAYOUT_LIST = "search.layout.list"
+    const val LAYOUT_GRID_SHORT = "search.layout.grid.short"
+    const val LAYOUT_LIST_SHORT = "search.layout.list.short"
     const val HISTORY_TITLE = "search.history.title"
     const val HISTORY_CLEAR = "search.history.clear"
     const val COUPON = "search.filter.coupon"
@@ -218,6 +227,8 @@ internal fun SearchScreen(
     val history by model.history.collectAsStateWithLifecycle()
     val overlay by model.overlay.collectAsStateWithLifecycle()
     val texts = config.texts
+    var preferGrid by rememberSaveable { mutableStateOf(false) }
+    val cards = rememberSearchCards(model, state, texts)
     // 每张卡 i 的焦点目标（口径说明弹层关闭后把焦点还给它）；不是界面状态，不触发重组
     val infoFocus = remember { HashMap<String, FocusRequester>() }
     // 【价格区间】胶囊的焦点目标（价格半屏关闭后把焦点还给它，SearchFilterPrice-v2）
@@ -233,30 +244,46 @@ internal fun SearchScreen(
                 .testTag(SearchTags.PAGE),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundSurface)) {
-                // Q10（SearchDisabled）：三家都关时头部只留返回；Q09（SearchTyping-v2）：输入态不画平台 Tab / 排序 / 筛选，进结果态即出现
-                val backOnly = state.phase == SearchPhase.UNAVAILABLE
-                SearchBar(model, input, state, texts, autoFocus = config.query.isNullOrEmpty(), backOnly = backOnly)
-                if (state.phase != SearchPhase.IDLE && !backOnly) {
-                    if (state.tabs.isNotEmpty()) PlatformTabs(state, texts, model.controller::selectTab)
-                    SortRow(state, texts, model.controller::selectSort)
-                    FilterRow(state, texts, priceFocus, onCoupon = model::onCouponToggle, onPrice = model::openPriceFilter)
-                }
-                SearchDivider()
-            }
-            // 粘贴结果（APP-07，30132）：不依赖搜索阶段，粘贴后用户已开始关键词搜索也照样显示（A-R2-02）
-            config.pasteResult?.let { slot ->
-                val fill =
-                    remember(model) {
-                        { query: String ->
-                            model.onInput(query)
-                            if (query.isNotEmpty()) model.onSubmit()
+        BoxWithConstraints(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth()) {
+            val canSwitch = searchGridFits(maxWidth, cards.map { it.second.data }, texts)
+            val filters = if (canSwitch) Modifier.widthIn(max = maxWidth - CouliSizes.touchTarget) else Modifier.fillMaxWidth()
+            val grid = canSwitch && preferGrid
+            val rows = SearchResultRows(cards.size, leadingItems(state), if (grid) 2 else 1)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundSurface)) {
+                    // Q10（SearchDisabled）：三家都关时头部只留返回；Q09（SearchTyping-v2）：输入态不画平台 Tab / 排序 / 筛选，进结果态即出现
+                    val backOnly = state.phase == SearchPhase.UNAVAILABLE
+                    SearchBar(model, input, state, texts, autoFocus = config.query.isNullOrEmpty(), backOnly = backOnly)
+                    if (state.phase != SearchPhase.IDLE && !backOnly) {
+                        if (state.tabs.isNotEmpty()) PlatformTabs(state, texts, model.controller::selectTab)
+                        SortRow(state, texts, model.controller::selectSort)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            FilterRow(
+                                state,
+                                texts,
+                                priceFocus,
+                                onCoupon = model::onCouponToggle,
+                                onPrice = model::openPriceFilter,
+                                modifier = filters,
+                            )
+                            if (canSwitch) SearchLayoutToggle(grid, texts) { preferGrid = !grid }
                         }
                     }
-                slot(fill)
+                    SearchDivider()
+                }
+                // 粘贴结果（APP-07，30132）：不依赖搜索阶段，粘贴后用户已开始关键词搜索也照样显示（A-R2-02）
+                config.pasteResult?.let { slot ->
+                    val fill =
+                        remember(model) {
+                            { query: String ->
+                                model.onInput(query)
+                                if (query.isNotEmpty()) model.onSubmit()
+                            }
+                        }
+                    slot(fill)
+                }
+                SearchBody(model, state, history, texts, infoFocus, SearchResults(cards, rows))
             }
-            SearchBody(model, state, history, texts, infoFocus)
         }
     }
     val current = overlay
@@ -282,6 +309,37 @@ internal fun SearchScreen(
     }
     if (current == SearchOverlay.PriceFilter) {
         PriceFilterSheet(model, texts, priceFocus)
+    }
+}
+
+private data class SearchResults(
+    val cards: List<Pair<JsonObject, MappedProductCard>>,
+    val rows: SearchResultRows,
+)
+
+@Composable
+private fun rememberSearchCards(
+    model: SearchViewModel,
+    state: SearchSnapshot,
+    texts: SearchTexts,
+): List<Pair<JsonObject, MappedProductCard>> {
+    val raw =
+        when (state.phase) {
+            SearchPhase.CONTENT -> state.items
+            SearchPhase.EMPTY -> state.fallbackItems
+            else -> return emptyList()
+        }
+    // 配置变化（platform_status）时重新映射卡片（APP-06a 共性第 27、31 条：订阅配置变化）
+    var configTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(model) {
+        val unsubscribe = model.config.config.subscribe { configTick += 1 }
+        onDispose(unsubscribe)
+    }
+    val port = model.config.config
+    // 时间只在结果或配置变化时取一次：这里随整页重组，按当前时间作键会让搜索框每敲一个字都重算全部卡片
+    return remember(raw, configTick, texts) {
+        val now = model.config.clock()
+        raw.map { it to mapCard(it, texts, now, port) }
     }
 }
 
@@ -377,54 +435,52 @@ private fun SearchBar(
                 }
             }
             Spacer(Modifier.size(CouliSpacing.space2))
-            // 【搜索】实心：组件库紧凑档（左右 16、min 48）+ 画板 17/600 字
+            // 与输入框并列的文字操作，保留独立的 48dp 点击范围。
             CouliButton(
                 text = texts.text(SearchKeys.SUBMIT),
                 onClick = submit,
                 size = CouliButtonSize.COMPACT,
+                variant = CouliButtonVariant.TEXT,
                 enabled = !state.blocked,
-                textStyle = CouliTextStyles.bodySemibold,
+                textStyle = CouliTextStyles.footnoteSemibold,
                 modifier = Modifier.testTag(SearchTags.SUBMIT),
             )
         }
     }
 }
 
-/**
- * 平台 Tab（只有 search_status=on 的平台，BR-PROD-10；Search-v2）：左右 16、项间 24；每项 20 官方平台图标（装饰）+ 6 + 名称 17，选中强调色 600 +
- * 与本项同宽的 2 下划线；读屏为标签与选中态。行下 1px 分隔。
- */
+/** 有效平台平分卡片宽度。平台较多或字号放大时允许横滑，选中项自动滚入视口。 */
 @Composable
 private fun PlatformTabs(
     state: SearchSnapshot,
     texts: SearchTexts,
     onSelect: (String) -> Unit,
 ) {
-    // S2-3：选中 Tab 随选中值 / 字号 / 视口宽变化滚入视口（纯视图滚动，不切 Tab、不发请求）
-    var viewport by remember { mutableIntStateOf(0) }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .onSizeChanged { viewport = it.width }
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = CouliSpacing.space4)
-                .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space6),
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space1)
+            .couliCard()
+            .padding(CouliSpacing.space1),
     ) {
-        state.tabs.forEach { platform ->
-            SearchPlatformTab(
-                platform = platform,
-                name = texts.text(ProductCardKeys.platform(platform)),
-                selected = platform == state.platform,
-                enabled = !state.blocked,
-                onClick = { onSelect(platform) },
-                modifier = Modifier.testTag(SearchTags.TAB_PREFIX + platform),
-                revealKey = viewport,
-            )
+        val minimum = maxWidth / state.tabs.size.coerceAtLeast(1)
+        val viewport = with(density) { maxWidth.roundToPx() }
+        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup()) {
+            state.tabs.forEach { platform ->
+                SearchPlatformTab(
+                    platform = platform,
+                    name = texts.text(ProductCardKeys.platform(platform)),
+                    selected = platform == state.platform,
+                    enabled = !state.blocked,
+                    onClick = { onSelect(platform) },
+                    modifier = Modifier.widthIn(min = minimum).testTag(SearchTags.TAB_PREFIX + platform),
+                    revealKey = viewport,
+                )
+            }
         }
     }
-    SearchDivider()
 }
 
 /** 四个排序（契约 SortCode；名称照 BR-PRICE-18；Search-v2 14/21、左右 16、项间 20）：窄屏横滑，选中项随选中值 / 尺寸变化滚入视口。 */
@@ -469,11 +525,11 @@ private fun FilterRow(
     priceFocus: FocusRequester,
     onCoupon: () -> Unit,
     onPrice: () -> Unit,
+    modifier: Modifier,
 ) {
     Row(
         modifier =
-            Modifier
-                .fillMaxWidth()
+            modifier
                 .horizontalScroll(rememberScrollState())
                 .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = CouliSpacing.space1),
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
@@ -519,6 +575,7 @@ private fun SearchBody(
     history: List<String>,
     texts: SearchTexts,
     infoFocus: MutableMap<String, FocusRequester>,
+    results: SearchResults,
 ) {
     when (state.phase) {
         SearchPhase.IDLE -> {
@@ -578,7 +635,7 @@ private fun SearchBody(
         }
 
         else -> {
-            ResultList(model, state, texts, infoFocus)
+            ResultList(model, state, texts, infoFocus, results)
         }
     }
 }
@@ -755,12 +812,17 @@ private fun ResultList(
     state: SearchSnapshot,
     texts: SearchTexts,
     infoFocus: MutableMap<String, FocusRequester>,
+    results: SearchResults,
 ) {
     // F-X-20 / F-X-18（FU-AND-0717，模拟器实走发现）：进程重建后有待执行的一次性恢复时，列表自己不再按系统保存的旧位置恢复（rememberSaveable 的位置
     // 在第一页只够几张卡时会被截到末尾，恢复任务把这次截断当成别人的移动而让位，锚点在第一页末尾时停在上一张卡）：从顶部开始，由恢复任务按锚点定位。
     // 没有待恢复（配置重建、返回本页）照旧沿用保存的位置
     val restoring = remember { model.pendingScroll != null }
     val listState = if (restoring) remember { LazyListState() } else rememberLazyListState()
+    val rows = results.rows
+    val currentRows by rememberUpdatedState(rows)
+    val keyedCards = remember(results.cards) { results.cards.map { cardKey(it.first) to it.second } }
+    KeepVisibleItem(listState, rows, state.round, keyedCards, restoring)
     // 只有开始了新一轮查询才回到顶部；返回本页、配置重建、系统回收后恢复（轮次没变）保留滚动位置（03 §10.4，A-R1-06、A-R2-03）
     LaunchedEffect(state.round) {
         if (model.scrolledRound != state.round) {
@@ -771,7 +833,7 @@ private fun ResultList(
     }
     LaunchedEffect(listState) {
         // 临时没有可见项（重排、被盖住前后的空帧）时不记：保留最后有效的锚点，只在新一轮查询或真正出栈时重置（APP-06a 共性第 29 条）
-        snapshotFlow { viewportAnchor(listState) }.filterNotNull().collect(model::onScrolled)
+        snapshotFlow { viewportAnchor(listState, currentRows) }.filterNotNull().collect(model::onScrolled)
     }
     // 被覆盖 / 进入后台（ON_STOP）：同步写入此刻视口的锚点后冻结记录；回到前台解冻（共性第 32、33 条）
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -780,7 +842,7 @@ private fun ResultList(
         val observer =
             LifecycleEventObserver { _, event ->
                 when (event) {
-                    Lifecycle.Event.ON_STOP -> model.onPageStopped(viewportAnchor(listState))
+                    Lifecycle.Event.ON_STOP -> model.onPageStopped(viewportAnchor(listState, currentRows))
                     Lifecycle.Event.ON_START -> model.onPageStarted()
                     else -> Unit
                 }
@@ -789,22 +851,10 @@ private fun ResultList(
         onDispose { lifecycle.removeObserver(observer) }
     }
     AutoLoadMore(listState, state) { model.controller.loadMore() }
-    val now = model.config.clock()
-    // 配置变化（platform_status）时重新映射卡片（APP-06a 共性第 27、31 条：订阅配置变化）
-    var configTick by remember { mutableIntStateOf(0) }
-    DisposableEffect(model) {
-        val unsubscribe = model.config.config.subscribe { configTick += 1 }
-        onDispose(unsubscribe)
-    }
-    val port = model.config.config
-    val mapped = remember(state.items, configTick, now) { state.items.map { mapCard(it, texts, now, port) } }
-    val fallback = remember(state.fallbackItems, configTick, now) { state.fallbackItems.map { mapCard(it, texts, now, port) } }
-    val shownRaw = if (state.phase == SearchPhase.EMPTY) state.fallbackItems else state.items
-    val shownCards = if (state.phase == SearchPhase.EMPTY) fallback else mapped
-    RestoreScroll(model, listState)
+    RestoreScroll(model, listState, rows)
     Column(modifier = Modifier.fillMaxSize()) {
-        ResultItems(model, state, texts, infoFocus, listState, shownRaw.zip(shownCards), fallback.isNotEmpty())
-        ScreenDisclaimer(listState, shownRaw.map(::cardKey).zip(shownCards))
+        ResultItems(model, state, texts, infoFocus, listState, results)
+        ScreenDisclaimer(listState, keyedCards, rows.columns)
     }
 }
 
@@ -819,12 +869,19 @@ private fun listItemCount(
 }
 
 /** 此刻视口的锚点：顶部可见项与偏移、最后一个可见项；临时没有可见项时为 null。 */
-private fun viewportAnchor(listState: LazyListState): ScrollAnchor? {
+private fun viewportAnchor(
+    listState: LazyListState,
+    rows: SearchResultRows,
+): ScrollAnchor? {
     val last =
         listState.layoutInfo.visibleItemsInfo
             .lastOrNull()
             ?.index ?: return null
-    return ScrollAnchor(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, last)
+    return ScrollAnchor(
+        rows.itemIndex(listState.firstVisibleItemIndex),
+        listState.firstVisibleItemScrollOffset,
+        rows.itemIndex(last, last = true),
+    )
 }
 
 /**
@@ -976,17 +1033,19 @@ private fun leadingItems(state: SearchSnapshot): Int =
 private fun RestoreScroll(
     model: SearchViewModel,
     listState: LazyListState,
+    rows: SearchResultRows,
 ) {
+    val currentRows by rememberUpdatedState(rows)
     val anchor = model.pendingScrollFlow.collectAsState().value ?: return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(anchor, lifecycle) {
+    LaunchedEffect(anchor, lifecycle, rows.columns) {
         val expectation = RestoreExpectation(listPosition(listState, model.state.value))
 
         fun stillMine(): Boolean = model.alive && model.pendingScroll === anchor
 
         fun takeOverIfDrifted(): Boolean {
             if (!expectation.drifted(listPosition(listState, model.state.value))) return false
-            model.restoreTakenOver(viewportAnchor(listState))
+            model.restoreTakenOver(viewportAnchor(listState, currentRows))
             return true
         }
         // 持续比对：读屏的滚动动作、键盘 / 焦点移动、惯性滚动都不经过拖动事件，只看实际位置与是否有别人的滚动
@@ -1004,6 +1063,7 @@ private fun RestoreScroll(
             .first { (laidOut, s, life) ->
                 val cards = if (s.phase == SearchPhase.EMPTY) s.fallbackItems.size else s.items.size
                 val count = listItemCount(s, cards, s.fallbackItems.isNotEmpty())
+                val layout = SearchResultRows(cards, leadingItems(s), rows.columns)
                 val shown = s.phase == SearchPhase.CONTENT || s.phase == SearchPhase.EMPTY
                 when {
                     // 页面已出栈、锚点已放弃（让位、新查询）或已换了一轮查询：结束，不再滚
@@ -1031,13 +1091,13 @@ private fun RestoreScroll(
                         true
                     }
 
-                    laidOut != count -> {
+                    laidOut != layout.footer + 1 -> {
                         false
                     }
 
                     anchor.lastVisible < count - 1 || s.endReached || s.loadMoreError != null || s.blocked -> {
                         val reached = anchor.index < count - 1
-                        val index = minOf(anchor.index, count - 1)
+                        val index = layout.rowIndex(anchor.index)
                         val offset = if (reached) anchor.offset else 0
                         // F-X-18（FU-AND-0717）：定位之后按真实布局确认落点再结束（布局滞后时等它追上再补发；帧上限内没确认按没确认结束）。确认期间
                         // 接管判定照常（上面的持续比对）：别人的移动立即放弃，之后不再下发定位
@@ -1074,9 +1134,10 @@ private fun ColumnScope.ResultItems(
     texts: SearchTexts,
     infoFocus: MutableMap<String, FocusRequester>,
     listState: LazyListState,
-    cards: List<Pair<JsonObject, MappedProductCard>>,
-    hasFallback: Boolean,
+    results: SearchResults,
 ) {
+    val (cards, rows) = results
+    val currentRows by rememberUpdatedState(rows)
     LazyColumn(
         state = listState,
         modifier =
@@ -1088,7 +1149,7 @@ private fun ColumnScope.ResultItems(
                 .pointerInput(model) {
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        if (model.pendingScroll != null) model.restoreTakenOver(viewportAnchor(listState))
+                        if (model.pendingScroll != null) model.restoreTakenOver(viewportAnchor(listState, currentRows))
                     }
                 },
         contentPadding = PaddingValues(CouliSpacing.space4),
@@ -1108,12 +1169,23 @@ private fun ColumnScope.ResultItems(
                     modifier = Modifier.testTag(SearchTags.EMPTY),
                 )
             }
-            if (hasFallback) {
+            if (cards.isNotEmpty()) {
                 item(key = "fallback_title") { FallbackHeader(state, texts) }
             }
         }
-        itemsIndexed(cards, key = { _, (raw, _) -> cardKey(raw) }) { slot, (raw, card) ->
-            ResultCard(model, raw, card, infoFocus, slot)
+        items(count = rows.rowCount, key = { row -> cardKey(cards[row * rows.columns].first) }) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+                val slots = rows.slots(row)
+                for (slot in slots) {
+                    val (raw, card) = cards[slot]
+                    key(cardKey(raw)) {
+                        Box(Modifier.weight(1f)) {
+                            ResultCard(model, raw, card, infoFocus, slot, grid = rows.columns > 1)
+                        }
+                    }
+                }
+                if (slots.count() < rows.columns) Spacer(Modifier.weight(1f))
+            }
         }
         item(key = "footer") { ListFooter(model, state, texts) }
     }
@@ -1131,12 +1203,15 @@ private fun ColumnScope.ResultItems(
 private fun ScreenDisclaimer(
     listState: LazyListState,
     cards: List<Pair<String, MappedProductCard>>,
+    columns: Int,
 ) {
     val byKey = remember(cards) { cards.toMap() }
-    val visible by remember(listState, byKey) {
+    // 行的 key 是首张卡，两张卡都参与本屏口径说明。
+    val byRow = remember(cards, columns) { cards.chunked(columns).associate { row -> row.first().first to row.map { it.second } } }
+    val visible by remember(listState, byRow) {
         derivedStateOf {
             listState.layoutInfo.visibleItemsInfo
-                .mapNotNull { byKey[it.key] }
+                .flatMap { byRow[it.key].orEmpty() }
                 .ifEmpty { byKey.values.toList() }
         }
     }
@@ -1195,6 +1270,7 @@ private fun ResultCard(
     card: MappedProductCard,
     infoFocus: MutableMap<String, FocusRequester>,
     slot: Int,
+    grid: Boolean,
 ) {
     val key = cardKey(raw)
     val focus = remember(key) { FocusRequester() }
@@ -1228,6 +1304,8 @@ private fun ResultCard(
             buyState = buyState,
             retryLaterText = override?.text?.takeIf { buyState == BuyButtonState.RETRY_LATER } ?: card.retryLaterText,
             context = BuyButtonModel.CONTEXT_LIST,
+            searchRebateOnly = card.offersQuoteButton,
+            grid = grid,
             onInfo = { model.showDisclaimer(key, card.data.disclaimer) },
             infoFocus = focus,
             // 下架（open 返回 availability=off_shelf 或 30141，执行器写进这张卡）：按钮由映射置灰，卡顶「商品已下架」胶囊 polite 播报，
@@ -1347,7 +1425,9 @@ private fun AutoLoadMore(
     load: () -> Unit,
 ) {
     val canLoad = !state.endReached && !state.loadingMore && state.loadMoreError == null && !state.blocked
-    var lastTotal by remember { mutableStateOf(-1) }
+    // 用商品数去重；只切换列数会改变布局行数，不代表又加载了一页。
+    val cardCount by rememberUpdatedState(state.items.size)
+    var lastTotal by remember(state.round) { mutableIntStateOf(-1) }
     LaunchedEffect(listState, canLoad) {
         if (!canLoad) return@LaunchedEffect
         snapshotFlow {
@@ -1355,8 +1435,8 @@ private fun AutoLoadMore(
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
             last >= info.totalItemsCount - 2 && info.totalItemsCount > 0
         }.distinctUntilChanged().collect { nearEnd ->
-            if (nearEnd && lastTotal != listState.layoutInfo.totalItemsCount) {
-                lastTotal = listState.layoutInfo.totalItemsCount
+            if (nearEnd && lastTotal != cardCount) {
+                lastTotal = cardCount
                 load()
             }
         }
