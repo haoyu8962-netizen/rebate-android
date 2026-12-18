@@ -209,6 +209,10 @@ object CouliIcons {
         )
     }
 
+    val share: ImageVector by lazy {
+        lineIcon("Share", "M12 14V3m-4 4 4-4 4 4", "M5 10v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9")
+    }
+
     val gift: ImageVector by lazy {
         lineIcon(
             "Gift",

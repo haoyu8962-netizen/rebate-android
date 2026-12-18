@@ -35,6 +35,9 @@ import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardSettingsRow
 import com.couli.app.clipboard.RebatePage
+import com.couli.app.discovery.DiscoveryRoute
+import com.couli.app.discovery.FAVORITES
+import com.couli.app.discovery.HOT_RANK
 import com.couli.app.home.AppHome
 import com.couli.app.home.LocalHomeNativeHeader
 import com.couli.app.home.RebateWorkspace
@@ -64,6 +67,13 @@ import com.couli.app.routing.ShellHooks
 import com.couli.app.search.AppSearch
 import com.couli.app.search.ProductDetailRoute
 import com.couli.app.search.SearchRoute
+import com.couli.app.share.AppShare
+import com.couli.app.share.BACKFILL
+import com.couli.app.share.HUB
+import com.couli.app.share.InviteBackfillRoute
+import com.couli.app.share.ProductShareRoute
+import com.couli.app.share.PromotionPage
+import com.couli.app.share.ShareHubRoute
 import com.couli.app.trade.AuthManageRoute
 import com.couli.app.trade.openAuthManage
 import com.couli.app.update.AppUpdate
@@ -189,7 +199,56 @@ fun AppShell(
                         search?.let { SearchRoute(it, page, home) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
                     },
                     PRODUCT_DETAIL_ROUTE to { page ->
-                        search?.let { ProductDetailRoute(it, page) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
+                        search?.let { ProductDetailRoute(it, page, me) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
+                    },
+                    // 分享商品页（APP-13s）：契约 since 仍为 null，Router 只在 Debug / Staging 的路由可用性覆盖打开时放行；没接线时是占位页
+                    HOT_RANK to { page ->
+                        if (me != null && clipboard != null) {
+                            DiscoveryRoute(page, me, clipboard) { navController.popBackStack() }
+                        } else {
+                            PlaceholderRoutePage(page)
+                        }
+                    },
+                    FAVORITES to { page ->
+                        if (me != null && clipboard != null) {
+                            DiscoveryRoute(page, me, clipboard) { navController.popBackStack() }
+                        } else {
+                            PlaceholderRoutePage(page)
+                        }
+                    },
+                    HUB to { page ->
+                        val share = search?.share
+                        if (me != null && clipboard != null && share != null) {
+                            val back = {
+                                navController.popBackStack()
+                                Unit
+                            }
+                            PromotionPage(me, HUB, back) { ShareHubRoute(it, clipboard, share, back) }
+                        } else {
+                            PlaceholderRoutePage(page)
+                        }
+                    },
+                    BACKFILL to { page ->
+                        if (me != null && clipboard != null) {
+                            val back = {
+                                navController.popBackStack()
+                                Unit
+                            }
+                            PromotionPage(me, BACKFILL, back) { InviteBackfillRoute(it, clipboard::pasteForInvite, back) }
+                        } else {
+                            PlaceholderRoutePage(page)
+                        }
+                    },
+                    AppShare.PRODUCT_SHARE_ROUTE to { page ->
+                        val share = search?.share
+                        val back: () -> Unit = { navController.popBackStack() }
+                        if (me != null && share != null) {
+                            PromotionPage(me, AppShare.PRODUCT_SHARE_ROUTE, back) { access ->
+                                ProductShareRoute(share, page, back, access)
+                            }
+                        } else {
+                            PlaceholderRoutePage(page)
+                        }
                     },
                     // 订单（APP-08）：订单 Tab 根与订单详情；没有接线（只测外壳的单测）时是占位页
                     ShellTab.ORDERS.route to { page ->
@@ -702,6 +761,7 @@ private fun HomeTabContent(
         rememberHomeNativeHeader(
             clipboard = clipboard.takeIf { !basicMode },
             guest = basicMode || session == SessionState.GUEST,
+            member = me.takeIf { board != null && session != SessionState.GUEST },
             onOrders = lookup?.let { { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) } },
             onLogin = { routing.router.open(inAppRequest(RouteNames.LOGIN)) },
         )

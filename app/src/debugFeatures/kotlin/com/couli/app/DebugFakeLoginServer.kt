@@ -46,6 +46,8 @@ internal class DebugFakeLoginServer(
     private val gate: () -> Boolean,
     /** 现画商品图（单测替换：模拟现画期间切环境）。 */
     private val imageDrawer: (String) -> ByteArray = DebugFakeTrade::image,
+    /** 分享测试图（APP-13s F7，[DebugFakeShare.image]：img.example.test/share-test/… 回 raw 资源原字节）；不是测试图为 null，交给商品画图器。 */
+    private val shareImages: (String) -> ByteArray? = { null },
 ) : Interceptor {
     /** 单测用：开关文件 + 首页替身自己的环境判定（[DebugFakeHome.mockAllowedNow]）组成闸门。 */
     constructor(switch: File, home: DebugFakeHome) :
@@ -74,6 +76,9 @@ internal class DebugFakeLoginServer(
     /** 「我的」、申诉、配置与推送上报（APP-12，[DebugFakeMe]，进程内唯一）；状态开关文件与开关文件同目录。 */
     private val me = DebugFakeMe.of(File(stateDir, FAKE_ME_STATE_FILE)).also { it.switchOn = gate }
 
+    /** 分享商品页的 createShare（APP-13s，[DebugFakeShare]）；状态开关文件与记录文件与开关文件同目录。 */
+    private val share = DebugFakeShare(File(stateDir, FAKE_SHARE_STATE_FILE), File(stateDir, FAKE_SHARE_LOG_FILE))
+
     /** 注销、换号、BindPhone 待确认（APP-13a，[DebugFakeAccount]，进程内唯一）；排在钱包之前应答。 */
     private val account = DebugFakeAccount.of(File(stateDir, FAKE_ACCOUNT_STATE_FILE)).also { it.switchOn = gate }
 
@@ -94,7 +99,7 @@ internal class DebugFakeLoginServer(
         if (request.url.encodedPath.startsWith("/v1/agent/")) return chain.proceed(request)
         // 商品图（APP-06a 共性第 22 条的冒烟）：img.example.test 的图片在本机现画
         if (request.url.host == DebugFakeTrade.IMAGE_HOST) {
-            val image = imageDrawer(request.url.encodedPath)
+            val image = shareImages(request.url.encodedPath) ?: imageDrawer(request.url.encodedPath)
             // 交付前复核（F-X-02，FU-AND-0714 R1-05）：现画期间切到 prod / 开始切换环境 / 关掉假服务的，不交出假图（按断连结束）
             if (!gateOpen()) throw IOException(GATE_CLOSED)
             return Response
@@ -136,6 +141,8 @@ internal class DebugFakeLoginServer(
                 )
                 ?: wallet.answer(request.method, request.url.encodedPath, request.url.encodedQuery, body, request.headers.toMap())
                 ?: orders.answer(request.method, request.url.encodedPath, request.url.encodedQuery) { chain.call().isCanceled() }
+                // 分享商品页（APP-13s）：createShare 按幂等键重放 / 新建；「丢回包」开关在这里抛断连
+                ?: share.answer(request.method, path, body, request.headers.toMap(), loggedIn) { chain.call().isCanceled() }
                 ?: trade.answer(
                     request.method,
                     request.url.encodedPath,
@@ -326,5 +333,11 @@ internal class DebugFakeLoginServer(
 internal fun variantHttpClient(context: Context): OkHttpClient =
     OkHttpClient
         .Builder()
-        .addInterceptor(DebugFakeLoginServer(DebugMockGate.stateDir(context), debugFakeHome(context), DebugMockGate.of(context)))
-        .build()
+        .addInterceptor(
+            DebugFakeLoginServer(
+                DebugMockGate.stateDir(context),
+                debugFakeHome(context),
+                DebugMockGate.of(context),
+                shareImages = { path -> DebugFakeShare.image(context.applicationContext, path) },
+            ),
+        ).build()

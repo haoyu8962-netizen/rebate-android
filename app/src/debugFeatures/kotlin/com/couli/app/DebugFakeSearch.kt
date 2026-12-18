@@ -19,6 +19,7 @@ import kotlinx.serialization.json.longOrNull
  * 场景（按关键词选）：
  * - `/v1/config`：包内配置原样，只把淘宝 / 京东 / 拼多多的 search_status 都设为 on（截三个 Tab 用）；
  * - 搜索：任意关键词第一页 3 张（Search 画板的三张卡），has_more=true，翻页第二页 2 张到底；
+ *   「b4」三张单值报价，搜索和详情都用 btn.buy.rebate，供验证列表与详情的不同按钮文案；
  *   「空 / none」无结果 + 推荐 2 张；「慢 / slow」3 秒后回答（被取消立即结束）；「失败 / fail」50401；「关闭 / disabled」京东 Tab 50304
  *   search_disabled；「翻页关闭 / p2disabled」京东第二页 50304 search_disabled；「翻页失败 / p2fail」第二页 50401；「频繁 / busy」42901
  *   （Retry-After 10）；「状态 / states」详情各状态样例（无返利、已下架 30141、信息失效 30143、缓存降级、价格不可用；拼多多另有金额未知卡）；
@@ -38,9 +39,28 @@ internal object DebugFakeSearch {
         return when {
             path == "/v1/config" -> ok(config(platformStatus))
             path == "/v1/products/search" -> search(params, canceled)
+            path == "/v1/me/favorites" -> ok(sampleFavorites())
             path.startsWith(PRODUCT_PREFIX) -> detail(URLDecoder.decode(path.removePrefix(PRODUCT_PREFIX), "UTF-8"))
             else -> null
         }
+    }
+
+    private fun sampleFavorites(): String {
+        val rows =
+            listOf("milk", "fb1", "offshelf").map { id ->
+                val sample = card("tb", id, "taobao")
+                JsonObject(
+                    mapOf(
+                        "platform" to JsonPrimitive("taobao"),
+                        "product_key" to sample.getValue("product_key"),
+                        "invalid" to JsonPrimitive(id == "offshelf"),
+                        "product_card" to sample,
+                    ),
+                )
+            }
+        return JsonObject(
+            mapOf("items" to kotlinx.serialization.json.JsonArray(rows), "next_cursor" to kotlinx.serialization.json.JsonNull),
+        ).toString()
     }
 
     /**
@@ -78,6 +98,10 @@ internal object DebugFakeSearch {
             has("关闭", "disabled") && platform == "jd" -> return disabled(platform)
         }
         val prefix = PREFIX[platform] ?: platform
+        if (q.equals("b4", ignoreCase = true)) {
+            val samples = listOf("b4-fb1", "b4-p2a", "b4-p2b").map { card(prefix, it, platform) }
+            return ok(page(samples, cursor = null, fallback = emptyList()))
+        }
         if (has("空", "none")) {
             return ok(page(emptyList(), cursor = null, fallback = listOf(card(prefix, "fb1", platform), card(prefix, "fb2", platform))))
         }
@@ -189,7 +213,7 @@ internal object DebugFakeSearch {
         platform: String,
     ): JsonObject {
         val s =
-            when (id) {
+            when (id.removePrefix("b4-")) {
                 "milk" -> Sample("全脂纯牛奶 250ml × 24 盒 整箱装 早餐奶 学生奶 送礼礼盒款 家庭装", 2345, 1000, 1345, 1289, 56, 112, "price_compare_risk")
                 "milk2" -> Sample("纯牛奶 200ml × 12 盒 多规格可选", 1234, 0, 1234, null, 0, 99, "price_compare_risk")
                 "milk3" -> Sample("有机纯牛奶 250ml × 24 盒 预售 下月发货", 9999, 0, 9999, 9749, 250, 500, "normal", presale = true)
@@ -211,6 +235,7 @@ internal object DebugFakeSearch {
         val cta =
             when {
                 s.basis == "no_rebate" -> "btn.buy.no_rebate"
+                id.startsWith("b4-") -> "btn.buy.rebate"
                 coupon -> "btn.buy.coupon"
                 else -> "btn.buy"
             }

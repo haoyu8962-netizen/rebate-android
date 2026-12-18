@@ -11,6 +11,9 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
 import com.couli.app.routing.NavTickets
 import com.couli.app.routing.RouteDestination
+import com.couli.app.share.AppShare
+import com.couli.app.share.BACKFILL
+import com.couli.app.share.HUB
 import com.couli.app.wallet.AppWallet
 import com.couli.core.agent.AgentCancelDispatch
 import com.couli.core.agent.AgentOwnershipEvent
@@ -732,7 +735,7 @@ class AppMe(
         const val APPEAL = "Appeal"
         const val RECORD_CONSENT = "recordConsent"
         const val ME_SESSION_CLEANER = "me_session"
-        val LOGIN_ONLY: Set<String> = setOf(RISK_NOTICE, APPEAL)
+        val LOGIN_ONLY: Set<String> = setOf(RISK_NOTICE, APPEAL, HUB, BACKFILL, AppShare.PRODUCT_SHARE_ROUTE)
         private const val KF = "kf"
         private const val URL = "url"
         private const val LEGAL = "legal"

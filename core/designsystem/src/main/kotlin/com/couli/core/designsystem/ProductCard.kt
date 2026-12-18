@@ -193,6 +193,8 @@ fun ProductCardList(
     searchRebateOnly: Boolean = false,
     /** 搜索双列卡共用同一个操作区，缩略图改到标题上方。 */
     grid: Boolean = false,
+    /** 收藏、榜单等整卡打开详情的列表：金额写在同一处，没有下单按钮。 */
+    detailOnly: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggleInfo: () -> Unit = onInfo ?: { expanded = !expanded }
@@ -201,7 +203,7 @@ fun ProductCardList(
     val cornerInfo = ai && !grid
     // 整卡同一份隐藏状态：只传 amountHidden=true（没给遮罩）时返利标签、读屏、预估返后与按钮一起隐藏（R1-08）
     val shown = data.withAmountHidden(amountHidden)
-    val action = shown.listAction(searchRebateOnly, buyState, retryLaterText)
+    val action = if (detailOnly) shown.detailAction(buyState) else shown.listAction(searchRebateOnly, buyState, retryLaterText)
     val priceSize = if (ai || grid) PriceTagSize.AI else PriceTagSize.LIST
     val metrics = rememberAmountMetrics()
     val density = LocalDensity.current
@@ -268,17 +270,19 @@ fun ProductCardList(
                             }
                         },
                         end = {
-                            BuyButton(
-                                base = action.text,
-                                rebate = shown.displayedRebate,
-                                onClick = onBuy,
-                                context = context,
-                                state = buyState,
-                                amountHidden = shown.amountHidden || searchRebateOnly,
-                                retryLaterText = if (retryLaterText == shown.buyBase) action.text else retryLaterText,
-                                retryLaterOutlined = retryLaterOutlined,
-                                amountVerbSpoken = action.spoken,
-                            )
+                            if (!detailOnly) {
+                                BuyButton(
+                                    base = action.text,
+                                    rebate = shown.displayedRebate,
+                                    onClick = onBuy,
+                                    context = context,
+                                    state = buyState,
+                                    amountHidden = shown.amountHidden || searchRebateOnly,
+                                    retryLaterText = if (retryLaterText == shown.buyBase) action.text else retryLaterText,
+                                    retryLaterOutlined = retryLaterOutlined,
+                                    amountVerbSpoken = action.spoken,
+                                )
+                            }
                         },
                     )
                 }
@@ -334,6 +338,16 @@ private data class ListAction(
     /** 返利标签画在价格行：默认版式，以及金额按钮停用、稍后再试时（按钮上没有金额了）。加载只是片刻，不补标签，免得卡片跳动。 */
     val tagInPrice: Boolean = true,
 )
+
+/** 整卡打开详情的列表：单值金额用金额按钮的版式，点它同样打开详情；区间、遮罩、不可用时金额标签照旧在价格行，没有按钮。 */
+private fun ProductCardData.detailAction(state: BuyButtonState): ListAction {
+    val amountShown = !priceUnavailable && !amountHidden
+    return if (state == BuyButtonState.NORMAL && amountShown && displayedRebate.singleAmount != null) {
+        ListAction(displayedRebate.text, displayedRebate.spoken, quoted = true, tagInPrice = false)
+    } else {
+        ListAction("", null)
+    }
+}
 
 /**
  * 只消费映射已填好金额且未被流程覆盖的搜索动作。沿用原口播，避免再次拼接返利后缀。

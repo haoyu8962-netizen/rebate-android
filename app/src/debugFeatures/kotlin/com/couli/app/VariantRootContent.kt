@@ -32,6 +32,7 @@ import com.couli.app.debug.DebugPanel
 import com.couli.app.debug.DebugPanelEntryPoint
 import com.couli.app.debug.rememberEnvironmentSwitcher
 import com.couli.app.routing.RoutingTrace
+import com.couli.app.share.DebugShareSection
 import com.couli.app.update.DebugUpdateSection
 import com.couli.app.web.BRIDGE_CONFORMANCE_MARKER
 import com.couli.app.web.CONFORMANCE_EXTRA
@@ -163,6 +164,8 @@ internal fun VariantRootContent(trace: RoutingTrace? = null) {
                         "Fake login server: " + (if (fakeOn) "on" else "off") + if (DebugMockGate.of(context)()) "" else " (mock blocked)",
                 )
             }
+            // 分享商品页（APP-13s）：ProductShare 路由可用性覆盖与假分享服务的「丢回包」开关
+            DebugShareSection()
             TextButton(onClick = { catalog = CatalogPage.INDEX }) {
                 Text(text = "Component catalog")
             }

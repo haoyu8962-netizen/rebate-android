@@ -83,6 +83,7 @@ object MeJson {
             inviteCode = r.string("invite_code"),
             inviterBound = r.bool("inviter_bound") == true,
             phoneBound = r.bool("phone_bound") == true,
+            hidePromotion = (value as? JsonObject)?.string("invite_blocked_reason") == "self_minor",
             maskedPhone = maskedPhone(value as JsonObject, r.bool("phone_bound") == true),
             withdrawableFen = balance.fen("withdrawable_fen") ?: 0L,
             estimatedTotalFen = balance.fen("estimated_total_fen") ?: 0L,
@@ -179,6 +180,7 @@ data class Me(
     val frozenUntil: String?,
     /** 绑定手机号的脱敏展示（[MeJson.maskedPhone]；没有为 null）。不在 [raw] 的 13 个字段里。 */
     val maskedPhone: String? = null,
+    val hidePromotion: Boolean = false,
 ) {
     val risk: JsonObject get() = raw.getValue("risk") as JsonObject
 }

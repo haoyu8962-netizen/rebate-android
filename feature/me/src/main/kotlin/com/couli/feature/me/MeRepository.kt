@@ -49,6 +49,7 @@ fun interface MeReader {
  * - 坏数据（必填缺失、未知 risk.state）与 5xxxx 显示加载失败与【重试】，不回落到游客态；42901 按 Retry-After 禁用（执行层 + 页面）。
  * 只在主线程使用。
  */
+@Suppress("TooManyFunctions") // 读取、页面离开、昵称保存、换代各一个入口；第 4 批加了「30413 后本次登录不显示推广入口」这一个
 class MeRepository(
     private val deps: MeDeps,
 ) {
@@ -101,7 +102,8 @@ class MeRepository(
             }
             val me = (result as? ApiResult.Success)?.let { MeJson.me(it.data) }
             if (me != null) {
-                update { MeSnapshot(identity, MeSnapshot.CONTENT, me, version = it.version + 1) }
+                val visible = if (restricted == identity) me.copy(hidePromotion = true) else me
+                update { MeSnapshot(identity, MeSnapshot.CONTENT, visible, version = it.version + 1) }
                 return@launch
             }
             val error = MeErrors.of(result)
@@ -194,6 +196,15 @@ class MeRepository(
         refresh(identity, page)
     }
 
+    /** 分享或邀请接口以 30413 拒绝后，本次登录内的缓存和迟到的 getMe 都不再显示入口（BR-INV-19）。 */
+    private var restricted: MeIdentity? = null
+
+    fun hidePromotionForSession(identity: MeIdentity) {
+        if (!identity.member || s.identity != identity || !identity.current(deps.env)) return
+        restricted = identity
+        update { it.copy(me = it.me?.copy(hidePromotion = true), version = it.version + 1) }
+    }
+
     /** 已显示的错误提示消费掉（快照与错误态不变）。 */
     fun consumeError(id: Long) {
         if (s.error?.id == id && s.me != null) update { it.copy(error = null) }
@@ -204,6 +215,7 @@ class MeRepository(
         seq += 1
         generation += 1
         cancelAll()
+        restricted = null
         mutable.value = MeSnapshot(identity = identity, version = s.version + 1)
     }
 

@@ -281,6 +281,21 @@ class AppClipboard(
             similar = { card -> open(SEARCH_ROUTE, OpenPurchaseController.similarParams(card)) },
         )
 
+    /** 分享赚选品页的识别：与首页查返利同一套请求、限流和归属，只在 ShareHub 停留时有效。 */
+    internal fun shareLookup(
+        owner: CoroutineScope,
+        open: (JsonObject) -> Boolean,
+    ) = RebateLookup(
+        this,
+        owner,
+        parser,
+        ready = { currentRoute() == "ShareHub" && pasteAllowed() },
+        limit = { block(it ?: DEFAULT_BLOCK_MS) },
+        open = open,
+        similar = { false },
+        atSource = { currentRoute() == "ShareHub" },
+    )
+
     /** 读取适配器（R18）：自动与手动共用，每次只读一次主剪贴项文本。 */
     private val adapter = AndroidClipboardAdapter(system)
 
@@ -1370,6 +1385,12 @@ class AppClipboard(
      */
     fun pasteForAgent(): String? = pasteIntoField()
 
+    /** 仅在分享选品页用户点按时填入文本。识别、生成都需要用户另行确认。 */
+    internal fun pasteForShare(): String? = if (currentRoute() == "ShareHub") pasteIntoField() else null
+
+    /** 填写邀请码页的【粘贴】（BR-ID-16：只在用户点击时读）。 */
+    internal fun pasteForInvite(): String? = if (currentRoute() == "InviteBackfill") pasteIntoField() else null
+
     /** 只响应查询页的粘贴按钮。填入后由用户另行确认查询。 */
     internal fun pasteForRebate(): String? =
         if (homeRoot() && rebateLookup.page == RebatePage.LOOKUP && !rebateLookup.loading) pasteIntoField() else null
@@ -1849,7 +1870,7 @@ class AppClipboard(
     }
 
     @Suppress("ReturnCount") // 缺平台、缺 product_key、打开三个出口
-    private fun openDetail(card: JsonObject): Boolean {
+    internal fun openDetail(card: JsonObject): Boolean {
         val platform = card.text("platform") ?: return false
         val key = card.text("product_key") ?: return false
         seeds.put(key, card)

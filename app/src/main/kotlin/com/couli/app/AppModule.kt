@@ -47,6 +47,7 @@ import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.routing.WebTargets
 import com.couli.app.search.AppSearch
 import com.couli.app.search.SearchDraftTexts
+import com.couli.app.share.AppShare
 import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppProductImages
@@ -815,12 +816,14 @@ object AppModule {
     @Suppress("LongParameterList") // 网络、配置、路由、隐私、购买与剪贴板逐项注入
     fun appSearch(
         client: ApiClient,
+        tokens: SessionTokens,
         config: AppConfig,
         routing: AppRouting,
         privacy: AppPrivacy,
         trade: AppTrade,
         clipboard: AppClipboard,
         orders: AppOrders,
+        productImages: AppProductImages,
     ): AppSearch =
         AppSearch(
             client,
@@ -831,6 +834,16 @@ object AppModule {
             clipboard = clipboard,
             orders = orders,
             enableHotWords = true,
+            // 分享商品页（APP-13s）：createShare 经 ApiClient；图片原始字节经商品图客户端；复制经剪贴板唯一写入口（先记自写 hash）
+            share =
+                AppShare(
+                    api = ApiClientPageApi(client),
+                    routing = routing,
+                    account = { client.activeUserId() },
+                    sessionEpoch = { tokens.loginEpoch },
+                    images = productImages::loadBytes,
+                    copy = { text -> clipboard.writer.write(text) },
+                ),
         )
 
     /**

@@ -122,7 +122,7 @@ class AppRouting
         val navTickets = NavTickets()
 
         /**
-         * 路由可用性覆盖（APP-13a G01）：本地发布闸里的路由（[RELEASE_GATED_ROUTES]，现只有 DeleteAccount）在 Debug / Staging 由状态文件打开，
+         * 路由可用性覆盖（APP-13a G01）：本地发布闸里的路由（[RELEASE_GATED_ROUTES]，DeleteAccount 和 InviteBackfill）在 Debug / Staging 由状态文件打开，
          * 只给冒烟、截图与集成测试；Release 恒为空集（变体源码集，release-scan 不得命中开关标记）。守卫与页面入口都按 [availableRoutes] 判定，不写死。
          */
         var availabilityOverrides: () -> Set<String> = variantRouteOverrides(context)
@@ -424,7 +424,7 @@ class AppRouting
              * 与 iOS DeleteAccountEntry.sinceIOS = nil 同口径（D10-2903 ②(b)）。开门归 APP-13a-OPEN-android：前置见 NATIVE/followups.md 同名一节
              * （FU-AND-DELETION-10010-REVERIFY、-COOLING-LOCKED-TEXT、-TEXT-KEYS、FU-AND-DELETION-REAPPLY-STALE-KEY 修完 + 注销须知法务定稿）。
              */
-            val RELEASE_GATED_ROUTES: Set<String> = setOf(DELETE_ACCOUNT)
+            val RELEASE_GATED_ROUTES: Set<String> = setOf(DELETE_ACCOUNT, "InviteBackfill")
 
             /** 本地发布闸里、当前没有被覆盖打开的路由。 */
             fun closedGatedRoutes(overrides: Set<String>): Set<String> = RELEASE_GATED_ROUTES - overrides
@@ -433,6 +433,6 @@ class AppRouting
              * 契约已登记（since.android 有值）、本端还没有页面的原生路由（00deded0ef6f 新登记；D10 11:24「P1 取 B」，D10-613 D4 本单只钉这两条）：
              * 守卫按不可用给升级提示、可用路由集合里去掉，与升锁前（不在路由表）一致；两页另立单实现（同鸿蒙 FU-HM-INVITE-PAGES）；Release 占位页统一收口见 FU-X-NO-PLACEHOLDER-RELEASE。
              */
-            val UNHOSTED_ROUTES: Set<String> = setOf("InviteBackfill", "InviteLink")
+            val UNHOSTED_ROUTES: Set<String> = setOf("InviteLink")
         }
     }
