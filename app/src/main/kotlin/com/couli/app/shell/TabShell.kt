@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -25,11 +26,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.couli.app.home.HomeTonalButton
+import com.couli.app.home.RebateCopy
 import com.couli.app.trade.AuthManageEntry
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
@@ -39,6 +43,7 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
+import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.SearchEntry as CouliSearchEntry
 import com.couli.core.designsystem.TabBar
@@ -96,29 +101,33 @@ fun TabShell(
      */
     agentAsSearch: Boolean = false,
     onSearch: () -> Unit = {},
+    showTabs: Boolean = true,
     tabRoot: @Composable (ShellTab) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize().background(CouliColors.backgroundCanvas).testTag(TAB_SHELL_TAG)) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.navigationBars)) {
+        val insets = if (showTabs) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().then(insets)) {
             tabRoot(selected)
         }
-        TabBar(
-            items =
-                ShellTab.entries.map {
-                    if (agentAsSearch &&
-                        it == ShellTab.AGENT
-                    ) {
-                        TabItem(CouliIcons.search, ShellDraftTexts.TAB_SEARCH)
-                    } else {
-                        it.item
-                    }
+        if (showTabs) {
+            TabBar(
+                items =
+                    ShellTab.entries.map {
+                        if (agentAsSearch &&
+                            it == ShellTab.AGENT
+                        ) {
+                            TabItem(CouliIcons.search, ShellDraftTexts.TAB_SEARCH)
+                        } else {
+                            it.item
+                        }
+                    },
+                selectedIndex = selected.ordinal,
+                onSelect = { index ->
+                    val tab = ShellTab.entries[index]
+                    if (agentAsSearch && tab == ShellTab.AGENT) onSearch() else onSelect(tab)
                 },
-            selectedIndex = selected.ordinal,
-            onSelect = { index ->
-                val tab = ShellTab.entries[index]
-                if (agentAsSearch && tab == ShellTab.AGENT) onSearch() else onSelect(tab)
-            },
-        )
+            )
+        }
     }
 }
 
@@ -184,6 +193,7 @@ private fun SearchEntry(
 ) {
     CouliSearchEntry(
         placeholder = HomeDraftTexts.text(placeholderKey),
+        singleLine = true,
         onClick = onClick,
         modifier = modifier,
     )
@@ -198,25 +208,48 @@ private fun SearchEntry(
 fun HomeWithSearch(
     onSearch: () -> Unit,
     onAskAi: (() -> Unit)? = null,
+    onCheck: (() -> Unit)? = null,
+    onMessages: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(CouliColors.backgroundSurface).statusBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Row(
             modifier =
                 Modifier
                     .widthIn(max = HOME_CONTENT_MAX_WIDTH.dp)
                     .fillMaxWidth()
-                    .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2),
+                    .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
         ) {
-            SearchEntry(
-                placeholderKey = HomeDraftTexts.SEARCH_PLACEHOLDER,
-                onClick = onSearch,
-                modifier = Modifier.weight(1f).testTag(HOME_SEARCH_ENTRY_TAG),
-            )
-            // 【问 AI】（G26 固定区，Main-v3 浅底次按钮 + 对话图标；经 Router 打开 AgentChat，APP-11）
-            if (onAskAi != null) {
+            if (onCheck != null) {
+                RebateSearchBar(onSearch, onCheck, Modifier.weight(1f))
+            } else {
+                SearchEntry(
+                    placeholderKey = HomeDraftTexts.SEARCH_PLACEHOLDER,
+                    onClick = onSearch,
+                    modifier = Modifier.weight(1f).testTag(HOME_SEARCH_ENTRY_TAG),
+                )
+            }
+            if (onMessages != null) {
+                CouliIconButton(
+                    CouliIcons.bell,
+                    MeDraftTexts.text("me.bell"),
+                    onMessages,
+                    Modifier.testTag("home.messages"),
+                )
+            } else if (onAskAi != null && onCheck != null) {
+                CouliIconButton(
+                    CouliIcons.chat,
+                    HomeDraftTexts.text(HomeDraftTexts.ASK_AI),
+                    onAskAi,
+                    Modifier.background(CouliColors.brandSubtle, CircleShape).testTag(HOME_ASK_AI_TAG),
+                    tint = CouliColors.brandEmphasis,
+                )
+            } else if (onAskAi != null) {
                 HomeTonalButton(
                     text = HomeDraftTexts.text(HomeDraftTexts.ASK_AI),
                     onClick = onAskAi,
@@ -226,6 +259,59 @@ fun HomeWithSearch(
             }
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+    }
+}
+
+/** 搜商品和查链接共享视觉容器。两个按钮独立聚焦，不在进入首页时读取剪贴板。 */
+@Composable
+private fun RebateSearchBar(
+    onSearch: () -> Unit,
+    onCheck: () -> Unit,
+    modifier: Modifier,
+) {
+    Row(
+        modifier.clip(CircleShape).background(CouliColors.backgroundCanvas),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .heightIn(min = CouliSizes.touchTarget)
+                .testTag(HOME_SEARCH_ENTRY_TAG)
+                .clickable(role = Role.Button, onClick = onSearch)
+                .padding(start = CouliSpacing.space4, end = CouliSpacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        ) {
+            Icon(CouliIcons.search, null, Modifier.size(CouliSizes.iconMedium), tint = CouliColors.textPrimary)
+            Text(
+                HomeDraftTexts.text(HomeDraftTexts.SEARCH_PLACEHOLDER),
+                style = CouliTypography.footnote,
+                color = CouliColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // 可点区域按 48 算，画出来的胶囊仍是原来的大小
+        Box(
+            Modifier
+                .heightIn(min = CouliSizes.touchTarget)
+                .testTag("home_rebate_action")
+                .clickable(role = Role.Button, onClick = onCheck)
+                .padding(CouliSpacing.space1),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier
+                    .heightIn(min = CouliSizes.visualTarget)
+                    .clip(CircleShape)
+                    .background(CouliColors.buttonPrimaryDefaultBackground)
+                    .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(RebateCopy.CHECK, color = CouliColors.buttonPrimaryDefaultText, style = CouliTextStyles.footnoteSemibold)
+            }
+        }
     }
 }
 

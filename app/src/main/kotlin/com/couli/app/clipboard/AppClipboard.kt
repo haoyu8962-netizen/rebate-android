@@ -61,6 +61,7 @@ import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
 import com.couli.feature.login.PendingInviteCode
+import com.couli.feature.trade.OpenPurchaseController
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -267,6 +268,18 @@ class AppClipboard(
     /** App 写剪贴板的唯一入口（桥 clipboard.write、复制口令 copy_tpwd、各原生复制按钮）。 */
     val writer = ClipboardWriter(system, selfWrites)
     private val parser = ParseInputService(api)
+
+    // 主动输入复用现有解析、请求归属、限流和详情种子，不申请系统剪贴板读取。
+    internal val rebateLookup =
+        RebateLookup(
+            this,
+            scope,
+            parser,
+            ready = { homeRoot() && pasteAllowed() },
+            limit = { block(it ?: DEFAULT_BLOCK_MS) },
+            open = ::openDetail,
+            similar = { card -> open(SEARCH_ROUTE, OpenPurchaseController.similarParams(card)) },
+        )
 
     /** 读取适配器（R18）：自动与手动共用，每次只读一次主剪贴项文本。 */
     private val adapter = AndroidClipboardAdapter(system)
@@ -550,7 +563,8 @@ class AppClipboard(
                 ImportPageScope(
                     pageInstanceId = currentOrigin(),
                     route = currentRoute(),
-                    homeRoot = homeRoot(),
+                    // 查返利页开着时不做自动识别：这一页只在用户点【粘贴】时读，回前台自动弹卡会盖住它并多占一次识别
+                    homeRoot = homeRoot() && rebateLookup.page != RebatePage.LOOKUP,
                     ready = tabSynced && stackSynced,
                     interactive = true,
                     focused = windowFocused,
@@ -632,7 +646,7 @@ class AppClipboard(
     /** 真正进后台：协调器撤销排队的尝试、自动与手动任务；作废提示条、在途 parse 与结果提示。 */
     private fun enterBackground() {
         importCoordinator.onLifecycle(ImportLifecycleEvent.PROCESS_BACKGROUND)
-        invalidateAll()
+        invalidateAll(keepLookupPage = true)
     }
 
     /** Activity 恢复（MainActivity.onResume）：不建新轮，只通知协调器再试一次。 */
@@ -681,6 +695,7 @@ class AppClipboard(
         basicMode: Boolean,
     ) {
         if (selectedTab != tab || basicMode != basicShell) {
+            if (basicMode || selectedTab != RouteNames.HOME) rebateLookup.reset()
             tab = selectedTab
             basicShell = basicMode
             screenChanged()
@@ -749,6 +764,7 @@ class AppClipboard(
         val origin = currentOrigin()
         val previous = lastOrigin
         val moved = origin != previous
+        if (moved && !nowHome && currentRoute() != PRODUCT_DETAIL_ROUTE) rebateLookup.reset()
         if (moved) {
             // 发起页被覆盖、出栈或切走（同步出口）：界面世代加 1，离开前发起的识别任务与 parse 作废并取消；回到同一页面实例也不恢复（A-R1-02）
             lastOrigin = origin
@@ -780,6 +796,7 @@ class AppClipboard(
      * 浮层关闭后旧请求也不恢复（A-R1-04）。
      */
     fun onSensitiveOverlay() {
+        rebateLookup.reset()
         // 暂存与正回首页的系统分享同步作废（R1-02）
         pageGen += 1
         pendingShare = null
@@ -856,7 +873,8 @@ class AppClipboard(
     /** 切换环境：作废全部。 */
     fun onEnvironmentSwitched() = invalidateAll()
 
-    private fun invalidateAll() {
+    private fun invalidateAll(keepLookupPage: Boolean = false) {
+        if (keepLookupPage) rebateLookup.pause() else rebateLookup.reset()
         // 系统分享的暂存与「回首页后出条」同步作废（FU-CLIP 共性第 2 条）
         pendingShare = null
         awaitingShare = null
@@ -921,7 +939,7 @@ class AppClipboard(
             else -> overlay() ?: ClipboardSensitive.OVERLAY_NONE
         }
 
-    private fun shareDomains(): List<String> =
+    internal fun shareDomains(): List<String> =
         (configData()["share_domains"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content }
             .orEmpty()
@@ -930,7 +948,7 @@ class AppClipboard(
      * 当前规则：包内默认（config.clipboard 键名未定，整体回落，G02 / K02）按 features.flags 的 clipboard.enabled.<电商平台>=false 收紧（K03，
      * F-CLIP-05「按平台一键关闭」，只收紧；R09 ①：只过滤、不停读取）。
      */
-    private fun rules(): ClipboardRules = rulesOf(configData())
+    internal fun rules(): ClipboardRules = rulesOf(configData())
 
     private fun rulesOf(data: JsonObject): ClipboardRules = baseRules(data).tightened(ClipboardLimits.fromConfigData(data))
 
@@ -1350,7 +1368,13 @@ class AppClipboard(
      * 原样交给发起它的那一个输入框（不 parse、不记 hash、不改写剪贴板、不进日志）；读不到为 null。由用户点发送，不自动发送剪贴板内容。
      * TODO(FU-AND-0725) AgentChat 直送：改为 product_lookup 并在对话页出卡。
      */
-    fun pasteForAgent(): String? {
+    fun pasteForAgent(): String? = pasteIntoField()
+
+    /** 只响应查询页的粘贴按钮。填入后由用户另行确认查询。 */
+    internal fun pasteForRebate(): String? =
+        if (homeRoot() && rebateLookup.page == RebatePage.LOOKUP && !rebateLookup.loading) pasteIntoField() else null
+
+    private fun pasteIntoField(): String? {
         if (!pasteAllowed()) return null
         return (system.read() as? ClipRead.Text)?.value?.takeIf(String::isNotBlank)
     }
@@ -1415,6 +1439,8 @@ class AppClipboard(
         rules: ClipboardRules,
         revision: Long,
     ) {
+        rebateLookup.rulesChanged(rules)
+
         fun stale(candidates: List<ClipboardCandidate>) = candidates.any { !it.stillAllowed(rules) }
         if (ticket?.let { it.rulesRev < revision && it.busyFree() && stale(it.candidates) } == true) clearPrompt()
         if (pendingShare?.let { it.rulesRev < revision && stale(it.decision.candidates) } == true) pendingShare = null

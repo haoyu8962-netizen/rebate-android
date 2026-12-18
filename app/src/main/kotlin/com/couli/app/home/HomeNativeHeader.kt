@@ -59,9 +59,12 @@ internal fun rememberHomeNativeHeader(
     clipboard: AppClipboard?,
     guest: Boolean,
     onLogin: () -> Unit,
+    onOrders: (() -> Unit)? = null,
 ): LazyListScope.() -> Unit {
     val login by rememberUpdatedState(onLogin)
-    return remember(clipboard, guest) {
+    val orders by rememberUpdatedState(onOrders)
+    val showDeck = onOrders != null
+    return remember(clipboard, guest, showDeck) {
         {
             if (clipboard != null) {
                 item(key = HomeListKeys.header("clipboard"), contentType = "home_native") {
@@ -73,7 +76,14 @@ internal fun rememberHomeNativeHeader(
                     NativeItem { GuestValueCard(onLogin = { login() }, modifier = Modifier.padding(bottom = CouliSpacing.space3)) }
                 }
             }
-            if (clipboard != null) {
+            if (showDeck && clipboard != null) {
+                item(key = HomeListKeys.header("platforms"), contentType = "home_native") {
+                    NativeItem { RebatePlatforms(clipboard) }
+                }
+                item(key = HomeListKeys.header("rebate"), contentType = "home_native") {
+                    NativeItem { RebateHome(clipboard) { orders?.invoke() } }
+                }
+            } else if (clipboard != null) {
                 item(key = HomeListKeys.header("paste"), contentType = "home_native") {
                     NativeItem { HomeClipboardPaste(clipboard) }
                 }

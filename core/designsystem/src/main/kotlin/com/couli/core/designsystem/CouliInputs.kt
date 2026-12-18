@@ -46,6 +46,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -94,6 +95,9 @@ fun CouliTextField(
     interactionSource: MutableInteractionSource? = null,
     showErrorText: Boolean = true,
     clearButtonModifier: Modifier = Modifier,
+    multilineMinLines: Int = TEXT_AREA_MIN_LINES,
+    mutedSurface: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -118,7 +122,7 @@ fun CouliTextField(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             singleLine = singleLine,
-            minLines = if (singleLine) 1 else TEXT_AREA_MIN_LINES,
+            minLines = if (singleLine) 1 else multilineMinLines.coerceAtLeast(1),
             interactionSource = interaction,
             cursorBrush = SolidColor(CouliColors.brandPrimary),
             decorationBox = { inner ->
@@ -126,7 +130,8 @@ fun CouliTextField(
                     inner = inner,
                     showPlaceholder = value.isEmpty() && placeholder != null,
                     placeholder = placeholder.orEmpty(),
-                    muted = !editable,
+                    muted = !editable || mutedSurface,
+                    trailing = trailing,
                     border = border,
                     singleLine = singleLine,
                     leading = leading,
@@ -161,6 +166,7 @@ private fun FieldFrame(
     singleLine: Boolean,
     leading: (@Composable () -> Unit)?,
     clearButton: (@Composable () -> Unit)?,
+    trailing: (@Composable () -> Unit)?,
 ) {
     val shape = RoundedCornerShape(CouliRadius.button)
     Row(
@@ -171,7 +177,7 @@ private fun FieldFrame(
                 .clip(shape)
                 .background(if (muted) CouliColors.backgroundMuted else CouliColors.backgroundSurface)
                 .border(border, shape)
-                .padding(start = CouliSpacing.space4, end = if (clearButton != null) 0.dp else CouliSpacing.space4),
+                .padding(start = CouliSpacing.space4, end = if (clearButton != null || trailing != null) 0.dp else CouliSpacing.space4),
         verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
     ) {
         leading?.invoke()
@@ -180,6 +186,7 @@ private fun FieldFrame(
             inner()
         }
         clearButton?.invoke()
+        if (trailing != null) Box(Modifier.align(Alignment.CenterVertically)) { trailing() }
     }
 }
 
@@ -480,6 +487,7 @@ fun SearchEntry(
     placeholder: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
 ) {
     val shape = RoundedCornerShape(CouliRadius.button)
     Row(
@@ -505,7 +513,13 @@ fun SearchEntry(
             tint = CouliColors.textSecondary,
             modifier = Modifier.size(CouliSizes.iconMedium),
         )
-        Text(text = placeholder, style = CouliTypography.body, color = CouliColors.textSecondary)
+        Text(
+            text = placeholder,
+            style = CouliTypography.body,
+            color = CouliColors.textSecondary,
+            maxLines = if (singleLine) 1 else Int.MAX_VALUE,
+            overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip,
+        )
     }
 }
 

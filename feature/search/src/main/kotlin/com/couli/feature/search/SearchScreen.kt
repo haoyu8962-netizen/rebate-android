@@ -361,6 +361,8 @@ private fun SearchBar(
         if (autoFocus && !model.autoFocused) runCatching { focus.requestFocus() }
         model.autoFocused = true
     }
+    val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
+    val placeholder = suggestions.placeholder ?: texts.text(SearchKeys.PLACEHOLDER)
     val submit = {
         if (model.onSubmit()) keyboard?.hide()
     }
@@ -400,7 +402,7 @@ private fun SearchBar(
                     if (input.isEmpty()) {
                         // 占位一行、末尾省略（窄屏 / 200% 不把头部撑高；读屏名仍是完整占位，见输入框 contentDescription）
                         Text(
-                            text = texts.text(SearchKeys.PLACEHOLDER),
+                            text = placeholder,
                             style = CouliTypography.body,
                             color = CouliColors.textSecondary,
                             maxLines = 1,
@@ -420,7 +422,7 @@ private fun SearchBar(
                                 .fillMaxWidth()
                                 .focusRequester(focus)
                                 .testTag(SearchTags.INPUT)
-                                .semantics { contentDescription = texts.text(SearchKeys.PLACEHOLDER) },
+                                .semantics { contentDescription = placeholder },
                     )
                 }
                 if (input.isNotEmpty()) {
@@ -579,12 +581,13 @@ private fun SearchBody(
 ) {
     when (state.phase) {
         SearchPhase.IDLE -> {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 // 配置恢复了本轮已关闭的平台、等用户触发下一次搜索时（A-R1-01），search_disabled 的提示仍在
                 if (state.notice != null) Column(Modifier.padding(CouliSpacing.space4)) { Notices(state, texts) }
                 // SearchTyping「粘贴查返利」（APP-07）
                 PasteSlot(model, top = state.notice == null)
                 HistoryPanel(history, texts, onWord = model::onHistory, onClear = model::onClearHistory)
+                if (model.config.showSuggestions) HotWordPanel(model, texts)
             }
         }
 
@@ -676,6 +679,29 @@ private fun DisabledPasteSlot(
 ) {
     if (state.notice == null) return
     Column(modifier = Modifier.padding(bottom = CouliSpacing.space2)) { PasteSlot(model, top = false, inset = false) }
+}
+
+@Composable
+private fun HotWordPanel(
+    model: SearchViewModel,
+    texts: SearchTexts,
+) {
+    LaunchedEffect(model) { model.suggestions.load() }
+    val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
+    if (suggestions.words.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)) {
+        Text(
+            texts.text("search.hot_words"),
+            style = CouliTextStyles.footnoteSemibold,
+            color = CouliColors.textPrimary,
+            modifier = Modifier.semantics { heading() },
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            suggestions.words.forEachIndexed { index, word ->
+                SearchHistoryCapsule(word, { model.onHotWord(word) }, Modifier.testTag("search.hot.$index"))
+            }
+        }
+    }
 }
 
 /** 搜索历史（SearchTyping-v2）：上 16 左右 16；「搜索历史」14/600 + 右侧【清空】14 链接色；历史词 32 高胶囊（按钮角色，点一下 = 提交这个词）。 */
@@ -1159,6 +1185,7 @@ private fun ColumnScope.ResultItems(
             Column {
                 Notices(state, texts)
                 DisabledPasteSlot(model, state)
+                if (state.phase != SearchPhase.EMPTY) model.header?.Content()
             }
         }
         if (state.phase == SearchPhase.EMPTY) {

@@ -214,6 +214,30 @@ object ClipboardCandidates {
         text: String,
         rules: ClipboardRules,
         shareDomains: List<String>,
+    ): List<ClipboardCandidate> = ordered(text, rules, shareDomains).take(rules.maxUploadLinks.coerceAtLeast(0))
+
+    /** 仅用于用户主动输入。先合并重复项，再按出现顺序取前几条；[tooMany] = 还有没取到的，界面要告诉用户。 */
+    data class Batch(
+        val items: List<ClipboardCandidate>,
+        val duplicates: Int,
+        val tooMany: Boolean,
+    )
+
+    fun batch(
+        text: String,
+        rules: ClipboardRules,
+        shareDomains: List<String>,
+    ): Batch {
+        val all = ordered(text, rules, shareDomains)
+        val unique = all.distinctBy { it.raw }
+        val limit = rules.maxUploadLinks.coerceAtLeast(0)
+        return Batch(unique.take(limit), all.size - unique.size, unique.size > limit)
+    }
+
+    private fun ordered(
+        text: String,
+        rules: ClipboardRules,
+        shareDomains: List<String>,
     ): List<ClipboardCandidate> {
         val all = mutableListOf<ClipboardCandidate>()
         val links = ClipboardText.linkSpans(text)
@@ -240,7 +264,7 @@ object ClipboardCandidates {
                 all += ClipboardCandidate(ClipboardCandidate.KIND_TPWD, ClipboardRules.PLATFORM_TAOBAO, token.raw, token.index)
             }
         }
-        return all.sortedBy { it.index }.take(rules.maxUploadLinks.coerceAtLeast(0))
+        return all.sortedBy { it.index }
     }
 
     /** 上传内容；没有候选为 null。 */

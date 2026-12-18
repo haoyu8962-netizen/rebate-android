@@ -6,9 +6,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.couli.core.designsystem.BuyButtonOverride
 import com.couli.core.designsystem.ProductCardTexts
+import com.couli.core.network.ApiCall
 import com.couli.core.network.PageApi
 import com.couli.generated.Sort
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -129,7 +131,17 @@ class SearchPageConfig(
     val pasteResult: (@Composable (fill: (String) -> Unit) -> Unit)? = null,
     /** 输入框提交先识别链接 / 口令（FU-AND-SEARCH-LINK-SUBMIT，App 给）；没有给时一律关键词搜。 */
     val linkSubmit: SearchLinkPort? = null,
+    val showSuggestions: Boolean = false,
+    val resultHeader: (() -> SearchResultHeader?)? = null,
 )
+
+/** 结果页可选的独立顶部内容。随搜索页作废，列表滚动和切换布局不重建。 */
+interface SearchResultHeader {
+    @Composable
+    fun Content()
+
+    fun close()
+}
 
 /** 搜索页的弹层。 */
 sealed interface SearchOverlay {
@@ -181,6 +193,8 @@ class SearchViewModel(
         private set
     val controller = SearchController(initial.api, initial.config, viewModelScope, links = initial.linkSubmit, clock = initial.clock)
     val state: StateFlow<SearchSnapshot> = controller.state
+    internal val suggestions = hotWords(initial.api, viewModelScope)
+    internal val header = initial.resultHeader?.invoke()
 
     /** 本 ViewModel 是按保存状态恢复出来的（之前的 ViewModel 已被销毁，如进程被系统回收）。 */
     val restored: Boolean = saved.contains(K_KEYWORD)
@@ -304,6 +318,8 @@ class SearchViewModel(
     private fun leavePage() {
         if (gone) return
         gone = true
+        suggestions.leave()
+        header?.close()
         mutablePendingScroll.value = null
         recordingFrozen = true
         controller.leave()
@@ -437,6 +453,12 @@ class SearchViewModel(
     /** 30131 的标题预填（不自动搜）：页面仍在、输入版本仍是 [version] 时才填。 */
     private fun titlePrefill(version: Long): (String) -> Unit = { title -> if (alive && inputVersion == version) saveInput(title) }
 
+    internal fun onHotWord(word: String) {
+        if (alive && word in suggestions.content.value.words) {
+            controller.searchWord(word, inputNormalized(inputVersion), config.history)
+        }
+    }
+
     fun onHistory(word: String) {
         saveInput(word)
         onSubmit()
@@ -568,3 +590,9 @@ object PriceInput {
 internal const val RESTORE_LANDED = "aligned"
 internal const val RESTORE_NOT_CONFIRMED = "not_confirmed"
 internal const val RESTORE_TAKEN_OVER = "user_took_over"
+
+/** 热门搜索词的请求接线。 */
+internal fun hotWords(
+    api: PageApi,
+    scope: CoroutineScope,
+): SearchSuggestions = SearchSuggestions(api, scope) { ticket -> api.send(ApiCall("getSearchHotWords", ownership = ticket)) }

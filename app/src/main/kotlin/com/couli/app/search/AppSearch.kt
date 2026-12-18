@@ -24,6 +24,7 @@ import com.couli.app.clipboard.SearchSubmitCandidate
 import com.couli.app.clipboard.SearchSubmitShown
 import com.couli.app.clipboard.SearchTypingPasteEntry
 import com.couli.app.clipboard.SearchTypingPasteResult
+import com.couli.app.home.AppHome
 import com.couli.app.orders.AppOrders
 import com.couli.app.orders.PendingPageLifecycle
 import com.couli.app.routing.AppRouting
@@ -116,6 +117,7 @@ class AppSearch(
     private val clipboard: AppClipboard? = null,
     /** 订单（APP-08）：发起购买的页面在外跳回到前台后显示同平台的待跟单卡（G07）；没有接时不显示。 */
     val orders: AppOrders? = null,
+    private val enableHotWords: Boolean = false,
 ) {
     /** 回退栈条目 id → 该页的购买执行器（随页面出栈作废）。 */
     private val purchases = mutableMapOf<String, PurchasePage>()
@@ -314,6 +316,13 @@ class AppSearch(
         destination: RouteDestination,
         entryId: String?,
         onBack: () -> Unit,
+    ): SearchPageConfig = searchConfig(destination, entryId, null, onBack)
+
+    internal fun searchConfig(
+        destination: RouteDestination,
+        entryId: String?,
+        home: AppHome?,
+        onBack: () -> Unit,
     ): SearchPageConfig {
         val params = params(destination)
         val purchase = purchase(entryId)
@@ -322,6 +331,8 @@ class AppSearch(
             config = configPort,
             texts = searchTexts(privacy()),
             history = history,
+            showSuggestions = enableHotWords && privacy() == PrivacyState.CONSENTED,
+            resultHeader = home?.let { host -> { host.searchTopController()?.let { SearchTopHeader(host, it) } } },
             query = params.text("q"),
             platform = params.text("platform"),
             actions =
@@ -669,10 +680,11 @@ class AppSearch(
 fun SearchRoute(
     search: AppSearch,
     destination: RouteDestination,
+    home: AppHome? = null,
     onBack: () -> Unit,
 ) {
     val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
-    val config = search.searchConfig(destination, entryId, onBack)
+    val config = search.searchConfig(destination, entryId, home, onBack)
     Box(Modifier.fillMaxSize()) {
         SearchScreen(config)
         Box(modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()) { config.purchase.banner() }

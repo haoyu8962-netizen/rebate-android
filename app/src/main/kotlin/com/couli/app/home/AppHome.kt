@@ -387,19 +387,27 @@ class AppHome(
         job.invokeOnCompletion { if (clearing[stale] === job) clearing -= stale }
     }
 
+    internal fun searchTopController(): HomeController? {
+        if (port == null || privacy.conclusion != PrivacyState.CONSENTED || privacy.credentialAccess.cleanupPending) return null
+        return identityFrom(sessionSnapshot())?.let { owner ->
+            HomeController(owner, deps(host, signals, preview = false, searchTop = true), searchTop = true)
+        }
+    }
+
     /** 给控制器的依赖（正式首页与 HomePreview 共用；预览不给本机存储）。 */
     fun deps(
         host: HomeHost,
         signals: HomeSignals,
         preview: Boolean,
+        searchTop: Boolean = false,
     ): HomeDeps =
         HomeDeps(
             host = host,
             signals = signals,
             port = if (preview) previewPort else port,
             api = api,
-            lkg = lkg.takeIf { !preview },
-            prefs = prefs.takeIf { !preview },
+            lkg = lkg.takeIf { !preview && !searchTop },
+            prefs = prefs.takeIf { !preview && !searchTop },
             gate = gate,
             images = images,
             timers = timers,
