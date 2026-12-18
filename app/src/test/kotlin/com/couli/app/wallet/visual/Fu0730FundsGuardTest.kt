@@ -93,7 +93,7 @@ class Fu0730FundsGuardTest {
     private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val DESIGN_SYSTEM_DIGEST = "7ad7ba664942ec87cc5f2ffdd2a68b601e75b9c2589fd1d791b896e700305d8f"
+        const val DESIGN_SYSTEM_DIGEST = "7a3c706a5821fdd48c60000d4a86892367b5d961a4eb200aaea32a17fb5a4107"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

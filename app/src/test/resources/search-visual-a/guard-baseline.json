@@ -23,7 +23,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "8bb7b0007919845bd217a4b07535bf8650ae63bf3d4bbac75ad683aa53c5492f"
+      "h": "ff32f3f2b1ff0563c09afab8dbe522d644c12464d4b9f4e33af24aa55100b56f"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -327,7 +327,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt",
-      "h": "50e6f981e050b1cf20f31746f279c39991bd8787ba7b18d2e5238568cf5701bd"
+      "h": "65cc642f08993bc5612708b5eb4f426f59414eb130189a9dc1a245d7443fa955"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceTerms.kt",
@@ -335,7 +335,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "0596ad9cccf7679eb25cc1bdcd46f615905d80d60b79bf0dd9d49c04302ad9c4"
+      "h": "cb02fa12e4468fceb1a4dfa257f3e424d142eefe4069dc4e68a8e29cb8492668"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
@@ -482,6 +482,10 @@
       "h": "a92ff3c4a0eb9bbec74a0cacbd438a4e7534e436bfb296559303b42aec199bc2"
     },
     {
+      "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchGridRestoreTest.kt",
+      "h": "17073928148004230695ab8936d62cea4cdb388bbf6b8f353129c9c457186a54"
+    },
+    {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchProductVectorTest.kt",
       "h": "415b0de60f389ef53ba32254584d46dfb0515f8df01539e14760348c434a9919"
     },
@@ -576,35 +580,35 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun ResultList(",
       "end": "@Suppress(\"LongParameterList\") // 列表需要",
-      "h": "ea039fd4d9d23988ff8099d8d54b1ddac713d47d6b7638a165011193b931dea6"
+      "h": "3d96fc8a30e7cd2972ca218feb93efbb58f8263b10ea9457b05ad288d4e86c51"
     },
     {
       "n": "list-keys-and-leading-items",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun ColumnScope.ResultItems(",
       "end": "/**\n * 结果区底部常驻",
-      "h": "b48f385254317fb6b153c7e4878882530665d1bb10179d2f7cec659f9f81bc34"
+      "h": "639b8d4dd8a6153af0909a339e86034883c635eb15494628b0659ff179e8b248"
     },
     {
       "n": "footer-reservation",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun ScreenDisclaimer(",
       "end": "@Composable\nprivate fun FallbackHeader(",
-      "h": "f9ee74c7d07157b7d2a8d69cbb98edd9ae05663b7f4d3958f8dcfde2fd323210"
+      "h": "5c3da7ed6c04720964b81c63d59e0bc0ac29c9b1c607506ace58bcdd1343db5a"
     },
     {
       "n": "purchase-and-attribution",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun ResultCard(",
       "end": "/** 列表底部：加载更多",
-      "h": "c0c3938003979db564dd9b43a0c3e61bfccec6b4371532f84a6ce1fa4934960a"
+      "h": "b4c3c0359258bd2e0830ec9dde12152b9aa44d56bfd54d7d6916a93eb6cccce7"
     },
     {
       "n": "disclaimer-rules-and-auto-load",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "internal fun pageDisclaimerLines(",
       "end": "/**\n * 价格区间面板",
-      "h": "6827494bd1bba7aaaf312e95096e9f62c2543be65aead73c739c1b5e7c08a729"
+      "h": "20017a82bfbffcf61892e4e64f605f6d840799c8f17a98bcde9b2ac08d0163fc"
     },
     {
       "n": "trace6",
@@ -821,6 +825,10 @@
     "search.filter.sheet.reset",
     "search.history.clear",
     "search.history.title",
+    "search.layout.grid",
+    "search.layout.grid.short",
+    "search.layout.list",
+    "search.layout.list.short",
     "search.load_more",
     "search.loading",
     "search.placeholder",

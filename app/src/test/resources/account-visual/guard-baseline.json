@@ -40,7 +40,7 @@
   {"h": "abb8c6317be825b0f135ba202a00d91f94a269f8d8dd804aa121cad499006666", "p": "app/src/main/kotlin/com/couli/app/routing/LaunchIntentSanitizer.kt"},
   {"h": "5ec16e7f069cbd4d76a4ea8a5bfa93772e4603eda8d69aceeb8170542ca4b61a", "p": "app/src/main/kotlin/com/couli/app/routing/NavTickets.kt"},
   {"h": "2bb039de6f9f2be415ec456b1cbda3f332281b17ebb39a73258ac508faa5e4aa", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
-  {"h": "8bb7b0007919845bd217a4b07535bf8650ae63bf3d4bbac75ad683aa53c5492f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
+  {"h": "ff32f3f2b1ff0563c09afab8dbe522d644c12464d4b9f4e33af24aa55100b56f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
   {"h": "61f2e13dbf517c79e781908d2b23c571429e7d2b3249fb3ca6b430488215d4af", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "b9742a11cda5152dd57281ca579c11fa78735456bed4b9444d95f1a8b0499779", "p": "app/src/main/kotlin/com/couli/app/shell/AppShellUpdate.kt"},
   {"h": "7176ae170a39a8f6ec12c94b21965f38a1b33a2f8dd881ca20ba3d126ef494e5", "p": "app/src/main/kotlin/com/couli/app/shell/PrivacyPrompt.kt"},
@@ -1784,9 +1784,9 @@
   {"h": "45f47431d88c87b853511bab5fc4751928da203616754916d30e24f6642f9e59", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/OAuthAssets.kt"},
   {"h": "2956a1fff20908b4fc56d9384ed9474d86ce9835c280f1a8c953ed71016ad649", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PlatformIcons.kt"},
   {"h": "0362ee865905f9f941f9d9c964f0aa319003d9190daebd4a5940a8730f03ab52", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceComponents.kt"},
-  {"h": "50e6f981e050b1cf20f31746f279c39991bd8787ba7b18d2e5238568cf5701bd", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt"},
+  {"h": "65cc642f08993bc5612708b5eb4f426f59414eb130189a9dc1a245d7443fa955", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt"},
   {"h": "88c4d04d20334c5339da37cc441d30487d3f3ae0f6d096949fe27e722df2edde", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceTerms.kt"},
-  {"h": "0596ad9cccf7679eb25cc1bdcd46f615905d80d60b79bf0dd9d49c04302ad9c4", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
+  {"h": "cb02fa12e4468fceb1a4dfa257f3e424d142eefe4069dc4e68a8e29cb8492668", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
   {"h": "dab02b720ef817166d5c0e3bd7b935c8af88387539f1a75306d57fee63a60e2b", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt"},
   {"h": "53e874af38c8a70020187ff7fe1c29931007595ba7e98eee779ab56bebeb7d28", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt"},
   {"h": "0afbe288bae4b7315c3e8b4433c68c79fcfc941f86bcbe04d219abe659293343", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/RestoreLanding.kt"},
@@ -2258,15 +2258,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "c7b17945526be8c8bcd3d4d57a34b447891ae5e37564237e32de128c305a4d41"
+   "h": "3dc9b18649c887fc60ad5a79cff9da929b2cea3908c4803b78e8a28d49bd89a3"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "de363582168cc46a74f1aaf8dee69093d836e270d735d00f1455e29352e46782"
+   "h": "c406b99741a4e1f7d90238a1e7cce46df18e06831ad3f16989b0bcb9a5aea6e4"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "8b901cd177ccf9aedd502433eca8d7a6c226c324f2c939ad95c672355cdacce2"
+   "h": "170fb4a34cc205803442739f97faa74498abafc171d58397a7d156cac18f48fe"
   }
  ],
  "hostSheetCrops": [
