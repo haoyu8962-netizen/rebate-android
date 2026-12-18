@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -198,7 +200,7 @@ fun TrustedWebScreen(
     LifecycleEvents(onResume = { holder.controller?.onResume() }, onPause = { holder.controller?.onPause() })
     StatusBarAppearance(navBar.statusBarStyle)
     LaunchedEffect(holder.controller, navBar.bounce) { navBar.bounce?.let { holder.controller?.setBounce(it) } }
-    val insets = if (navBar.hideBottomSafeArea) WindowInsets.safeDrawing.only(TOP_AND_SIDES) else WindowInsets.safeDrawing
+    val insets = trustedWebInsets(navBar.hideBottomSafeArea, WindowInsets.safeDrawing, WindowInsets.ime)
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
     val contentTop = if (navBar.visible && !navBar.immersive) barHeight else 0.dp
@@ -398,6 +400,17 @@ private const val STYLE_DARK = "dark"
 private const val DOWNLOAD_BLOCKED = "external_page.download_blocked"
 private const val DOWNLOAD_UNSUPPORTED = "external_page.download_unsupported"
 private val TOP_AND_SIDES = WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+
+/**
+ * 可信容器的安全区留白：默认四边 safeDrawing（已含键盘）。页面声明 hide_bottom_safe_area 时，底部导航条区域交给页面自己画，
+ * 但键盘仍要让开：MainActivity 是 adjustResize + edge-to-edge，系统不整体上推窗口，这里不留键盘那一段，页面底部的输入框会被键盘盖住。
+ */
+internal fun trustedWebInsets(
+    hideBottomSafeArea: Boolean,
+    safeDrawing: WindowInsets,
+    ime: WindowInsets,
+): WindowInsets = if (hideBottomSafeArea) safeDrawing.only(TOP_AND_SIDES).union(ime.only(WindowInsetsSides.Bottom)) else safeDrawing
+
 private val DEFAULT_BAR: List<Color>
     @androidx.compose.runtime.Composable @androidx.compose.runtime.ReadOnlyComposable
     get() = listOf(CouliColors.backgroundCanvas)
