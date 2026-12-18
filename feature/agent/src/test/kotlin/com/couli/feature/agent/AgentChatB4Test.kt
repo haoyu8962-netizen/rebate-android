@@ -365,6 +365,7 @@ class AgentChatB4Test {
         }
         idle()
         assertEquals("前提：同意还没答", AgentConsentGate.AWAITING, c.consentState)
+        assertFalse("前提：不是因为发送中才置灰", c.snapshot.value.sending)
         val before = kit.port.streams.size
         listOf(AgentTags.PASTE, AgentTags.ORDERS_CHIP, AgentTags.BALANCE_CHIP).forEach {
             composeRule.onNodeWithTag(it).assertIsNotEnabled().performClick()
