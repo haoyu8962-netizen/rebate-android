@@ -1100,9 +1100,9 @@
   {"h": "45f47431d88c87b853511bab5fc4751928da203616754916d30e24f6642f9e59", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/OAuthAssets.kt"},
   {"h": "2956a1fff20908b4fc56d9384ed9474d86ce9835c280f1a8c953ed71016ad649", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PlatformIcons.kt"},
   {"h": "0362ee865905f9f941f9d9c964f0aa319003d9190daebd4a5940a8730f03ab52", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceComponents.kt"},
-  {"h": "50e6f981e050b1cf20f31746f279c39991bd8787ba7b18d2e5238568cf5701bd", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt"},
+  {"h": "65cc642f08993bc5612708b5eb4f426f59414eb130189a9dc1a245d7443fa955", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt"},
   {"h": "88c4d04d20334c5339da37cc441d30487d3f3ae0f6d096949fe27e722df2edde", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceTerms.kt"},
-  {"h": "0596ad9cccf7679eb25cc1bdcd46f615905d80d60b79bf0dd9d49c04302ad9c4", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
+  {"h": "cb02fa12e4468fceb1a4dfa257f3e424d142eefe4069dc4e68a8e29cb8492668", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
   {"h": "dab02b720ef817166d5c0e3bd7b935c8af88387539f1a75306d57fee63a60e2b", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt"},
   {"h": "53e874af38c8a70020187ff7fe1c29931007595ba7e98eee779ab56bebeb7d28", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt"},
   {"h": "0afbe288bae4b7315c3e8b4433c68c79fcfc941f86bcbe04d219abe659293343", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/RestoreLanding.kt"},
@@ -1717,6 +1717,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "138b539065492d42fbe1dca90408572d60dd097e846c677eff583459a83c70ec",
- "privacyGuardNormalized": "eda61d8bedcf385aeb706f8f0c4ca56c4cbf5888bda1ce4378aba40a33a3bba7"
+ "settingsGuardNormalized": "7d6069d5f00995a84694ba0f3ae115fd867fec5c65d5c4baa23af826862c204b",
+ "privacyGuardNormalized": "ceb7180f75422f8ef2f8f53fdff243439aff427c91df882f6d1ad478d50d96fb"
 }
