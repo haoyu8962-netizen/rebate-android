@@ -1,0 +1,221 @@
+package com.couli.app.share
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.discovery.DiscoveryActions
+import com.couli.app.discovery.DiscoveryItem
+import com.couli.app.discovery.DiscoveryPhase
+import com.couli.app.discovery.DiscoverySource
+import com.couli.app.discovery.DiscoveryState
+import com.couli.app.discovery.FavoritesPage
+import com.couli.app.me.MeVisualFixtures
+import com.couli.app.routing.RouteDestination
+import com.couli.app.share.PromotionFixture.Companion.card
+import com.couli.app.share.PromotionFixture.Companion.favorite
+import com.couli.app.share.PromotionFixture.Companion.favorites
+import com.couli.app.share.PromotionFixture.Companion.json
+import com.couli.core.me.GridCell
+import com.couli.core.me.MeView
+import com.couli.feature.product.ProductShareScreen
+import com.couli.feature.product.ShareHandoff
+import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** 第 4 批分享赚、分享商品、收藏夹、填写邀请码和首页返利区的截图：浅色、深色、200% 字号。数据全部是本机样例。 */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1200dp-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Suppress("TooManyFunctions") // 五个页面各三种外观
+class PromotionVisualSnapshotTest {
+    @get:Rule val rule = createComposeRule()
+    private val host by lazy { PromotionFixture(rule) }
+
+    @After fun close() = host.close()
+
+    @Test fun hubLight() = hub("ShareHub-light")
+
+    @Test fun hubDark() = hub("ShareHub-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2600dp-xhdpi")
+    fun hubFont200() = hub("ShareHub-font200-w390", fontScale = 2f)
+
+    @Test fun productLight() = product("ProductShare-light")
+
+    @Test fun productDark() = product("ProductShare-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2600dp-xhdpi")
+    fun productFont200() = product("ProductShare-font200-w390", fontScale = 2f)
+
+    @Test fun favoritesLight() = favoritesPage("Favorites-light")
+
+    @Test fun favoritesDark() = favoritesPage("Favorites-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2600dp-xhdpi")
+    fun favoritesFont200() = favoritesPage("Favorites-font200-w390", fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillLight() = backfill("InviteBackfill-light")
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillDark() = backfill("InviteBackfill-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillFont200() = backfill("InviteBackfill-font200-w390", fontScale = 2f)
+
+    /** 服务端拒绝：红字写在输入框下面，已填的码还在。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillRefused() {
+        backfillPage()
+        host.api.reply = { MeVisualFixtures.failure(30401) }
+        confirm()
+        capture("InviteBackfill-refused")
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillConfirm() {
+        backfillPage()
+        rule.onNodeWithTag("backfill.submit").performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage("$DIR/InviteBackfill-confirm.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsLight() = benefits("HomeBenefits-light")
+
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsDark() = benefits("HomeBenefits-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h700dp-xhdpi")
+    fun benefitsFont200() = benefits("HomeBenefits-font200-w390", fontScale = 2f)
+
+    private fun hub(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.start(HUB)
+        host.api.reply = {
+            MeVisualFixtures.ok(
+                favorites(favorite(), favorite("jd:8", "不含返利的杯子", basis = "no_rebate"), favorite("jd:9", "旧款台灯", invalid = true)),
+            )
+        }
+        host.show(dark, fontScale) { ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
+        rule.onNodeWithText("从收藏夹选").performClick()
+        rule.onNodeWithTag("hub.choice").performClick()
+        capture(name)
+    }
+
+    private fun product(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.start(HUB)
+        host.api.reply = { MeVisualFixtures.ok(json(MATERIALS)) }
+        val page = RouteDestination("ProductShare", """{"platform":"jd","product_key":"jd:7"}""", false)
+        val config = checkNotNull(host.share.config(page, "entry", ShareHandoff { true }, {}, {}))
+        host.show(dark, fontScale) { ProductShareScreen(config) }
+        capture(name)
+    }
+
+    private fun favoritesPage(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val state =
+            DiscoveryState(
+                DiscoverySource.Favorites,
+                DiscoveryPhase.READY,
+                items =
+                    listOf(
+                        DiscoveryItem.Product(json(card())),
+                        DiscoveryItem.Product(json(card("jd:8", "不含返利的杯子", "no_rebate"))),
+                        DiscoveryItem.Invalid("旧款台灯", null),
+                    ),
+            )
+        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { "on" }, false)) }
+        capture(name)
+    }
+
+    private fun backfillPage(
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.start(BACKFILL)
+        host.show(dark, fontScale) { InviteBackfillRoute(host.access, { null }) {} }
+        rule.onNode(hasSetTextAction()).performTextReplacement("K7M2QX")
+    }
+
+    private fun backfill(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        backfillPage(dark, fontScale)
+        capture(name)
+    }
+
+    private fun confirm() {
+        rule.onNodeWithTag("backfill.submit").performClick()
+        rule.onAllNodesWithText("确认绑定")[1].performClick()
+        rule.waitForIdle()
+    }
+
+    private fun benefits(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val cells = listOf(HUB, "InviteShare", MeView.EARNINGS).map { GridCell(MeView.GROUP_PROMO, it, it) }
+        host.show(dark, fontScale) { Box(Modifier.padding(16.dp)) { HomeBenefits(cells, 1234L, {}, {}) } }
+        capture(name)
+    }
+
+    private fun capture(name: String) {
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("$DIR/$name.png")
+    }
+
+    private companion object {
+        const val DIR = "src/test/snapshots/promo-v"
+        const val MATERIALS =
+            """{"link_id":"link-1","share_url":"https://share.example.test/s/1","tpwd":null,"poster_url":null,"images":[],
+            "copy":{"default_text":"复古蓝牙音箱\n券后 ¥79.00 · 12-17 取价\n下单链接 https://share.example.test/s/1\n价格以下单页为准",
+            "parts":{"title":"复古蓝牙音箱","price_line":"券后 ¥79.00 · 12-17 取价","pre_coupon_line":"券前价 ¥89.00",
+            "coupon_line":"券面额 ¥10.00","link_line":"下单链接 https://share.example.test/s/1"},
+            "include_default":["title","price_line","link_line"]},
+            "est_promo":{"rebate_min_fen":234,"rebate_max_fen":234,"rebate_basis":"normal"},"quoted_at":"2026-12-17T09:30:00+08:00"}"""
+    }
+}

@@ -1,0 +1,126 @@
+package com.couli.app.discovery
+
+import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.share.PromotionFixture.Companion.card
+import com.couli.app.share.PromotionFixture.Companion.json
+import com.couli.core.designsystem.CouliTheme
+import com.couli.generated.DefaultTexts
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** 收藏夹与热销榜（design/specs/app-favorites.md、app-hot-rank-list.md）：只读列表，点卡进详情，不在列表里下单。 */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
+class FavoritesPageTest {
+    @get:Rule val rule = createComposeRule()
+    private val loads = mutableListOf<DiscoveryState>()
+    private val details = mutableListOf<JsonObject>()
+
+    private fun actions(
+        hidden: Boolean = false,
+        status: String = "on",
+    ) = DiscoveryActions({}, { loads += it }, { details += it }, { status }, hidden)
+
+    private fun product(
+        key: String,
+        title: String,
+        basis: String = "normal",
+    ) = DiscoveryItem.Product(json(card(key, title, basis)))
+
+    private fun favorites(
+        vararg items: DiscoveryItem,
+        cursor: String? = null,
+    ) = DiscoveryState(DiscoverySource.Favorites, DiscoveryPhase.READY, items = items.toList(), nextCursor = cursor)
+
+    private fun show(
+        state: DiscoveryState,
+        actions: DiscoveryActions = actions(),
+    ) = rule.setContent { CouliTheme { FavoritesPage(state, actions) } }
+
+    /** 金额只出现一次，读作返利而不是「购买」；整张卡和金额都打开详情。 */
+    @Test fun theCardOpensDetailsAndShowsTheAmountOnce() {
+        val item = product("jd:7", "复古蓝牙音箱")
+        show(favorites(item))
+        rule.onAllNodesWithText("¥2.34", substring = true).assertCountEquals(1)
+        rule.onNodeWithText("购买", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("复古蓝牙音箱", substring = true).performClick()
+        rule.onNodeWithText("¥2.34", substring = true).performClick()
+        assertEquals(listOf(item.card, item.card), details)
+    }
+
+    @Test fun aHiddenAmountStaysHidden() {
+        show(favorites(product("jd:7", "复古蓝牙音箱")), actions(hidden = true))
+        rule.onAllNodesWithText("2.34", substring = true).assertCountEquals(0)
+    }
+
+    /** 失效的不显示价格、返利，也不能点；平台没开放或维护时打不开。 */
+    @Test fun invalidRowsHaveNoPriceAndNoAction() {
+        show(favorites(DiscoveryItem.Invalid("已经失效的商品", null)))
+        rule.onNodeWithText("已经失效的商品").assertHasNoClickAction()
+        rule.onNodeWithText(DefaultTexts.text("favorite.invalid_desc").orEmpty()).assertExists()
+        rule.onAllNodesWithText("¥", substring = true).assertCountEquals(0)
+        rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertDoesNotExist()
+    }
+
+    @Test fun aPlatformUnderMaintenanceDoesNotOpen() {
+        show(favorites(product("jd:7", "复古蓝牙音箱")), actions(status = "maintenance"))
+        rule.onNodeWithText("复古蓝牙音箱", substring = true).performClick()
+        assertTrue(details.isEmpty())
+    }
+
+    /** 无返利不出卡，汇总成一条；全是无返利时也不说「到底了」。口径句每屏一次（BR-PRICE-03、BR-PRICE-08）。 */
+    @Test fun productsWithoutARebateBecomeOneNotice() {
+        show(favorites(product("jd:7", "复古蓝牙音箱"), product("jd:8", "没有返利的杯子", "no_rebate")))
+        rule.onNodeWithText("没有返利的杯子", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("有 1 件收藏的商品暂无返利").assertExists()
+        rule.onAllNodesWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertCountEquals(1)
+    }
+
+    @Test fun theEmptyPageAndTheNextPageUseTheServerAnswer() {
+        show(favorites(product("jd:7", "复古蓝牙音箱"), cursor = "next"))
+        rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.more")).performClick()
+        assertEquals("next", loads.single().nextCursor)
+    }
+
+    @Test fun nothingSavedSaysSo() {
+        show(favorites())
+        rule.onNodeWithText(DefaultTexts.text("favorites.empty").orEmpty()).assertExists()
+        rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.end")).assertDoesNotExist()
+    }
+
+    /** 没有榜源就说暂无，不拿搜索或首页商品凑数；换类目从第一页重读。 */
+    @Test fun rankingNeverInventsProducts() {
+        assertTrue(availableRanks(json("""{"features":{}}""")) { "on" }.isEmpty())
+        assertEquals(listOf("jd"), availableRanks(json("""{"features":{"rank_platforms":["jd","vip","jd"]}}""")) { "on" })
+        assertTrue(availableRanks(json("""{"features":{"rank_platforms":["jd"]}}""")) { "maintenance" }.isEmpty())
+        rule.setContent { CouliTheme { HotRankPage(DiscoveryState(DiscoverySource.Hot("jd")), emptyList(), actions()) } }
+        rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.unavailable")).assertExists()
+        assertTrue(details.isEmpty() && loads.isEmpty())
+    }
+
+    @Test fun changingTheCategoryStartsFromTheFirstPage() {
+        val state =
+            DiscoveryState(
+                DiscoverySource.Hot("jd"),
+                DiscoveryPhase.READY,
+                categories = listOf(RankCategory("books", "图书")),
+                nextCursor = "cursor",
+            )
+        rule.setContent { CouliTheme { HotRankPage(state, listOf("jd"), actions()) } }
+        rule.onNodeWithText("图书").performClick()
+        assertEquals(DiscoverySource.Hot("jd", "books"), loads.single().source)
+        assertEquals(null, loads.single().nextCursor)
+    }
+}
