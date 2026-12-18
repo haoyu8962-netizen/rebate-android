@@ -29,9 +29,10 @@ class MeVisualStructureTest {
 
     @Test fun m1ContentStartsEightDpBelowTitleAndKeepsSixteenDpSides() {
         host.launch()
+        // B4 定稿：身份区不包卡片，是「头像 + 一列（昵称和邀请人一行、邀请码一行）」的一行；页边距和块间距没变
         val nickname = rule.meTag(MeTags.ME_NICKNAME).fetchSemanticsNode()
-        val invite = rule.meTag(MeTags.ME_INVITER).fetchSemanticsNode()
-        val card = commonLayout(nickname.layoutInfo, invite.layoutInfo).parentInfo!!
+        val code = rule.meTag(MeTags.ME_INVITE_CODE).fetchSemanticsNode()
+        val card = commonLayout(nickname.layoutInfo, code.layoutInfo).parentInfo!!
         val bounds = outerBounds(card)
         val bell = rule.meTag(MeTags.ME_BELL)
         val title = commonLayout(rule.onNodeWithText("我的").fetchSemanticsNode().layoutInfo, bell.fetchSemanticsNode().layoutInfo)
@@ -43,33 +44,36 @@ class MeVisualStructureTest {
     @Test fun m5m6IdentityPaddingAvatarAndHorizontalGapMatchDrawing() {
         host.launch()
         val nickname = rule.meTag(MeTags.ME_NICKNAME).fetchSemanticsNode()
-        val invite = rule.meTag(MeTags.ME_INVITER).fetchSemanticsNode()
-        val column = commonLayout(nickname.layoutInfo, invite.layoutInfo)
+        val code = rule.meTag(MeTags.ME_INVITE_CODE).fetchSemanticsNode()
+        val column = commonLayout(nickname.layoutInfo, code.layoutInfo)
         val card = column.parentInfo!!
         val avatar = card.meChildren().first { it !== column }
         val outer = outerBounds(card)
         val circle = outerBounds(avatar)
         val density = nickname.layoutInfo.density.density
-        assertMeDp(16f, circle.left - outer.left, density)
+        // 原来是卡片内边距 16；B4 定稿不包卡片，这一行自己只留 4（稿上 3px，取最近的间距令牌）
+        assertMeDp(4f, circle.left - outer.left, density)
         assertMeDp(56f, circle.width, density)
         assertMeDp(56f, circle.height, density)
         assertMeDp(12f, outerBounds(column).left - circle.right, density)
         assertMeDp(32f, outerBounds(avatar.meChildren().single()).width, density)
     }
 
-    @Test fun m7NicknameIsSeventeenSemiboldAndNotEllipsized() {
+    /** B4 定稿昵称放大加粗（稿 21px 粗体，取组件库 20/700 的标题样式；原 17/600）；「不截断」不变。 */
+    @Test fun m7NicknameIsTwentyBoldAndNotEllipsized() {
         host.launch()
         val result = rule.meTag(MeTags.ME_NICKNAME).textLayout()
-        assertEquals(17f, result.layoutInput.style.fontSize.value, 0f)
+        assertEquals(20f, result.layoutInput.style.fontSize.value, 0f)
         assertEquals(
-            600,
+            700,
             result.layoutInput.style.fontWeight!!
                 .weight,
         )
         assertTrue((0 until result.lineCount).none(result::isLineEllipsized))
     }
 
-    @Test fun m8InviteAndInviterUseTwelvePointFlowAndCopyFollowsActualText() {
+    /** B4 定稿：邀请人挪到昵称右边成小标签，邀请码单独在下一行；字号、复制按钮跟随、命中区不撑高、码段字重都不变。 */
+    @Test fun m8InviteAndInviterUseTwelvePointAndCopyFollowsActualText() {
         host.launch()
         val code = rule.meTag(MeTags.ME_INVITE_CODE)
         val inviter = rule.meTag(MeTags.ME_INVITER)
@@ -87,7 +91,10 @@ class MeVisualStructureTest {
                 .layoutInput.style.fontSize.value,
             0f,
         )
-        assertMeDp(0f, code.meBounds().center.y - inviter.meBounds().center.y, code.meDensity())
+        val nickname = rule.meTag(MeTags.ME_NICKNAME).meBounds()
+        assertMeDp(0f, inviter.meBounds().center.y - nickname.center.y, code.meDensity())
+        assertTrue("邀请人标签在昵称右边", inviter.meBounds().left >= nickname.right)
+        assertTrue("邀请码在昵称下面一行", code.meBounds().top >= nickname.bottom)
         code.assertMeCopyFollows(rule.meTag(MeTags.ME_COPY))
         assertTrue("48dp命中不能撑高邀请码文字行", code.meBounds().height / code.meDensity() <= 20f)
         val text = code.textLayout().layoutInput.text
@@ -126,7 +133,8 @@ class MeVisualStructureTest {
         assertTrue(withdraw.meBounds().height / withdraw.meDensity() >= 48f)
     }
 
-    @Test fun m11EstimatedUsesFourteenRegularAndTwoDpGap() {
+    /** B4 定稿：预估收益挪到分隔线下面，标签和金额排成一行（没有钟表图标）；标签 14 常规不变，金额 17/600。 */
+    @Test fun m11EstimatedLabelAndAmountShareOneLine() {
         host.launch()
         val label = rule.onNodeWithText("预估收益", useUnmergedTree = true)
         val value = rule.onNodeWithText("¥56.78", useUnmergedTree = true)
@@ -145,15 +153,13 @@ class MeVisualStructureTest {
                 ?.weight ?: 400,
         )
         assertEquals(
-            22f,
+            17f,
             value
                 .textLayout()
                 .layoutInput.style.fontSize.value,
             0f,
         )
-        assertMeDp(2f, value.meBounds().top - label.meBounds().bottom, label.meDensity())
-        val row = label.fetchSemanticsNode().layoutInfo.parentInfo!!
-        val clock = row.meChildren().first { it !== label.fetchSemanticsNode().layoutInfo }
-        assertMeDp(14f, outerBounds(clock).width, label.meDensity())
+        assertMeDp(0f, value.meBounds().center.y - label.meBounds().center.y, label.meDensity())
+        assertMeDp(8f, value.meBounds().left - label.meBounds().right, label.meDensity())
     }
 }

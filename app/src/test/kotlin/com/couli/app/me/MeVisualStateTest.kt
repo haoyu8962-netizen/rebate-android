@@ -142,7 +142,8 @@ class MeVisualStateTest {
     @Config(qualifiers = "w390dp-h600dp-xhdpi")
     fun m20ScrollSurvivesSameIdentityReentryButNotDifferentEpoch() {
         host.launch()
-        rule.onNodeWithText("设置").performScrollTo()
+        // 会员的【设置】按 B4 高保真稿挪到标题栏，不在滚动区里了；改滚到最后一组里的「授权管理」
+        rule.onNodeWithText("授权管理").performScrollTo()
         val saved =
             host.deps.tabScroll
                 .of(host.env.identity())

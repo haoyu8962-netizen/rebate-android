@@ -54,7 +54,7 @@ class MeAvatarSnapshotTest {
         if (loaded) {
             assertEquals(listOf(MeAvatarImages.A), host.images.requests.map { it.url })
             host.finish(0, Color.MAGENTA)
-            rule.assertAvatarImage(host, Color.MAGENTA)
+            rule.assertAvatarImage(Color.MAGENTA)
         } else {
             rule.assertAvatarFallback(host)
         }

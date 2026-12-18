@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -109,7 +110,9 @@ class MeVisualBehaviorTest {
         host.env.routes = MeVisualFixtures.routes(public = true)
         host.launch()
         MeView.MEMBER_GRID.forEach { cell ->
-            rule.onNodeWithText(cell.item).performScrollTo().performClick()
+            // B4 定稿：会员的【设置】从宫格挪到标题栏右上角的齿轮、【钱包】在余额卡右上角；去处都不变
+            val entry = if (cell.route == "Settings") rule.onNodeWithTag("me.settings") else rule.onNodeWithText(cell.item)
+            entry.performScrollTo().performClick()
         }
         assertEquals(MeView.MEMBER_GRID.mapNotNull { it.route }, host.env.opened.map { it.first })
         assertTrue(host.env.opened.all { it.second.isEmpty() })

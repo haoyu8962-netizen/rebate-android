@@ -25,7 +25,7 @@ class MeAvatarInvalidUrlTest {
 
     @After fun close() = host.close()
 
-    @Test fun emptyStringUsesPersonWithoutCallingLoader() = rejected("")
+    @Test fun emptyStringUsesTheDefaultMarkWithoutCallingLoader() = rejected("")
 
     @Test fun httpNeverReachesLoader() = rejected("http://avatar.invalid/account-a.png")
 

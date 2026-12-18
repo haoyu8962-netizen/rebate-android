@@ -71,8 +71,10 @@ class ProductVisualImageTest {
                 .onNodeWithTag(ProductTags.PAGE)
                 .fetchSemanticsNode()
                 .layoutInfo.density.density
-        assertEquals("画板头图 358×262", 358f / 262f, bounds.width / bounds.height, .02f)
-        assertEquals(358f, bounds.width / density, 1f)
+        // B4 高保真稿：头图改成 1:1、左右通栏（原画板是 358×262、两侧留边）
+        val page = rule.onNodeWithTag(ProductTags.PAGE).fetchSemanticsNode().boundsInRoot
+        assertEquals("头图 1:1", 1f, bounds.width / bounds.height, .02f)
+        assertEquals("左右通栏", page.width / density, bounds.width / density, 1f)
     }
 
     @Test fun failedImageStillHasPlaceholderAndTheSameAccessibleName() {

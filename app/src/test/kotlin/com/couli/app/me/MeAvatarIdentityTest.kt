@@ -27,7 +27,7 @@ class MeAvatarIdentityTest {
         assertEquals(listOf(MeAvatarImages.A, MeAvatarImages.B), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         host.finish(1, Color.CYAN)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
     }
 
     @Test fun sameUrlAcrossAccountsMustNotKeepPreviousAccountsImageState() {
@@ -36,7 +36,7 @@ class MeAvatarIdentityTest {
         assertEquals(listOf(MeAvatarImages.SHARED, MeAvatarImages.SHARED), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         host.finish(1, Color.CYAN)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
     }
 
     @Test fun logoutClearsAlreadyDisplayedImageAndDoesNotLoadForGuest() {
@@ -55,9 +55,9 @@ class MeAvatarIdentityTest {
         assertEquals(listOf(MeAvatarImages.A, MeAvatarImages.B), host.images.requests.map { it.url })
         rule.assertAvatarFallback(host)
         host.finish(1, Color.CYAN)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.CYAN)
+        rule.assertAvatarImage(Color.CYAN)
     }
 
     @Test fun lateOldAccountResultCannotFillNewAccountsLoadingAvatar() {
@@ -87,6 +87,6 @@ class MeAvatarIdentityTest {
         host.launch(url)
         assertEquals(listOf(url), host.images.requests.map { it.url })
         host.finish(0, Color.MAGENTA)
-        rule.assertAvatarImage(host, Color.MAGENTA)
+        rule.assertAvatarImage(Color.MAGENTA)
     }
 }
