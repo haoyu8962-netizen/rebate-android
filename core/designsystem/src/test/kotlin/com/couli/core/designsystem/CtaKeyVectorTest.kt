@@ -244,7 +244,8 @@ class CtaKeyVectorTest {
         val CONTEXTS = setOf(BuyButtonModel.CONTEXT_LIST, BuyButtonModel.CONTEXT_DETAIL, BuyButtonModel.CONTEXT_AGENT)
 
         // modify_existing（#24）re-pin：令牌锁随 FU-ANDROID-TOKENS-V053 升到 c404003（v0.5.3，D10-3141 / D10-3147；旧 f088f04…3929）
-        const val DESIGN_LOCK_COMMIT = "c404003bbecdff2c67f3e744d81a5ee92e5043ce"
+        // 2026-12-18 再升到 07d8543（v0.5.4：加首页叠卡底色 color.deck.*，负责人同日同意加进令牌；只加键）
+        const val DESIGN_LOCK_COMMIT = "07d85430b3e07ea1419ec2e6f3e26eae97b6507a"
 
         val UNKNOWN_KEYS =
             listOf(

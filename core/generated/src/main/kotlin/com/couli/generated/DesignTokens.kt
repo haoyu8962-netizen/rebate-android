@@ -4,7 +4,7 @@ package com.couli.generated
 /** 设计令牌原始常量（design/tokens/design-tokens.json）。语义映射在 core:designsystem。 */
 object DesignTokens {
     /** metadata.version */
-    const val version: kotlin.String = "0.5.3"
+    const val version: kotlin.String = "0.5.4"
 
     /** 阴影的一层（shadow.* 的数组元素）：偏移 / 模糊 / 扩展为逻辑像素，color 为 #RRGGBB(AA)，opacity 0–1。 */
     data class ShadowLayer(
@@ -68,6 +68,16 @@ object DesignTokens {
             "overlay.on-image" to "#0000008C",
             "control.checked" to "#C44820",
             "badge.background" to "#C44820",
+            "deck.lookup.start" to "#073D39",
+            "deck.lookup.end" to "#086054",
+            "deck.lookup.glow" to "#3CAD94",
+            "deck.orders.start" to "#14344E",
+            "deck.orders.end" to "#11314B",
+            "deck.orders.glow" to "#39789E",
+            "deck.guide.start" to "#55220D",
+            "deck.guide.end" to "#94220E",
+            "deck.guide.glow" to "#DB531C",
+            "deck.line" to "#FFFFFF1A",
         )
 
     /** color.*.dark → 深色 #RRGGBB / #RRGGBBAA（键与 colors 相同） */
@@ -122,6 +132,16 @@ object DesignTokens {
             "overlay.on-image" to "#0000008C",
             "control.checked" to "#C44820",
             "badge.background" to "#C44820",
+            "deck.lookup.start" to "#073D39",
+            "deck.lookup.end" to "#086054",
+            "deck.lookup.glow" to "#3CAD94",
+            "deck.orders.start" to "#14344E",
+            "deck.orders.end" to "#11314B",
+            "deck.orders.glow" to "#39789E",
+            "deck.guide.start" to "#55220D",
+            "deck.guide.end" to "#94220E",
+            "deck.guide.glow" to "#DB531C",
+            "deck.line" to "#FFFFFF1A",
         )
 
     /** space.* → 逻辑像素（dp） */
