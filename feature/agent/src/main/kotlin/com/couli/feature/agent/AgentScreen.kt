@@ -564,7 +564,7 @@ private fun ToolChip(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(CouliSizes.iconSmall))
-            Text(text = text, style = CouliTypography.footnote, color = color, maxLines = 1, softWrap = false)
+            Text(text = text, style = CouliTypography.footnote, color = color)
         }
     }
 }
