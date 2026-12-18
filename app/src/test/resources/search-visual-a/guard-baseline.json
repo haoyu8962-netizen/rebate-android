@@ -3,7 +3,7 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "f461a4df00823602738a5202ad0d057d39606ec55571e3db7d05be6eeb8f78a7"
+      "h": "437c81c926928e4dc8cf3ce3af1c75c969ff30ad14342d5e47079d9fc9e9c9c0"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
@@ -267,7 +267,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliIcons.kt",
-      "h": "ac5283e5d11b445eb17453ee99feddf5b6ae7e81dd30a3519d8f8cdabb325b43"
+      "h": "26f582e937d9a2a79cb4064b4f21ded858ed21daef239624a0157294ac2898f3"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
@@ -307,7 +307,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/DeckSurface.kt",
-      "h": "07b7d7ebf9652b61ed07bc376d50b93980ee373a47ec80d9fa422feed2698450"
+      "h": "0316bedf35ab906c5ea214683b75286abf8d9e88279650a426ae423062734dfe"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/DisclaimerNote.kt",
@@ -343,7 +343,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "cb02fa12e4468fceb1a4dfa257f3e424d142eefe4069dc4e68a8e29cb8492668"
+      "h": "435df07f5e921d35813bbcad8bf13a0cb34158ded3e8ed88514eb795be24bda2"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
@@ -798,7 +798,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "37bdf0f85efd4c94942944bb242779a550a736aa3049956b1fbb9e4e1c187b61",
+  "appSearchQ11Normalized": "d1712a9ddc4b743ee08b8dea336bb43d27904021355a5d474635d8601cccc668",
   "draftKeys": [
     "card.disclaimer_button",
     "card.disclaimer_close",

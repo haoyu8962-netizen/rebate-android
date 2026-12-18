@@ -31,22 +31,33 @@ class MeVisualFixtureTest {
      * 第 4 批（B4 第三部分）在执行器这一段加了 7 行，所以冻结范围从前 192 行顺延到前 199 行，截止位置还是原来那一行：
      * 两条 import、「更多服务」的读取件 moreServices（随身份新建，leave 时关闭）、view() 里把提现记录格排进宫格（app-me D-21）。
      * 其余各行没有变。旧值 7a9675eb…381d。
+     *
+     * 第 4 批（B4 第四部分）在这一段又加了 16 行、改了 3 行，冻结范围顺延到前 215 行，截止位置还是原来那一行：
+     * 两条 import；view() 里推广入口（分享赚、邀请好友、收益看板、补填邀请码）改成按本人资料重算，收藏排在「更多服务」那几格之前，
+     * 服务端说本人不能邀请（30413）时不显示本人邀请码；复制邀请码多核对一项「没有被 30413 限制」；点推广入口时按最新资格再判一次。
+     * 其中「未成年本人不显示【邀请好友】和本人邀请码」在正式包里也生效（BR-INV-19、BR-INV-18）。
+     * 刷新、身份隔离、【提现】和其余入口的去处没有变。旧值 be1d2daa…e38e。
      */
-    @Test fun gm18ExecutorFirst199LinesAreExactlyFrozen() {
+    @Test fun gm18ExecutorFirst215LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
-        val prefix = source.lineSequence().take(199).joinToString("\n") + "\n"
-        assertEquals("be1d2daae7b0325a392d3143e9d1471b8660cefe00f0d60b51c5441fef62e38e", sha(prefix.toByteArray()))
+        val prefix = source.lineSequence().take(215).joinToString("\n") + "\n"
+        assertEquals("f186c1ca7cb89560c33a23a7dc739ace6f5075902b5e3b03eaf6152291ce8b2a", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
         val frozen =
             mapOf(
+                // 第 4 批（B4 第四部分）：加了 hidePromotionForSession——分享、邀请或补填接口回 30413 后记下这个身份，缓存里的和之后每次取到的资料都标成「不显示推广入口」（BR-INV-19），
+                // 换号、退出（reset）时清掉；读取、限流、身份隔离没有变。类里的函数数到了 detekt 的上限，类上加了一行 @Suppress 并写了原因。
+                // 旧值 c2c17ef3…6d8d
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "c2c17ef3ed3b96631eabcf5d09ea987f6262ff055ff18324fcdb56e023256d8d",
+                    "9038515f846cbfd6d5792893d1ca9cb07016e818dfc8b29f4431f737f4b644ef",
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
                     "cfb7978effd7b6ecb3ec80b870eaa18115e586dcd4f5eb9309a5d93eac0e15f9",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
-                "core/me/src/main/kotlin/com/couli/core/me/MeJson.kt" to "af5f873d68b50ea3378abef0dd4860c47737e6756a28b4bf9033e1e76230009f",
+                // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
+                // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
+                "core/me/src/main/kotlin/com/couli/core/me/MeJson.kt" to "4d78c450a6f63d3d1657532fb46bfaa432ff954ad06289e9faa0565595e841a5",
                 // 钉值随锁升级更新：FU-X-CTA-KEY-DRIFT 锁 a89c1ec3a（D10-857，#24）
                 // modify_existing（#24）re-pin ruling D10-1670：锁 d47f660e5（FU-AND-STEPUP-SUMMARY）
                 // modify_existing（#24）re-pin：锁 6c97062（FU-AND-CONTRACT-LOCK-6c97062，D10-2888；旧 0ef8f287…2b75）
@@ -60,7 +71,8 @@ class MeVisualFixtureTest {
                     "0a5cf65461983d23bcc05d56f253a558e1ca5a481abd220417a96feecfa56983",
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "5921b469a8d52d2e9d456b54751dddb4e65f1d30a4588294fe1680ce226699fb",
+                // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "12dccb413c9599a3ddac5f7752d3326c5912256bf86704220a22113401e1eaca",
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2",
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
                     "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d",
