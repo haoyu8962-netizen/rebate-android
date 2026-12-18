@@ -34,8 +34,10 @@ import com.couli.app.agent.AppAgent
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardSettingsRow
+import com.couli.app.clipboard.RebatePage
 import com.couli.app.home.AppHome
 import com.couli.app.home.LocalHomeNativeHeader
+import com.couli.app.home.RebateWorkspace
 import com.couli.app.home.rememberHomeNativeHeader
 import com.couli.app.home.variantHomePreviewPages
 import com.couli.app.login.AppLogin
@@ -89,6 +91,7 @@ import com.couli.core.router.UpdateCheck
 import com.couli.core.router.UpdateState
 import com.couli.core.update.UpdateStatus
 import com.couli.core.wallet.WalletRoutes
+import com.couli.feature.home.LocalHomePlatformRail
 import com.couli.feature.home.homeGrayscale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
@@ -183,7 +186,7 @@ fun AppShell(
                     },
                     // 搜索与商品详情（APP-06a）；没有接线（只测外壳的单测）时是占位页
                     SEARCH_ROUTE to { page ->
-                        search?.let { SearchRoute(it, page) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
+                        search?.let { SearchRoute(it, page, home) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
                     },
                     PRODUCT_DETAIL_ROUTE to { page ->
                         search?.let { ProductDetailRoute(it, page) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
@@ -361,6 +364,7 @@ fun AppShell(
             } else {
                 TabShell(
                     selected = selection.tab,
+                    showTabs = selection.tab != ShellTab.HOME || clipboard?.rebateLookup?.page == null,
                     onSelect = { tab -> onTabClick(tab, routing) },
                     agentAsSearch = !agentEntryVisible,
                     onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
@@ -504,38 +508,7 @@ private fun TabRoot(
     val noGray = remember { MutableStateFlow(false) }
     val gray by (home?.grayscale ?: noGray).collectAsStateWithLifecycle()
     if (tab == ShellTab.HOME) {
-        // 首页列表的原生头部（APP-11v G-V02）：剪贴板提示条 → 游客价值卡（游客 / 基本模式，按可观察的会话状态，登录即撤）→ 粘贴卡；
-        // 基本模式不接剪贴板（只读模式，行为不变）
-        val session by routing.session.collectAsStateWithLifecycle()
-        val header =
-            rememberHomeNativeHeader(
-                clipboard = clipboard.takeIf { !basicMode },
-                guest = basicMode || session == SessionState.GUEST,
-                onLogin = { routing.router.open(inAppRequest(RouteNames.LOGIN)) },
-            )
-        Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
-            if (basicMode) {
-                BasicModePage(
-                    onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
-                    onSettings = { routing.router.open(inAppRequest(SETTINGS_ROUTE)) },
-                    onEnableFullFunction = onEnableFullFunction,
-                ) { CompositionLocalProvider(LocalHomeNativeHeader provides header) { registry.Render(destination) } }
-            } else {
-                // 首页 Tab 顶部吸顶的搜索行（G26）：搜索入口与【问 AI】（经 Router 打开 Search / AgentChat），下方是首页列表（APP-11）
-                HomeWithSearch(
-                    onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
-                    // G56（FU-HM-0715 口径）：入口开关关闭时【问 AI】一并隐藏
-                    onAskAi =
-                        home?.takeIf { agent?.entryVisible() != false }?.let {
-                            {
-                                routing.router.open(
-                                    inAppRequest(ShellTab.AGENT.route),
-                                )
-                            }
-                        },
-                ) { CompositionLocalProvider(LocalHomeNativeHeader provides header) { registry.Render(destination) } }
-            }
-        }
+        HomeTabContent(clipboard, routing, basicMode, destination, gray, onEnableFullFunction, home, agent, registry, me)
     } else if (tab == ShellTab.AGENT && agent != null) {
         // Agent 页（APP-10）：控制器在 AppAgent 里按身份建立与作废，切 Tab 不销毁对话（只撤销本次进入世代）
         AgentRoute(agent, readonly)
@@ -696,3 +669,86 @@ internal fun DeletionPromptHost(routing: AppRouting) {
 const val DELETION_PROMPT_TAG = "deletion_prompt_10007"
 
 private const val DELETION_PROMPT_MS = 2_000L
+
+@Composable
+private fun HomeTabContent(
+    clipboard: AppClipboard?,
+    routing: AppRouting,
+    basicMode: Boolean,
+    destination: RouteDestination,
+    gray: Boolean,
+    onEnableFullFunction: () -> Unit,
+    home: AppHome?,
+    agent: AppAgent?,
+    registry: RoutePageRegistry,
+    me: AppMe?,
+) {
+    // 只在完整、可操作的首页接入查返利、平台教程和原生卡组。
+    // 基本模式不接剪贴板（只读模式，行为不变）
+    val session by routing.session.collectAsStateWithLifecycle()
+    val board = clipboard?.takeUnless { basicMode || destination.readonly }
+    val lookup = board?.rebateLookup
+    if (board != null && lookup?.page != null) {
+        Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
+            RebateWorkspace(
+                board,
+                onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
+                onHelp = { routing.router.open(inAppRequest("Help")) },
+            )
+        }
+        return
+    }
+    val header =
+        rememberHomeNativeHeader(
+            clipboard = clipboard.takeIf { !basicMode },
+            guest = basicMode || session == SessionState.GUEST,
+            onOrders = lookup?.let { { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) } },
+            onLogin = { routing.router.open(inAppRequest(RouteNames.LOGIN)) },
+        )
+    Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
+        if (basicMode) {
+            BasicModePage(
+                onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
+                onSettings = { routing.router.open(inAppRequest(SETTINGS_ROUTE)) },
+                onEnableFullFunction = onEnableFullFunction,
+            ) { CompositionLocalProvider(LocalHomeNativeHeader provides header) { registry.Render(destination) } }
+        } else {
+            // 有消息中心的会员在搜索行直达消息。AI 仍走原底栏，其他场景保留原顶部入口。
+            HomeWithSearch(
+                onMessages = if (board != null) me?.homeMessages() else null,
+                onCheck = lookup?.let { desk -> { desk.show(RebatePage.LOOKUP) } },
+                onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
+                // G56（FU-HM-0715 口径）：入口开关关闭时【问 AI】一并隐藏
+                onAskAi =
+                    home?.takeIf { agent?.entryVisible() != false }?.let {
+                        {
+                            routing.router.open(
+                                inAppRequest(ShellTab.AGENT.route),
+                            )
+                        }
+                    },
+            ) {
+                CompositionLocalProvider(LocalHomeNativeHeader provides header, LocalHomePlatformRail provides board?.shownPlatforms()) {
+                    registry.Render(destination)
+                }
+            }
+        }
+    }
+}
+
+/** 原生平台栏当前显示的平台，随购买开关变化。 */
+@Composable
+private fun AppClipboard.shownPlatforms(): Set<String> {
+    val version by purchaseStatusVersion.collectAsStateWithLifecycle()
+    return remember(this, version) { rebateLookup.platforms().toSet() }
+}
+
+/** 重新校验首次绘制时的身份与可用路由，防止切换账号后沿用旧入口。 */
+private fun AppMe.homeMessages(): (() -> Unit)? {
+    val env = deps.env
+    val user = env.identity()
+
+    fun available() = user.member && user.current(env) && "Messages" in env.availableRoutes() && env.sessionScope() != "deletion_only"
+    if (!available()) return null
+    return { if (available()) env.open("Messages") }
+}

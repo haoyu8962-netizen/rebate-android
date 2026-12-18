@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -27,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +80,10 @@ import com.couli.core.home.HomeDraftTexts
 import com.couli.core.home.HomeErrors
 import com.couli.core.home.HomeIcon
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonPrimitive
+
+/** 首页原生平台栏正在显示的平台；null = 没有平台栏（运营预览、基本模式和旧版布局），金刚区按原样渲染。 */
+val LocalHomePlatformRail = compositionLocalOf<Set<String>?> { null }
 
 /** 一张卡进列表：信息流按行展开（触底加载下一页、底部【重试】），其余每张卡一项。 */
 @Suppress("LongParameterList") // 卡、控制器、可见性 / 读屏、限宽与信息流列数
@@ -153,7 +160,7 @@ internal fun AdLabel(
 // ---------------------------------------------------------------- banner
 
 @Composable
-private fun BannerCard(
+internal fun BannerCard(
     card: HomeCardUi.Banner,
     controller: HomeController,
     active: Boolean,
@@ -240,18 +247,40 @@ private fun BannerFrame(
 
 // ---------------------------------------------------------------- 金刚区
 
+/** 只打开某个平台搜索的入口，返回平台码；有查询词、额外归属参数或不同目标的运营入口为 null，原样保留。 */
+private fun HomeIconCell.platformShortcut(): String? {
+    val target = tap.target
+    val params = target.params ?: return null
+    val code = (params["platform"] as? JsonPrimitive)?.content
+    val direct = target.route == "Search" && params.size == 1
+    return code?.takeIf { direct && (icon as? HomeIcon.Builtin)?.name == PLATFORM_ICON_PREFIX + it }
+}
+
 @Composable
 private fun IconGridCard(
     card: HomeCardUi.IconGrid,
     controller: HomeController,
 ) {
+    val rail = LocalHomePlatformRail.current
+    // 只去掉平台栏里已经有的；平台暂停、配置还没到时平台栏没有它，运营入口照旧
+    val cells = card.cells.filterNot { it.platformShortcut() in rail.orEmpty() }
+    if (cells.isEmpty()) return
+    if (rail != null) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = CouliSpacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+        ) {
+            cells.forEach { cell -> IconCell(cell, controller, Modifier.widthIn(min = CouliSpacing.space16)) }
+        }
+        return
+    }
     // Main-v3：白卡内边距 16，行距 16、列距 8
     Column(
         modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
     ) {
         // 列数按 props 的 columns，不随屏宽增加（APP-05a 第 17 条）
-        card.cells.chunked(card.columns).forEach { row ->
+        cells.chunked(card.columns).forEach { row ->
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 row.forEach { cell -> IconCell(cell, controller, Modifier.weight(1f)) }
                 repeat(card.columns - row.size) { Spacer(Modifier.weight(1f)) }

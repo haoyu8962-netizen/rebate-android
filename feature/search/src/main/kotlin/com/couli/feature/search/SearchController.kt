@@ -360,6 +360,13 @@ class SearchController(
         return true
     }
 
+    /** 热词只触发关键词检索。运营文案不能发起链接识别或外跳。 */
+    internal fun searchWord(
+        word: String,
+        onKeyword: (String) -> Unit,
+        history: SearchHistory,
+    ): Boolean = !gate.active && !left && keywordSubmitted(word, onKeyword, history, submit = null)
+
     /**
      * 关键词搜索一次；受理了把规范化后的关键词交 [onKeyword]，返回是否已受理。[submit] 是识别回落时原来的识别提交（用户直接搜的关键词为
      * null）：回落请求挂在它名下，历史记账也只在它仍被持有时记。

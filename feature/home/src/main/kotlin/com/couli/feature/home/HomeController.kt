@@ -63,6 +63,7 @@ class HomeController(
     private val deps: HomeDeps,
     /** HomePreview：只读（不写 LKG、计数、关闭记录，不发埋点），草稿 popup 立即弹一次（G24 ⑤⑥）。 */
     val preview: Boolean = false,
+    private val searchTop: Boolean = false,
 ) {
     val id: Long = NEXT.incrementAndGet()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -89,6 +90,8 @@ class HomeController(
     private var pageSeq = 0L
     private var writtenSeq = 0L
     private var started = false
+    private var endsAt = Long.MAX_VALUE
+    private var endTimer: (() -> Unit)? = null
 
     /** 冷启动阶段（还没下拉刷新）：只在这一阶段的渲染里安排弹窗（共性第 2 条）。 */
     private var coldPhase = true
@@ -190,15 +193,41 @@ class HomeController(
     }
 
     /** 本实例仍有效、身份未变（主线程核对；网络线程只读 [alive]）。 */
-    fun owned(): Boolean = alive && deps.host.identity() == identity
+    fun owned(): Boolean = alive && deps.host.identity() == identity && (!searchTop || deps.clock() < endsAt)
 
     // ---------------------------------------------------------------- 冷启动
 
     /** 首页冷启动（本身份第一次显示）：读 LKG → 三级兜底。HomePreview 不调它（用 [showDraft]）。 */
     fun start() {
-        if (started || preview) return
+        if (started || preview || searchTop) return
         started = true
         coldStart()
+    }
+
+    /** 每个搜索页单独持有一次，在结果出现时才请求。不读写首页缓存，不回退到包内首页。 */
+    fun loadSearchTop() {
+        val port = deps.port ?: return
+        val pending = searchTop && !started
+        if (!pending || !owned() || deps.gate.active) return
+        started = true
+        val call = homeCall(deps.gate.probe())
+        scope.launch {
+            val response = port.getPage(SEARCH_PAGE_KEY, call)
+            if (!owned()) return@launch
+            val disable = ResultSignals.disableMillis(response)
+            if (disable > 0) deps.gate.start(disable)
+            val raw = (response as? ApiResult.Success)?.data as? JsonObject ?: return@launch
+            showPlacement(raw)
+        }
+    }
+
+    private fun showPlacement(raw: JsonObject) {
+        val now = deps.clock()
+        val placement = activePlacement(raw, now) ?: return
+        val page = searchTopPage(placement.raw, deps.platform, deps.appVersion) ?: return
+        endsAt = placement.end
+        endTimer = deps.timers.after(endsAt - now) { invalidate() }
+        render(page, HomeShowing.NETWORK)
     }
 
     private fun coldStart() {
@@ -652,7 +681,7 @@ class HomeController(
         val probe = deps.gate.probe()
         val call = homeCall(probe)
         scope.launch {
-            val result = port.listSectionItems(PAGE_KEY, sectionId, cursor, call)
+            val result = port.listSectionItems(if (searchTop) SEARCH_PAGE_KEY else PAGE_KEY, sectionId, cursor, call)
             if (!owned() || gen != renderGen || cardSeq[sectionId] != seq) return@launch
             // 先处理 42901（共性第 4 条），再决定隐藏
             val disable = ResultSignals.disableMillis(result)
@@ -1060,7 +1089,8 @@ class HomeController(
     fun open(tap: HomeTap) {
         if (!current(tap.render)) return
         interacted(tap.render)
-        deps.host.open(tap.target, HomeSpm.of(tap.sectionId, tap.slot))
+        val spm = if (searchTop) "search.${tap.sectionId}.${tap.slot}" else HomeSpm.of(tap.sectionId, tap.slot)
+        deps.host.open(tap.target, spm)
     }
 
     /** 用户在首页滚动或点击过（G16 ③：之后到达的网络版不再替换当前屏）。 */
@@ -1073,7 +1103,7 @@ class HomeController(
     /** 下拉刷新：被本地限流拦下时结束刷新动画并提示一次 42901；Release 没有网络来源时只结束动画。 */
     @Suppress("ReturnCount") // 条件依次提前返回
     fun refresh(ticket: HomeRenderTicket) {
-        if (!current(ticket) || preview) return
+        if (!current(ticket) || preview || searchTop) return
         if (deps.port == null) return
         if (deps.gate.active) {
             showToast(HomeErrors.message(HomeErrors.RATE_LIMITED, null))
@@ -1119,6 +1149,8 @@ class HomeController(
     fun invalidate() {
         if (!alive) return
         alive = false
+        endTimer?.invoke()
+        if (searchTop) mutable.value = HomeUiState(HomeRenderTicket(id, renderGen))
         policy.on(HomeSourceEvent.IdentityChanged)
         coldTimer?.invoke()
         noticeTimer?.invoke()

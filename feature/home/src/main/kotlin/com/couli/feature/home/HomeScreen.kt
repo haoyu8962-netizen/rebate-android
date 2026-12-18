@@ -230,7 +230,7 @@ private fun rememberFeedColumns(
  * 首页口径页脚（Main-v3：列表最底，顶部 1 分隔线 + 两行 12 次文字，无 i 图标、无卡底）。文字由控制器按 disclaimer_keys 取好；只是说明文字，读屏逐行读。
  */
 @Composable
-private fun HomeDisclaimerFooter(
+internal fun HomeDisclaimerFooter(
     lines: List<String>,
     modifier: Modifier = Modifier,
 ) {

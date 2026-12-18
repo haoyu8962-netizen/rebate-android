@@ -822,7 +822,16 @@ object AppModule {
         clipboard: AppClipboard,
         orders: AppOrders,
     ): AppSearch =
-        AppSearch(client, config.store, routing, privacy = { privacy.conclusion }, trade = trade, clipboard = clipboard, orders = orders)
+        AppSearch(
+            client,
+            config.store,
+            routing,
+            privacy = { privacy.conclusion },
+            trade = trade,
+            clipboard = clipboard,
+            orders = orders,
+            enableHotWords = true,
+        )
 
     /**
      * 订单（APP-08）：列表、详情、待跟单卡经 ApiClient（请求带页面归属与会话世代）；订单号复制经剪贴板唯一写入口（APP-07）；10405 强制进入强更

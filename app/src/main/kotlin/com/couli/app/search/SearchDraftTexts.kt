@@ -37,6 +37,7 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "card.retry_later" to "稍后再试",
             // ---- Search / SearchTyping
             "search.back" to "返回",
+            "search.hot_words" to "搜索发现",
             "search.placeholder" to "搜索商品",
             "search.clear" to "清除",
             "search.submit" to "搜索",
