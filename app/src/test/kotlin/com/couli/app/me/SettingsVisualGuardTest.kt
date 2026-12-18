@@ -22,8 +22,11 @@ import org.junit.Test
  * - MePorts.kt：MeTags 之前逐字节、MeTags 原有每一行按原顺序仍在（只许新增常量）；
  * - MeUi.kt：原有共用件的参数逐个原样、原顺序保留（含默认值），新增参数必须带默认值，尾随 lambda 仍在最后。
  * - v3（编排裁定 2026-10-28「CouliTextField 加带默认值可选参数」）：组件库 CouliInputs.kt 仍整文件冻结，基线哈希只此一项更新为
- *   加参后的文件；另由 [couliTextFieldOnlyAppendsTwoDefaultedParameters] 锁签名：原 16 个参数原样原顺序，末尾只多
+ *   加参后的文件；另由 [couliTextFieldOnlyAppendsDefaultedParameters] 锁签名：原 16 个参数原样原顺序，末尾只多
  *   `showErrorText: Boolean = true`、`clearButtonModifier: Modifier = Modifier` 两个。
+ * - v5（2026-12-18，第 4 批第二批「查返利」输入框；依据 2026-12-16 第 4 批 App 界面开发放行）：末尾再多三个带默认值的参数
+ *   `multilineMinLines`、`mutedSurface`、`trailing`，默认值就是原来的行为（多行最少行数不变、底色不变、没有尾部内容）；
+ *   前 18 个参数仍然原样原顺序，仍只许一个定义。
  * - v4（只为 gitleaks generic-api-key 误报）：基线 `files` 由「路径为键、sha256 为值」改为数组，每项一行 `{"h": sha256, "p": 路径}`
  *   （路径里的 oauth / token / key / auth 等词后面不再紧跟哈希）。1155 项、行段基线与 v3 逐项等价，由 [protectedFiles] 还原成映射，
  *   并要求每项恰有 h / p 两个字段、哈希为 64 位小写十六进制、路径不重复。
@@ -167,15 +170,21 @@ class SettingsVisualGuardTest {
         }
     }
 
-    /** v3：CouliTextField 原参数逐个原样（含默认值）、原顺序在前，末尾只新增两个带默认值的参数；不许另起重载绕开。 */
-    @Test fun couliTextFieldOnlyAppendsTwoDefaultedParameters() {
+    /** v3 / v5：CouliTextField 原参数逐个原样（含默认值）、原顺序在前，末尾只新增点名的带默认值参数；不许另起重载绕开。 */
+    @Test fun couliTextFieldOnlyAppendsDefaultedParameters() {
         val source = File(root, COULI_INPUTS).readText()
         assertEquals("CouliTextField 只能有一个定义", 1, Regex("""\bfun CouliTextField\(""").findAll(source).count())
         val now = params(source, "CouliTextField")
         assertEquals("CouliTextField 原参数须原样、原顺序在前；现为 $now", COULI_TEXT_FIELD_BASE, now.take(COULI_TEXT_FIELD_BASE.size))
         assertEquals(
-            "CouliTextField 新增参数只许 showErrorText = true、clearButtonModifier = Modifier（默认值行为不变）",
-            listOf("showErrorText:Boolean=true", "clearButtonModifier:Modifier=Modifier"),
+            "CouliTextField 新增参数只许点名的五个，且默认值行为不变",
+            listOf(
+                "showErrorText:Boolean=true",
+                "clearButtonModifier:Modifier=Modifier",
+                "multilineMinLines:Int=TEXT_AREA_MIN_LINES",
+                "mutedSurface:Boolean=false",
+                "trailing:(@Composable()->Unit)?=null",
+            ),
             now.drop(COULI_TEXT_FIELD_BASE.size),
         )
     }
