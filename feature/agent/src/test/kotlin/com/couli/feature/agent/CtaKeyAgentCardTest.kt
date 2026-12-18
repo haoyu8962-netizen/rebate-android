@@ -33,8 +33,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * FU-X-CTA-KEY-DRIFT（D10-856）AI 卡的两种画法（ProductItem：list 走 ProductCardList 的 AI 版式；grid 走 ProductCardGrid + 单独的 BuyButton）都要：
- * 锁内没有的键显示「购买」、可点；btn.buy.rebate 显示「购买预估返 ¥2.69」、读屏以可见动词开头且金额只读一次。
+ * FU-X-CTA-KEY-DRIFT（D10-856）AI 卡的两种画法（ProductItem：list / grid 都走 ProductCardList 的 AI 版式）都要：
+ * 锁内没有的键显示「购买」、可点；btn.buy.rebate 显示「预估返 ¥2.69」、读屏保留购买动作且金额只读一次。
  * 映射用本模块界面测试共用的 [AgentUiKit.ui]（ProductCardMapper + CARD_TEXTS，不传诊断回调）；App 里 AgentRoute.mapCard 用的真实文案函数
  * SearchDraftTexts 见 app 的 CtaKeyWiringTest。数据用契约 fixture normal 的第一张 product_list 卡（c1：c2、c3），只改 cta 与返利。
  */
@@ -66,10 +66,10 @@ class CtaKeyAgentCardTest {
         assertEquals("$layout：锁内没有的键显示「购买」", "购买", unknown.visible())
         assertTrue("$layout：可点", unknown.enabled())
         val rebate = buyButton(AgentTags.product("c1", "c3"))
-        assertEquals("$layout：btn.buy.rebate 整行", "购买预估返 ¥2.69", rebate.visible())
+        assertEquals("$layout：btn.buy.rebate 整行（第 4 批金额按钮，BR-TEXT-12 2026-12-16）", "预估返 ¥2.69", rebate.visible())
         assertTrue("$layout：可点", rebate.enabled())
         val spoken = rebate.spoken()
-        assertTrue("$layout 读屏以可见动词开头：$spoken", spoken.startsWith("购买"))
+        assertTrue("$layout 读屏保留购买动作：$spoken", spoken.startsWith("购买"))
         assertFalse("$layout 读屏不读花括号：$spoken", spoken.contains('{') || spoken.contains('}'))
         assertEquals("$layout「预估返」只读一次：$spoken", 1, spoken.split("预估返").size - 1)
         assertEquals("$layout 金额只读一次：$spoken", 1, spoken.split("2.69").size - 1)
