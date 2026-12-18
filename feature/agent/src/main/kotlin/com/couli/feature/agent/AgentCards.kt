@@ -64,7 +64,6 @@ import com.couli.core.agent.AgentTurnView
 import com.couli.core.agent.EarningsShape
 import com.couli.core.agent.EarningsView
 import com.couli.core.designsystem.AiLabel
-import com.couli.core.designsystem.BuyButton
 import com.couli.core.designsystem.BuyButtonState
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
@@ -82,11 +81,11 @@ import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.MatchBadge
 import com.couli.core.designsystem.MatchBadgeKind
-import com.couli.core.designsystem.ProductCardGrid
 import com.couli.core.designsystem.ProductCardList
 import com.couli.core.designsystem.ProductCardVariant
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.offersQuoteButton
 
 /**
  * 一轮对话：用户这一条（右侧气泡）+ assistant 回复（工具状态折叠行、受限文本、卡片、错误区、追问胶囊、AiLabel）。读屏顺序 = 源码顺序 = 时间顺序。
@@ -760,30 +759,16 @@ private fun ProductItem(
                 Modifier
             }
         Box(modifier = Modifier.fillMaxWidth().then(open).testTag(AgentTags.product(v.card.cardId, itemId))) {
-            if (grid) {
-                Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                    ProductCardGrid(data = mapped.data, modifier = Modifier.fillMaxWidth())
-                    BuyButton(
-                        base = mapped.data.buyBase,
-                        rebate = mapped.data.displayedRebate,
-                        onClick = onBuy,
-                        state = state,
-                        amountHidden = mapped.data.amountHidden,
-                        retryLaterText = override?.text ?: mapped.retryLaterText,
-                        modifier = Modifier.fillMaxWidth().testTag(AgentTags.buy(v.card.cardId, itemId)),
-                        amountVerbSpoken = mapped.data.amountVerbSpoken(),
-                    )
-                }
-            } else {
-                ProductCardList(
-                    data = mapped.data,
-                    onBuy = onBuy,
-                    variant = ProductCardVariant.AI,
-                    buyState = state,
-                    retryLaterText = override?.text ?: mapped.retryLaterText,
-                    modifier = Modifier.testTag(AgentTags.buy(v.card.cardId, itemId)),
-                )
-            }
+            ProductCardList(
+                data = mapped.data,
+                onBuy = onBuy,
+                variant = ProductCardVariant.AI,
+                buyState = state,
+                retryLaterText = override?.text ?: mapped.retryLaterText,
+                modifier = Modifier.testTag(AgentTags.buy(v.card.cardId, itemId)),
+                searchRebateOnly = mapped.offersQuoteButton,
+                grid = grid,
+            )
         }
         AgentJson.stringOf(p.json["ad_label"])?.let { CouliTag(text = it, tone = CouliTagTone.NEUTRAL) }
         if (p.couponGone) {
