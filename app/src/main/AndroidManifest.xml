@@ -36,12 +36,16 @@
             深链 intent-filter 只在 src/debug、src/staging 的清单里声明（测试 scheme，needs.md N-05）。
             手机锁定竖屏（03 §10.4）。面向 API 36 时，系统在最小宽度 ≥ 600dp 的屏幕上忽略方向锁定，
             大屏布局按 03 §10.4 实现（内容区限宽居中、配置变化不丢状态），不依赖这里的锁定。
+            adjustResize：键盘弹出时系统不整体上推窗口，只把键盘高度作为 inset 交给页面（edge-to-edge 下窗口本身不缩）。
+            不声明时由系统自己选：本 App 是纯 Compose 界面，三星 A54（Android 14）实测选的是 adjustPan，
+            会和页面自己的 imePadding / safeDrawingPadding 叠加，把页面顶两次。
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize"
             tools:ignore="DiscouragedApi,LockedOrientationActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
