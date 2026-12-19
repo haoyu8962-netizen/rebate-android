@@ -34,7 +34,7 @@
   {"h": "0729fe04e8ed67ee0d46a71e8539b573c9036ad94cce7e589de70e06aa931de3", "p": "app/src/debugFeatures/kotlin/com/couli/app/agent/VariantAgent.kt"},
   {"h": "c3bfc533235a8ec6877103290b2f216e71c768711fa4ce3c2578a179d4721115", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/CatalogComponentSample.kt"},
   {"h": "ef7a2cf4cb5769eac45987693ac3d142d2afeb1e665e35f2557ab7f9368992dd", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/CatalogRegistry.kt"},
-  {"h": "2d98fb10212f2e34dd5003e038e5de9d43b8b3e95321d5cf4dbdf0c2c3febdc0", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/CatalogSamples.kt"},
+  {"h": "6eb0dce8169e7afc14cfb6e62e9667569630febdc366ab24ee80f2fd2aef7217", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/CatalogSamples.kt"},
   {"h": "2540ab280207bd21da5d7d2f8345dbdcef1bc3a1634cdfda1a291c264c09f749", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/ComparePages.kt"},
   {"h": "997d219d5c12fdb4bde00b1579d6a5a2a4f2b970f933219c41cdec9f1cfc5836", "p": "app/src/debugFeatures/kotlin/com/couli/app/catalog/ComponentCatalog.kt"},
   {"h": "a8561413986b229ac02eeb7301f1c4a25b2de6e3e8b1347cc6ce67c46fcb9320", "p": "app/src/debugFeatures/kotlin/com/couli/app/debug/DebugPanel.kt"},

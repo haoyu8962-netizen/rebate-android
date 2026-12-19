@@ -45,7 +45,7 @@ internal object CatalogSamples {
     val specNote: String get() = DefaultTexts.text("spec_min_price_note").orEmpty()
 
     /**
-     * 组一张卡：价格三字段 + 返利 basis 与两端 + 返后价，全部经 DesignSystem 的模型格式化。
+     * 组一张卡：价格三字段 + 返利 basis 与两端，全部经 DesignSystem 的模型格式化。
      * disclaimer_keys 按 BR-PRICE-17 与 BR-PRICE-03 细则模拟服务端下发：有券 price_basis、无券 price_basis.general，
      * normal 加 rebate_estimate、price_compare_risk 加 rebate_compare。
      * amount_unknown（拼多多直链，BR-PRICE-08）：价格字段为空，不出任何价格与价格口径，按钮「去购买」。

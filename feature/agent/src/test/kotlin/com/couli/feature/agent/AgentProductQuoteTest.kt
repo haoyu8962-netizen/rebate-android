@@ -87,14 +87,21 @@ class AgentProductQuoteTest {
             val seen = card(item)
             assertTrue("$layout $key $item 卡片画出来了（返利在）：$seen", seen.contains("预估返 ¥2.69"))
             assertFalse("$layout $key $item 不写预估返后：$seen", seen.contains("预估返后"))
-            listOf("57.9", "67.9").forEach { assertFalse("$layout $key $item 没有预估返后金额 $it：$seen", seen.contains(it)) }
+            EST_NET_AMOUNTS.forEach { assertFalse("$layout $key $item 没有预估返后金额 $it：$seen", it.containsMatchIn(seen)) }
         }
+        // 读屏可能读到的全部内容：读屏名、状态说明、可见文字（合并与未合并两棵树都看）
         val heard =
             listOf(true, false)
-                .flatMap { unmerged -> rule.onAllNodes(HAS_NAME, useUnmergedTree = unmerged).fetchSemanticsNodes() }
-                .joinToString("|") { it.spoken() }
+                .flatMap { unmerged -> rule.onAllNodes(ANY, useUnmergedTree = unmerged).fetchSemanticsNodes() }
+                .flatMap { node ->
+                    listOfNotNull(
+                        node.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(""),
+                        node.config.getOrNull(SemanticsProperties.StateDescription),
+                        node.visible().takeIf(String::isNotEmpty),
+                    )
+                }.joinToString("|")
         assertFalse("$layout $key 读屏不念预估返后：$heard", heard.contains("预估返后"))
-        listOf("57.9 元", "67.9 元").forEach { assertFalse("$layout $key 读屏没有预估返后金额 $it：$heard", heard.contains(it)) }
+        EST_NET_AMOUNTS.forEach { assertFalse("$layout $key 读屏没有预估返后金额 $it：$heard", it.containsMatchIn(heard)) }
     }
 
     private fun assertQuote(layout: String) {
@@ -203,6 +210,9 @@ class AgentProductQuoteTest {
         const val QUOTE_KEY = "btn.buy.rebate"
         val IS_BUTTON = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val HAS_TEXT = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
-        val HAS_NAME = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
+        val ANY = SemanticsMatcher("任意节点") { true }
+
+        /** 两张卡的预估返后金额（57.9、67.9）：按数字边界找，¥、空格、「元」怎么写都算。 */
+        val EST_NET_AMOUNTS = listOf(Regex("""(?<![0-9.])57\.90?(?![0-9])"""), Regex("""(?<![0-9.])67\.90?(?![0-9])"""))
     }
 }
