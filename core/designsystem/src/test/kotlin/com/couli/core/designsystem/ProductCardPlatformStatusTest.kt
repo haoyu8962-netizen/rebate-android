@@ -13,7 +13,7 @@ import org.junit.Test
  * F-AND-17（APP-06a 共性第 22、27、31 条在 Android 上的核对）：
  * - 22：卡片数据带契约 image（只收 https；没有为 null → 占位）；
  * - 27：features.platform_status=maintenance → 按钮「稍后再试」禁用；详情模型 buyEnabled=false；
- * - 31：not_launched → 返利金额、预估返后与读屏金额都不显示，换成「X返利即将开放」，价格保留，按钮禁用。
+ * - 31：not_launched → 返利金额与读屏金额都不显示，换成「X返利即将开放」，价格保留，按钮禁用。
  */
 class ProductCardPlatformStatusTest {
     private val texts =
@@ -65,7 +65,7 @@ class ProductCardPlatformStatusTest {
     }
 
     @Test
-    fun lesson31_notLaunchedHidesRebateAmountsEstNetAndSpokenAmounts() {
+    fun lesson31_notLaunchedHidesRebateAmountsAndSpokenAmounts() {
         val m = ProductCardMapper.map(card(), texts, purchaseStatus = "not_launched")
         assertEquals("淘宝返利即将开放", m.data.rebate.text)
         assertFalse(m.data.rebate.hasAmount)
@@ -74,8 +74,6 @@ class ProductCardPlatformStatusTest {
             m.data.rebate.spoken
                 .contains("2.69"),
         )
-        assertNull(m.data.estNet)
-        assertNull(m.data.visibleEstNet)
         assertEquals("价格保留", "¥29.9", m.data.price?.mainAmount)
         assertEquals(BuyButtonState.RETRY_LATER, m.buyState)
         assertEquals("淘宝返利即将开放", m.retryLaterText)

@@ -319,7 +319,6 @@ class LayoutGuardTest {
         rebate = rebate,
         buyBase = "去购买",
         imageLabel = "商品图",
-        estNet = EstNetModel.make("price_compare_risk", 8888888, 1111111),
         disclaimer = listOf(PriceTerms.PRICE_BASIS),
         infoLabel = "口径说明",
     )

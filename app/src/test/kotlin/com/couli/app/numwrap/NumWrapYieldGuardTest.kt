@@ -453,7 +453,6 @@ internal object NumWrapSourceGuard {
             "AmountText",
             "RebateTag",
             "RebateAmountSegments",
-            "EstNetLine",
             "PriceSubLines",
             "AmountGrid",
             "WholeNumberText",

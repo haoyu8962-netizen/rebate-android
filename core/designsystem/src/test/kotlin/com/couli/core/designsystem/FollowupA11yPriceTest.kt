@@ -36,7 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * DS 后续项（followups F-AND-05、F-AND-06）与编排者三端统一裁定「商品卡金额隐藏」：
- * 弹层焦点进出、Toast 重播、ErrorState 移焦、预估返后跟随返利标签、AmountGrid 区间类型、无返利不用橙、口径 i 跟价格走。
+ * 弹层焦点进出、Toast 重播、ErrorState 移焦、AmountGrid 区间类型、无返利不用橙、口径 i 跟价格走。
+ * 原「预估返后跟随返利标签」一条随 BR-PRICE-09（界面任何情况都不展示，负责人 2026-11-05）去掉，改为断言它不出现。
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,13 +48,12 @@ class FollowupA11yPriceTest {
 
     private val mask = AmountMask(hidden = true, mask = "****", spoken = "金额已隐藏")
 
-    @Suppress("LongParameterList") // 样例卡：返利两端 + 隐藏 + 返后价 + 说明 + 金额未知逐项给出
+    @Suppress("LongParameterList") // 样例卡：返利两端 + 隐藏 + 说明 + 金额未知逐项给出
     private fun card(
         basis: String,
         minFen: Long?,
         maxFen: Long?,
         hidden: Boolean = false,
-        estNet: Long? = 2000,
         disclaimer: List<String> = listOf(PriceTerms.PRICE_BASIS_GENERAL),
         unknown: Boolean = false,
     ) = ProductCardData(
@@ -63,7 +63,6 @@ class FollowupA11yPriceTest {
         rebate = RebateTagModel.make(basis, minFen, maxFen, false),
         buyBase = "去购买",
         imageLabel = "商品图",
-        estNet = EstNetModel.make(basis, minFen, estNet),
         disclaimer = disclaimer,
         infoLabel = "口径说明",
         amountMask = if (hidden) mask else null,
@@ -126,13 +125,6 @@ class FollowupA11yPriceTest {
     }
 
     @Test
-    fun estNetFollowsRebateAmountVisibility() {
-        assertEquals("${PriceTerms.EST_NET} ¥20", card("normal", 45, 45).visibleEstNet)
-        assertNull("金额隐藏：不出预估返后（能反推返利）", card("normal", 45, 45, hidden = true).visibleEstNet)
-        assertNull("暂无返利：不出", card("no_rebate", null, null).visibleEstNet)
-    }
-
-    @Test
     fun disclaimerButtonFollowsPriceNotRebate() {
         assertTrue(card("normal", 45, 45).showsDisclaimerButton)
         assertTrue("暂无返利仍有 i", card("no_rebate", null, null).showsDisclaimerButton)
@@ -170,7 +162,7 @@ class FollowupA11yPriceTest {
             }
         }
         rule.onAllNodes(hasContentDescription("预估返，金额已隐藏")).fetchSemanticsNodes().let { assertEquals(3, it.size) }
-        rule.onAllNodes(hasText(PriceTerms.EST_NET, substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.onAllNodes(hasText("预估返后", substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         rule.onAllNodes(hasText("¥2.69", substring = true)).fetchSemanticsNodes().let { assertTrue("金额不出现", it.isEmpty()) }
         rule.onNodeWithText("去购买").assertExists()
         rule.onAllNodes(hasText(PriceTerms.SETTLE_BASIS)).fetchSemanticsNodes().let { assertTrue("以结算为准照常", it.isNotEmpty()) }

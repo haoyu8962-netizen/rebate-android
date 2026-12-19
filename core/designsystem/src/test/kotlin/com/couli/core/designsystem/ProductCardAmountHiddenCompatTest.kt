@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -16,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /**
  * R1-08：ProductCardList 只传 amountHidden=true（卡片数据带真实返利、amountMask=null）时，
- * 返利标签、读屏、预估返后与购买按钮用同一份隐藏状态，真实返利金额不显示、不朗读。
+ * 返利标签、读屏与购买按钮用同一份隐藏状态，真实返利金额不显示、不朗读。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -32,7 +31,6 @@ class ProductCardAmountHiddenCompatTest {
             rebate = RebateTagModel.make("normal", 269, 269, false),
             buyBase = "去购买",
             imageLabel = "商品图",
-            estNet = EstNetModel.make("normal", 269, 2721),
             disclaimer = listOf(PriceTerms.PRICE_BASIS_GENERAL),
             infoLabel = "口径说明",
             amountMask = mask,
@@ -46,7 +44,6 @@ class ProductCardAmountHiddenCompatTest {
         assertEquals(AmountMask.DEFAULT_HIDDEN, hidden.amountMask)
         assertEquals("预估返 ****", hidden.displayedRebate.text)
         assertEquals("预估返，金额已隐藏", hidden.displayedRebate.spoken)
-        assertNull("隐藏时不出预估返后", hidden.visibleEstNet)
         // 调用方给了自己的遮罩：沿用它
         val custom = card(AmountMask(hidden = false, mask = "***", spoken = "已隐藏")).withAmountHidden(true)
         assertEquals("预估返 ***", custom.displayedRebate.text)
@@ -68,7 +65,7 @@ class ProductCardAmountHiddenCompatTest {
             .fetchSemanticsNodes()
             .let { assertTrue("返利金额不朗读", it.isEmpty()) }
         rule.onAllNodes(hasContentDescription("预估返，金额已隐藏")).fetchSemanticsNodes().let { assertEquals(1, it.size) }
-        rule.onAllNodes(hasText(PriceTerms.EST_NET, substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
+        rule.onAllNodes(hasText("预估返后", substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         rule.onNodeWithText("去购买").assertExists()
     }
 }

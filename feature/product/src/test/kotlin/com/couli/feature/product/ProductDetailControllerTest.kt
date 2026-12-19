@@ -106,7 +106,6 @@ class ProductDetailControllerTest {
             val mapped = ProductCardMapper.map(s.product!!, { "x" })
             assertNull("价格保持未知，不补 0", mapped.data.price)
             assertEquals(BuyButtonState.RETRY_LATER, mapped.buyState)
-            assertNull(mapped.data.estNet)
         }
 
     @Test

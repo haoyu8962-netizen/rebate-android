@@ -5,7 +5,7 @@ import com.couli.generated.DefaultTexts
 /**
  * 价格、返利与时间格式里用到的固定术语（DesignSystem 里唯一一处写这些字）。
  * 逐字照 08 原文：BR-PRICE-04 / 05（券后、券前、售价、券、拼单…）、BR-PRICE-07（以结算为准）、
- * BR-PRICE-09（预估返后）、BR-PRICE-22 与 BR-TEXT-12 细则（tag.presale「预售」、presale.price_note）、
+ * BR-PRICE-22 与 BR-TEXT-12 细则（tag.presale「预售」、presale.price_note）、
  * BR-TEXT-10（暂无返利）、BR-TEXT-11（今天、昨天）、BR-TEXT-14 表 C（btn.buy.rebate_suffix）、
  * BR-PRICE-03 正文与细则「无券商品与混排列表的口径说明」（price_basis、price_basis.general）、BR-PRICE-17（rebate_estimate）。
  *
@@ -46,9 +46,6 @@ object PriceTerms {
 
     /** 返利短标签（BR-PRICE-05：界面短标签只允许「预估返」）。 */
     const val EST_REBATE = "预估返"
-
-    /** 预估返后价短标签（BR-PRICE-05 / 09）。 */
-    const val EST_NET = "预估返后"
 
     /** min = max = 0 的返利文案（BR-TEXT-10；列表里隐藏）。 */
     const val NO_REBATE = "暂无返利"

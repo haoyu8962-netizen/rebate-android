@@ -71,7 +71,7 @@ data class BuyVerbAmount(
  * 商品卡的数据（全部是已格式化的文字或模型结果；文案由调用方从字典取）。
  * [imageLabel]：图片占位里的字（商品图未接入前）。
  * [price] 为 null 表示这张卡不显示任何价格：rebate_basis = amount_unknown（拼多多直链）时价格字段为空，
- * 不显示主价、副行、规格说明与预估返后（BR-PRICE-08），由调用方传 null。
+ * 不显示主价、副行与规格说明（BR-PRICE-08），由调用方传 null。
  * [disclaimerKeys]：服务端下发的 disclaimer_keys（列表底部那一句按它选，见 [DisclaimerKeys.listFooterPriceKey]）；
  * [disclaimer]：这些键对应的文案（卡内 i 展开的全文），为空时不显示 i 按钮。
  */
@@ -83,7 +83,6 @@ data class ProductCardData(
     val rebate: RebateTagContent,
     val buyBase: String,
     val imageLabel: String,
-    val estNet: String? = null,
     val benefitTags: List<BenefitTag> = emptyList(),
     val specNote: String? = null,
     val disclaimer: List<String> = emptyList(),
@@ -92,13 +91,13 @@ data class ProductCardData(
     val shopName: String? = null,
     val quotedAt: String? = null,
     /**
-     * 金额隐藏（BR-TEXT-10；三端统一裁定）：隐藏时返利标签显示「预估返 ****」（读屏「预估返，金额已隐藏」），不显示「预估返后」，
+     * 金额隐藏（BR-TEXT-10；三端统一裁定）：隐藏时返利标签显示「预估返 ****」（读屏「预估返，金额已隐藏」），
      * 购买按钮只显示动词；价格、口径 i、「以结算为准」照常。遮罩与读屏文案由调用方从字典给。
      */
     val amountMask: AmountMask? = null,
     /**
      * 价格不可用的提示（BR-PRICE-01、AC-S1-09「暂时查不到该商品价格」，APP-06a 共性第 1 条）：不为 null 时卡上不显示任何金额
-     * （主价、副行、返利、预估返后、取价），只显示这句；价格保持未知，不补 0。购买按钮由调用方置为「稍后再试」。
+     * （主价、副行、返利、取价），只显示这句；价格保持未知，不补 0。购买按钮由调用方置为「稍后再试」。
      */
     val priceUnavailableText: String? = null,
     /** 取价处的价格变化提示（BR-PRICE-11：stale=true 或 age_sec > 300；APP-06a 共性第 3 条），接在取价时间后；没有为 null。 */
@@ -131,12 +130,9 @@ data class ProductCardData(
     /** 卡上实际显示的返利标签（金额隐藏时已遮罩）。 */
     val displayedRebate: RebateTagContent get() = amountMask?.takeIf { it.hidden }?.let { rebate.masked(it) } ?: rebate
 
-    /** 「预估返后」只跟着同卡返利标签显示金额时出现：有价格、返利有金额、金额没隐藏（F-AND-05）。 */
-    val visibleEstNet: String? get() = estNet?.takeIf { price != null && rebate.hasAmount && !amountHidden }
-
     /**
      * 整张卡的金额隐藏状态统一成一份（R1-08）：[hidden] 与卡上现有的 [amountMask] 不一致时，换成同一个遮罩来源——
-     * 要隐藏但没给遮罩用 [AmountMask.DEFAULT_HIDDEN]，要显示就把遮罩设为不隐藏。返利标签、读屏、预估返后、购买按钮都读这份结果。
+     * 要隐藏但没给遮罩用 [AmountMask.DEFAULT_HIDDEN]，要显示就把遮罩设为不隐藏。返利标签、读屏、购买按钮都读这份结果。
      */
     fun withAmountHidden(hidden: Boolean): ProductCardData =
         when {
@@ -201,7 +197,7 @@ fun ProductCardList(
     val ai = variant == ProductCardVariant.AI
     // AI 横排卡的口径 i 在右上角；双列时右上角是商品图，改到底部一行
     val cornerInfo = ai && !grid
-    // 整卡同一份隐藏状态：只传 amountHidden=true（没给遮罩）时返利标签、读屏、预估返后与按钮一起隐藏（R1-08）
+    // 整卡同一份隐藏状态：只传 amountHidden=true（没给遮罩）时返利标签、读屏与按钮一起隐藏（R1-08）
     val shown = data.withAmountHidden(amountHidden)
     val action = if (detailOnly) shown.detailAction(buyState) else shown.listAction(searchRebateOnly, buyState, retryLaterText)
     val priceSize = if (ai || grid) PriceTagSize.AI else PriceTagSize.LIST
@@ -462,9 +458,9 @@ private fun ProductCardData.listPriceBlockMinWidth(
 
 private fun ProductCardData.listSubLines(quoted: Boolean): List<String> =
     if (quoted) {
-        price?.copy(subLine = null)?.subLines(specNote = specNote, estNet = null, includeNoCoupon = false).orEmpty()
+        price?.copy(subLine = null)?.subLines(specNote = specNote, includeNoCoupon = false).orEmpty()
     } else {
-        priceSubLines(estNet = visibleEstNet)
+        priceSubLines()
     }
 
 /** 网格卡内容最窄宽度（px）：卡内边距 + max(主价、返利块最宽的一段金额、副行金额)。 */
@@ -482,7 +478,7 @@ internal fun ProductCardData.gridMinWidth(
         } else {
             rebatePadding + metrics.rebateSegments(displayedRebate, CouliTextStyles.amountBody)
         }
-    return cardPadding + maxOf(metrics.priceMain(price, PriceTagSize.AI), rebate, metrics.subLineAmounts(priceSubLines(estNet = null)))
+    return cardPadding + maxOf(metrics.priceMain(price, PriceTagSize.AI), rebate, metrics.subLineAmounts(priceSubLines()))
 }
 
 /**
@@ -507,8 +503,8 @@ internal fun ProductCardData.gridRebateHeaderMinWidth(
     return fixed + metrics.textWidth(shown.label, CouliTypography.caption)
 }
 
-/** 副行：没有价格（金额未知）时一行都没有——规格说明与预估返后也是价格信息（BR-PRICE-08）。 */
-private fun ProductCardData.priceSubLines(estNet: String?): List<String> = price?.subLines(specNote = specNote, estNet = estNet).orEmpty()
+/** 副行：没有价格（金额未知）时一行都没有——规格说明也是价格信息（BR-PRICE-08）。不含「预估返后」（BR-PRICE-09：界面不展示）。 */
+private fun ProductCardData.priceSubLines(): List<String> = price?.subLines(specNote = specNote).orEmpty()
 
 @Composable
 private fun SettleNoteWithInfo(
@@ -654,7 +650,7 @@ fun ProductCardGrid(
                     PriceTagMain(content = data.price, size = PriceTagSize.AI)
                 }
             }
-            PriceSubLines(lines = data.priceSubLines(estNet = null))
+            PriceSubLines(lines = data.priceSubLines())
             if (rebateShown) GridRebateBlock(data = data, onInfo = info, compactInfo = compactRebate)
         }
     }
@@ -789,8 +785,8 @@ fun GridRebateBlock(
 
 /**
  * 详情页头部大卡（Product 画板）：价格大数字（34/700 墨棕）→ 券前副行 → 大号返利标签（+ 比价「以结算为准」）
- * → 预估返后与取价时间 → 优惠标签 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
- * 金额未知（[ProductCardData.price] 为 null）时不显示价格区与预估返后、取价，只显示返利文案。
+ * → 取价时间 → 优惠标签 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
+ * 金额未知（[ProductCardData.price] 为 null）时不显示价格区与取价，只显示返利文案。
  * [rebateOverride]：给了就替代返利标签那一行（详情比价无返利的原因行 +【看看相似商品】，ProductPriceCompareCancelled-v2）。
  * [offShelfLabel]：给了就是原位置灰（ProductOffShelf-v3）：卡顶灰胶囊写这句，只留标题（次要色）与店铺，不显示任何金额、返利、
  * 优惠标签；读屏把它读在标题前。两者默认 null，与原来完全一样。
@@ -812,7 +808,7 @@ fun ProductCardLarge(
             StatusCapsule(text = offShelfLabel, politeStatus = true)
         } else {
             if (data.priceUnavailableText != null) {
-                // 价格不可用：不显示任何金额（价格、返利、预估返后、取价），只有提示（BR-PRICE-01）；替代行（不含金额）照常
+                // 价格不可用：不显示任何金额（价格、返利、取价），只有提示（BR-PRICE-01）；替代行（不含金额）照常
                 Text(text = data.priceUnavailableText, style = CouliTextStyles.bodySemibold, color = CouliColors.textSecondary)
                 rebateOverride?.invoke()
             } else {
@@ -868,7 +864,7 @@ fun StatusCapsule(
     }
 }
 
-/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）→ 预估返后、取价时间与价格变化提示。 */
+/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）→ 取价时间与价格变化提示。 */
 @Composable
 private fun LargePriceBlock(
     data: ProductCardData,
@@ -877,7 +873,7 @@ private fun LargePriceBlock(
     if (data.price != null) {
         Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
             PriceTagMain(content = data.price, size = PriceTagSize.LARGE)
-            PriceSubLines(lines = data.priceSubLines(estNet = null))
+            PriceSubLines(lines = data.priceSubLines())
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
@@ -895,11 +891,8 @@ private fun LargePriceBlock(
                 }
             }
         }
-        val meta = if (data.price == null) emptyList() else listOfNotNull(data.visibleEstNet, data.quotedAt)
-        if (meta.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
-                meta.forEach { WholeNumberText(text = it, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary) }
-            }
+        if (data.price != null && data.quotedAt != null) {
+            WholeNumberText(text = data.quotedAt, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary)
         }
         if (data.price != null && data.staleNote != null) {
             Text(text = data.staleNote, style = CouliTypography.caption, color = CouliColors.statusWarningText)

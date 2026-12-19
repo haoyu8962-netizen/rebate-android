@@ -205,7 +205,7 @@ class AmountMetrics internal constructor(
         style: TextStyle,
     ): Int = content.amountSegments.maxOfOrNull { textWidth(it, style) } ?: 0
 
-    /** 副行里最宽的金额（「预估返后 ¥11111.11」里的「¥11111.11」）：副行在空格处可折行，金额本身不能断。 */
+    /** 副行里最宽的金额（「券前 ¥11111.11 · 券 ¥10」里的「¥11111.11」）：副行在空格处可折行，金额本身不能断。 */
     fun subLineAmounts(lines: List<String>): Int =
         lines.flatMap { line -> AMOUNT_TOKEN.findAll(line).map { it.value }.toList() }.maxOfOrNull {
             textWidth(it, CouliTextStyles.captionAmount)
@@ -223,7 +223,7 @@ fun rememberAmountMetrics(): AmountMetrics {
 }
 
 /**
- * 价格副行（12/18 次文字，纵向）：「券前 ¥… · 券 ¥…」或「无券」、规格说明、预售「定金与尾款以下单页为准」、「预估返后 ¥…」。
+ * 价格副行（12/18 次文字，纵向）：「券前 ¥… · 券 ¥…」或「无券」、规格说明、预售「定金与尾款以下单页为准」。
  * 不划线（BR-PRICE-04）。
  */
 @Composable
@@ -239,10 +239,12 @@ fun PriceSubLines(
     }
 }
 
-/** 副行内容：券前与券 → 规格说明 → 「无券」→ 预售说明 → 预估返后（按 Search / ProductCardStress 画板的顺序；没有的不加）。 */
+/**
+ * 副行内容：券前与券 → 规格说明 → 「无券」→ 预售说明（按 Search / ProductCardStress 画板的顺序；没有的不加）。
+ * 没有「预估返后」一行：BR-PRICE-09 起界面任何情况都不展示（负责人 2026-11-05）。
+ */
 fun PriceTagContent.subLines(
     specNote: String? = null,
-    estNet: String? = null,
     includeNoCoupon: Boolean = true,
 ): List<String> =
     buildList {
@@ -250,7 +252,6 @@ fun PriceTagContent.subLines(
         specNote?.let { add(it) }
         if (noCoupon && includeNoCoupon) add(PriceTerms.NO_COUPON)
         if (presaleLabel != null) add(PriceTerms.PRESALE_NOTE)
-        estNet?.let { add(it) }
     }
 
 /** 价格标签整块：主价 + 副行（单独使用时；商品卡里主价与返利同一行，见 [ProductCardList]）。 */
@@ -260,12 +261,11 @@ fun PriceTag(
     modifier: Modifier = Modifier,
     size: PriceTagSize = PriceTagSize.LIST,
     specNote: String? = null,
-    estNet: String? = null,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         if (content.presaleLabel != null) CouliTag(text = content.presaleLabel)
         PriceTagMain(content = content, size = size)
-        PriceSubLines(lines = content.subLines(specNote = specNote, estNet = estNet))
+        PriceSubLines(lines = content.subLines(specNote = specNote))
     }
 }
 
@@ -342,19 +342,6 @@ fun RebateAmountSegments(
 
 private fun rebateAmountStyle(large: Boolean): TextStyle =
     if (large) CouliTextStyles.amountTitle else CouliTextStyles.captionSemibold.tabular()
-
-/**
- * 「预估返后 ¥x」那一行（[EstNetModel] 给文字；不显示时传 null 即不占位）。同卡的返利标签不显示金额（暂无返利、金额隐藏）时
- * 不显示这一行（它能反推返利，F-AND-05 / 三端统一裁定）：商品卡用 [ProductCardData.visibleEstNet]。
- */
-@Composable
-fun EstNetLine(
-    text: String?,
-    modifier: Modifier = Modifier,
-) {
-    if (text == null) return
-    WholeNumberText(text = text, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary, modifier = modifier)
-}
 
 /** 口径说明的一行：图标 + 文字（文字由调用方按 disclaimer_keys 从字典取）。 */
 @Immutable

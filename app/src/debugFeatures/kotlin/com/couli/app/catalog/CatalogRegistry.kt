@@ -227,7 +227,6 @@ internal object CatalogRegistry {
                 "single,range,large,amount_unknown,login_required" to "normal,amount-hidden",
                 "range" to "wrap-at-dash",
             ),
-            e("EstNetLine", G_BUSINESS, KIND_CUSTOM, "预估返后一行。", "default" to "normal,amount-hidden"),
             e("DisclaimerFooter", G_BUSINESS, KIND_CUSTOM, "口径说明全文 / 每屏一次 / 单卡 i 按钮。", "detail,list,card-info" to "default"),
             e("PlatformBadge", G_BUSINESS, KIND_CUSTOM, "来源平台标签；包内平台小图标等官方素材。", "list,order" to "loaded,fallback"),
             e(
