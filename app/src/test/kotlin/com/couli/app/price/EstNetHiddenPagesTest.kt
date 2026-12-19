@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -136,6 +137,10 @@ class EstNetHiddenPagesTest {
         assertTrue("商品卡${if (withCard) "带上了" else "没有带"}", (config.product != null) == withCard)
         host.show { ProductShareScreen(config) }
         rule.waitForIdle()
+        // 摘要自己的那个文字节点（分享文案框里也有「¥79」，整段不算）：带卡是主价「¥79」，无卡是素材价格行
+        val summary = if (withCard) "¥79" else "券后 ¥79.00 · 12-17 取价"
+        val nodes = rule.onAllNodes(hasText(summary, substring = false), useUnmergedTree = true).fetchSemanticsNodes()
+        assertTrue("商品分享页摘要画出来了（独立节点「$summary」）：${visible()}", nodes.isNotEmpty())
         assertNoEstNetBesides("商品分享页${if (withCard) "（带商品卡）" else "（无商品卡）"}", "¥79", "76.66")
     }
 
