@@ -82,14 +82,27 @@ class ImeInsetTabShellTest {
         assertEquals("顶部状态栏 inset 照旧传到 Tab 页（statusBarsPadding 生效）", before + STATUS_DP * d, topOf(HEADER), 1f)
     }
 
+    @Test
+    fun withoutTheTabBarTheKeyboardInsetPassesThrough() {
+        // 不显示底栏时（首页的查返利页）内容区铺到窗口底边，没有底栏要扣：键盘 inset 原样交给页面
+        setShell(showTabs = false)
+        val d = density()
+        val root = rootBottom()
+        insets(navDp = NAV_DP, imeDp = 0)
+        assertEquals("先正：不显示底栏、键盘收起时输入区贴着窗口底边", root, bottomOf(COMPOSER), 1f)
+        insets(navDp = NAV_DP, imeDp = IME_DP)
+        assertEquals("不显示底栏时输入区下沿贴着键盘上沿", root - IME_DP * d, bottomOf(COMPOSER), 1f)
+    }
+
     // ---------- 工具 ----------
 
-    private fun setShell() {
+    private fun setShell(showTabs: Boolean = true) {
         rule.setContent {
             CouliTheme(darkTheme = false) {
                 TabShell(
                     selected = ShellTab.AGENT,
                     onSelect = {},
+                    showTabs = showTabs,
                     tabRoot = {
                         // 与 AgentScreen 同构：顶部让状态栏、底部输入区让键盘
                         Box(modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
