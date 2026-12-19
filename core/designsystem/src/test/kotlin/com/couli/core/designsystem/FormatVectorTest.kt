@@ -154,21 +154,8 @@ class FormatVectorTest {
         }
     }
 
-    @Test
-    fun estNet() {
-        each("estNet") { row, label ->
-            val input = row.objectAt("input")
-            assertEquals(
-                label,
-                row.nullableString("expect"),
-                EstNetModel.make(
-                    basis = input.string("basis"),
-                    minFen = input.nullableLong("minFen"),
-                    estNetPriceFen = input.nullableLong("estNetPriceFen"),
-                ),
-            )
-        }
-    }
+    // 向量文件里的「estNet」一组（「预估返后 ¥x」）安卓不执行：BR-PRICE-09 起界面任何情况都不展示（负责人 2026-11-05），
+    // 组件库不再有对应的格式化函数。specs/format-vectors.json 三端共用，这里没有改它。
 
     @Test
     fun buyButton() {

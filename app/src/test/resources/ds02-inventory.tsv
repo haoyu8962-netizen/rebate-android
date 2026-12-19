@@ -47,7 +47,6 @@ BrandMark|3.7|自绘|size56|default
 PriceTag|4|自绘|coupon-list,coupon-ai,coupon-detail,no-coupon-list,no-coupon-ai,no-coupon-detail,pdd-list,pdd-ai,pdd-detail,presale-list,presale-ai,presale-detail|normal,long-price
 RebateTag|4|自绘|single,range,large,amount_unknown,login_required|normal,amount-hidden
 RebateTag|4|自绘|range|wrap-at-dash
-EstNetLine|4|自绘|default|normal,amount-hidden
 DisclaimerFooter|4|自绘|detail,list,card-info|default
 PlatformBadge|4|自绘|list,order|loaded,fallback
 ProductCard|4|自绘|search,ai,favorite,ranking,grid,large|single,range,no-rebate,long-price,amount-hidden,skeleton

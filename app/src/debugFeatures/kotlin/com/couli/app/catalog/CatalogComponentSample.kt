@@ -92,7 +92,6 @@ import com.couli.core.designsystem.EmptyState
 import com.couli.core.designsystem.EntryGrid
 import com.couli.core.designsystem.EntryItem
 import com.couli.core.designsystem.ErrorState
-import com.couli.core.designsystem.EstNetLine
 import com.couli.core.designsystem.FilterChipKind
 import com.couli.core.designsystem.ImageLoadState
 import com.couli.core.designsystem.ImagePlaceholder
@@ -486,10 +485,6 @@ private fun Sample(
 
         "RebateTag" -> {
             RebateSample(v, s, modifier)
-        }
-
-        "EstNetLine" -> {
-            EstNetLine(text = if (s == "normal") "预估返后 ¥12.89" else "预估返后 " + CatalogSamples.HIDDEN_MASK)
         }
 
         "DisclaimerFooter" -> {

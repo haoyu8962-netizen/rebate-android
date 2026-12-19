@@ -29,7 +29,7 @@ class ComponentSnapshotTest {
     private val single = RebateTagModel.make("normal", 269, 269, false)
     private val range = RebateTagModel.make("price_compare_risk", 135, 269, false)
 
-    @Suppress("LongParameterList") // 样例卡：价格三字段 + 返利两端 + 返后价逐项给出
+    @Suppress("LongParameterList") // 样例卡：价格三字段 + 返利两端逐项给出
     private fun card(
         platform: String,
         priceFen: Long,
@@ -37,7 +37,6 @@ class ComponentSnapshotTest {
         basis: String,
         minFen: Long?,
         maxFen: Long?,
-        estNetFen: Long?,
         buy: String,
         presale: Boolean = false,
     ): ProductCardData {
@@ -63,7 +62,6 @@ class ComponentSnapshotTest {
             rebate = RebateTagModel.make(basis, minFen, maxFen, basis == "login_required"),
             buyBase = buy,
             imageLabel = "商品图",
-            estNet = EstNetModel.make(basis, minFen, estNetFen),
             benefitTags = if (presale) listOf(BenefitTag("预售")) else emptyList(),
             disclaimer = keys.mapNotNull { DisclaimerKeys.text(it) },
             disclaimerKeys = keys,
@@ -131,7 +129,6 @@ class ComponentSnapshotTest {
             RebateTag(RebateTagModel.make("amount_unknown", null, null, false))
             RebateTag(RebateTagModel.make("login_required", null, null, true))
             RebateTag(range, size = RebateTagSize.LARGE)
-            EstNetLine("预估返后 ¥27.21")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PlatformBadge("淘宝")
                 MatchBadge("符合条件", MatchBadgeKind.MATCHED)
@@ -143,25 +140,25 @@ class ComponentSnapshotTest {
     @Test
     fun productCardList() =
         snap("ProductCardList") {
-            ProductCardList(data = card("taobao", 2345, 1000, "price_compare_risk", 56, 112, 1289, "领券购买"), onBuy = {})
-            ProductCardList(data = card("taobao", 9999, 0, "normal", 250, 250, 9749, "去购买", presale = true), onBuy = {})
-            ProductCardList(data = card("pdd", 1099999, 100000, "normal", 9999, 9999, 990000, "领券购买"), onBuy = {})
-            ProductCardList(data = card("taobao", 2990, 0, "no_rebate", 0, 0, null, "去购买（无返利）"), onBuy = {})
+            ProductCardList(data = card("taobao", 2345, 1000, "price_compare_risk", 56, 112, "领券购买"), onBuy = {})
+            ProductCardList(data = card("taobao", 9999, 0, "normal", 250, 250, "去购买", presale = true), onBuy = {})
+            ProductCardList(data = card("pdd", 1099999, 100000, "normal", 9999, 9999, "领券购买"), onBuy = {})
+            ProductCardList(data = card("taobao", 2990, 0, "no_rebate", 0, 0, "去购买（无返利）"), onBuy = {})
         }
 
     @Test
     @Config(fontScale = 2f)
     fun productCardListLargeFont() =
         snap("ProductCardList_font200") {
-            ProductCardList(data = card("taobao", 1334567, 100000, "normal", 12345, 12345, 1222222, "领券购买"), onBuy = {})
-            ProductCardList(data = card("taobao", 9999999, 0, "price_compare_risk", 8888888, 9999999, 1111111, "去购买"), onBuy = {})
+            ProductCardList(data = card("taobao", 1334567, 100000, "normal", 12345, 12345, "领券购买"), onBuy = {})
+            ProductCardList(data = card("taobao", 9999999, 0, "price_compare_risk", 8888888, 9999999, "去购买"), onBuy = {})
         }
 
     /**
      * 最窄屏 320dp + 系统字号 200%（R1-02）：最长价格「¥99999.99」在列表搜索卡、AI 卡、网格卡、详情大卡里都完整可见，
      * 列表卡价格区降级到整卡宽度；金额是不可拆分段（区间只在破折号处断），网格两列放不下时改单列（R2-01）。
      */
-    private val longest = card("taobao", 9999999, 0, "price_compare_risk", 8888888, 9999999, 1111111, "去购买", presale = true)
+    private val longest = card("taobao", 9999999, 0, "price_compare_risk", 8888888, 9999999, "去购买", presale = true)
 
     @Test
     @Config(qualifiers = "w320dp-h2400dp-xxhdpi", fontScale = 2f)
@@ -169,7 +166,7 @@ class ComponentSnapshotTest {
         snap("ProductCard_w320_font200", widthDp = 320) {
             ProductCardList(data = longest, onBuy = {})
             ProductCardList(data = longest, onBuy = {}, variant = ProductCardVariant.AI)
-            ProductCardList(data = card("pdd", 10099999, 100000, "normal", 12345, 12345, 9987654, "领券购买"), onBuy = {})
+            ProductCardList(data = card("pdd", 10099999, 100000, "normal", 12345, 12345, "领券购买"), onBuy = {})
         }
 
     /** 同上（320dp + 200%）：网格（两列放不下改单列，每张卡整卡宽）与详情大卡的最长价格。 */
@@ -177,7 +174,7 @@ class ComponentSnapshotTest {
     @Config(qualifiers = "w320dp-h2400dp-xxhdpi", fontScale = 2f)
     fun productCardNarrowLargeFontGridLarge() =
         snap("ProductCard_w320_font200_GridLarge", widthDp = 320) {
-            ProductCardGridLayout(items = listOf(longest, card("taobao", 1334567, 100000, "normal", 12345, 12345, null, "领券购买")))
+            ProductCardGridLayout(items = listOf(longest, card("taobao", 1334567, 100000, "normal", 12345, 12345, "领券购买")))
             ProductCardLarge(data = longest)
         }
 
@@ -187,9 +184,9 @@ class ComponentSnapshotTest {
     fun productCardStressLargeFont() =
         snap("ProductCardStress_w411_font200") {
             ProductCardList(data = longest, onBuy = {})
-            ProductCardList(data = card("pdd", 1099999, 100000, "normal", 9999, 9999, 990000, "领券购买"), onBuy = {})
+            ProductCardList(data = card("pdd", 1099999, 100000, "normal", 9999, 9999, "领券购买"), onBuy = {})
             ProductCardGridLayout(
-                items = listOf(longest, card("taobao", 1334567, 100000, "price_compare_risk", 12345, 24690, null, "领券购买")),
+                items = listOf(longest, card("taobao", 1334567, 100000, "price_compare_risk", 12345, 24690, "领券购买")),
             )
         }
 
@@ -197,10 +194,10 @@ class ComponentSnapshotTest {
     @Test
     fun productCardAmountUnknown() =
         snap("ProductCardAmountUnknown") {
-            val unknown = card("pdd", 0, 0, "amount_unknown", null, null, null, "去购买")
+            val unknown = card("pdd", 0, 0, "amount_unknown", null, null, "去购买")
             ProductCardList(data = unknown, onBuy = {})
             ProductCardList(data = unknown, onBuy = {}, variant = ProductCardVariant.AI)
-            ProductCardGridLayout(items = listOf(unknown, card("pdd", 1990, 0, "normal", 32, 32, null, "去购买")))
+            ProductCardGridLayout(items = listOf(unknown, card("pdd", 1990, 0, "normal", 32, 32, "去购买")))
             ProductCardLarge(data = unknown)
         }
 
@@ -210,8 +207,8 @@ class ComponentSnapshotTest {
             ProductCardGridLayout(
                 items =
                     listOf(
-                        card("taobao", 1334567, 100000, "price_compare_risk", 12345, 24690, null, "领券购买"),
-                        card("taobao", 9999, 0, "normal", 23456, 23456, null, "去购买", presale = true),
+                        card("taobao", 1334567, 100000, "price_compare_risk", 12345, 24690, "领券购买"),
+                        card("taobao", 9999, 0, "normal", 23456, 23456, "去购买", presale = true),
                     ),
             )
             ProductCardLarge(
@@ -223,7 +220,6 @@ class ComponentSnapshotTest {
                         "price_compare_risk",
                         123,
                         234,
-                        4555,
                         "领券购买",
                     ).copy(shopName = "乳品生活旗舰店", quotedAt = "取价 10:00"),
             )

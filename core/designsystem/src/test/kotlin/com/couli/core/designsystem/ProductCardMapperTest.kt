@@ -48,7 +48,6 @@ class ProductCardMapperTest {
         val m = ProductCardMapper.map(with("final_price_fen" to "null"), texts)
         assertTrue(m.priceUnavailable)
         assertNull("不补 0、不显示金额", m.data.price)
-        assertNull(m.data.estNet)
         assertEquals("[card.price_unavailable]", m.data.priceUnavailableText)
         assertEquals(BuyButtonState.RETRY_LATER, m.buyState)
         assertFalse("价格不可用不显示口径 i", m.data.showsDisclaimerButton)

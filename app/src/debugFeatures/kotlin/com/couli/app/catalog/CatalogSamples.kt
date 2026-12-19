@@ -6,7 +6,6 @@ import com.couli.core.designsystem.BenefitTag
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.DisclaimerKeys
-import com.couli.core.designsystem.EstNetModel
 import com.couli.core.designsystem.PriceTagModel
 import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.ProductCardData
@@ -60,7 +59,6 @@ internal object CatalogSamples {
         basis: String,
         minFen: Long?,
         maxFen: Long?,
-        estNetFen: Long? = null,
         presale: Boolean = false,
         spec: Boolean = false,
         specPending: Boolean = false,
@@ -99,7 +97,6 @@ internal object CatalogSamples {
             rebate = rebate,
             buyBase = buy,
             imageLabel = IMAGE,
-            estNet = EstNetModel.make(basis, minFen, estNetFen),
             benefitTags = tags,
             specNote = if (spec && !amountUnknown) specNote else null,
             disclaimer = keys.mapNotNull { DisclaimerKeys.text(it) },
@@ -136,20 +133,19 @@ internal object CatalogSamples {
             "price_compare_risk",
             56,
             112,
-            1289,
         )
     val searchMilkSmall =
-        card("taobao", "纯牛奶 200ml × 12 盒 多规格可选", 1234, 0, "price_compare_risk", 0, 99, 1234, spec = true)
+        card("taobao", "纯牛奶 200ml × 12 盒 多规格可选", 1234, 0, "price_compare_risk", 0, 99, spec = true)
     val searchOrganic =
-        card("taobao", "有机纯牛奶 250ml × 24 盒 预售 下月发货", 9999, 0, "price_compare_risk", 250, 500, 9749, presale = true)
+        card("taobao", "有机纯牛奶 250ml × 24 盒 预售 下月发货", 9999, 0, "price_compare_risk", 250, 500, presale = true)
 
     // ---- SearchEmpty 画板（推荐区） ----
-    val emptyTissue = card("taobao", "抽纸 3 层 120 抽 × 24 包 家用整箱装", 1734, 500, "normal", 56, 56, 1178)
-    val emptyRice = card("taobao", "东北长粒香大米 10kg 新米 预售款", 8800, 0, "normal", 321, 321, 8479, presale = true)
+    val emptyTissue = card("taobao", "抽纸 3 层 120 抽 × 24 包 家用整箱装", 1734, 500, "normal", 56, 56)
+    val emptyRice = card("taobao", "东北长粒香大米 10kg 新米 预售款", 8800, 0, "normal", 321, 321, presale = true)
 
     // ---- ProductCardStress 画板 ----
     val stressCable =
-        card("jd", "快充数据线 编织线身 1.5m 双头通用 60W 快充 耐弯折", 2990, 0, "normal", 45, 45, 2945)
+        card("jd", "快充数据线 编织线身 1.5m 双头通用 60W 快充 耐弯折", 2990, 0, "normal", 45, 45)
     val stressMilkRange =
         card(
             "taobao",
@@ -159,7 +155,6 @@ internal object CatalogSamples {
             "price_compare_risk",
             56,
             112,
-            1289,
             extraTags = listOf(HAS_COUPON),
         )
     val stressNoRebate = card("jd", "抽纸 3 层 120 抽 × 24 包 家用整箱装", 2990, 0, "no_rebate", 0, 0)
@@ -172,13 +167,12 @@ internal object CatalogSamples {
             "normal",
             12345,
             12345,
-            1222222,
             extraTags = listOf(HAS_COUPON),
         )
     private const val LONG_COFFEE =
         "进口全自动意式咖啡机 家用商用两用 一体式研磨 双锅炉 恒温萃取 蒸汽打奶泡 触屏操作 自动清洗 1.8L 大容量水箱 豪华礼盒装（含磨豆机与奶缸套装）"
     val stressCoffeeRange =
-        card("taobao", LONG_COFFEE, 1334567, 100000, "price_compare_risk", 12345, 24690, 1222222, presale = true, spec = false)
+        card("taobao", LONG_COFFEE, 1334567, 100000, "price_compare_risk", 12345, 24690, presale = true, spec = false)
             .let { it.copy(benefitTags = it.benefitTags + BenefitTag(specNote)) }
     val stressBookcase =
         card(
@@ -189,7 +183,6 @@ internal object CatalogSamples {
             "price_compare_risk",
             23456,
             46913,
-            2322222,
             presale = true,
         )
     val stressLaptop =
@@ -201,7 +194,6 @@ internal object CatalogSamples {
             "normal",
             12345,
             12345,
-            1222222,
             spec = true,
         )
     val stressFridge =
@@ -213,10 +205,9 @@ internal object CatalogSamples {
             "normal",
             9999,
             9999,
-            990000,
         )
     val stressMaxRange =
-        card("taobao", LONG_COFFEE, 10099999, 100000, "price_compare_risk", 8888888, 9999999, 1111111, presale = true)
+        card("taobao", LONG_COFFEE, 10099999, 100000, "price_compare_risk", 8888888, 9999999, presale = true)
             .let { it.copy(benefitTags = it.benefitTags + BenefitTag(specNote)) }
     val stressExtreme =
         card(
@@ -227,7 +218,6 @@ internal object CatalogSamples {
             "price_compare_risk",
             8888888,
             9999999,
-            1111111,
             presale = true,
             specPending = true,
         ).let { it.copy(benefitTags = it.benefitTags + BenefitTag(specNote)) }
@@ -265,7 +255,7 @@ internal object CatalogSamples {
         card("jd", "高端定制实木书柜 落地整墙 多层置物 胡桃木色 全屋定制 预售", 2345678, 0, "normal", 23456, 23456, presale = true)
 
     // ---- 其他状态 ----
-    val pddNoCoupon = card("pdd", "云朵柔 抽纸 3 层 × 120 抽 24 包", 1990, 0, "normal", 32, 32, 1958)
+    val pddNoCoupon = card("pdd", "云朵柔 抽纸 3 层 × 120 抽 24 包", 1990, 0, "normal", 32, 32)
     val amountUnknown = card("pdd", "云朵柔 抽纸 3 层 × 120 抽 24 包（直链）", 1534, 300, "amount_unknown", null, null)
     val loginToView = card("taobao", "全脂纯牛奶 250ml × 24 盒 整箱装", 2345, 1000, "login_required", null, null, loginRequired = true)
 
@@ -279,7 +269,6 @@ internal object CatalogSamples {
             "price_compare_risk",
             123,
             234,
-            4555,
             extraTags = listOf(HAS_COUPON),
         ).copy(shopName = "乳品生活旗舰店", quotedAt = "取价 " + "10:00")
 

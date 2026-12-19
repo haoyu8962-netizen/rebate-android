@@ -76,7 +76,8 @@ data class MappedProductCard(
 
 /**
  * 接口的 ProductCard（openapi 9cd1e6f，searchProducts / getProduct 的 JSON 对象）→ [ProductCardData]（APP-06a）。
- * 只做格式化，不做计算（BR-PRICE-17）：价格、返利、预估返后都用服务端字段经 [PriceTagModel] / [RebateTagModel] / [EstNetModel]。
+ * 只做格式化，不做计算（BR-PRICE-17）：价格、返利都用服务端字段经 [PriceTagModel] / [RebateTagModel]。
+ * est_net_price_fen 不读：界面任何情况都不显示「预估返后」（BR-PRICE-09，负责人 2026-11-05；字段照常下发）。
  * - 价格三字段原样保留「未知」（null），不补 0（BR-PRICE-01，共性第 1 条）：价格不可用时卡上不显示任何金额，显示提示，按钮「稍后再试」禁用；
  * - 购买按钮动词：服务端 cta.text_key（BR-TEXT-12、TRADE-21）经 texts 取字典原文；原文带 {amount} 时填同卡返利标签的单一金额，
  *   渲染不出完整文案的改用 btn.buy 并记诊断，没有 cta / 空键禁用（FU-X-CTA-KEY-DRIFT R1–R4，见 [ctaVerb]）；
@@ -84,7 +85,7 @@ data class MappedProductCard(
  * - 口径说明：disclaimer_keys 按数组顺序取文字（BR-PRICE-17）；
  * - 取价时间（详情大卡）：「取价 今天 HH:mm」（BR-TEXT-11 列表过去时间），stale 时另给价格变化提示（BR-PRICE-11，共性第 3 条）；
  * - 图片：契约 image（https）经 [LocalProductImageLoader] 加载，没有或失败时占位（APP-06a 共性第 22 条）；
- * - 平台购买状态（features.platform_status）：not_launched 隐藏返利金额与预估返后、按钮「X返利即将开放」禁用，maintenance 按钮「稍后再试」禁用。
+ * - 平台购买状态（features.platform_status）：not_launched 隐藏返利金额、按钮「X返利即将开放」禁用，maintenance 按钮「稍后再试」禁用。
  */
 @Suppress("TooManyFunctions") // 逐字段映射 + cta 文案渲染（R1–R4）的私有小函数
 object ProductCardMapper {
@@ -114,7 +115,7 @@ object ProductCardMapper {
         onCtaFallback: (String) -> Unit = CtaKeyLog::fallback,
     ): MappedProductCard {
         val platform = card.text("platform").orEmpty()
-        // 平台明确 not_launched（features.platform_status）：隐藏返利金额、预估返后及读屏金额，只留商品价格与禁用按钮（ProductCardDegrade ①，
+        // 平台明确 not_launched（features.platform_status）：隐藏返利金额及读屏金额，只留商品价格与禁用按钮（ProductCardDegrade ①，
         // APP-06a 共性第 31 条）；maintenance：按钮「稍后再试」禁用（共性第 27 条）
         val notLaunched = purchaseStatus == PURCHASE_NOT_LAUNCHED
         val maintenance = purchaseStatus == PURCHASE_MAINTENANCE
@@ -163,7 +164,6 @@ object ProductCardMapper {
                 rebate = rebate,
                 buyBase = buyBase,
                 imageLabel = texts.text(ProductCardKeys.IMAGE_LABEL),
-                estNet = if (unavailable || notLaunched) null else EstNetModel.make(basis, min, card.fen("est_net_price_fen")),
                 benefitTags = benefitTags(card, presale),
                 disclaimer = keys.mapNotNull { key -> (DisclaimerKeys.text(key) ?: texts.text(key)).takeIf(String::isNotEmpty) },
                 disclaimerKeys = keys,

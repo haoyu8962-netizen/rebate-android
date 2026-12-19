@@ -44,6 +44,7 @@ import org.robolectric.annotation.GraphicsMode
  * - 列表、双列都显示「预估返 ¥2.69」，整卡这笔返利只出现一次；点金额不进详情，点卡片不购买；
  * - 正在购买（加载）、限流（全部置灰）时按钮不带金额，返利也不重复出现；
  * - 服务端给的不是 btn.buy.rebate 时，按钮文字与改版前一样。
+ * BR-PRICE-09（负责人 2026-11-05）：AI 卡任何按钮文案、单列双列都不显示「预估返后」，接口的 est_net_price_fen 不读。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
@@ -66,6 +67,34 @@ class AgentProductQuoteTest {
     @Test fun otherServerKeysKeepTheirOwnSentence() {
         launch("list", "btn.buy")
         assertEquals("购买 · 预估返 ¥2.69", button("c2").visible())
+    }
+
+    @Test fun listCardsNeverShowEstNet() = assertNoEstNet("list", "btn.buy")
+
+    @Test fun gridCardsNeverShowEstNet() = assertNoEstNet("grid", "btn.buy")
+
+    @Test fun listQuoteCardsNeverShowEstNet() = assertNoEstNet("list", QUOTE_KEY)
+
+    @Test fun gridQuoteCardsNeverShowEstNet() = assertNoEstNet("grid", QUOTE_KEY)
+
+    /** 契约 fixture 的两张卡带 est_net_price_fen 5790 / 6790：卡上与读屏都没有「预估返后」，也没有这两笔金额；返利「预估返」照常在。 */
+    private fun assertNoEstNet(
+        layout: String,
+        key: String,
+    ) {
+        launch(layout, key)
+        listOf("c2", "c3").forEach { item ->
+            val seen = card(item)
+            assertTrue("$layout $key $item 卡片画出来了（返利在）：$seen", seen.contains("预估返 ¥2.69"))
+            assertFalse("$layout $key $item 不写预估返后：$seen", seen.contains("预估返后"))
+            listOf("57.9", "67.9").forEach { assertFalse("$layout $key $item 没有预估返后金额 $it：$seen", seen.contains(it)) }
+        }
+        val heard =
+            listOf(true, false)
+                .flatMap { unmerged -> rule.onAllNodes(HAS_NAME, useUnmergedTree = unmerged).fetchSemanticsNodes() }
+                .joinToString("|") { it.spoken() }
+        assertFalse("$layout $key 读屏不念预估返后：$heard", heard.contains("预估返后"))
+        listOf("57.9 元", "67.9 元").forEach { assertFalse("$layout $key 读屏没有预估返后金额 $it：$heard", heard.contains(it)) }
     }
 
     private fun assertQuote(layout: String) {
@@ -174,5 +203,6 @@ class AgentProductQuoteTest {
         const val QUOTE_KEY = "btn.buy.rebate"
         val IS_BUTTON = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val HAS_TEXT = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+        val HAS_NAME = SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription)
     }
 }

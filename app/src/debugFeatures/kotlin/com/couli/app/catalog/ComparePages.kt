@@ -271,7 +271,7 @@ internal fun StressComparePage(onBack: () -> Unit) {
     ComparePageScaffold(top = { NavBar(title = "商品卡 · 长内容压力样例", backLabel = CatalogSamples.BACK, onBack = onBack) }) {
         StressSection("① 单一金额：按钮带「· 预估返 ¥x」", CatalogSamples.stressCable)
         StressSection("② 区间（淘宝比价）：按钮只写动词", CatalogSamples.stressMilkRange)
-        StressSection("③ 无返利：不显示返利标签与预估返后", CatalogSamples.stressNoRebate)
+        StressSection("③ 无返利：不显示返利标签", CatalogSamples.stressNoRebate)
         StressSection("④ 长价格 + 带金额按钮（窄屏或放大字号时按钮整块换行）", CatalogSamples.stressCoffeeSingle)
         StressSection("列表卡：有券、多标签、超长标题", CatalogSamples.stressCoffeeRange)
         StressSection("预售、无券", CatalogSamples.stressBookcase)

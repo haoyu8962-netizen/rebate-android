@@ -251,28 +251,6 @@ object RebateTagModel {
     ) = RebateTagContent(kind = kind, text = text, label = text, amountSegments = emptyList(), spoken = text)
 }
 
-/** 「预估返后 ¥x」那一行（BR-PRICE-09）。 */
-object EstNetModel {
-    /**
-     * 只在 basis 为 normal / price_compare_risk、返利下限 > 0 时显示，金额用服务端下发的 est_net_price_fen。
-     * 规则空白：可显示却没有 est_net_price_fen 时 08 没有规定；保守不显示（客户端不自己算）。
-     */
-    fun make(
-        basis: String,
-        minFen: Long?,
-        estNetPriceFen: Long?,
-    ): String? {
-        val parsed = RebateBasis.fromRaw(basis)
-        val showable = parsed == RebateBasis.NORMAL || parsed == RebateBasis.PRICE_COMPARE_RISK
-        val hasLowerBound = minFen != null && minFen > 0
-        return if (showable && hasLowerBound && estNetPriceFen != null) {
-            "${PriceTerms.EST_NET} ${CouliFormat.money(estNetPriceFen)}"
-        } else {
-            null
-        }
-    }
-}
-
 /** 购买按钮文案（BR-TEXT-14 表 C btn.buy.rebate_suffix）。 */
 object BuyButtonModel {
     const val CONTEXT_LIST = "list"
