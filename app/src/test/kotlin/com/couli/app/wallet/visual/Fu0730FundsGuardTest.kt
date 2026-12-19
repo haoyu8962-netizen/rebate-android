@@ -100,7 +100,10 @@ class Fu0730FundsGuardTest {
         // 第 4 批（B4 第四部分）重钉。组件库这次改了三份文件，钱包页和提现页都不用，画面不变：
         // CouliIcons.kt 加分享图标；ProductCard.kt 加可选的 detailOnly（默认关，收藏、榜单的整卡进详情不画下单按钮）；
         // DeckSurface.kt 加分享赚页横幅底色 shareBanner。旧值 65c84794…7806
-        const val DESIGN_SYSTEM_DIGEST = "9391b8579e64a2e707d5b77a3508c1c3e669a56324461d1f5e52dd02cad096dc"
+        // 去掉「预估返后」重钉（BR-PRICE-09：界面任何情况都不显示）。组件库这次改了五份文件，钱包页和提现页都不用，画面不变：
+        // PriceComponents.kt 删 EstNetLine、副行去掉 estNet 参数；PriceModels.kt 删 EstNetModel；PriceTerms.kt 删 EST_NET；
+        // ProductCard.kt 去掉 estNet / visibleEstNet；ProductCardMapper.kt 不再读 est_net_price_fen。文件数不变。旧值 9391b857…96dc
+        const val DESIGN_SYSTEM_DIGEST = "54e0ba6c70de2466a16b6023151397bd3ce5a01069f23f95455dbf7c26cd67dd"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
