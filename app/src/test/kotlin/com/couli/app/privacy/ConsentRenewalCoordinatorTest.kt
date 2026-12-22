@@ -20,6 +20,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -37,6 +38,7 @@ import org.junit.Test
  * 与真实 ApiClient、AppModule 的接线见 ConsentRenewalWiringTest。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
+@Suppress("LargeClass") // 同一套替身，规则逐条一个用例
 class ConsentRenewalCoordinatorTest {
     /** 线上的隐私政策与接口替身。 */
     private inner class Server : PageApi {
@@ -89,6 +91,9 @@ class ConsentRenewalCoordinatorTest {
     private val accepted = mutableListOf<Pair<String, Int>>()
     private val declined = mutableListOf<String>()
 
+    /** account-A 在首启弹窗里同意过、还在报的版本。 */
+    private var firstLaunch: Int? = null
+
     private fun TestScope.coordinator(enabled: Boolean = true) =
         ConsentRenewalCoordinator(
             api = { server },
@@ -98,6 +103,7 @@ class ConsentRenewalCoordinatorTest {
             scope = backgroundScope,
             clock = { now },
             onDeclined = { declined += it },
+            pendingFirstLaunch = { account -> firstLaunch.takeIf { account == "account-A" } },
         ).also { if (enabled) it.enable() }
 
     private fun demand(
@@ -524,6 +530,7 @@ class ConsentRenewalCoordinatorTest {
         server.calls.clear()
         accepted.clear()
         declined.clear()
+        firstLaunch = null
     }
 
     @Test
@@ -637,6 +644,140 @@ class ConsentRenewalCoordinatorTest {
             runCurrent()
             assertEquals(1, server.posts.size)
             assertEquals(listOf("account-A" to 3), accepted)
+        }
+
+    // ---------------------------------------------------------------- 首启同意还在报
+
+    private fun ConsentRenewalCoordinator.firstLaunchSettled(
+        reported: Boolean,
+        account: String = "account-A",
+    ) {
+        val version = firstLaunch ?: 3
+        if (account == "account-A") firstLaunch = null
+        onFirstLaunchSettled(account, version, reported)
+    }
+
+    @Test
+    fun aFirstLaunchConsentBeingReportedIsWaitedForWithoutADialog() =
+        runTest {
+            firstLaunch = 3
+            val renewal = coordinator()
+            val early = demand()
+            val waiting = List(2) { ask(renewal) }
+            renewal.decline()
+            assertFalse("没有弹窗，谈不上拒绝", renewal.declining.value)
+            advanceTimeBy(9_000)
+            renewal.firstLaunchSettled(reported = true, account = "account-B")
+            runCurrent()
+            assertFalse("别人的不算", waiting.any { it.isCompleted })
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+
+            now += 1_000
+            renewal.firstLaunchSettled(reported = true)
+            runCurrent()
+            assertEquals(listOf(true, true), waiting.map { it.await() })
+            assertTrue("报成之前发出的，晚到也不问", ask(renewal, early).await())
+            assertEquals("没有显示、没有取正文、没有另报", listOf(POINTER), server.calls.map { it.operationId })
+            assertTrue(accepted.isEmpty() && declined.isEmpty())
+
+            now += 1
+            assertFalse("之后又被拦：最低版本又提高了，要问", ask(renewal, demand()).isCompleted)
+            assertTrue(renewal.state.value is ConsentRenewalState.Ready)
+        }
+
+    /** 首启时看到的那一版已经低于最低版本：报成了也还会被拦，不等它。 */
+    @Test
+    fun aFirstLaunchConsentBelowTheMinimumIsNotEnough() =
+        runTest {
+            listOf(true, false).forEach { alreadyReported ->
+                reset()
+                firstLaunch = 1
+                val renewal = coordinator()
+                if (alreadyReported) renewal.firstLaunchSettled(reported = true)
+                val waiting = ask(renewal)
+                assertTrue("$alreadyReported", renewal.state.value is ConsentRenewalState.Ready)
+                assertFalse("$alreadyReported", waiting.isCompleted)
+            }
+        }
+
+    @Test
+    fun theDialogOpensOnceTheFirstLaunchReportFailsOrTakesTooLong() =
+        runTest {
+            firstLaunch = 3
+            val failed = coordinator()
+            val first = ask(failed)
+            assertEquals(ConsentRenewalState.Hidden, failed.state.value)
+            failed.firstLaunchSettled(reported = false)
+            runCurrent()
+            assertTrue(failed.state.value is ConsentRenewalState.Ready)
+            assertFalse(first.isCompleted)
+
+            firstLaunch = 3
+            val slow = coordinator()
+            val second = ask(slow)
+            advanceTimeBy(9_999)
+            assertEquals("还没到时限", ConsentRenewalState.Hidden, slow.state.value)
+            advanceTimeBy(2)
+            assertTrue(slow.state.value is ConsentRenewalState.Ready)
+            assertFalse(second.isCompleted)
+            slow.agree()
+            runCurrent()
+            assertTrue(second.await())
+        }
+
+    /** 最低版本一直取不到：首启那条报成了就放行，不因此弹窗，也不死等。 */
+    @Test
+    fun aHangingVersionCheckDoesNotHoldASuccessfulReport() =
+        runTest {
+            firstLaunch = 3
+            server.override = { CompletableDeferred<ApiResult>().await() }
+            val renewal = coordinator()
+            val waiting = ask(renewal)
+            renewal.firstLaunchSettled(reported = true)
+            advanceTimeBy(10_001)
+            assertTrue(waiting.await())
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+        }
+
+    @Test
+    fun waitingForTheFirstLaunchReportEndsWithTheSession() =
+        runTest {
+            val ends =
+                changes.mapValues { (_, change) ->
+                    { renewal: ConsentRenewalCoordinator ->
+                        change()
+                        renewal.onSessionChanged()
+                    }
+                } + mapOf("关闭" to { it.close() }, "停用" to { it.disable() })
+            ends.forEach { (label, end) ->
+                reset()
+                firstLaunch = 3
+                val renewal = coordinator()
+                val waiting = ask(renewal)
+                assertFalse(label, waiting.isCompleted)
+                end(renewal)
+                runCurrent()
+                assertFalse(label, waiting.await())
+                renewal.firstLaunchSettled(reported = false)
+                advanceTimeBy(20_000)
+                assertEquals("$label：之后也不弹", ConsentRenewalState.Hidden, renewal.state.value)
+            }
+        }
+
+    /** 敏感操作与前置步骤：首启那条还在报就不弹，页面照样拿到 10004；报不成了才弹。 */
+    @Test
+    fun aSensitiveCallDoesNotOpenADialogWhileTheFirstLaunchReportIsPending() =
+        runTest {
+            firstLaunch = 3
+            val renewal = coordinator()
+            renewal.prompt(demand())
+            advanceTimeBy(20_000)
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+            assertTrue(server.calls.isEmpty())
+            renewal.firstLaunchSettled(reported = false)
+            renewal.prompt(demand())
+            runCurrent()
+            assertTrue(renewal.state.value is ConsentRenewalState.Ready)
         }
 
     // ---------------------------------------------------------------- 启用与关闭

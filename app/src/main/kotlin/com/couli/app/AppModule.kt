@@ -554,7 +554,9 @@ object AppModule {
                 bridges.invalidateAll()
                 meInstance?.stopAfterRenewalDeclined()
             },
+            pendingFirstLaunch = { consentReport.get().pendingPrivacy(it) },
         ).also { renewal ->
+            consentReport.get().onPrivacySettled = renewal::onFirstLaunchSettled
             privacy.onWithdrawConfirmed(renewal::close)
             privacy.onConclusionChanged { renewal.onSessionChanged() }
             consentRenewalInstance = renewal

@@ -23,11 +23,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -90,6 +92,7 @@ enum class ConsentRenewalFailure {
  * [backFromDecline] / [confirmDecline]。
  * - 独立于隐私闸门：同意只在上报成功后抬高本机记的版本（[raiseConsentedPrivacy]），不改闸门的结论；两次拒绝才由 [onDeclined] 进基本模式。
  * - 同一次登录只有一个弹窗，同时被拦的调用都等它；同意之前就已发出的调用后来才收到 10004，不再问。
+ * - 他刚在首启弹窗里同意过、那条还没报完（[pendingFirstLaunch]）：先不弹，等它报成就算同意过；报不成、等过了时限或那一版已经低于最低版本才弹。
  * - 给人同意的只有线上当前版：版本、正文与摘要逐项对上才能同意，点了之后、上报之前再核一次没有换版。
  * - 换账号、退出、重新登录、撤回同意、切环境：关掉弹窗，不上报、不重放。[onSessionChanged] 是通知，点按钮与每个响应回来时自己再核一次。
  * - 等待的调用自己走了（离开页面、桥调用到期）不关弹窗，用户同意照样上报。
@@ -99,6 +102,8 @@ enum class ConsentRenewalFailure {
  * @param onAccepted 上报成功之后、重放之前：写本机记录。写不进只少记一次，不影响这次同意。
  * @param onDeclined 二次说明里点了【仍不同意】、弹窗与等待的调用都已结束之后：进基本模式（负责人 2026-12-22）。只有用户拒绝才调，弹窗因别的原因关闭
  *   不调。
+ * @param pendingFirstLaunch 这个账号在首启弹窗里同意过、还在报的隐私政策版本（[FirstLaunchConsentReport.pendingPrivacy]），没有为 null。它的结果由
+ *   [onFirstLaunchSettled] 送来。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各来源逐项注入；状态机的每个动作一个入口
 class ConsentRenewalCoordinator(
@@ -109,6 +114,7 @@ class ConsentRenewalCoordinator(
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
     private val onDeclined: (account: String) -> Unit,
+    private val pendingFirstLaunch: (account: String) -> Int? = { null },
 ) : ConsentRenewalGate {
     /** 问的是哪一次登录、哪一代隐私与环境。 */
     private data class Subject(
@@ -119,9 +125,23 @@ class ConsentRenewalCoordinator(
 
     private enum class Standing { SAME, UNKNOWN, CHANGED }
 
-    /** 一个弹窗，从打开到关闭。 */
+    /** 首启弹窗里同意的那一版，与它报没报成（还在报就没有结果）。 */
+    private class FirstLaunch(
+        val version: Int,
+        val reported: CompletableDeferred<Boolean>,
+    )
+
+    /** 首启那条报成了：是谁、什么时刻、哪一版。 */
+    private data class FirstLaunchReported(
+        val subject: Subject,
+        val atMillis: Long,
+        val version: Int,
+    )
+
+    /** 一个弹窗，从打开到关闭；[firstLaunch] 非 null 时先等它，等的时候不显示（[state] 仍是 Hidden）。 */
     private inner class Flight(
         val subject: Subject,
+        val firstLaunch: FirstLaunch?,
     ) {
         @Volatile var active = true
         val outcome = CompletableDeferred<Boolean>()
@@ -156,6 +176,9 @@ class ConsentRenewalCoordinator(
     /** 最近一次同意成功：是谁、什么时刻。 */
     private var accepted: Pair<Subject, Long>? = null
 
+    /** 最近一次首启同意报成功；够不够最低版本要到被拦时才核对（[awaitFirstLaunch]）。 */
+    private var firstLaunchReported: FirstLaunchReported? = null
+
     /** 能显示弹窗的界面准备好之后调（主线程）。 */
     fun enable() {
         enabled = true
@@ -170,8 +193,26 @@ class ConsentRenewalCoordinator(
     override suspend fun awaitConsent(demand: ConsentDemand): Boolean =
         withContext(checkNotNull(scope.coroutineContext[ContinuationInterceptor])) { ask(demand)?.await() ?: false }
 
+    /** 首启那条还在报：不弹，原来的 10004 交回页面就够了，由用户重新发起。 */
     override fun prompt(demand: ConsentDemand) {
-        scope.launch { ask(demand) }
+        scope.launch { if (pendingFirstLaunch(demand.account) == null) ask(demand) }
+    }
+
+    /** 首启弹窗里同意的 [version] 版有了结果（主线程）：[reported] 为 true 是报成了，false 是不会再报了。 */
+    fun onFirstLaunchSettled(
+        account: String,
+        version: Int,
+        reported: Boolean,
+    ) {
+        val who = identity()
+        if (reported && who.account == account) {
+            firstLaunchReported = FirstLaunchReported(Subject(account, who.loginEpoch, api().epochs()), clock(), version)
+        }
+        flight
+            ?.takeIf { it.subject.account == account }
+            ?.firstLaunch
+            ?.reported
+            ?.complete(reported)
     }
 
     /** 【同意】（弹窗里与二次说明里是同一个）：只在 [ConsentRenewalState.Ready] 有效。 */
@@ -203,7 +244,8 @@ class ConsentRenewalCoordinator(
         onDeclined(current.subject.account)
     }
 
-    private fun declinable(): Flight? = flight?.takeIf { mutableState.value !is ConsentRenewalState.Submitting }
+    private fun declinable(): Flight? =
+        flight?.takeIf { mutableState.value !is ConsentRenewalState.Submitting && mutableState.value != ConsentRenewalState.Hidden }
 
     /** 【重试】：取不到或换了版就重新取，上报没成功就再报一次。只在 [ConsentRenewalState.Failed] 且过了限流时间有效。 */
     fun retry() {
@@ -230,13 +272,45 @@ class ConsentRenewalCoordinator(
         return when {
             !enabled || standing(subject) != Standing.SAME -> null
             agreedBefore -> CompletableDeferred(true)
-            else -> (flight ?: Flight(subject).also(::open)).outcome
+            else -> (flight ?: Flight(subject, firstLaunch(subject, demand.startedAtMillis)).also(::open)).outcome
         }
+    }
+
+    /** 还在报的，或这个调用发出之后才报成的首启同意；都没有为 null。 */
+    private fun firstLaunch(
+        subject: Subject,
+        startedAtMillis: Long,
+    ): FirstLaunch? {
+        val done = firstLaunchReported?.takeIf { it.subject == subject && startedAtMillis <= it.atMillis }
+        return pendingFirstLaunch(subject.account)?.let { FirstLaunch(it, CompletableDeferred()) }
+            ?: done?.let { FirstLaunch(it.version, CompletableDeferred(true)) }
     }
 
     private fun open(opened: Flight) {
         flight = opened
-        load(opened)
+        if (opened.firstLaunch == null) load(opened) else awaitFirstLaunch(opened, opened.firstLaunch)
+    }
+
+    /** 首启那条报成了、又不低于线上最低版本：就是同意过了，不弹窗。最低版本取不到时以报成为准：不够的话重放还会被拦，下一次再问。 */
+    private fun awaitFirstLaunch(
+        current: Flight,
+        first: FirstLaunch,
+    ) {
+        current.job =
+            scope.launch {
+                // 单独取：网络层的调用取消不了等待，时限到了不能再等它
+                val minimum = scope.async { minimumVersion(api().send(pointerCall(current))) }
+                val enough =
+                    withTimeoutOrNull(FIRST_LAUNCH_WAIT_MILLIS) { first.version >= (minimum.await() ?: 0) && first.reported.await() }
+                        ?: (first.reported.isCompleted && first.reported.await())
+                if (closeIfChanged(current)) return@launch
+                if (enough) {
+                    accepted = current.subject to clock()
+                    finish(current, renewed = true)
+                } else {
+                    load(current)
+                }
+            }
     }
 
     private fun load(current: Flight) {
@@ -374,6 +448,9 @@ private data class PolicyPointer(
     val sha256: String,
 )
 
+/** 线上隐私政策的最低版本；没取到为 null。 */
+private fun minimumVersion(result: ApiResult): Int? = ((result as? ApiResult.Success)?.data as? JsonObject)?.int("min_version")
+
 private class OnlinePolicy(
     val pointer: PolicyPointer,
     val document: ConsentRenewalDocument,
@@ -406,6 +483,9 @@ private fun verifiedDocument(
 }
 
 private const val ARTICLE_CATEGORY = "agreement"
+
+/** 等首启同意报完的时限：过了就弹窗，不让被拦的调用一直等。 */
+private const val FIRST_LAUNCH_WAIT_MILLIS = 10_000L
 
 private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
