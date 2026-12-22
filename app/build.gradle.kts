@@ -1,3 +1,5 @@
+import com.couli.buildlogic.releaseVersion
+
 // App：AppShell 入口（最小可运行）。三套构建类型见 build-logic 的 couli.android.application（03 §3.6）。
 plugins {
     alias(libs.plugins.couli.android.application)
@@ -16,9 +18,11 @@ android {
     defaultConfig {
         // 三套构建类型同一个包名，测试包与正式包覆盖安装（02 §3.2）。
         applicationId = "com.couli.app"
-        versionCode = 1
+        // 出正式包时用 COULI_VERSION_CODE / COULI_VERSION_NAME（或同义的 gradle 属性，见 ReleaseInputs）传入，每次发版递增；不传用这里的默认值。
         // routes.json 的 since 从 1.0.0 起（APP-02a：Router 用它判断「since 高于当前版本」；0.1.0 会让所有路由走升级提示）。
-        versionName = "1.0.0"
+        val version = releaseVersion(defaultCode = 1, defaultName = "1.0.0")
+        versionCode = version.code
+        versionName = version.name
     }
 
     buildFeatures {

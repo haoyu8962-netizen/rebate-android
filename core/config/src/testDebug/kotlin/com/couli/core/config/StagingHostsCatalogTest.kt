@@ -13,7 +13,7 @@ import org.junit.Test
  * FU-X-STAGING-HOSTS-android：staging 环境改连真实主机（规划/02 §3.4「staging 主机」，编排 2026-11-04 00:06 派工）。
  * 只在 debug / staging 构建的 src/debugFeatures 里有非 prod 地址，所以本测试放 testDebug。
  * - STAGING：api / h5 / stream 三个基址是 `https://<子域>-stg.couliapp.cn`，确切主机、无端口、无路径、无通配；
- * - LOCAL / TEST 仍是 `.invalid` 占位，逐字与底版 d16c686 相同；PROD 仍是 [ProdEndpoints]，取值不变。
+ * - LOCAL / TEST 仍是 `.invalid` 占位，逐字与底版 d16c686 相同；PROD 仍是 [ProdEndpoints]，取规划/02 §3.4 的正式子域。
  * stream 基址在底版没有配置点（流式请求缺省走 API 基址，agent-transport-vectors G15）；本任务新增 [EnvironmentEndpoints] 的
  * `streamBaseUrl`。用反射读，字段没加之前本类其余用例照常编译、各自判红绿（handback §2 实现约束 C2）。
  */
@@ -80,12 +80,14 @@ class StagingHostsCatalogTest {
         assertEquals(AppEnvironment.TEST, test.environment)
     }
 
-    @Test fun s06ProdIsUnchanged() {
+    @Test fun s06ProdIsTheOfficialDomain() {
         val prod = endpoints(AppEnvironment.PROD)
         assertSame("PROD 仍取 ProdEndpoints.endpoints", ProdEndpoints.endpoints, prod)
-        assertEquals("https://api.prod.couli.invalid", prod.apiBaseUrl)
-        assertEquals("https://h5.prod.couli.invalid", prod.h5BaseUrl)
-        streamOf(prod)?.let { assertEquals("PROD 流式基址仍缺省等于 API 基址（G15，prod 主机未定）", prod.apiBaseUrl, it) }
+        assertExactHttpsOrigin("PROD apiBaseUrl", prod.apiBaseUrl, "api.couliapp.com")
+        assertExactHttpsOrigin("PROD h5BaseUrl", prod.h5BaseUrl, "h5.couliapp.com")
+        val stream = streamOf(prod)
+        assertNotNull("PROD 须有 streamBaseUrl（Agent SSE 走 stream 子域，规划/02 §3.4）", stream)
+        assertExactHttpsOrigin("PROD streamBaseUrl", stream!!, "stream.couliapp.com")
         AppEnvironment.entries.forEach { assertEquals("每个环境的 environment 字段仍是它自己", it, endpoints(it).environment) }
     }
 

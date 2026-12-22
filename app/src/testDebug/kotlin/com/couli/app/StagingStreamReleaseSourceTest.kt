@@ -7,9 +7,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * FU-X-STAGING-HOSTS-android 测试 v3（D10-598 ①「PROD 不设 stream、行为与底版一致」；实现 v2 变异 M6b 存活的补漏）：
- * release 变体的 currentStreamBaseUrl 只能原样返回 ProdEndpoints 的值（或直接 null），不得自己兜底任何地址；ProdEndpoints 不给
- * streamBaseUrl 赋值。testDebug 编不到 release 源码集，行为用例另在 app/src/testRelease（ReleaseStreamBaseTest），这里按源码核对。
+ * FU-X-STAGING-HOSTS-android 测试 v3（实现 v2 变异 M6b 存活的补漏）；正式域名落地后 PROD 设流式入口（规划/02 §3.4）：
+ * release 变体的 currentStreamBaseUrl 只能原样返回 ProdEndpoints 的值，不得自己兜底任何地址、也不得丢掉它；ProdEndpoints 的
+ * streamBaseUrl 只能是正式的 stream 子域。testDebug 编不到 release 源码集，这里按源码核对。
  */
 class StagingStreamReleaseSourceTest {
     private val root: File by lazy {
@@ -23,7 +23,7 @@ class StagingStreamReleaseSourceTest {
     private fun code(text: String) =
         text
             .replace(Regex("""/\*.*?\*/""", RegexOption.DOT_MATCHES_ALL), "")
-            .replace(Regex("""//[^\n]*"""), "")
+            .replace(Regex("""(?<!:)//[^\n]*"""), "")
             .replace(Regex("""\s+"""), "")
 
     private val release = "app/src/release/kotlin/com/couli/app/VariantEnvironment.kt"
@@ -34,7 +34,7 @@ class StagingStreamReleaseSourceTest {
         const val BODY_UNTIL_NEXT_DECLARATION = """(.*?)(?=@Suppress|internalfun|privatefun|fun|$)"""
     }
 
-    @Test fun r01ReleaseStreamBaseOnlyReturnsTheProdValueOrNull() {
+    @Test fun r01ReleaseStreamBaseOnlyReturnsTheProdValue() {
         val compact = code(read(release))
         val body =
             Regex(SIGNATURE + BODY_UNTIL_NEXT_DECLARATION)
@@ -42,9 +42,10 @@ class StagingStreamReleaseSourceTest {
                 ?.groupValues
                 ?.get(1)
         assertTrue("release 须有表达式体的 currentStreamBaseUrl(context, cleaners): String? = …", body != null)
-        assertTrue(
-            "release 的 currentStreamBaseUrl 只能是 ProdEndpoints.endpoints.streamBaseUrl 或 null，不得兜底（?:、字面量、别的来源）：$body",
-            body in setOf("ProdEndpoints.endpoints.streamBaseUrl", "null"),
+        assertEquals(
+            "release 的 currentStreamBaseUrl 只能是 ProdEndpoints.endpoints.streamBaseUrl，不得兜底（?:、字面量、别的来源）",
+            "ProdEndpoints.endpoints.streamBaseUrl",
+            body,
         )
     }
 
@@ -61,11 +62,15 @@ class StagingStreamReleaseSourceTest {
         assertFalse("release 的 VariantEnvironment.kt 不得出现 stream / stg 主机", Regex("""stream\.|-stg\.""").containsMatchIn(code(text)))
     }
 
-    @Test fun r03ProdEndpointsLeavesStreamBaseUnset() {
+    @Test fun r03ProdEndpointsSetsTheOfficialStreamBaseOnce() {
         val compact = code(read("core/config/src/main/kotlin/com/couli/core/config/AppEnvironment.kt"))
         val prod = compact.substringAfter("objectProdEndpoints{", missingDelimiterValue = "")
         assertTrue("找到 ProdEndpoints", prod.isNotEmpty())
-        assertFalse("ProdEndpoints 不给 streamBaseUrl 赋值（PROD 不设 stream，D10-598 ①）", prod.contains("streamBaseUrl"))
+        assertEquals(
+            "ProdEndpoints 只给 streamBaseUrl 赋一次值，且是正式 stream 子域",
+            listOf("https://stream.couliapp.com"),
+            Regex("""streamBaseUrl="([^"]*)"""").findAll(prod).map { it.groupValues[1] }.toList(),
+        )
         assertTrue("streamBaseUrl 缺省为 null", compact.contains("valstreamBaseUrl:String?=null"))
     }
 }

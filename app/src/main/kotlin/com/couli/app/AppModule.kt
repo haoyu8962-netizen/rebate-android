@@ -318,7 +318,7 @@ object AppModule {
                     channel = InstallChannel.OFFICIAL.raw,
                 ),
             baseUrl = { if (environmentGate.isSettled) currentApiBaseUrl(context, cleaners) else null },
-            // Agent 接口的流式入口（FU-X-STAGING-HOSTS，D10-598 ①）：与 baseUrl 同一环境闸门；prod 为 null，全部走 api
+            // Agent 接口的流式入口（FU-X-STAGING-HOSTS，D10-598 ①）：与 baseUrl 同一环境闸门；local / test 为 null，全部走 api
             streamBaseUrl = { if (environmentGate.isSettled) currentStreamBaseUrl(context, cleaners) else null },
             context = {
                 NetworkContext(
