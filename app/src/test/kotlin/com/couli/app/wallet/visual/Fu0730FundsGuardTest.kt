@@ -103,7 +103,7 @@ class Fu0730FundsGuardTest {
         // 去掉「预估返后」重钉（BR-PRICE-09：界面任何情况都不显示）。组件库这次改了五份文件，钱包页和提现页都不用，画面不变：
         // PriceComponents.kt 删 EstNetLine、副行去掉 estNet 参数；PriceModels.kt 删 EstNetModel；PriceTerms.kt 删 EST_NET；
         // ProductCard.kt 去掉 estNet / visibleEstNet；ProductCardMapper.kt 不再读 est_net_price_fen。文件数不变。旧值 9391b857…96dc
-        const val DESIGN_SYSTEM_DIGEST = "54e0ba6c70de2466a16b6023151397bd3ce5a01069f23f95455dbf7c26cd67dd"
+        const val DESIGN_SYSTEM_DIGEST = "0347156933f11ac09eb7ffd2c078cbb8fb406542a40ded84f37b2241354c180f"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

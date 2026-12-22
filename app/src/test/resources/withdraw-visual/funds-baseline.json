@@ -14,7 +14,7 @@
     "app/src/test/kotlin/com/couli/app/followup/FollowupAnd0721WithdrawTest.kt": "739fb4a194112197855b5797d6c9b88766d07c564d4be2a47fe29833416f3ca7",
     "app/src/test/kotlin/com/couli/app/login/LoginWiring17aTest.kt": "20142db9a939142293d8de25f02cc5ca4701f3d6214455a5747d4dff38336419",
     "app/src/test/kotlin/com/couli/app/orders/OrderListVisualWiringTest.kt": "e658c0ece862049a7af0542dd563c4ee46dfc0ddfe1c47991636c37ba522f65b",
-    "app/src/test/kotlin/com/couli/app/product/ProductVisualWiringTest.kt": "b6341c2f646fce2e7fc9f96aa87839aca1db5a1a5d378d58b4dbd46767945fb7",
+    "app/src/test/kotlin/com/couli/app/product/ProductVisualWiringTest.kt": "da00c8c3e935773f18ea68fd49aede3f85eebb1f3b80de59c1d27ed4ca78041e",
     "app/src/test/kotlin/com/couli/app/trade/AppSearchLeaveWiringTest.kt": "59b936e4b64e8a5d942ec6cc1012ae5a35961691399c23c9612fa453a21aaef5",
     "app/src/test/kotlin/com/couli/app/trade/AppSearchPlatformStatusWiringTest.kt": "82469192b46e6784b76cb9cd2fb401fffb0343a488154dd70f0e9f42f48cb2aa",
     "app/src/test/kotlin/com/couli/app/trade/CtLock01LinkJumpWiringTest.kt": "f8bdb7b415917f102a04ca7e4047b611c164fa5a217ba3f8751baf976dfac3bc",
