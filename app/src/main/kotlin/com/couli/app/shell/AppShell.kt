@@ -343,7 +343,7 @@ fun AppShell(
                         // 进程可能还在：下次进入按冷启动重新判断，从首启弹窗开始
                         privacy.coldStart()
                     },
-                    onOpenAgreement = { link -> openAgreement(routing, link, privacy.fixShownVersions()) },
+                    onOpenAgreement = { link -> openAgreement(routing, link) { privacy.fixShownVersions() } },
                 ),
         )
     }
@@ -471,17 +471,18 @@ private fun onTabClick(
 /**
  * 隐私弹窗里的协议链接（只读打开 Agreement）。强更状态下（确需强更时强更页总在最下层，弹窗叠在它上面）带强更来源标记：Router 只放行
  * 从强更页进入的 PrivacyCenter、Agreement、Login、DeleteAccount，不带标记会被重定向回强更页、协议打不开（F-ALL-06，03 §4.1）。
- * 隐私政策与用户协议带上 [shown] 的版本：打开的就是点【同意】会记下的那一版（BR-ID-12）；两份清单没有同意版本，不带。
+ * 隐私政策与用户协议带上 [shown] 的版本：打开的就是点【同意】会记下的那一版（BR-ID-12）；两份清单没有同意版本，
+ * 不带，也不调 [shown]：取值会把版本固定住，只看过清单的不该固定。
  */
 internal fun openAgreement(
     routing: AppRouting,
     link: AgreementLink,
-    shown: ShownPolicyVersions? = null,
+    shown: () -> ShownPolicyVersions?,
 ): GuardDecision {
     val version =
         when (link) {
-            AgreementLink.PRIVACY -> shown?.privacy
-            AgreementLink.AGREEMENT -> shown?.agreement
+            AgreementLink.PRIVACY -> shown()?.privacy
+            AgreementLink.AGREEMENT -> shown()?.agreement
             AgreementLink.COLLECT_LIST, AgreementLink.SDK_LIST -> null
         }
     val state = routing.guardState()

@@ -145,7 +145,7 @@ class LegalVersionWiringTest {
         }
     }
 
-    /** 首启弹窗的四个链接：两份协议带上各自展示的版本、一直带到最终网址；两份清单不带。 */
+    /** 首启弹窗的四个链接：两份协议带上各自展示的版本、一直带到最终网址；两份清单不带，也不取版本（取了就固定住）。 */
     @Test
     @Config(shadows = [ClipboardReviewLogin0724Wire::class, ClipboardReviewCipher0724::class])
     fun thePromptLinksOpenTheShownVersions() {
@@ -159,8 +159,13 @@ class LegalVersionWiringTest {
                 )
             assertEquals(AgreementLink.entries.toSet(), expected.keys)
             expected.forEach { (link, opened) ->
-                openAgreement(graph.routing, link, ShownPolicyVersions(privacy = 4, agreement = 6))
+                var taken = 0
+                openAgreement(graph.routing, link) {
+                    taken++
+                    ShownPolicyVersions(privacy = 4, agreement = 6)
+                }
                 graph.settle()
+                assertEquals("$link", if ("version" in opened.first) 1 else 0, taken)
                 assertOpened(graph, opened.first, "https://h5.example.test/agreement?${opened.second}")
             }
         }
