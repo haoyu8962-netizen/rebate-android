@@ -430,6 +430,59 @@ class FirstLaunchConsentReportTest {
         }
     }
 
+    /** 当场补同意取代首启那条：还没定记在谁名下的，只有点的那次登录就是现在这次才算本人的，否则一点不动。 */
+    @Test
+    fun aRenewedConsentReplacesOnlyTheOldRecordOfTheSamePerson() {
+        val unknown = SessionIdentity.unknown(loginEpoch = 3)
+
+        fun user(
+            account: String,
+            epoch: Long,
+        ) = SessionIdentity(known = true, account = account, loginEpoch = epoch, partition = null)
+
+        fun left(
+            tapped: SessionIdentity?,
+            now: SessionIdentity,
+            version: Int = 3,
+        ): Set<String>? {
+            val api = ScriptedApi { error("不发") }
+            val fixture = ReportFixture(api, tapped ?: now)
+            if (tapped != null) fixture.report.bindSubject()
+            fixture.who = now
+            fixture.report.supersedePrivacy("A", version)
+            fixture.scope.cancel()
+            val rest = fixture.store.read()
+            return rest?.versions?.keys
+        }
+        val both = setOf("privacy", "agreement")
+        val agreementOnly = setOf("agreement")
+        assertEquals("已定在本人名下", agreementOnly, left(user("A", 3), user("A", 3)))
+        assertEquals("没定，还是那次登录", agreementOnly, left(unknown, user("A", 3)))
+        assertEquals("没定，期间换过登录", both, left(unknown, user("A", 4)))
+        assertEquals("没定，不知道点的时候是哪次登录", both, left(null, user("A", 3)))
+        assertEquals("没定，此刻也读不出", both, left(unknown, unknown))
+        assertEquals("别人的", both, left(user("B", 3), user("A", 4)))
+        assertEquals("首启那条版本更高", both, left(user("A", 3), user("A", 3), version = 0))
+    }
+
+    /** 旧版隐私上报排队等写出时被补同意取代：归属随之失效，网络层写出前的核对会拦下；用户协议那条不受影响。 */
+    @Test
+    fun aReplacedRecordInFlightIsNoLongerWritten() {
+        val api = ScriptedApi { ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = "A", loginEpoch = 1, partition = null))
+        fixture.report.bindSubject()
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        val (privacy, agreement) = api.calls.map { it.ownership!! }
+        assertTrue(privacy.stillOwned() && agreement.stillOwned())
+        fixture.report.supersedePrivacy("A", 3)
+        assertFalse("旧版隐私不再写出", privacy.stillOwned())
+        assertTrue(agreement.stillOwned())
+        main.idleFor(Duration.ofSeconds(4))
+        assertTrue("之后也只补用户协议", api.calls.drop(2).isNotEmpty() && api.calls.drop(2).all { "agreement" in it.body!! })
+        fixture.scope.cancel()
+    }
+
     /** 登录的不是点同意的人：这一轮就此结束，不再每分钟读一次会话；下次冷启动再看。 */
     @Test
     fun aRecordOfSomeoneElseStopsReadingTheSession() {

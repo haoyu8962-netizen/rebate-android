@@ -11,6 +11,7 @@ import com.couli.core.network.ResultSignals
 import com.couli.core.network.SessionIdentity
 import com.couli.core.privacy.PrivacyGate
 import com.couli.generated.ConsentChannel
+import com.couli.generated.ConsentType
 import com.couli.generated.ErrorCodes
 import com.couli.generated.RetryKind
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,27 @@ class FirstLaunchConsentReport(
             who.known -> store.bind(consent.id, who.account?.let(accountTag) ?: DEVICE_SUBJECT)
             else -> undetermined = consent.id to who.loginEpoch
         }
+    }
+
+    /**
+     * [account] 刚当场同意了隐私政策 [version] 版并报成功（补同意）：首启那条还没报成功的隐私政策若是他的、版本又不更高，就不再报——服务端按最后收到的一条算，
+     * 补报旧版会把新的盖掉，用户又会被拦一次。在途的那条随之作废（见 [send]）。还没定记在谁名下的，只有点的那次登录就是现在这次、账号对得上才算他的，
+     * 确认不了就不动。
+     */
+    fun supersedePrivacy(
+        account: String,
+        version: Int,
+    ) {
+        val consent = store.read() ?: return
+        val old = consent.versions[ConsentType.PRIVACY.raw] ?: return
+        val mine =
+            if (consent.subject == null) {
+                val who = identity()
+                who.account == account && undetermined == consent.id to who.loginEpoch
+            } else {
+                consent.subject == accountTag(account)
+            }
+        if (mine && old <= version) store.reported(consent.id, ConsentType.PRIVACY.raw)
     }
 
     /** 设备已注册（含冷启动时早已注册）：有没报完的就开始报；同一次同意正在报的不重复开。 */
@@ -122,7 +144,11 @@ class FirstLaunchConsentReport(
                 ApiCall(
                     RECORD_CONSENT,
                     body = body(type, version, consent.atMillis).toString(),
-                    ownership = CallOwnership(api().epochs(), sendAllowed = { !withdrawing() }) { store.read()?.id == id },
+                    // 这一类还在待报清单里才写出：作废、换成新的一次同意、被补同意取代（[supersedePrivacy]）之后，在途的也不再写出
+                    ownership =
+                        CallOwnership(api().epochs(), sendAllowed = { !withdrawing() }) {
+                            store.read()?.let { it.id == id && type in it.versions } == true
+                        },
                     expectedAccount = account,
                     withoutSession = account == null,
                 ),
