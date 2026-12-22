@@ -1051,6 +1051,10 @@ class ApiClient(
             effect = deliver(staleSessionEffect(effect), logical, options, SINGLE_SHOT)
             return Step.Done(ApiResult.Failure(envelope.code, envelope.msg, data, envelope.traceId, effect, key))
         }
+        // 不带令牌发的（[ApiCall.withoutSession]）与此刻登录的会话无关：不刷新、不清会话、不跳转；10402 是设备的事，照常重新注册
+        if (call.withoutSession && sessionBound(effect) && effect.kind != ErrorEffectKind.REGISTER_DEVICE_REPLAY) {
+            effect = staleSessionEffect(effect)
+        }
         // 刷新类与清会话已按自己的结论核对过归属（刷新失败清的正是本世代，lessons 37）
         var resolved = false
         // APP-10b Android R2-02（rule-gaps A23）：x-auth optional 的 agent operation 带着本会话的 Authorization 仍收到 10001 = 服务端已不认这一代登录。公共管线在这里

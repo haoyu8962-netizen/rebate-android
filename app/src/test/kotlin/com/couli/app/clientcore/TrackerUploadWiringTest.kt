@@ -33,6 +33,7 @@ import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.RetryScheduler
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
+import com.couli.core.router.PrivacyState
 import com.couli.core.update.MemoryUpdateStore
 import com.couli.core.update.UpdateCheckOutcome
 import com.couli.core.update.UpdateCheckResult
@@ -195,6 +196,24 @@ class TrackerUploadWiringTest {
         CallSiteIdentityPin.idleUntil { queue.queueSize == 0 }
         assertEquals(2, dispatcher.to("/v1/events").size)
         assertTrue("联网都不在主线程", callThreads.isNotEmpty() && callThreads.none { it === Looper.getMainLooper().thread })
+    }
+
+    /** 撤回一确认就停（那时撤回请求还在途、隐私结论还没变）：清空、不采、不报。 */
+    @Test
+    fun confirmingWithdrawalStopsCollectingBeforeTheConclusionChanges() {
+        privacy.agree()
+        val queue = queue()
+        update.coldStart()
+        assertTrue(queue.trackOnce())
+        privacy.withdrawConfirmed()
+        assertEquals("结论还没变", PrivacyState.CONSENTED, privacy.conclusion)
+        assertFalse(queue.trackOnce())
+        checkPasses()
+        queue.requestFlush()
+        CallSiteIdentityPin.settle()
+
+        assertEquals(0, queue.queueSize)
+        assertEquals(0, server.requestCount)
     }
 
     @Test

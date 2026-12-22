@@ -286,49 +286,63 @@ class TrackerQueue(
      * 上报队列里的事件（按批，直到没有能报的或某批失败）。在调用线程上跑，会联网，不在主线程直接调（用 [requestFlush]）。
      * 未同意、强更检查还没有结果时不上报。每批取出时绑定归属（R2-05），交给 sink 前、写回结果前都在队列锁里核对；已作废的批次不交给 sink、不写回。
      */
-    @Suppress("ReturnCount")
     fun flush() {
-        while (true) {
-            val batch: List<Queued>
-            val ticket: UploadTicket
-            // 没有可报的就不去读会话（安全存储；定时器每 10 秒来一次）。读会话在锁外，读完进锁再核对一遍
-            if (!synchronized(lock) { !uploading && uploadAllowedLocked() }) return
-            val current = currentAccount()
+        while (uploadNextBatch()) Unit
+    }
+
+    /** 报一批；受理并删掉了返回 true（接着报下一批）。 */
+    @Suppress("ReturnCount") // 没有可报的、读会话期间变了逐条提前返回
+    private fun uploadNextBatch(): Boolean {
+        // 没有可报的就不去读会话（安全存储；定时器每 10 秒来一次）。读会话在锁外，读完进锁再核对一遍
+        if (!synchronized(lock) { !uploading && uploadAllowedLocked() }) return false
+        val current = currentAccount()
+        val batch: List<Queued>
+        val ticket: UploadTicket
+        synchronized(lock) {
+            if (uploading || !uploadAllowedLocked()) return false
+            batch = nextBatchLocked(current)
+            val account = (batch.firstOrNull() ?: return false).account
+            uploading = true
+            ticket = UploadTicket(epochs(), privacyEpoch, clearEpoch, account) { synchronized(lock) { ownsLocked(it) } }
+            active = ticket
+        }
+        var sent = false
+        try {
+            sent = send(batch, ticket)
+        } finally {
+            // 删批与放开 [uploading] 在同一个锁区：中间放开，另一个线程会把同一批再报一次
             synchronized(lock) {
-                if (uploading || !uploadAllowedLocked()) return
-                batch = nextBatchLocked(current)
-                val account = (batch.firstOrNull() ?: return).account
-                uploading = true
-                ticket = UploadTicket(epochs(), privacyEpoch, clearEpoch, account) { synchronized(lock) { ownsLocked(it) } }
-                active = ticket
-            }
-            val succeeded =
-                try {
-                    afterBatchTaken()
-                    // 归属核对与交接在同一个同步区（与撤回、clear 共用）：核对通过即把批次登记到 ticket，不做 IO
-                    val accepted =
-                        synchronized(lock) {
-                            (ownsLocked(ticket) && canUpload()).also { if (it) ticket.accept(batch.map { item -> item.json }) }
-                        }
-                    if (accepted) afterHandOver()
-                    // 锁外发送：ticket 是可取消的守卫，作废之后取不到批次，不交给 sink
-                    val events = if (accepted) ticket.takeForSend() else null
-                    events != null && runCatching { sink.upload(events, ticket) }.getOrDefault(false)
-                } finally {
-                    synchronized(lock) {
-                        uploading = false
-                        if (active === ticket) active = null
-                    }
-                }
-            synchronized(lock) {
-                if (!succeeded || !ownsLocked(ticket)) return
-                val sent = batch.map { it.id }.toSet()
-                val next = queue.filterNot { it.id in sent }
-                // 先写文件再改内存；写不进时内存照样删掉（重启后重发的由服务端按 event_id 去重）
-                persist(next)
-                queue = next
+                sent = sent && ownsLocked(ticket)
+                if (sent) removeLocked(batch)
+                if (active === ticket) active = null
+                uploading = false
             }
         }
+        return sent
+    }
+
+    private fun send(
+        batch: List<Queued>,
+        ticket: UploadTicket,
+    ): Boolean {
+        afterBatchTaken()
+        // 归属核对与交接在同一个同步区（与撤回、clear 共用）：核对通过即把批次登记到 ticket，不做 IO
+        val accepted =
+            synchronized(lock) {
+                (ownsLocked(ticket) && canUpload()).also { if (it) ticket.accept(batch.map { item -> item.json }) }
+            }
+        if (accepted) afterHandOver()
+        // 锁外发送：ticket 是可取消的守卫，作废之后取不到批次，不交给 sink
+        val events = if (accepted) ticket.takeForSend() else null
+        return events != null && runCatching { sink.upload(events, ticket) }.getOrDefault(false)
+    }
+
+    private fun removeLocked(batch: List<Queued>) {
+        val sent = batch.map { it.id }.toSet()
+        val next = queue.filterNot { it.id in sent }
+        // 先写文件再改内存；写不进时内存照样删掉（重启后重发的由服务端按 event_id 去重）
+        persist(next)
+        queue = next
     }
 
     /** 在 [lock] 下：此刻能报的最早一条，连同它同一账号的；没有为空（取定之后又换了账号，由 sink 发送前再核对）。 */

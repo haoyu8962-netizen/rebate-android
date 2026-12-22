@@ -143,9 +143,6 @@ class AppMe(
      */
     var beginAgentIdentityChange: (String) -> AgentCancelDispatch = { AgentCancelDispatch.NONE }
     var endAgentIdentityChange: (String) -> Unit = {}
-
-    /** 撤回同意已确认、请求还没发出时同步调用：首启同意的待上报标记以这一刻为准作废（BR-ID-12），不等服务端结果，中途被杀也不会在撤回之后补报。 */
-    var onWithdrawConfirmed: () -> Unit = {}
     private var navController: NavController? = null
     private val tickets: NavTickets get() = routing.navTickets
 
@@ -462,7 +459,8 @@ class AppMe(
     fun withdrawConsent(identity: MeIdentity) {
         if (mutableWithdrawing.value || !identity.current(env) || identity.level == MeLevel.BASIC) return
         mutableWithdrawing.value = true
-        onWithdrawConfirmed()
+        // 埋点与首启同意的补报以这一刻为准停下
+        privacy.withdrawConfirmed()
         // 确认生效的同步入口立即停报推送（共性第 2 条）；撤回停报闸门与会话无关，撤回完成前登录新会话也不恢复上报（Android R1-01，共性第 19 条）
         push.beginWithdraw()
         pushTracker.cancelColdStart()

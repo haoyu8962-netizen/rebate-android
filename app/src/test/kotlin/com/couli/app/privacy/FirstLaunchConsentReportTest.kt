@@ -45,6 +45,7 @@ import com.couli.core.privacy.PromptStage
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.router.PrivacyState
 import com.couli.feature.login.LegalVersions
+import com.couli.feature.trade.webCodeAccountTag
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.concurrent.CopyOnWriteArrayList
@@ -66,6 +67,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -370,8 +372,43 @@ class FirstLaunchConsentReportTest {
         signIn("account-B")
 
         Process()
-        until("换了人之后补报") { pending() == null }
-        assertEquals("不记到别人名下", listOf(null, null), consents.map { it.authorization })
+        assertNothingMoreIsSent("换了人：不带 B 的令牌，也不改记到设备（下次登录会被复制给 B）")
+        assertEquals(setOf("privacy", "agreement"), pending()?.versions?.keys)
+        kill()
+        signIn("account-A")
+
+        Process()
+        until("本人回来再报") { pending() == null }
+        assertEquals(setOf("Bearer access-account-A"), consents.map { it.authorization }.toSet())
+    }
+
+    /** 点完还一条都没发出去就换了人：归属在点的那一刻定下，不看补报时是谁。 */
+    @Test
+    fun theSubjectIsFixedAtTheTapNotAtTheFirstSend() {
+        SharedPreferencesPrivacyStore(context).apply {
+            consentedVersion = "0"
+            consentedAtMillis = 1L
+            decisionRaw = PrivacyDecision.CONSENTED.raw
+        }
+        deviceStore.stored = StoredDevice.Present("device-1", "test-only.install.device-a")
+        signIn("account-A")
+        Process().privacy.agree()
+        // 同一个主线程任务里：注册结果还没回来，一条都没发
+        assertEquals(0, consents.size)
+        signIn("account-B")
+        assertNothingMoreIsSent("B 登录着")
+        assertEquals("记在 A 名下", webCodeAccountTag("account-A"), pending()?.subject)
+    }
+
+    /** 限流：这一轮到此为止，不接着发下一条。 */
+    @Test
+    fun aRateLimitEndsTheRound() {
+        consentReply = { envelope(42901).setHeader(HeaderNames.RETRY_AFTER, "30") }
+        Process().privacy.agree()
+        until("第一条被限流") { consents.size == 1 }
+        main.idleFor(Duration.ofSeconds(1))
+        settle()
+        assertEquals(listOf("privacy"), consents.map { it.type })
     }
 
     /** 政策升级后重新同意，落盘到一半被杀：新版本不能先于待上报标记落盘，否则下次不再弹窗、也没有可报的。 */
@@ -470,6 +507,31 @@ class FirstLaunchConsentReportTest {
         assertEquals("撤回没有成立（仍是已同意）就接着报", listOf(false, false, true, true), allowed)
         assertNull(store.read())
         scope.cancel()
+    }
+
+    /** 确认撤回后、本机还没撤回完就被杀：下次启动接着撤回做完，既不当作还同意着，也不补报。 */
+    @Test
+    fun aWithdrawalCutShortIsFinishedOnTheNextColdStart() {
+        consentReply = { envelope(50000) }
+        Process().privacy.agree()
+        until("没报成") { consents.size >= 2 }
+        FirstLaunchConsentStore(context).withdrawConfirmed()
+        assertNull("当场作废", pending())
+        kill()
+        consents.clear()
+
+        val app = Process()
+        assertEquals(PrivacyState.BASIC_MODE, app.privacy.conclusion)
+        assertNull("设备凭据清了", deviceStore.stored as? StoredDevice.Present)
+        assertFalse("做完就去掉标记", FirstLaunchConsentStore(context).withdrawUnfinished)
+        assertNothingMoreIsSent("不补报")
+        // 之后还能重新同意
+        consentReply = { ok("""{"consent_id":"c-1"}""") }
+        app.privacy.requestFullFunction()
+        app.privacy.agree()
+        until("新的同意照常报") { consents.size == 2 && pending() == null }
+        restart()
+        assertEquals(PrivacyState.CONSENTED, running.last().privacy.conclusion)
     }
 
     /** 上次撤回没清干净就又同意了：补做的清理不能抹掉新的同意记录。 */

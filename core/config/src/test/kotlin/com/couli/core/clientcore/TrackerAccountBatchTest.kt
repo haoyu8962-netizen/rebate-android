@@ -41,6 +41,7 @@ class TrackerAccountBatchTest {
         userId: () -> String? = { account },
         deviceId: () -> String? = { "device-fixture" },
         flushExecutor: Executor = Executor { it.run() },
+        epochs: () -> Any? = { null },
     ) = TrackerQueue(
         readFile = { file },
         writeFile = { file = it },
@@ -54,6 +55,7 @@ class TrackerAccountBatchTest {
         clock = { 0L },
         canUpload = { true },
         flushExecutor = flushExecutor,
+        epochs = epochs,
     )
 
     private fun TrackerQueue.trackOnce() = assertTrue(track(ClientEvents.appLaunch(page = "Home")))
@@ -90,6 +92,26 @@ class TrackerAccountBatchTest {
         reads = 0
         queue.flush()
         assertEquals("报完之后", 0, reads)
+    }
+
+    /** 受理之后、删批之前又有一次触发（定时器在别的线程）：同一批不再报一次。 */
+    @Test
+    fun aTriggerBetweenAcceptanceAndRemovalDoesNotSendTheBatchAgain() {
+        lateinit var queue: TrackerQueue
+        var again = true
+        queue =
+            queue(epochs = {
+                if (batches.isNotEmpty() && again) {
+                    again = false
+                    queue.flush()
+                }
+                null
+            })
+        queue.trackOnce()
+        queue.flush()
+        assertFalse("确实插进来过一次", again)
+        assertEquals(1, batches.size)
+        assertEquals(0, queue.queueSize)
     }
 
     @Test

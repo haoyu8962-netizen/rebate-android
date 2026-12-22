@@ -23,7 +23,7 @@ class WithdrawConfirmVoidsConsentReportTest {
             val support = IdentityGapsConsentSupport(server)
             val me = support.me()
             val cleared = mutableListOf<Pair<Int, List<String>>>()
-            me.onWithdrawConfirmed = { cleared += server.requestCount to support.events.toList() }
+            support.privacy.onWithdrawConfirmed { cleared += server.requestCount to support.events.toList() }
 
             me.withdrawConsent(me.identity.value)
 
@@ -36,6 +36,6 @@ class WithdrawConfirmVoidsConsentReportTest {
     fun theAppClearsTheMarkerThere() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
         val module = File(root, "app/src/main/kotlin/com/couli/app/AppModule.kt").readText().filterNot(Char::isWhitespace)
-        assertTrue(module.contains("me.onWithdrawConfirmed={FirstLaunchConsentStore(context).clear()}"))
+        assertTrue(module.contains("privacy.onWithdrawConfirmed{FirstLaunchConsentStore(context).withdrawConfirmed()}"))
     }
 }

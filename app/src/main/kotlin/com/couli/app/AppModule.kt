@@ -83,6 +83,7 @@ import com.couli.core.clientcore.BundledConfig
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.ExecutorPeriodicScheduler
+import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.clipboard.AndroidSystemClipboard
 import com.couli.core.clipboard.ClipboardSensitive
@@ -533,6 +534,8 @@ object AppModule {
                 // 推送（APP-12 G17）：只启动令牌来源（Release 为空操作，不初始化任何推送 SDK）
                 push = { push.get().start() },
             ) { onResult ->
+                // 点【同意】或冷启动的同一刻、早于任何登录：定下这次同意记在谁名下
+                consentReport.get().bindSubject()
                 device.get().registerAsync { registered ->
                     onResult(registered)
                     // 注册成功（冷启动时早已注册也算）：补报首启同意
@@ -635,6 +638,8 @@ object AppModule {
             flushExecutor = Executors.newSingleThreadExecutor { Thread(it, "couli-tracker-upload").apply { isDaemon = true } },
         ).also { queue ->
             privacy.onConclusionChanged { queue.onPrivacyChanged(current()) }
+            // 撤回一确认就停采、清空、取消在途，不等撤回请求返回（隐私结论那时才变）
+            privacy.onWithdrawConfirmed { queue.onPrivacyChanged(PrivacyStateRaw.BASIC_MODE) }
             update.onRouterUpdate { if (trackerCanUpload(it)) queue.requestFlush() }
         }
     }
@@ -991,7 +996,7 @@ object AppModule {
             tipsReset = { trade.tips.invalidate() },
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
-            me.onWithdrawConfirmed = { FirstLaunchConsentStore(context).clear() }
+            privacy.onWithdrawConfirmed { FirstLaunchConsentStore(context).withdrawConfirmed() }
             // 各处「联系客服」改接统一客服出口（brief §2.9）
             login.customerService = me.cs::open
             trade.customerService = me.cs::open

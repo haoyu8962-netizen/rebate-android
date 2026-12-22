@@ -12,7 +12,7 @@ import java.util.UUID
  * @property id 这一次点击的编号：迟到的结果只认它，不会改到后来的另一次同意。
  * @property atMillis 点击时间，上报的 client_at（不是重试时间）。
  * @property versions 还没报成功的类型（[ConsentType.raw]）→ 点击时的版本；报成功一条去掉一条。
- * @property subject 记在谁名下：null 还没定，空串为设备，其余为点击时已登录账号的标签（账号 id 的哈希）。
+ * @property subject 记在谁名下：null 还没定（点完就被杀，下次冷启动补定），空串为设备，其余为点击时已登录账号的标签（账号 id 的哈希）。
  */
 data class FirstLaunchConsent(
     val id: String,
@@ -24,6 +24,7 @@ data class FirstLaunchConsent(
 /**
  * 首启同意的待上报标记：独立 SharedPreferences [NAME]，每次写入一次 commit 落盘。名字不以 `couli.` 开头——同隐私决定（couli_privacy），
  * 切换环境不清；撤回同意、进基本模式即清（[ConsentRecordingStore]、AppModule 的撤回清理名单）。
+ * 撤回一确认就换成「撤回已确认」（[withdrawConfirmed]）：撤回没做完就被杀的，下次启动由 [ConsentRecordingStore] 接着做完。
  * 升级前就同意过的安装没有这个文件：不补编版本，不上报。
  */
 @SuppressLint("ApplySharedPref", "UseKtx") // 必须 commit 并拿到返回值
@@ -82,6 +83,19 @@ class FirstLaunchConsentStore(
     /** 作废；返回是否已落盘（进程内立即生效）。 */
     fun clear(): Boolean = synchronized(prefs) { prefs.edit().clear().commit() }
 
+    /** 撤回已确认：作废待上报标记并记下来，撤回做完（清理名单 [clear]）或重新同意（[record]）才去掉。 */
+    fun withdrawConfirmed(): Boolean =
+        synchronized(prefs) {
+            prefs
+                .edit()
+                .clear()
+                .putBoolean(KEY_WITHDRAW, true)
+                .commit()
+        }
+
+    /** 撤回确认过、还没做完。 */
+    val withdrawUnfinished: Boolean get() = synchronized(prefs) { prefs.getBoolean(KEY_WITHDRAW, false) }
+
     companion object {
         const val NAME = "couli_consent_report"
 
@@ -90,6 +104,7 @@ class FirstLaunchConsentStore(
         private const val KEY_ID = "id"
         private const val KEY_AT = "at_millis"
         private const val KEY_SUBJECT = "subject"
+        private const val KEY_WITHDRAW = "withdraw_confirmed"
     }
 }
 
@@ -97,6 +112,8 @@ class FirstLaunchConsentStore(
  * 隐私闸门的存储外面加一层（不改 PrivacyGate）：点【同意】时闸门依次写版本、时间、决定，这里把版本与时间先留在内存，写决定时才按
  * 「待上报标记 → 版本 → 时间 → 决定」落盘。政策升级后重新同意时旧决定本来就是「已同意」，只比版本：标记没落盘之前不能让新版本先落盘，
  * 否则中途被杀就再也不弹、也没有可报的。标记单独存在不影响是否弹窗，再点一次会被盖掉。进基本模式即作废。
+ *
+ * 上次撤回已确认、没做完进程就没了：待上报标记那时已作废，同意不能再留着，构造时先提交撤回，清理由闸门冷启动照「待清理」重试。
  */
 class ConsentRecordingStore(
     private val base: PrivacyStore,
@@ -105,6 +122,10 @@ class ConsentRecordingStore(
 ) : PrivacyStore by base {
     private var pendingVersion: String? = null
     private var pendingAtMillis: Long? = null
+
+    init {
+        if (report.withdrawUnfinished) base.commitWithdrawal()
+    }
 
     override var consentedVersion: String?
         get() = pendingVersion ?: base.consentedVersion
