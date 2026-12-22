@@ -28,6 +28,6 @@ interface ConsentRenewalGate {
      */
     suspend fun awaitConsent(demand: ConsentDemand): Boolean
 
-    /** 四个敏感操作、作废请求、流式发送：只请用户补同意，不等待、不重放。任意线程调用，立即返回。 */
+    /** 四个敏感操作与其前置步骤、作废请求、流式发送：只请用户补同意，不等待、不重放。任意线程调用，立即返回。 */
     fun prompt(demand: ConsentDemand)
 }

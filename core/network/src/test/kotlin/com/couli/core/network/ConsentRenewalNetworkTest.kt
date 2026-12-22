@@ -4,6 +4,7 @@ import com.couli.core.generated.ApiOperations
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -293,6 +295,35 @@ class ConsentRenewalNetworkTest {
         }
     }
 
+    /** 敏感操作的前置步骤（BR-ID-10 细则「不适用的动作」）：不是敏感操作本身，同样不等、不重放，也不留未决键。 */
+    @Test
+    fun theStepsBeforeASensitiveOperationOnlyPromptToo() {
+        listOf(
+            "submitRealname",
+            "signLaborAgreement",
+            "stepUp",
+            "sendSmsCode",
+            "createOauthAttempt",
+            "reverifyByIdNumber",
+            "reverifyByOauth",
+            "mergeAccount",
+        ).forEach { id ->
+            assertFalse(id, ApiOperations.byId(id)!!.sensitiveOperation)
+            sent.clear()
+            gate.prompted.clear()
+            gate.answer = CompletableDeferred(true)
+            val failure = runBlocking { withTimeout(WAIT_MILLIS) { client().send(ApiCall(id, body = "{}")) } } as ApiResult.Failure
+            assertEquals("$id 原错误交回页面", 10004, failure.code)
+            assertEquals(id, "privacy", failure.effect.consentType)
+            assertEquals(id, ReplayMode.NONE, failure.effect.replay)
+            assertFalse("$id 不登记 pending_action", failure.effect.registerPending)
+            assertEquals("$id 弹窗", 1, gate.prompted.size)
+            assertTrue("$id 不等", gate.waited.isEmpty())
+            assertEquals("$id 同意后不重发", 1, sent.size)
+            assertNull("$id 不登记未决键", pending.pendingFor(id, "account-A"))
+        }
+    }
+
     @Test
     fun aKeyWithAnUnknownResultIsKept() {
         val key = unknownWithdrawal()
@@ -359,6 +390,38 @@ class ConsentRenewalNetworkTest {
             assertEquals(1, sent.size)
         }
         assertTrue(off.waited.isEmpty() && off.prompted.isEmpty())
+    }
+
+    /** 没启用时不为补同意多读一次会话：与同一请求被别的 consent_type 拦下时读得一样多。 */
+    @Test
+    fun withoutAnEnabledGateNoExtraCredentialIsRead() {
+        val reads = AtomicInteger()
+        val counted =
+            object : SessionTokens by tokens {
+                override val accessToken: String?
+                    get() = tokens.accessToken.also { reads.incrementAndGet() }
+                override val loginEpoch: Long
+                    get() = tokens.loginEpoch.also { reads.incrementAndGet() }
+
+                override fun snapshot(): SessionSnapshot = tokens.snapshot().also { reads.incrementAndGet() }
+            }
+
+        fun readsFor(
+            type: String,
+            renewal: ConsentRenewalGate?,
+        ): Int {
+            val api = client({ renewal }, counted)
+            sent.clear()
+            reply = { _, _ -> blocked(type) }
+            reads.set(0)
+            runBlocking { withTimeout(WAIT_MILLIS) { api.send(ApiCall(ORDERS)) } }
+            return reads.get()
+        }
+        val usual = readsFor("agreement", null)
+        assertTrue(usual > 0)
+        assertEquals(usual, readsFor("privacy", null))
+        assertEquals(usual, readsFor("privacy", Gate(enabled = false)))
+        assertTrue("计数确实看得到", readsFor("privacy", Gate().also { it.answer.complete(false) }) > usual)
     }
 
     @Test

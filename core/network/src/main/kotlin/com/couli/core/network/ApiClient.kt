@@ -1184,9 +1184,21 @@ class ApiClient(
             }
         }
         settle(logical, envelopeKind)
-        val demand = consentDemand(effect, operation, call, logical).takeIf { ownership == null && sent.request.accessToken != null }
-        // 同意之后的重放又被拦：按普通错误结束，不再问、不再重放、不登记 pending_action
-        if (demand != null && options.consent?.replaying == true) effect = staleSessionEffect(effect)
+        // 先看有没有人能问（或正在同意之后的重放里），再算归属：没启用时一次凭据都不多读
+        val askable = ownership == null && sent.request.accessToken != null && (options.consent?.replaying == true || renewalGate() != null)
+        val demand = if (askable) consentDemand(effect, operation, call, logical) else null
+        if (demand != null) {
+            effect =
+                when {
+                    // 同意之后的重放又被拦：按普通错误结束，不再问、不再重放、不登记 pending_action
+                    options.consent?.replaying == true -> staleSessionEffect(effect)
+
+                    // 敏感操作的前置步骤与敏感操作同样对待：只引导
+                    operation.operationId in SENSITIVE_PREREQUISITES -> guideOnly(effect)
+
+                    else -> effect
+                }
+        }
         effect = deliver(effect, logical, options, ownership.takeUnless { resolved })
         if (demand != null) requestConsent(demand, effect, options)
         return Step.Done(ApiResult.Failure(envelope.code, envelope.msg, data, envelope.traceId, effect, key))
@@ -1257,8 +1269,11 @@ class ApiClient(
         return ConsentDemand(account, who.loginEpoch, logical.owner.epochs, logical.startedAtMillis)
     }
 
+    private fun guideOnly(effect: ErrorEffect): ErrorEffect =
+        effect.copy(kind = ErrorEffectKind.GUIDE_ONLY, replay = ReplayMode.NONE, registerPending = false)
+
     /**
-     * 按最终的 Effect 分流：[send] 的普通操作记下来等同意后重放；四个敏感操作、作废请求（GUIDE_ONLY）与流式发送只提示——重放要由用户重新发起
+     * 按最终的 Effect 分流：[send] 的普通操作记下来等同意后重放；四个敏感操作与其前置步骤、作废请求（GUIDE_ONLY）与流式发送只提示——重放要由用户重新发起
      * （BR-ID-10「不适用的动作」）。旧会话的结果已被 [deliver] 换成通用错误，不问。
      */
     private fun requestConsent(
@@ -2911,6 +2926,26 @@ class ApiClient(
         private const val CONSENT_REQUIRED = 10004
         private const val CONSENT_PRIVACY = "privacy"
         private val CONSENT_RENEWAL_OPERATIONS = setOf("getAgreementVersion", "getArticle", "recordConsent")
+
+        /**
+         * 四个敏感操作（提现申请、收款账号变更、换手机号、申请注销）的前置写操作：补同意之后也不自动重放（BR-ID-10 细则「不适用的动作」）。契约没有给它们
+         * 标记（x-sensitive-operation 只标四个操作本身），在这里逐个列出；契约新增这类接口时要一并加。它们没有未决键。
+         */
+        private val SENSITIVE_PREREQUISITES =
+            setOf(
+                // 实名、签署劳务协议
+                "submitRealname",
+                "signLaborAgreement",
+                // 二次验证，及它与绑手机、收款授权、加验之前的发码和取授权凭据
+                "stepUp",
+                "sendSmsCode",
+                "createOauthAttempt",
+                // 旧号加验
+                "reverifyByIdNumber",
+                "reverifyByOauth",
+                // 绑手机时号码已有账号的并号
+                "mergeAccount",
+            )
 
         /** pending_action 的有效期（BR-ID-10）：等用户补同意超过它就不重放。 */
         private const val CONSENT_REPLAY_WINDOW_MILLIS = 600_000L
