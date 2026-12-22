@@ -16,7 +16,6 @@ import com.couli.app.me.at
 import com.couli.app.me.box
 import com.couli.app.me.firstFromLeft
 import com.couli.app.me.firstFromRight
-import com.couli.app.me.glyphBox
 import com.couli.app.me.sameColor
 import com.couli.app.me.textBox
 import com.couli.app.me.textStyle
@@ -87,8 +86,13 @@ class AuthManageVisualStructureTest {
         assertNotNull("标题仍是 heading（APP-13v-b R1-05）", title.fetchSemanticsNode().config.getOrNull(SemanticsProperties.Heading))
         assertEquals("标题 17", 17f, title.textStyle().fontSize.value, 0.01f)
         assertEquals("标题 600", FontWeight.SemiBold, title.textStyle().fontWeight)
-        val glyph = title.glyphBox()
-        assertNear("标题字形居中（量字形）", host.rootWidth() / 2 / d, glyph.center.x, d, 2f)
+        // 按画面量：返回键右侧到右缘之间，标题那几行里最左、最右的文字像素
+        val px = host.pixels()
+        val rows = title.box().let { it.top.toInt()..it.bottom.toInt() }
+        val text = host.palette.primary
+        val ink = (back.touch().right.toInt() until px.width).filter { x -> rows.any { y -> sameColor(px.getPixel(x, y), text, 24) } }
+        assertTrue("先正：量得到标题文字", ink.size > 40 * d)
+        assertNear("标题文字居中（量像素）", host.rootWidth() / 2 / d, (ink.first() + ink.last() + 1) / 2f, d, 2f)
     }
 
     // ---------------------------------------------------------------- A3 / A4 / A5 平台卡、分隔、行

@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -41,14 +40,12 @@ import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliIconButton
-import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.ErrorAnnouncement
+import com.couli.core.designsystem.NavBar
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusTarget
 import com.couli.core.network.ApiCall
@@ -518,17 +515,12 @@ fun AuthManageScreen(config: AuthManageConfig) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth()) {
-            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space1), contentAlignment = Alignment.Center) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    CouliIconButton(icon = CouliIcons.back, label = texts.text(AuthManageKeys.BACK), onClick = config.onBack)
-                }
-                Text(
-                    text = texts.text(AuthManageKeys.TITLE),
-                    style = CouliTextStyles.bodySemibold,
-                    color = CouliColors.textPrimary,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
+            NavBar(
+                title = texts.text(AuthManageKeys.TITLE),
+                backLabel = texts.text(AuthManageKeys.BACK),
+                onBack = config.onBack,
+                handleSystemBack = false,
+            )
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(AuthManageContentPadding),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),

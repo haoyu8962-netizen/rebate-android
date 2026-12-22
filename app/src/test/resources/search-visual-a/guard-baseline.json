@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "561e11bed4dbcce0709860dc8a54807b2ddd13f678e8930767377e4ddcdcb89c"
+      "h": "bad2d3751deb42582dc2c2f1281e4b187e055c2d3feb803633f30b6e8a1d46c8"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -343,11 +343,11 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "edebe3bb2af6a3765da3e3630cd0a35f77b561f103cf4e3868c178a68f62a0de"
+      "h": "983806d6d9f700a2b4a9b69e1ef1e612ec94adc91d5aee20959a089bd8f9b38a"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
-      "h": "17629b8811735da6124824bc8165d58cd1d704768388fa474a6e120063a0ab80"
+      "h": "b11df11b4c312c0bc1f260c8793b805f59411769d9c7f3a932ae77fdf5911c81"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt",
@@ -515,7 +515,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt",
-      "h": "59a848213fc778e1ae059dab3503f3054791dc6267c1283b3e7c7a5b34f9c5f4"
+      "h": "71c20638826e55788e0aeeebb0de2f6116546d31036846b71e52f6de42a466f4"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageParts.kt",
@@ -800,6 +800,7 @@
   ],
   "appSearchQ11Normalized": "c40a2cabf43ec4032921fb388e0ade217c2d77a66b582e1a89b163c6a5429206",
   "draftKeys": [
+    "btn.search_by_name",
     "card.disclaimer_button",
     "card.disclaimer_close",
     "card.disclaimer_title",

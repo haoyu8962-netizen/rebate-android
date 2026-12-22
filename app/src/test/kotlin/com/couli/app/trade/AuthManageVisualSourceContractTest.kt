@@ -136,6 +136,21 @@ class AuthManageVisualSourceContractTest {
         )
     }
 
+    @Test fun toolbarUsesSharedNavBarWithSystemBackIcon() {
+        val source = squeezed(view())
+        assertTrue(
+            source.contains(
+                "NavBar(title=texts.text(AuthManageKeys.TITLE),backLabel=texts.text(AuthManageKeys.BACK)," +
+                    "onBack=config.onBack,handleSystemBack=false,",
+            ),
+        )
+        assertEquals("读屏标题角色由 NavBar 给，本页不再自写", 0, count(source, "heading()"))
+        assertEquals("不再自拼返回按钮", 0, count(source, "CouliIconButton("))
+        val navigation = File(root, "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt").readText()
+        val navBar = navigation.substringAfter("fun NavBar(").substringBefore("fun PageTitleBar(")
+        assertTrue(squeezed(navBar).contains("Icon(CouliIcons.systemBack,contentDescription=backLabel,"))
+    }
+
     @Test fun viewWritesNoChineseAndNoTextKeys() {
         val literals = STRING.findAll(view()).map { it.groupValues[1] }.toList()
         assertTrue("视图段字符串字面量不写中文", literals.none { it.any(::isCjk) })

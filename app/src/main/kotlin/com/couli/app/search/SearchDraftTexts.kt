@@ -86,6 +86,8 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "product.image.zoom" to "放大商品图片",
             "product.image.reset" to "还原商品图片",
             "product.research" to "重新搜索",
+            // TODO(N-27) 待契约补键（BR-TEXT-14 表 C）：详情取不到标题时的搜索按钮。
+            "btn.search_by_name" to "用商品名搜索",
             // 入账说明（BR-TEXT-04「ProductDetail『确认收货后随联盟月度结算入账』文案（texts，无变量）」、F-PROD-05；契约字典未入键）
             "product.credit_note" to "确认收货后随联盟月度结算入账",
         )
