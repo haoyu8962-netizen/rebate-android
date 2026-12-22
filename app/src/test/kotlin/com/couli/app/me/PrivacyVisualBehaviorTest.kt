@@ -43,7 +43,7 @@ class PrivacyVisualBehaviorTest {
         host.launchPrivacy()
         val expected =
             listOf(
-                MeTags.PRIVACY_LIST_PREFIX + "collect" to "privacy",
+                MeTags.PRIVACY_LIST_PREFIX + "collect" to "collect_list",
                 MeTags.PRIVACY_LIST_PREFIX + "share" to "sdk_list",
                 MeTags.PRIVACY_POLICY to "privacy",
                 MeTags.PRIVACY_AGREEMENT to "agreement",
@@ -51,7 +51,8 @@ class PrivacyVisualBehaviorTest {
         expected.forEachIndexed { index, (tag, type) ->
             host.tap(tag)
             assertEquals("第 ${index + 1} 行恰一次", index + 1, host.env.opened.size)
-            assertEquals("去向不变（G-P19）：$tag", "Agreement" to JsonObject(mapOf("type" to JsonPrimitive(type))), host.env.opened.last())
+            val page = "Agreement" to JsonObject(mapOf("type" to JsonPrimitive(type)))
+            assertEquals("各行打开自己的那份文档（收集清单 → collect_list）：$tag", page, host.env.opened.last())
         }
         assertTrue("清单行零请求", host.api.calls.isEmpty())
     }

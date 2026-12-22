@@ -785,7 +785,7 @@ fun GridRebateBlock(
 
 /**
  * 详情页头部大卡（Product 画板）：价格大数字（34/700 墨棕）→ 券前副行 → 大号返利标签（+ 比价「以结算为准」）
- * → 取价时间 → 优惠标签 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
+ * →（报价降级时）取价时间与价格变化提示 → 优惠标签 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
  * 金额未知（[ProductCardData.price] 为 null）时不显示价格区与取价，只显示返利文案。
  * [rebateOverride]：给了就替代返利标签那一行（详情比价无返利的原因行 +【看看相似商品】，ProductPriceCompareCancelled-v2）。
  * [offShelfLabel]：给了就是原位置灰（ProductOffShelf-v3）：卡顶灰胶囊写这句，只留标题（次要色）与店铺，不显示任何金额、返利、
@@ -864,7 +864,7 @@ fun StatusCapsule(
     }
 }
 
-/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）→ 取价时间与价格变化提示。 */
+/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）→ 报价降级时的取价时间与价格变化提示。 */
 @Composable
 private fun LargePriceBlock(
     data: ProductCardData,
@@ -891,10 +891,11 @@ private fun LargePriceBlock(
                 }
             }
         }
-        if (data.price != null && data.quotedAt != null) {
-            WholeNumberText(text = data.quotedAt, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary)
-        }
+        // 正常态不显示取价时间；只有报价降级（staleNote 非空）时与价格变化提示一起出现（BR-PRICE-11，app-product-detail 规格）
         if (data.price != null && data.staleNote != null) {
+            if (data.quotedAt != null) {
+                WholeNumberText(text = data.quotedAt, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary)
+            }
             Text(text = data.staleNote, style = CouliTypography.caption, color = CouliColors.statusWarningText)
         }
     }

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.search.SearchDraftTexts
 import com.couli.core.designsystem.ProductCardMapper
@@ -83,17 +82,18 @@ class ProductVisualRedlineTest {
         assertEquals(1, host.buys.size)
     }
 
-    @Test fun creditSwitchFalseOnlyHidesCreditLine() {
-        host.credit = false
+    /** BR-TEXT-04、BR-PRICE-03 细则（2026-11-05）：详情页不显示入账说明与口径说明，与入账开关无关。 */
+    @Test fun creditSwitchOnStillShowsNoCreditLineOnDetail() {
+        host.credit = true
         host.launch()
-        rule.onNodeWithTag(ProductTags.DISCLAIMER).performScrollTo().assertExists()
+        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
         rule.onNodeWithText("确认收货后随联盟月度结算入账").assertDoesNotExist()
-        rule.onNodeWithText("券后价按单件计算", substring = true).assertExists()
+        rule.onNodeWithText("券后价按单件计算", substring = true).assertDoesNotExist()
     }
 
-    @Test fun missingCreditSwitchPreservesCreditLine() {
+    @Test fun missingCreditSwitchShowsNoCreditLineOnDetail() {
         host.launch()
-        rule.onNodeWithText("确认收货后随联盟月度结算入账").performScrollTo().assertExists()
+        rule.onNodeWithText("确认收货后随联盟月度结算入账").assertDoesNotExist()
     }
 
     @Test fun creditMatrixKeepsBasisZeroAndIndependentSwitchRules() {

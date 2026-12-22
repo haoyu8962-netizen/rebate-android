@@ -26,6 +26,7 @@ import com.couli.core.clipboard.SystemClipboard
 import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
+import com.couli.core.me.CustomerServiceEntry
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ClientIdentity
@@ -79,7 +80,11 @@ import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 
 /** F-X-24：沿用 CT-LOCK-02 假服务和 ClipboardBridgeReadTest 的真实 App 接线；所有替身只在测试源码集。 */
-internal class Fx24BridgeFixture : AutoCloseable {
+internal class Fx24BridgeFixture(
+    private val customerService: CustomerServiceEntry? = null,
+    /** 生效配置里额外的键（如 link_patterns）；缺省没有。 */
+    private val extraConfig: JsonObject = JsonObject(emptyMap()),
+) : AutoCloseable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val now = 1_800_000_000_000L
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -183,7 +188,7 @@ internal class Fx24BridgeFixture : AutoCloseable {
                 writeFile = {},
                 fetcher = { _, done -> done(nextReply) },
                 clock = { now },
-                bundled = BASE_CONFIG,
+                bundled = JsonObject(Json.parseToJsonElement(BASE_CONFIG).jsonObject + extraConfig).toString(),
                 verifyBridgeOrigins = N22TestSigning.verifier(),
             )
         val clipboard =
@@ -245,6 +250,7 @@ internal class Fx24BridgeFixture : AutoCloseable {
                     clipboardHandlerEntries += 1
                     clipboard
                 },
+                customerService = { customerService },
             )
         host = web.newHost(NoUi, scope)
         probe = Fx24BridgeProbe(host)

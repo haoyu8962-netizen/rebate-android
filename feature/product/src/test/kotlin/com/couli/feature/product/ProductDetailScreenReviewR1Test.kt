@@ -6,10 +6,10 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.designsystem.CouliAnnouncer
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.DETAIL_TITLE_TAG
 import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.designsystem.ProductDetailState
@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 第 1 轮评审（android-review-r1.md）的详情页测试，整页 [ProductDetailScreen] + 本地假服务：
- * - R1-08 入账说明「确认收货后随联盟月度结算入账」：有返利时显示，入账开关明确关闭、无返利时不显示（BR-TEXT-04、F-PROD-05）；
+ * - R1-08 入账说明「确认收货后随联盟月度结算入账」：判定规则照旧；详情页 2026-11-05 起不显示这句（BR-TEXT-04、BR-PRICE-03 细则）；
  * - R1-09 加载失败：立即播报（带 trace6），读完后焦点到【重试】；下架只播报；
  * - 共性第 12 条：键里没有 {trace6} 的错误（30141）也带追踪编号。
  */
@@ -82,18 +82,19 @@ class ProductDetailScreenReviewR1Test {
     }
 
     @Test
-    fun r1_08_detailShowsTheCreditNote() {
-        show(success(card("normal", 269)))
+    fun r1_08_detailNeverShowsTheCreditNote() {
+        show(success(card("normal", 269)), credit = true)
         rule.waitForIdle()
-        rule.onNodeWithText(CREDIT_NOTE).performScrollTo()
-        rule.onNodeWithText(CREDIT_NOTE).assertExists()
+        rule.onNodeWithTag(DETAIL_TITLE_TAG).assertExists()
+        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
+        rule.onNodeWithText(CREDIT_NOTE).assertDoesNotExist()
     }
 
     @Test
-    fun r1_08_creditSwitchOffHidesTheCreditNote() {
-        show(success(card("normal", 269)), credit = false)
+    fun r1_08_detailHidesTheCreditNoteWhenTheSwitchIsUnknown() {
+        show(success(card("normal", 269)))
         rule.waitForIdle()
-        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertExists()
+        rule.onNodeWithTag(DETAIL_TITLE_TAG).assertExists()
         rule.onNodeWithText(CREDIT_NOTE).assertDoesNotExist()
     }
 

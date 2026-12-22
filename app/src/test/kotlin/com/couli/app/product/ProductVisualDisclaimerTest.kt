@@ -1,54 +1,60 @@
 package com.couli.app.product
 
 import android.app.Application
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.DETAIL_TITLE_TAG
+import com.couli.feature.product.ProductTags
 import org.junit.After
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
-/** D7：实际入账行的像素要等于钟表，不能给测试语义写 clock 后仍画 i。 */
+/**
+ * 商品详情页不展示口径说明（BR-PRICE-03 细则「商品详情页不展示口径说明」、BR-TEXT-04，负责人 2026-11-05）与正常态取价时间（BR-PRICE-11）：
+ * price_basis / price_basis.general、rebate_estimate、入账说明三句都不画；报价降级时的取价提示照常。
+ */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1800dp-xhdpi")
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ProductVisualDisclaimerTest {
     @get:Rule val rule = createComposeRule()
     private val host by lazy { ProductVisualTestHost(rule) }
 
     @After fun close() = host.close()
 
-    @Test fun creditLineUsesActualClockPixels() {
-        host.referenceIcon = CouliIcons.clock
-        host.launch()
-        assertIconMatchesReference("确认收货后随联盟月度结算入账")
+    @Test fun couponCardShowsNoFinePrint() = assertNoFinePrint("tb_coupon_range")
+
+    @Test fun noCouponCardShowsNoFinePrint() = assertNoFinePrint("jd_no_coupon_single")
+
+    @Test fun amountUnknownShowsNoFinePrint() = assertNoFinePrint("amount_unknown")
+
+    @Test fun rebateGoneShowsNoFinePrint() = assertNoFinePrint("tb_rebate_gone")
+
+    @Test fun staleQuoteKeepsQuotedTimeAndPriceNoteOnly() {
+        host.launch("stale")
+        rule.onAllNodesWithText("取价", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithText("价格可能已变化，以下单页为准", useUnmergedTree = true).performScrollTo().assertExists()
+        assertFinePrintAbsent()
     }
 
-    @Test fun noRebateKeepsActualInfoPixels() {
-        host.referenceIcon = CouliIcons.info
-        host.launch("tb_rebate_gone")
-        assertIconMatchesReference("券后价按单件计算")
+    private fun assertNoFinePrint(card: String) {
+        host.launch(card)
+        rule.onNodeWithTag(DETAIL_TITLE_TAG).assertExists()
+        rule.onNodeWithText("取价", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("价格可能已变化", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        assertFinePrintAbsent()
     }
 
-    private fun assertIconMatchesReference(text: String) {
-        val line = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
-        val reference = rule.onNodeWithText("参考图标", useUnmergedTree = true).fetchSemanticsNode()
-        val actualRow = outerBounds(checkNotNull(line.layoutInfo.parentInfo))
-        val refRow = outerBounds(checkNotNull(reference.layoutInfo.parentInfo))
-        val size = (16 * line.layoutInfo.density.density).toInt()
-        val pixels = rule.productPixels()
-        try {
-            val differences = pixels.iconMaskDifference(actualRow, refRow, size, host.muted.toArgb())
-            assertTrue("图标轮廓不同：$differences / ${size * size} 像素；actual=$actualRow, reference=$refRow", differences <= size / 2)
-        } finally {
-            pixels.recycle()
+    private fun assertFinePrintAbsent() {
+        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
+        listOf("按单件计算", "以平台结算为准", "确认收货后随联盟月度结算入账").forEach {
+            rule.onNodeWithText(it, substring = true, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 }

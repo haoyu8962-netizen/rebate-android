@@ -44,9 +44,6 @@ import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.DisclaimerFooter
-import com.couli.core.designsystem.DisclaimerLine
-import com.couli.core.designsystem.DisclaimerStyle
 import com.couli.core.designsystem.EmptyState
 import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.ErrorState
@@ -118,7 +115,7 @@ class ProductPageConfig(
     val clock: () -> Long = System::currentTimeMillis,
     /**
      * 平台的入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04）：true 开、false 关、null 拿不到（锁定契约的 /v1/config 还没有
-     * 下发这个开关，TODO(N-27)）。只有明确关闭时隐藏入账说明。
+     * 下发这个开关，TODO(N-27)）。详情页已不展示口径与入账说明（BR-PRICE-03 细则），这个开关与 [CreditNote] 目前没有界面在用，待单独清理。
      */
     val creditEnabled: (platform: String) -> Boolean? = { null },
     /** 购买流程的界面（App 给，APP-06b）：浮层、底栏上方提示条与购买按钮覆盖。缺省没有。 */
@@ -147,7 +144,8 @@ class ProductPurchaseSlots(
 )
 
 /**
- * 详情页的入账说明「确认收货后随联盟月度结算入账」（BR-TEXT-04、F-PROD-05，A-R1-08）：有返利的商品显示（normal、price_compare_risk、
+ * 入账说明「确认收货后随联盟月度结算入账」的显示判定（BR-TEXT-04、F-PROD-05，A-R1-08）；商品详情页不再展示它（BR-PRICE-03 细则、app-product-detail 规格），
+ * 目前没有界面在用，待单独清理。判定：有返利的商品显示（normal、price_compare_risk、
  * 金额未知的 amount_unknown，以及返利从无到有、口径待补的临时展示状态；返利确定为 0 的不显示），入账开关明确关闭（credit.enabled.<platform>=off）时不显示；不写天数与日期。
  */
 object CreditNote {
@@ -407,8 +405,6 @@ private fun ColumnScope.Content(
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
                 ProductCardLarge(data = card.data, rebateOverride = compareReason, offShelfLabel = offShelfLabel)
-                // 口径说明常驻全文（BR-PRICE-03）与入账说明（BR-TEXT-04）仅在架时展示。
-                if (offShelfLabel == null) DetailDisclaimer(product, card, model, texts)
             }
         }
     }
@@ -416,23 +412,6 @@ private fun ColumnScope.Content(
         model.config.purchase.banner()
     }
     BottomBar(card, view, model, texts, buyFocus, product, canShare)
-}
-
-@Composable
-private fun DetailDisclaimer(
-    product: JsonObject,
-    card: MappedProductCard,
-    model: ProductDetailViewModel,
-    texts: ProductTexts,
-) {
-    val credit =
-        texts
-            .text(CreditNote.TEXT_KEY)
-            .takeIf { it.isNotEmpty() && CreditNote.visible(product, model.config.creditEnabled(model.controller.platformRaw)) }
-    val lines = card.data.disclaimer.map { DisclaimerLine(it) } + listOfNotNull(credit?.let { DisclaimerLine(it, icon = CouliIcons.clock) })
-    if (lines.isNotEmpty()) {
-        DisclaimerFooter(lines = lines, style = DisclaimerStyle.DETAIL_PANEL, modifier = Modifier.testTag(ProductTags.DISCLAIMER))
-    }
 }
 
 private fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

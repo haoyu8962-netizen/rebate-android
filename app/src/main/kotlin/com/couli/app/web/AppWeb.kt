@@ -33,6 +33,7 @@ import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.clientcore.TrackerQueue
+import com.couli.core.me.CustomerServiceEntry
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiResult
@@ -68,8 +69,6 @@ import kotlinx.serialization.json.put
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各能力的来源逐项注入
 class AppWeb(
-    // 构造签名保留（AppModule 与各集成测试按位置传入）；FU-CLIP 起 clipboard.read 经 AppClipboard 读，不再直接取系统服务
-    @Suppress("UnusedPrivateProperty")
     private val context: Context,
     private val config: AppConfig,
     private val client: Provider<ApiClient>,
@@ -87,6 +86,8 @@ class AppWeb(
     private val clipboard: Provider<AppClipboard>,
     /** 切号入口（F-X-25）：每个可信容器登记进同一份协调器。缺省只给不建可信容器的单元测试。 */
     private val webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
+    /** 统一客服出口（APP-12，桥 cs.open 用）；没接「我的」的单元测试为 null。 */
+    private val customerService: () -> CustomerServiceEntry? = { null },
 ) {
     private val bridgeLogin = BridgeLogin({ login.get() }, routing) { update.checkRound }
 
@@ -357,6 +358,16 @@ class AppWeb(
             if (!validity.stillValid()) return fail(BridgeCode.NATIVE_ERROR)
             return BridgeOutcome.Ok(JsonObject(mapOf("granted" to JsonPrimitive(result.granted))))
         }
+
+        /** 统一客服出口（APP-12）：能直接打开就打开；打不开、没装微信、没有链接时由它出对应半屏并返回 false。链接原样 kf.url，不带发起页与账号。 */
+        override suspend fun openCustomerService(): BridgeOutcome {
+            val entry = customerService() ?: return fail(BridgeCode.NOT_SUPPORTED)
+            return BridgeOutcome.Ok(JsonObject(mapOf("opened" to JsonPrimitive(entry.openForBridge(PAGE)))))
+        }
+
+        /** 只交给系统浏览器（与外部页【在浏览器打开】同一套解析）；没有浏览器或拉不起按 90500，不当作已打开。 */
+        override fun openBrowser(url: String): BridgeOutcome =
+            if (openInBrowser(context, url)) BridgeOutcome.Ok() else fail(BridgeCode.NATIVE_ERROR)
 
         override fun track(
             name: String,

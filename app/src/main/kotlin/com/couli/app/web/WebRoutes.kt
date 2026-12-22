@@ -1,5 +1,6 @@
 package com.couli.app.web
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -155,14 +156,18 @@ private const val ITEM_REF_MAX = 1024
 /** 本机有没有能确定是浏览器的 App：与点击时用同一套解析（[BrowserExit]）。没有就不显示【在浏览器打开】。 */
 private fun browserAvailable(context: Context): Boolean = BrowserExit.intentFor(context.packageManager, BrowserExit.PROBE_URL) != null
 
-/** 【在浏览器打开】：只在用户点击时交出当前主框架地址（已再判一次），不带任何归因参数。 */
-private fun openInBrowser(
+/**
+ * 打开系统浏览器：外部页【在浏览器打开】（用户点击时交出当前主框架地址，已再判一次）与桥 ext.openBrowser 共用；不带任何归因参数。返回是否真的交出去了。
+ * [context] 不是 Activity 时（桥）另开任务。
+ */
+internal fun openInBrowser(
     context: Context,
     url: String,
-) {
+): Boolean {
     // 只交给已确认是浏览器的那个包（不让系统按 App Links 交给别的 App）；解析不到时什么都不做
-    val intent = BrowserExit.intentFor(context.packageManager, url) ?: return
-    runCatching { context.startActivity(intent) }.onFailure { if (it !is ActivityNotFoundException) throw it }
+    val intent = BrowserExit.intentFor(context.packageManager, url) ?: return false
+    if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { context.startActivity(intent) }.onFailure { if (it !is ActivityNotFoundException) throw it }.isSuccess
 }
 
 /**

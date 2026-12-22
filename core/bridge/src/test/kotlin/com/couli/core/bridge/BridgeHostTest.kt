@@ -31,6 +31,8 @@ class BridgeHostTest {
     private val navOpens = mutableListOf<String>()
     private val tokenScopes = mutableListOf<Boolean>()
     private val logins = mutableListOf<Unit>()
+    private var customerServiceOpens = 0
+    private val browserOpens = mutableListOf<String>()
     private var updateGate: CompletableDeferred<String>? = null
     private var permissionValidity: BridgeCallValidity? = null
     private var userValidity: BridgeCallValidity? = null
@@ -92,6 +94,16 @@ class BridgeHostTest {
                 return permissionGate.await()
             }
 
+            override suspend fun openCustomerService(): BridgeOutcome {
+                customerServiceOpens += 1
+                return BridgeOutcome.Ok()
+            }
+
+            override fun openBrowser(url: String): BridgeOutcome {
+                browserOpens += url
+                return BridgeOutcome.Ok()
+            }
+
             override fun track(
                 name: String,
                 props: JsonObject,
@@ -123,7 +135,7 @@ class BridgeHostTest {
 
     private val host =
         BridgeHost(
-            protocol = { BridgeProtocol(setOf(ORIGIN), JsonObject(emptyMap()), emptySet()) },
+            protocol = { BridgeProtocol(setOf(ORIGIN), LINK_PATTERNS, emptySet()) },
             caller = { state },
             services = services,
             ui = ui,
@@ -374,15 +386,70 @@ class BridgeHostTest {
         assertEquals(90002, lastCode())
     }
 
+    /** H5 用 has() 判断能不能用某个方法：声明了却回 90001，页面上就是点了没反应的按钮。只声明本端真的实现了的。 */
     @Test
-    fun declaredMethodsAreTheContractMethodsWithAndroidSince() {
-        assertTrue("app.getEnv" in host.declaredMethods)
-        assertTrue("trade.openProduct" in host.declaredMethods)
+    fun declaredMethodsAreExactlyTheImplementedOnes() {
+        assertEquals(BridgeHost.IMPLEMENTED, host.declaredMethods.toSet())
+        assertTrue("已实现的都在契约里、安卓已放行", BridgeHost.IMPLEMENTED.all { BridgeContract.methods[it]?.sinceAndroid != null })
+        assertTrue("本端没实现的不声明", host.declaredMethods.none { it in BridgeHost.NOT_IMPLEMENTED_TASKS })
         assertTrue("P1 不声明", "media.scan" !in host.declaredMethods)
+        val since =
+            BridgeContract.methods.values
+                .filter { it.sinceAndroid != null }
+                .map { it.name }
+                .toSet()
+        assertEquals("安卓已放行的每个方法要么实现、要么登记了负责的任务", since, BridgeHost.IMPLEMENTED + BridgeHost.NOT_IMPLEMENTED_TASKS.keys)
+        assertTrue("两份名单不重叠", BridgeHost.IMPLEMENTED.none { it in BridgeHost.NOT_IMPLEMENTED_TASKS })
+    }
+
+    @Test
+    fun customerServiceAndBrowserAreImplementedAndDeclared() {
+        assertTrue("cs.open" in host.declaredMethods)
+        assertTrue("ext.openBrowser" in host.declaredMethods)
+        call("cs.open", """{"entry":"Help"}""")
+        assertEquals(0, lastCode())
+        assertEquals(1, customerServiceOpens)
+        call("ext.openBrowser", """{"url":"https://example.com/"}""", id = "id-2", gesture = true)
+        assertEquals(0, lastCode())
+        assertEquals(listOf("https://example.com/"), browserOpens)
+    }
+
+    /** ext.openBrowser 会离开 App：没有最近 1 秒内的用户点击不打开（90404）；平台链接的白名单拒绝仍先于手势。 */
+    @Test
+    fun openBrowserNeedsAUserTapAndNeverOpensPlatformLinks() {
+        call("ext.openBrowser", """{"url":"https://example.com/"}""")
+        assertEquals(90404, lastCode())
+        call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-2")
+        assertEquals(90403, lastCode())
+        call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-3", gesture = true)
+        assertEquals(90403, lastCode())
+        call("ext.openBrowser", """{"url":"http://example.com/"}""", id = "id-4", gesture = true)
+        assertEquals(90002, lastCode())
+        assertTrue(browserOpens.isEmpty())
+    }
+
+    /** 强更未知时二者属第三类（03 §4.4）：90500，不打开也不补执行。 */
+    @Test
+    fun customerServiceAndBrowserAreRefusedWhileTheUpdateCheckIsUnknown() {
+        state = state.copy(update = BridgeUpdateState.UNKNOWN)
+        call("cs.open", """{"entry":"Help"}""")
+        assertEquals(90500, lastCode())
+        call("ext.openBrowser", """{"url":"https://example.com/"}""", id = "id-2", gesture = true)
+        assertEquals(90500, lastCode())
+        assertEquals(0, customerServiceOpens)
+        assertTrue(browserOpens.isEmpty())
     }
 
     private companion object {
         const val ORIGIN = "https://h5.example.test"
         const val USER_TIMEOUT_MS = 10_000L
+
+        /** 平台链接形态表（ext.openBrowser 的白名单拒绝要有一张有效的表；没有时一律 90403）。 */
+        val LINK_PATTERNS =
+            Json
+                .parseToJsonElement(
+                    """{"version":"t","rules":[{"platform":"taobao","category":"union_host",""" +
+                        """"hosts":["taobao.example.test"],"path_patterns":[]}]}""",
+                ).jsonObject
     }
 }

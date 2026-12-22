@@ -47,7 +47,7 @@ class CtLock02AgreementRouteParamsTest {
     @Test
     fun existingCallersAndNewContractValuesPass() {
         assertTrue("no params", valid())
-        for (type in listOf("agreement", "privacy", "sdk_list", "labor_agreement")) {
+        for (type in listOf("agreement", "privacy", "sdk_list", "labor_agreement", "collect_list")) {
             assertTrue(type, valid("type" to JsonPrimitive(type)))
         }
         assertFalse("unknown type", valid("type" to JsonPrimitive("terms")))

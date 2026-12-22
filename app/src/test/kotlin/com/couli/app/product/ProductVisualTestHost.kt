@@ -10,12 +10,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -28,9 +25,6 @@ import com.couli.app.search.SearchDraftTexts
 import com.couli.core.designsystem.CouliAnnouncer
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
-import com.couli.core.designsystem.DisclaimerFooter
-import com.couli.core.designsystem.DisclaimerLine
-import com.couli.core.designsystem.DisclaimerStyle
 import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.ProductImageLoader
@@ -71,7 +65,6 @@ internal class ProductVisualTestHost(
     var status = "on"
     var loggedIn = true
     var privacy = "consented"
-    var referenceIcon: ImageVector? = null
     var imageLoader: ProductImageLoader? = ProductVisualFixtures.images
     var observedNavigationBottom = 0
     var placeholder = Color.Unspecified
@@ -109,13 +102,6 @@ internal class ProductVisualTestHost(
                         Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                             if (statusBar) Spacer(Modifier.height(54.dp))
                             ProductDetailScreen(config)
-                        }
-                        referenceIcon?.let { icon ->
-                            DisclaimerFooter(
-                                lines = listOf(DisclaimerLine("参考图标", icon = icon)),
-                                style = DisclaimerStyle.DETAIL_PANEL,
-                                modifier = Modifier.align(Alignment.TopEnd).width(200.dp),
-                            )
                         }
                     }
                 }

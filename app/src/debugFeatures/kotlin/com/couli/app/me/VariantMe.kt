@@ -4,17 +4,36 @@ import android.content.Context
 import com.couli.app.DebugFakeMe
 import com.couli.app.DebugMockGate
 import com.couli.app.FAKE_ME_STATE_FILE
+import com.couli.core.network.ApiResult
 import com.couli.core.push.PushTokenSource
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
 import java.io.File
 
 /**
- * debug / staging：「我的」的待定 operation（G01 改昵称、G02 通知设置）由进程内假服务实现（与假登录服务同一道统一闸门：开关 + MOCK_DATA + 环境就绪，关着时一律按断网回答，F-X-02）；推送令牌
+ * debug / staging：改昵称（G01）只在统一闸门 [DebugMockGate] 打开时用进程内假数据，关着时走 [real]（契约 updateMe 经 ApiClient）；闸门每次保存现判，不在构造时
+ * 选一次（同 variantHomePort）。没有给 [real] 的（只测假数据的单测）关着时按断网回答。
+ */
+internal fun variantNicknameBackend(
+    context: Context,
+    real: NicknameBackend? = null,
+): NicknameBackend? {
+    val gate = DebugMockGate.of(context)
+    val fake = fakeMe(context).nicknameBackend
+    if (real == null) return fake
+    return object : NicknameBackend {
+        override suspend fun save(
+            account: String,
+            nickname: String,
+            allowed: () -> Boolean,
+        ): ApiResult = (if (gate()) fake else real).save(account, nickname, allowed)
+    }
+}
+
+/**
+ * debug / staging：「我的」的待定 operation（G02 通知设置）由进程内假服务实现（与假登录服务同一道统一闸门：开关 + MOCK_DATA + 环境就绪，关着时一律按断网回答，F-X-02）；推送令牌
  * 是测试令牌（假服务接管时才有，G17）；微信已装检测、打开微信失败、通知被拒时刻可用状态文件覆盖，只给设计稿截图（H04、H14 的 Android 对应）。
  */
-internal fun variantNicknameBackend(context: Context): NicknameBackend? = fakeMe(context).nicknameBackend
-
 internal fun variantNotifyBackend(context: Context): NotifyBackend? = fakeMe(context).notifyBackend
 
 internal fun variantPushTokenSource(context: Context): PushTokenSource {

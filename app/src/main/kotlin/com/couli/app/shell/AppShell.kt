@@ -19,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -29,65 +28,36 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.couli.app.agent.AgentRoute
-import com.couli.app.agent.AgentWithdrawSettingsRow
 import com.couli.app.agent.AppAgent
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardSettingsRow
 import com.couli.app.clipboard.RebatePage
-import com.couli.app.discovery.DiscoveryRoute
-import com.couli.app.discovery.FAVORITES
-import com.couli.app.discovery.HOT_RANK
 import com.couli.app.home.AppHome
 import com.couli.app.home.LocalHomeNativeHeader
 import com.couli.app.home.RebateWorkspace
 import com.couli.app.home.rememberHomeNativeHeader
-import com.couli.app.home.variantHomePreviewPages
 import com.couli.app.login.AppLogin
-import com.couli.app.login.BindPhoneRoute
 import com.couli.app.login.LoginNoticeHost
-import com.couli.app.login.LoginRoute
-import com.couli.app.login.SettingsRoute
 import com.couli.app.me.AppMe
 import com.couli.app.me.MeOverlayHost
 import com.couli.app.me.MeTabRoute
-import com.couli.app.me.meRoutePages
 import com.couli.app.orders.AppOrders
-import com.couli.app.orders.OrderDetailRoute
-import com.couli.app.orders.OrderListRoute
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.toRouterPrivacy
 import com.couli.app.routing.AppNavHost
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
-import com.couli.app.routing.PlaceholderRoutePage
 import com.couli.app.routing.RouteDestination
 import com.couli.app.routing.RoutePageRegistry
 import com.couli.app.routing.ShellHooks
+import com.couli.app.routing.UpgradeStore
 import com.couli.app.search.AppSearch
-import com.couli.app.search.ProductDetailRoute
-import com.couli.app.search.SearchRoute
-import com.couli.app.share.AppShare
-import com.couli.app.share.BACKFILL
-import com.couli.app.share.HUB
-import com.couli.app.share.InviteBackfillRoute
-import com.couli.app.share.ProductShareRoute
-import com.couli.app.share.PromotionPage
-import com.couli.app.share.ShareHubRoute
-import com.couli.app.trade.AuthManageRoute
 import com.couli.app.trade.openAuthManage
 import com.couli.app.update.AppUpdate
-import com.couli.app.update.ForceUpdateActions
-import com.couli.app.update.ForceUpdatePage
-import com.couli.app.update.UpdatePromptDialog
 import com.couli.app.update.UpdateUi
 import com.couli.app.wallet.AppWallet
-import com.couli.app.wallet.WALLET_ROUTES
-import com.couli.app.wallet.WalletRoute
 import com.couli.app.web.AppWeb
-import com.couli.app.web.ExternalPageRoute
-import com.couli.app.web.H5RoutePage
-import com.couli.app.web.WebPageRoute
 import com.couli.core.router.EntryGuard
 import com.couli.core.router.GuardDecision
 import com.couli.core.router.GuardKind
@@ -98,8 +68,6 @@ import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
-import com.couli.core.router.UpdateState
-import com.couli.core.update.UpdateStatus
 import com.couli.core.wallet.WalletRoutes
 import com.couli.feature.home.LocalHomePlatformRail
 import com.couli.feature.home.homeGrayscale
@@ -167,127 +135,22 @@ fun AppShell(
     val registry =
         remember(homeContent, update, web, login, search, clipboard, orders, wallet, me, home, agent) {
             RoutePageRegistry(
-                mapOf<String, @Composable (RouteDestination) -> Unit>(
-                    // 两类 WebView 容器（APP-04）；没有接线（只测外壳的单测）时是占位页
-                    RouteNames.WEB_PAGE to { page ->
-                        web?.let { WebPageRoute(page, it, routing) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    RouteNames.EXTERNAL_PAGE to { page ->
-                        web?.let { ExternalPageRoute(page, it) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    ShellTab.HOME.route to { _ -> homeContent() },
-                    RouteNames.FORCE_UPDATE to { _ -> update?.let { ForceUpdateRoute(it, routing, me?.account) } },
-                    // 强更状态下能到登录页只有一条路：从强更页进入（受限登录，BR-ID-01「受限会话」）
-                    RouteNames.LOGIN to { page ->
-                        val restricted = routing.update.value == UpdateCheck.BELOW_MIN
-                        login?.let { LoginRoute(it, restricted) } ?: PlaceholderRoutePage(page, restrictedLogin = restricted)
-                    },
-                    // 绑手机（APP-05b）：第三方登录未绑手机时由守卫或绑手机引导打开
-                    RouteNames.BIND_PHONE to { page ->
-                        login?.let { BindPhoneRoute(it) } ?: PlaceholderRoutePage(page)
-                    },
-                    // 设置页：接了「我的」（APP-12）时由下面的 meRoutePages 替换；没接时（只测外壳与更早任务的单测）保留 APP-05a 的退出登录与 APP-07 的剪贴板开关
-                    SETTINGS_ROUTE to { page ->
-                        login?.let {
-                            SettingsRoute(it, routing, onBack = { navController.popBackStack() }) {
-                                clipboard?.let { board -> ClipboardSettingsSlot(board, privacy) }
-                            }
-                        } ?: PlaceholderRoutePage(page)
-                    },
-                    // 搜索与商品详情（APP-06a）；没有接线（只测外壳的单测）时是占位页
-                    SEARCH_ROUTE to { page ->
-                        search?.let { SearchRoute(it, page, home) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    PRODUCT_DETAIL_ROUTE to { page ->
-                        search?.let { ProductDetailRoute(it, page, me) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    // 分享商品页（APP-13s）：契约 since 仍为 null，Router 只在 Debug / Staging 的路由可用性覆盖打开时放行；没接线时是占位页
-                    HOT_RANK to { page ->
-                        if (me != null && clipboard != null) {
-                            DiscoveryRoute(page, me, clipboard) { navController.popBackStack() }
-                        } else {
-                            PlaceholderRoutePage(page)
-                        }
-                    },
-                    FAVORITES to { page ->
-                        if (me != null && clipboard != null) {
-                            DiscoveryRoute(page, me, clipboard) { navController.popBackStack() }
-                        } else {
-                            PlaceholderRoutePage(page)
-                        }
-                    },
-                    HUB to { page ->
-                        val share = search?.share
-                        if (me != null && clipboard != null && share != null) {
-                            val back = {
-                                navController.popBackStack()
-                                Unit
-                            }
-                            PromotionPage(me, HUB, back) { ShareHubRoute(it, clipboard, share, back) }
-                        } else {
-                            PlaceholderRoutePage(page)
-                        }
-                    },
-                    BACKFILL to { page ->
-                        if (me != null && clipboard != null) {
-                            val back = {
-                                navController.popBackStack()
-                                Unit
-                            }
-                            PromotionPage(me, BACKFILL, back) { InviteBackfillRoute(it, clipboard::pasteForInvite, back) }
-                        } else {
-                            PlaceholderRoutePage(page)
-                        }
-                    },
-                    AppShare.PRODUCT_SHARE_ROUTE to { page ->
-                        val share = search?.share
-                        val back: () -> Unit = { navController.popBackStack() }
-                        if (me != null && share != null) {
-                            PromotionPage(me, AppShare.PRODUCT_SHARE_ROUTE, back) { access ->
-                                ProductShareRoute(share, page, back, access)
-                            }
-                        } else {
-                            PlaceholderRoutePage(page)
-                        }
-                    },
-                    // 订单（APP-08）：订单 Tab 根与订单详情；没有接线（只测外壳的单测）时是占位页
-                    ShellTab.ORDERS.route to { page ->
-                        orders?.let { OrderListRoute(it, page) } ?: PlaceholderRoutePage(page)
-                    },
-                    ORDER_DETAIL_ROUTE to { page ->
-                        orders?.let { OrderDetailRoute(it, page) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    // 授权管理（APP-06b，BR-ID-17 细则「授权管理页」）：从「我的」与设置进入（需要登录，守卫负责）
-                    AUTH_MANAGE_ROUTE to { page ->
-                        search?.trade?.let { AuthManageRoute(it, search) { navController.popBackStack() } } ?: PlaceholderRoutePage(page)
-                    },
-                    // 隐私中心：接了「我的」（APP-12）时由下面的 meRoutePages 替换（强更受限上下文只给协议、清单与撤回）；没接时保留占位与强更标记（R1-05）
-                    PRIVACY_CENTER_ROUTE to { page ->
-                        PlaceholderRoutePage(page, fromForceUpdate = routing.update.value == UpdateCheck.BELOW_MIN)
-                    },
-                ) + h5RoutePages(web, routing) { navController.popBackStack() } +
-                    // 钱包、提现、提现记录、收款账号、实名、劳务协议（APP-09）；没有接线（只测外壳的单测）时是占位页
-                    walletRoutePages(wallet) { navController.popBackStack() } +
-                    // 设置、隐私中心、关于、封禁说明、申诉（APP-12）：接线后替换更早任务的占位
-                    (
-                        if (me != null) {
-                            meRoutePages(
-                                me,
-                                { navController.popBackStack() },
-                                clipboard?.let { board ->
-                                    { ClipboardSettingsSlot(board, privacy) }
-                                },
-                                // 【撤回 AI 服务同意】（APP-10 G18）：只在 Agent 可用的构建与环境、已同意时显示
-                                agent?.let { a -> { AgentWithdrawSettingsRow(a) } },
-                            )
-                        } else {
-                            emptyMap()
-                        }
-                    ) +
-                    // HomePreview（APP-11，debug / staging；Release 为空表）：【退出预览】只关发起的这一个回退栈条目（APP-09 第 50 条）
-                    variantHomePreviewPages(home, routing) { entryId ->
-                        if (entryId == null || navController.currentBackStackEntry?.id == entryId) navController.popBackStack()
-                    },
+                shellRoutePages(
+                    routing,
+                    privacy,
+                    navController,
+                    homeContent,
+                    update = update,
+                    web = web,
+                    login = login,
+                    search = search,
+                    clipboard = clipboard,
+                    orders = orders,
+                    wallet = wallet,
+                    me = me,
+                    home = home,
+                    agent = agent,
+                ),
             )
         }
     val hooks =
@@ -448,6 +311,7 @@ fun AppShell(
         registry = registry,
         navController = navController,
         shellHooks = hooks,
+        upgradeStore = remember(update) { update?.let { UpgradeStore(it::canGoToStore, it::goToStore) } ?: UpgradeStore() },
     )
 
     // 弹窗只在协议页（从弹窗里点开的 Agreement）之外显示：看协议时让出屏幕，返回后重新出现
@@ -623,17 +487,14 @@ internal fun inAppRequest(route: String): RouteRequest = RouteRequest(route, Jso
 
 internal const val AGREEMENT_ROUTE = "Agreement"
 internal const val PRIVACY_CENTER_ROUTE = "PrivacyCenter"
-private const val SEARCH_ROUTE = "Search"
-private const val PRODUCT_DETAIL_ROUTE = "ProductDetail"
-private const val SETTINGS_ROUTE = "Settings"
-private const val AUTH_MANAGE_ROUTE = "AuthManage"
-private const val ORDER_DETAIL_ROUTE = "OrderDetail"
+internal const val SEARCH_ROUTE = "Search"
+internal const val SETTINGS_ROUTE = "Settings"
 private const val ME_ROUTE = "Me"
 private const val EMPTY_PARAMS = "{}"
 
 /** 设置页的剪贴板开关一行（APP-07）：只在已同意隐私政策时显示（游客也显示）；基本模式、撤回同意后不显示。 */
 @Composable
-private fun ClipboardSettingsSlot(
+internal fun ClipboardSettingsSlot(
     clipboard: AppClipboard,
     privacy: AppPrivacy,
 ) {
@@ -659,38 +520,6 @@ internal fun followClipboard(
 
 /** 升级提示页（没有路由名，TODO(N-14)）。 */
 private const val UPGRADE_PAGE = "UpgradePrompt"
-
-/**
- * routes.json 里 kind=h5 的路由（FindOrder、Ledger、Help 等）→ 可信容器按 h5_base_url + h5_path 加载（[H5RoutePage]）；没有接线（只测外壳的单测）
- * 时是占位页。
- */
-private fun walletRoutePages(
-    wallet: AppWallet?,
-    onBack: () -> Unit,
-): Map<String, @Composable (RouteDestination) -> Unit> =
-    WALLET_ROUTES.associateWith { _ ->
-        { page: RouteDestination ->
-            if (wallet != null) {
-                val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
-                WalletRoute(wallet, page, entryId, onBack)
-            } else {
-                PlaceholderRoutePage(page)
-            }
-        }
-    }
-
-private fun h5RoutePages(
-    web: AppWeb?,
-    routing: AppRouting,
-    onClose: () -> Unit,
-): Map<String, @Composable (RouteDestination) -> Unit> =
-    com.couli.generated.Routes.all.values
-        .filter { it.kind == com.couli.generated.RouteKind.H5 }
-        .associate { spec ->
-            spec.name to { page: RouteDestination ->
-                web?.let { H5RoutePage(page, spec, it, routing, onClose) } ?: PlaceholderRoutePage(page)
-            }
-        }
 
 /** 10007 冷静期提示（G01 ③）：路由层拦下不可用的 DeleteAccount 后，在当前界面轻提示一次 error.10007。 */
 @Composable
