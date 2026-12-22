@@ -2645,7 +2645,7 @@
   {"h": "75e8f3f3cd2ec1ff7f127c0e9a065028df6b02b8da9659551d07e4066813db09", "p": "feature/login/src/main/kotlin/com/couli/feature/login/InviteLinkDispatcher.kt"},
   {"h": "fc5e481a4866828380ab90f46b00ad2bdbfd7559c650ba24812a9e1f7aaa4f68", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LastLoginMethod.kt"},
   {"h": "02a16ae58cd98e06c1f64215da1100a8c6b628e2f9ccda21d318eaaa24f66e8f", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LoginFlow.kt"},
-  {"h": "be404fceab1001335c83dbedf3401f91f7c5f341d1fca65749371620a93c6d46", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LoginScreen.kt"},
+  {"h": "4d576ae320f319d0a4f2c2506f30cc19b5abb699b1e1178df68540491efb5075", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LoginScreen.kt"},
   {"h": "2a5c937839159e71354f95792a750ead3ecf4a1e4b453b1b464a77cec4f33219", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LoginService.kt"},
   {"h": "d7407a3a1d74ec5dbdb9508fd3a763fd3a18f583f5ff8fc401527cf2f46aeaad", "p": "feature/login/src/main/kotlin/com/couli/feature/login/LoginViewModel.kt"},
   {"h": "8aba5d856a52fed5f1c8f7e63bc848758d03dc5e2aae06c4bb76043b29ae751e", "p": "feature/login/src/main/kotlin/com/couli/feature/login/OAuthLoginFlow.kt"},
@@ -2987,12 +2987,12 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "0f76661d9c1c8a85350b33c50340069f0653369235eaddbeb4749c08012b44a5",
+   "h": "a3b33615d8593e2d7e8aa5356007397806094b6da0b9f1b034873113dd5d90fa",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "a1de71402c5a75ee403021991baffb01ca0d52a754d114137faef4ffa3575208",
+   "h": "47124fb5e2780af78f5529740ddd2ab259a2a8076cbcaa545d0a4076b5af4d86",
    "swaps": 1
   }
  ],
