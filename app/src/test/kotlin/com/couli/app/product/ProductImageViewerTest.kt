@@ -87,11 +87,14 @@ class ProductImageViewerTest {
         rule.onNodeWithTag(HERO).assertIsDisplayed()
     }
 
-    @Test fun anOffShelfProductCanStillBeLookedAt() {
-        host.launch("tb_off_shelf")
+    /** 下架后详情不显示图（BR-PRICE-08 细则「搜相似商品」的「按钮」），也就没有大图可看；正开着的大图一起收起。 */
+    @Test fun anOffShelfProductHasNoImageToOpen() {
+        host.launch()
         open()
-        rule.onNodeWithTag(CLOSE).performClick()
+        host.updateTo("tb_off_shelf")
         rule.onNodeWithTag(VIEWER).assertDoesNotExist()
+        rule.onNodeWithTag(HERO).assertDoesNotExist()
+        rule.onNodeWithTag(ProductTags.PAGE).assertIsDisplayed()
         assertTrue(host.buys.isEmpty())
     }
 

@@ -43,13 +43,13 @@ class ProductVisualSnapshotTest {
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
-    fun offShelf() = capture("ProductOffShelf-v3-light", "tb_off_shelf")
+    fun offShelf() = capture("ProductOffShelf-v3-light", "tb_off_shelf", stateTag = ProductTags.SEARCH_SIMILAR)
 
     @Test fun dark() = capture("ProductDark-dark", dark = true)
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
-    fun offShelfDark() = capture("ProductOffShelfDark-dark", "tb_off_shelf", dark = true)
+    fun offShelfDark() = capture("ProductOffShelfDark-dark", "tb_off_shelf", dark = true, stateTag = ProductTags.SEARCH_SIMILAR)
 
     @Test fun amountUnknown() = capture("state-amount-unknown-light", "amount_unknown")
 
@@ -83,6 +83,8 @@ class ProductVisualSnapshotTest {
     @Test fun expired() = errorSnapshot(30143, "state-ref-expired-light")
 
     @Test fun entryOffShelf() = errorSnapshot(30141, "state-off-shelf-entry-light")
+
+    @Test fun entryOffShelfDark() = errorSnapshot(30141, "state-off-shelf-entry-dark", dark = true)
 
     @Test fun errorDark() = errorSnapshot(50401, "state-error-dark", dark = true)
 

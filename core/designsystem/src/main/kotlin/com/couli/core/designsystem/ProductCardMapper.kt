@@ -2,7 +2,11 @@ package com.couli.core.designsystem
 
 import android.util.Log
 import com.couli.generated.DefaultTexts
+import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -37,6 +41,9 @@ object ProductCardKeys {
 
     /** 取价处的价格变化提示（BR-PRICE-11）。 */
     const val PRICE_STALE = "card.price_stale"
+
+    /** 契约字典里的完整取价提示（BR-PRICE-11）。 */
+    const val QUOTE_TIME = "share_page.quote_time"
 
     /** 价格不可用时按钮的「稍后再试」（BR-TEXT-14 表 C）。 */
     const val RETRY_LATER = "card.retry_later"
@@ -83,7 +90,7 @@ data class MappedProductCard(
  *   渲染不出完整文案的改用 btn.buy 并记诊断，没有 cta / 空键禁用（FU-X-CTA-KEY-DRIFT R1–R4，见 [ctaVerb]）；
  * - 优惠标签：服务端 benefit_tags 原样，预售卡缺「预售」时补上；预售说明在价格副行（PriceTagContent.subLines）；
  * - 口径说明：disclaimer_keys 按数组顺序取文字（BR-PRICE-17）；
- * - 取价时间（详情大卡）：「取价 今天 HH:mm」（BR-TEXT-11 列表过去时间），stale 时另给价格变化提示（BR-PRICE-11，共性第 3 条）；
+ * - 取价时间（详情大卡）：按上海时区，当天 HH:mm，否则 MM-DD HH:mm；降级时显示完整取价提示（BR-PRICE-11）；
  * - 图片：契约 image（https）经 [LocalProductImageLoader] 加载，没有或失败时占位（APP-06a 共性第 22 条）；
  * - 平台购买状态（features.platform_status）：not_launched 隐藏返利金额、按钮「X返利即将开放」禁用，maintenance 按钮「稍后再试」禁用。
  */
@@ -100,6 +107,9 @@ object ProductCardMapper {
 
     /** 包内契约字典（锁内 texts.default.json）：调用方 texts 给不出 btn.buy 时用。 */
     private val BUNDLED = ProductCardTexts { DefaultTexts.text(it).orEmpty() }
+    private val SHANGHAI = ZoneId.of("Asia/Shanghai")
+    private val QUOTE_HOUR_MINUTE = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+    private val QUOTE_MONTH_DAY_MINUTE = DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.ROOT)
 
     /**
      * [onCtaFallback]：cta.text_key 渲染不出、改用 btn.buy 时调一次，只给 text_key 原值（R3）；没有 cta / 空键与渲染得出的键都不调。
@@ -156,6 +166,7 @@ object ProductCardMapper {
         val stale = stale(card)
         val keys = disclaimerKeys(card)
         val quoted = card.text("quoted_at")?.let { runCatching { OffsetDateTime.parse(it).toInstant().toEpochMilli() }.getOrNull() }
+        val quoteTime = quoted?.let { quoteTime(it, nowMillis) }
         val data =
             ProductCardData(
                 platformName = texts.text(ProductCardKeys.platform(platform)),
@@ -169,7 +180,7 @@ object ProductCardMapper {
                 disclaimerKeys = keys,
                 infoLabel = texts.text(ProductCardKeys.DISCLAIMER_BUTTON),
                 shopName = card.text("shop_name")?.takeIf(String::isNotEmpty),
-                quotedAt = quoted?.let { "${PriceTerms.QUOTED} ${CouliFormat.timeListPast(it, nowMillis)}" },
+                quotedAt = quoteTime?.let { "${PriceTerms.QUOTED} $it" },
                 priceUnavailableText = if (unavailable) texts.text(ProductCardKeys.PRICE_UNAVAILABLE) else null,
                 staleNote = if (stale && !unavailable) texts.text(ProductCardKeys.PRICE_STALE).takeIf(String::isNotEmpty) else null,
                 imageUrl = card.text("image")?.takeIf { it.startsWith(HTTPS) },
@@ -177,6 +188,7 @@ object ProductCardMapper {
                 // 推广标识原样（BR-TEXT-17）；空串没有可显示的字，按没有
                 adLabel = card.text("ad_label")?.takeIf(String::isNotEmpty),
                 buyVerbAmount = verb.amountSpoken?.let { BuyVerbAmount(text = buyBase, spoken = it) },
+                staleQuoteNotice = if (stale && !unavailable) staleQuoteNotice(texts, quoteTime) else null,
             )
         val buyState =
             when {
@@ -191,6 +203,24 @@ object ProductCardMapper {
             }
         val retryLater = if (notLaunched && !unavailable) notLaunchedText else texts.text(ProductCardKeys.RETRY_LATER)
         return MappedProductCard(data, buyState, retryLater, ctaKey, unavailable, stale)
+    }
+
+    private fun quoteTime(
+        quotedMillis: Long,
+        nowMillis: Long,
+    ): String {
+        val quoted = Instant.ofEpochMilli(quotedMillis).atZone(SHANGHAI)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(SHANGHAI).toLocalDate()
+        return quoted.format(if (quoted.toLocalDate() == today) QUOTE_HOUR_MINUTE else QUOTE_MONTH_DAY_MINUTE)
+    }
+
+    private fun staleQuoteNotice(
+        texts: ProductCardTexts,
+        time: String?,
+    ): String {
+        // 页面取字可能已去掉占位符，这时从包内字典取完整模板。
+        val template = texts.text(ProductCardKeys.QUOTE_TIME).takeIf { "{time}" in it } ?: BUNDLED.text(ProductCardKeys.QUOTE_TIME)
+        return if (time == null) template.substringAfter(" · ") else template.replace("{time}", time)
     }
 
     /**

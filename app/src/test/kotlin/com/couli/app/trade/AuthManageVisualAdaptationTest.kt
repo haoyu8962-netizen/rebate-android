@@ -194,6 +194,15 @@ class AuthManageVisualAdaptationTest {
 
     @Test
     @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun navBarTitleAndBackStaySeparateAtDoubleFontScale() {
+        host.launch("normal", fontScale = 2f)
+        val title = host.textNode(host.text(AuthManageVisualHost.TITLE_KEY))
+        title.assertTextFully()
+        assertSeparate("标题与返回命中区", title.textBox(), host.back().touch())
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
     fun font200W320PddWrapsTheStatusAndButtonGroupBelowTheName() {
         host.launch("normal", fontScale = 2f)
         assertAllTextFully()

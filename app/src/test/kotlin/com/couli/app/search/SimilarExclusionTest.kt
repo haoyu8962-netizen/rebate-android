@@ -2,9 +2,13 @@ package com.couli.app.search
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.product.ProductVisualApi
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.trade.AndroidJumpPorts
@@ -12,6 +16,7 @@ import com.couli.app.trade.AppTrade
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
+import com.couli.core.designsystem.CouliTheme
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiResult
@@ -32,6 +37,7 @@ import com.couli.core.router.RouteNavigator
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.SharedPreferencesPendingBackend
 import com.couli.core.tradejump.UnavailableBaichuan
+import com.couli.feature.product.ProductDetailScreen
 import com.couli.feature.search.SearchPhase
 import com.couli.feature.search.SearchSnapshot
 import com.couli.feature.search.SearchViewModel
@@ -47,17 +53,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
  * 搜相似的结果里去掉原商品（BR-PRICE-08 细则「搜相似商品」「无返利原因」，规格 app-product-detail §3、app-search）：真实 AppSearch、Router、
- * 购买执行器与 SearchViewModel，只有网络是替身。
+ * 购买执行器与 SearchViewModel；直达下架用例从真实详情页点击，网络用替身。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class)
 class SimilarExclusionTest {
+    @get:Rule val rule = createComposeRule()
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val opened = mutableListOf<Pair<String, JsonObject>>()
     private val api = Pages()
@@ -68,12 +76,19 @@ class SimilarExclusionTest {
 
     /** 每个词两页：第一页是原商品与别的商品，第二页还会再给一次原商品。 */
     private class Pages : PageApi {
+        val detail = ProductVisualApi()
         var first = listOf(ORIGIN, "tb:2")
         var second = listOf(ORIGIN, "tb:3")
 
-        override suspend fun send(call: ApiCall): ApiResult {
-            if (call.operationId == "openLink") return ApiResult.Success(json(PRICE_COMPARE_REPLY), "trace-000001", null)
-            check(call.operationId == "searchProducts") { "没有准备的请求：${call.operationId}" }
+        override suspend fun send(call: ApiCall): ApiResult =
+            when (call.operationId) {
+                "getProduct" -> detail.send(call)
+                "openLink" -> ApiResult.Success(json(PRICE_COMPARE_REPLY), "trace-000001", null)
+                "searchProducts" -> page(call)
+                else -> error("没有准备的请求：${call.operationId}")
+            }
+
+        private fun page(call: ApiCall): ApiResult {
             val more = "cursor=" in call.query.orEmpty()
             val items = (if (more) second else first).joinToString(",") { """{"product_key":"$it","platform":"taobao","title":"$it"}""" }
             val tail = if (more) """"next_cursor":null,"has_more":false""" else """"next_cursor":"c2","has_more":true"""
@@ -158,6 +173,28 @@ class SimilarExclusionTest {
     private val SearchSnapshot.keys get() = items.map { (it.getValue("product_key") as JsonPrimitive).content }
 
     @Test fun offShelfOriginStaysOutOnLaterPagesAndOtherWords() = staysOut("""$PRICED,"availability":"off_shelf"""")
+
+    @Test fun directOffShelfOriginStaysOutForTheFirstAndLaterKeywords() {
+        api.detail.fail(30141)
+        val search = search()
+        val route = RouteDestination("ProductDetail", """{"platform":"taobao","product_key":"$ORIGIN"}""", false)
+        val config = checkNotNull(search.productConfig(route, "detail") {})
+        rule.setContent { CouliTheme { ProductDetailScreen(config) } }
+        rule.onNodeWithText("用商品名搜索").performClick()
+
+        rule.runOnIdle {
+            val (name, params) = opened.single()
+            assertEquals("Search", name)
+            assertEquals(json("""{"platform":"taobao"}"""), params)
+            val page = search.page("similar", params)
+            assertEquals("", page.input.value)
+            listOf("第一个词", "换一个词").forEach { word ->
+                page.type(word)
+                assertEquals(word, page.state.value.keyword)
+                assertEquals(listOf("tb:2"), page.state.value.keys)
+            }
+        }
+    }
 
     @Test fun noRebateOriginStaysOutOnLaterPagesAndOtherWords() = staysOut(""""rebate_basis":"no_rebate","no_rebate_cause":null""")
 
