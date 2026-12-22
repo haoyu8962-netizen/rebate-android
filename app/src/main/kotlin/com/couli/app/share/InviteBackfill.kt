@@ -167,9 +167,11 @@ internal class InviteBackfill(
 internal fun InviteBackfillRoute(
     access: PromotionAccess,
     paste: () -> String?,
+    prefill: () -> String? = { null },
     back: () -> Unit,
 ) {
-    val form = remember(access) { InviteBackfill(access) }
+    // 邀请链接带来的码只填进输入框，仍由用户点【确认绑定】（BR-INV-04 细则）
+    val form = remember(access) { InviteBackfill(access).apply { prefill()?.let(::edit) } }
     val blocked by access.deps.gates.invite.blocked
         .collectAsStateWithLifecycle()
     val leave by rememberUpdatedState(back)
