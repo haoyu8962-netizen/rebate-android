@@ -10,7 +10,10 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.RetryAfterGate
 import com.couli.core.network.percentEncode
+import com.couli.generated.Availability
 import com.couli.generated.DefaultTexts
+import com.couli.generated.NoRebateCause
+import com.couli.generated.RebateBasis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -18,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -25,6 +29,9 @@ import kotlinx.serialization.json.JsonPrimitive
 object ProductPhase {
     const val LOADING = "loading"
     const val CONTENT = "content"
+
+    /** 进页就没有返利：只有提示与【搜相似商品】，没有商品卡与购买区（BR-PRICE-08 细则「无返利不出卡」）。 */
+    const val NO_REBATE = "no_rebate"
     const val ERROR = "error"
 }
 
@@ -101,13 +108,7 @@ class ProductDetailController(
         this.itemRef = itemRef
         counter += 1
         current = counter
-        mutableState.value =
-            ProductSnapshot(
-                phase = ProductPhase.CONTENT,
-                product = seed,
-                view = ProductDetailState.map(seed, context()),
-                shownSeq = counter,
-            )
+        mutableState.value = entered(seed, counter)
     }
 
     /** 【重试】：42901 禁用中、不在错误态时不发请求（返回 false）。 */
@@ -196,6 +197,23 @@ class ProductDetailController(
         }
     }
 
+    /**
+     * 进页取到的商品（首次加载、【重试】、重新加载、卡片种子）：没有返利的只给提示。[updateProduct] 与 [refreshCard] 不走这里——点购买后才变成
+     * 无返利的，保留原卡与「去购买（无返利）」（BR-PRICE-08）。
+     */
+    private fun entered(
+        product: JsonObject,
+        seq: Long,
+        traceId: String? = null,
+    ): ProductSnapshot =
+        ProductSnapshot(
+            phase = if (withoutRebate(product)) ProductPhase.NO_REBATE else ProductPhase.CONTENT,
+            product = product,
+            view = ProductDetailState.map(product, context()),
+            traceId = traceId,
+            shownSeq = seq,
+        )
+
     private fun settle(
         seq: Long,
         result: ApiResult,
@@ -203,14 +221,7 @@ class ProductDetailController(
         val next =
             when (result) {
                 is ApiResult.Success -> {
-                    val product = result.data as? JsonObject ?: JsonObject(emptyMap())
-                    ProductSnapshot(
-                        phase = ProductPhase.CONTENT,
-                        product = product,
-                        view = ProductDetailState.map(product, context()),
-                        traceId = result.traceId,
-                        shownSeq = seq,
-                    )
+                    entered(result.data as? JsonObject ?: JsonObject(emptyMap()), seq, result.traceId)
                 }
 
                 is ApiResult.Failure -> {
@@ -268,5 +279,17 @@ class ProductDetailController(
 
         /** 统一错误文案（非强更 10405，F-X-09）。 */
         const val GENERIC_ERROR_KEY = "error.50001"
+
+        /**
+         * BR-PRICE-08 细则「搜相似商品」的判定条件：rebate_basis=no_rebate、不带 tlj、no_rebate_cause 为空（不认识的取值按空）。
+         * 已下架的照下架展示，不算在内（BR-PRICE-14）。
+         */
+        private fun withoutRebate(product: JsonObject): Boolean {
+            val cause = product.textOf("no_rebate_cause")
+            return product.textOf("rebate_basis") == RebateBasis.NO_REBATE.raw &&
+                (product["tlj"] ?: JsonNull) == JsonNull &&
+                NoRebateCause.known.none { it.raw == cause } &&
+                product.textOf("availability") != Availability.OFF_SHELF.raw
+        }
     }
 }
