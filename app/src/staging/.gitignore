@@ -1,0 +1,2 @@
+# 测试环境的协议副本只用于打测试包，不入库（tools/legal/bundle.py export --env staging）
+/assets/legal_pages_v1.json
