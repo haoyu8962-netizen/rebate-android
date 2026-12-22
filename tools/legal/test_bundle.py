@@ -20,6 +20,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bundle  # noqa: E402
 
+# App 端读取测试（LegalCopiesTest）用的同一份导出结果；改了导出格式就用 --write-app-fixture 重新生成
+APP_FIXTURE = bundle.ROOT / 'app/src/test/resources/legal' / bundle.RESOURCE
+WRITE_APP_FIXTURE = '--write-app-fixture' in sys.argv
 VERSIONS = {'privacy': (3, 2), 'agreement': (2, 2), 'sdk_list': (5, 5), 'collect_list': (4, 4)}
 
 
@@ -153,6 +156,10 @@ class LegalBundleTest(unittest.TestCase):
             self.assertEqual(document(kind), json.loads(page['body']), '标题层级、段落、列表、链接都还在')
         self.assertEqual(0, self.run_tool('export', '--env', 'prod')[0])
         self.assertEqual(first, self.target.read_bytes(), '内容没变时重复导出逐字节相同')
+        if WRITE_APP_FIXTURE:
+            APP_FIXTURE.parent.mkdir(exist_ok=True)
+            APP_FIXTURE.write_bytes(first)
+        self.assertEqual(first, APP_FIXTURE.read_bytes(), 'App 端读取测试的夹具要与导出结果一致')
 
     def test_requests_are_anonymous(self):
         self.run_tool('export', '--env', 'prod')
@@ -269,4 +276,4 @@ class LegalBundleTest(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    unittest.main(argv=[arg for arg in sys.argv if arg != '--write-app-fixture'])

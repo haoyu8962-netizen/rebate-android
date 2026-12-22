@@ -34,7 +34,17 @@ class LegalCopiesTest {
     }
 
     @Test fun aBuildWithoutTheAssetHasNoCopies() {
-        assertNull("开发包没有导出过正文", LegalCopies.load(ApplicationProvider.getApplicationContext<Context>().assets))
+        assertNull("开发包没有导出过正文", LegalCopies.load(ApplicationProvider.getApplicationContext<Context>().assets::open))
+    }
+
+    /** 夹具由导出工具的自测生成并逐字节核对（tools/legal/test_bundle.py）：两端的文件名、字段名只改一边时这里会红。 */
+    @Test fun loadsWhatTheExportToolWrites() {
+        val copies = checkNotNull(LegalCopies.load { checkNotNull(javaClass.getResourceAsStream("/legal/$it")) })
+        assertEquals(
+            mapOf("privacy" to 3, "agreement" to 2, "sdk_list" to 5, "collect_list" to 4),
+            copies.mapValues { it.value.version },
+        )
+        assertEquals("测试 privacy", copies.getValue("privacy").title)
     }
 
     @Test fun anythingBrokenMeansNoCopies() {

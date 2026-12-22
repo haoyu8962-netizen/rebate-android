@@ -351,7 +351,7 @@ def main():
     if hits:
         print(f'release-gate：不能发，共 {len(hits)} 条', file=sys.stderr)
         return 1
-    print('release-gate：通过。发之前请人工核对：证书指纹是登记的那一个；生产验签公钥有当前和备用两把；协议正文里的运营主体与应用商店、备案登记的一致（BR-ID-35）；并归档 mapping.txt')
+    print('release-gate：通过。发之前请人工核对：证书指纹是登记的那一个；生产验签公钥有当前和备用两把；协议正文里的运营主体与应用商店、备案登记的一致（BR-ID-35）；App 还没接上包内协议正文，断网时打不开协议；并归档 mapping.txt')
     return 0
 
 

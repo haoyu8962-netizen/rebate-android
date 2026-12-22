@@ -1,7 +1,7 @@
 package com.couli.app.privacy
 
-import android.content.res.AssetManager
 import com.couli.core.network.RequestSigner
+import java.io.InputStream
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -29,8 +29,9 @@ internal object LegalCopies {
     private const val SCHEMA = 1
     private val types = setOf("privacy", "agreement", "sdk_list", "collect_list")
 
-    fun load(assets: AssetManager): Map<String, LegalCopy>? =
-        runCatching { assets.open(ASSET).use { it.readBytes().decodeToString() } }.getOrNull()?.let(::parse)
+    /** [open] 按文件名打开包内资源（assets::open），没有时抛异常。 */
+    fun load(open: (String) -> InputStream): Map<String, LegalCopy>? =
+        runCatching { open(ASSET).use { it.readBytes().decodeToString() } }.getOrNull()?.let(::parse)
 
     fun parse(raw: String): Map<String, LegalCopy>? =
         runCatching {
