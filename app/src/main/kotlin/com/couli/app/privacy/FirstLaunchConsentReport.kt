@@ -23,9 +23,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * （channel=first_launch，client_at=点击时间），成功一条清一条，失败按设备注册同一退避（1s、2s、4s…上限 60s）重试；每次冷启动注册步骤成功都会
  * 再触发一次，所以重启后续报。
  * - 记在谁名下（契约：带令牌记用户级，不带记设备级）：点的时候已登录、现在还是这个账号的带令牌；其余一律设备级、不带令牌
- *   （[ApiCall.deviceSubject]）——游客点的同意，不会因为后来登录而记到用户名下。身份未知时先不发。
+ *   （[ApiCall.withoutSession]）——游客点的同意，不会因为后来登录而记到用户名下。身份未知时先不发。
  * - 契约表里标明「不重试」的错误（20001 等）：本次进程不再试，标记留着，下次冷启动再试一次。
- * - 撤回同意、进基本模式：标记当场清掉，在途请求由隐私世代作废，迟到的结果按编号对不上、不写回；撤回请求在途时（[withdrawing]）不发。
+ * - 撤回同意、进基本模式：标记当场清掉（撤回以确认那一刻为准，不等服务端结果），在途请求由隐私世代作废，迟到的结果按编号对不上、不写回；撤回请求在途时（[withdrawing]）不发。
  * 只在主线程使用。
  */
 @Suppress("LongParameterList") // 各来源逐项注入
@@ -92,7 +92,7 @@ class FirstLaunchConsentReport(
                     body = body(type, version, consent.atMillis).toString(),
                     ownership = CallOwnership(api().epochs(), sendAllowed = { !withdrawing() }) { store.read()?.id == id },
                     expectedAccount = account,
-                    deviceSubject = account == null,
+                    withoutSession = account == null,
                 ),
             )
         if (result is ApiResult.Success) store.reported(id, type)

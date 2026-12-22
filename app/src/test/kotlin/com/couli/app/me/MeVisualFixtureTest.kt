@@ -72,7 +72,8 @@ class MeVisualFixtureTest {
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "12dccb413c9599a3ddac5f7752d3326c5912256bf86704220a22113401e1eaca",
+                // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一个 onWithdrawConfirmed，当场作废待上报标记；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "6fbbbe55287ab1eca4c6d726727f27532bdb0f9ecffe687c0ee1b216a9aba112",
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2",
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
                     "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d",

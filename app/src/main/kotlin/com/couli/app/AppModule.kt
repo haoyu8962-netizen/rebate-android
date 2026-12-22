@@ -11,10 +11,10 @@ import com.couli.app.agent.AppAgent
 import com.couli.app.agent.connectAgentScreenReader
 import com.couli.app.agent.variantAgentConsentRecorded
 import com.couli.app.agent.variantLocalExchange
+import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
 import com.couli.app.clientcore.clientPrivacyRaw
-import com.couli.app.clientcore.pendingEventsSink
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardPreferences
@@ -84,7 +84,6 @@ import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.ExecutorPeriodicScheduler
 import com.couli.core.clientcore.TrackerQueue
-import com.couli.core.clientcore.TrackerSink
 import com.couli.core.clipboard.AndroidSystemClipboard
 import com.couli.core.clipboard.ClipboardSensitive
 import com.couli.core.config.CouliPreferenceNamespaces
@@ -158,6 +157,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -462,12 +462,12 @@ object AppModule {
             register(AppMe.ME_SESSION_CLEANER) { meInstance?.clearForConsentRevoked() }
             // Debug 假账号服务按账号保存的状态（APP-13a §2 第 11 项；Release 为空实现）
             register(FAKE_ACCOUNT_CLEANER) { variantResetFakeAccount(context) }
-            // 首页（APP-11，G16 ②、G11）：LKG 全部作用域（含临时文件）与设备级的公告关闭记录、弹窗计数；直接登记在这里，启动时 PrivacyGate 的补清理同样执行，
             // 首启同意的待上报标记（BR-ID-12）：撤回即作废。补做上次没清干净的撤回时用户可能已经重新同意，那是新的一次，留着
             register(FirstLaunchConsentReport.CLEANER) {
                 val consentedAgain = SharedPreferencesPrivacyStore(context).decisionRaw == PrivacyDecision.CONSENTED.raw
                 check(consentedAgain || FirstLaunchConsentStore(context).clear()) { "清除首启同意的待上报标记失败" }
             }
+            // 首页（APP-11，G16 ②、G11）：LKG 全部作用域（含临时文件）与设备级的公告关闭记录、弹窗计数；直接登记在这里，启动时 PrivacyGate 的补清理同样执行，
             // 删除要确认，失败保留待清理（LKG 的标记在目录外）并抛错
             register(AppHome.HOME_LKG_CLEANER) { homeLkgStore(context).clearAll() }
             register(AppHome.HOME_PREFS_CLEANER) { homePrefsStore(context).clearAll() }
@@ -600,8 +600,8 @@ object AppModule {
 
     /**
      * 埋点队列（APP-03b，03 §4.7）：队列存 filesDir；只在已同意时采集（隐私结论变化时通知队列，撤回立即清空）；强更检查有结果才上报；
-     * 上报 sink 暂为空实现（TODO(N-20)：没有 /v1/events）。每 10 秒定时上报（R1-08，后台线程；只在已同意时运行）由 [AppTracker] 在
-     * 真实启动流程里启动（R2-04）。
+     * 上报经 [ApiEventsSink] 发 POST /v1/events，满 10 条与强更有了结果的触发都在后台线程（不在主线程联网）。
+     * 每 10 秒定时上报（R1-08，后台线程；只在已同意时运行）由 [AppTracker] 在真实启动流程里启动（R2-04）。
      * user_id 取自网络核心的有效会话（R1-09：会话隔离中、读不出时为空，游客只带 device_id）；session_id 按进程。
      */
     @Provides
@@ -620,7 +620,7 @@ object AppModule {
         return TrackerQueue(
             readFile = file::read,
             writeFile = file::write,
-            sink = TrackerSink(::pendingEventsSink),
+            sink = ApiEventsSink({ client.get() }, deviceId = { device.deviceId }),
             privacy = current(),
             userId = { client.get().activeUserId() },
             deviceId = { device.deviceId },
@@ -632,9 +632,10 @@ object AppModule {
             channel = { InstallChannel.OFFICIAL.raw },
             // 上报批次的归属（R2-05）：撤回同意、切换环境（InFlightCalls 的隐私 / 环境世代）之后，已取出的批次不再交给 sink
             epochs = inFlight::epochs,
+            flushExecutor = Executors.newSingleThreadExecutor { Thread(it, "couli-tracker-upload").apply { isDaemon = true } },
         ).also { queue ->
             privacy.onConclusionChanged { queue.onPrivacyChanged(current()) }
-            update.onRouterUpdate { if (trackerCanUpload(it)) queue.flush() }
+            update.onRouterUpdate { if (trackerCanUpload(it)) queue.requestFlush() }
         }
     }
 
@@ -990,6 +991,7 @@ object AppModule {
             tipsReset = { trade.tips.invalidate() },
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
+            me.onWithdrawConfirmed = { FirstLaunchConsentStore(context).clear() }
             // 各处「联系客服」改接统一客服出口（brief §2.9）
             login.customerService = me.cs::open
             trade.customerService = me.cs::open

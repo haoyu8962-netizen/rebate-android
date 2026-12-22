@@ -14,7 +14,8 @@ import org.junit.Test
 
 /**
  * CT-LOCK-01：JumpStep 新增可选 sdk（BaichuanOpen）、OpenLinkResult 的 jump 步骤可带它。手写解析一律忽略新字段、不当坏数据：
- * 方案步骤、执行结果、交给百川的值（仍是 value）、link_jump 上报字段与不带 sdk 时完全相同（按 sdk 执行归百川接入任务，G05）。
+ * 方案步骤、执行结果、交给百川的值（仍是 value）与不带 sdk 时完全相同（按 sdk 执行归百川接入任务，G05）；link_jump 只多一个
+ * sdk_open_by（原值，只在 sdk 步骤）。
  * 30102 / 30111 的新 reason sharer_auth_invalid：open 错误动作按生成表 retry_kind_by_reason=never 只提示（notice，不弹授权、
  * 不给无返利购买）；不带 reason 时仍是授权动作（R1-01；购买链路见 CtLock01SharerAuthInvalidPurchaseTest）。
  */
@@ -71,7 +72,7 @@ class CtLock01JumpStepSdkTest {
     }
 
     @Test
-    fun executorHandsValueToTheSdkAndReportsTheSameFields() =
+    fun executorHandsValueToTheSdkAndReportsOnlyOpenByInAddition() =
         runTest {
             for (sdkResult in listOf(BaichuanOpenResult.LAUNCHED, BaichuanOpenResult.FAILED, BaichuanOpenResult.INIT_FAILED)) {
                 val runs =
@@ -83,12 +84,18 @@ class CtLock01JumpStepSdkTest {
                         val outcome = executor.execute(plan(withSdk), "taobao", "true", PurchaseIdentity("attempt-1", "link-1"))
                         listOf(outcome, baichuan.opened, ports.launched, events)
                     }
-                assertEquals("sdk=$sdkResult", runs[0], runs[1])
+                assertEquals("sdk=$sdkResult", runs[0].take(3), runs[1].take(3))
                 @Suppress("UNCHECKED_CAST")
                 assertEquals("value goes to the SDK, not sdk.*", listOf("6543210987"), runs[1][1] as List<String>)
                 @Suppress("UNCHECKED_CAST")
-                val events = runs[1][3] as List<JsonObject>
-                assertFalse("no sdk_open_by reported yet", events.any { "sdk_open_by" in it || "sdk_error_code" in it })
+                    val (without, events) = runs.map { it[3] as List<JsonObject> }
+                assertEquals("其余字段相同", without, events.map { JsonObject(it - "sdk_open_by") })
+                assertFalse("没有 sdk 对象时不带", without.any { "sdk_open_by" in it })
+                events.forEach {
+                    val expected = if (it["step"] == JsonPrimitive("sdk")) JsonPrimitive("code") else null
+                    assertEquals("只有 sdk 步骤带原值", expected, it["sdk_open_by"])
+                }
+                assertFalse("no sdk_error_code reported yet", events.any { "sdk_error_code" in it })
             }
         }
 

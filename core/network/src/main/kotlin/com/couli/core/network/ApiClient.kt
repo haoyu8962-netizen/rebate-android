@@ -899,7 +899,7 @@ class ApiClient(
             val read = rawRead(state)
             // 每次发送（首次与 10002 刷新后、10402 重新注册后的重放、10401 重签）都重新核：读不出 → 固定账号（S3-4）→ 身份未知（03 §4.2）
             sessionReject(operation, call, options.pendingAccount, read)?.let { return ApiResult.LocalReject(it) }
-            val session = live(read)
+            val session = sessionFor(call, read)
             val prepared =
                 when (val outcome = prepare(current, operation, state, session, options.stream != null)) {
                     is Prepared.Rejected -> return ApiResult.LocalReject(outcome.reason)
@@ -1375,7 +1375,8 @@ class ApiClient(
             val rejection =
                 when (
                     val again =
-                        sessionReject(operation, call, pinned, read)?.let(Prepared::Rejected) ?: prepare(call, operation, state, live(read))
+                        sessionReject(operation, call, pinned, read)?.let(Prepared::Rejected)
+                            ?: prepare(call, operation, state, sessionFor(call, read))
                 ) {
                     is Prepared.Rejected -> {
                         again.reason
@@ -1472,7 +1473,7 @@ class ApiClient(
         if (entryBase(prepared.streamEntry) != prepared.base) return LocalRejectReason.ENVIRONMENT_UNSETTLED
         val read = rawRead(state)
         sessionReject(operation, call, pinned, read)?.let { return it }
-        val decision = decide(call, operation, state, live(read))
+        val decision = decide(call, operation, state, sessionFor(call, read))
         if (!decision.send) return decision.localRejectReason ?: LocalRejectReason.ENVIRONMENT_UNSETTLED
         if (prepared.carriesCredentials && !readable(state)) return LocalRejectReason.BASIC_MODE_DENIED
         return carriesReject(operation, pinned, prepared)
@@ -1511,7 +1512,7 @@ class ApiClient(
                 NetworkRequestState(
                     privacy = state.privacy,
                     sessionScope = session.scopeOrFull(),
-                    hasAccessToken = session?.accessToken != null && !call.deviceSubject,
+                    hasAccessToken = session?.accessToken != null,
                     deviceId = deviceId,
                     environmentSettled = state.environmentSettled,
                     credentialsReadable = state.credentialsReadable,
@@ -1519,7 +1520,7 @@ class ApiClient(
                 operation,
                 bodyJson,
             )
-        val missingDevice = call.deviceSubject && decision.send && !decision.includeDeviceId
+        val missingDevice = call.withoutSession && decision.send && !decision.includeDeviceId
         return if (missingDevice) decision.copy(send = false, localRejectReason = LocalRejectReason.DEVICE_NOT_READY) else decision
     }
 
@@ -1681,6 +1682,12 @@ class ApiClient(
 
     /** 读到的、有令牌的会话；其余为 null。 */
     private fun live(read: RawRead): SessionSnapshot? = (read as? RawRead.Present)?.snapshot?.takeIf(::hasTokens)
+
+    /** 这次调用要带的会话：[ApiCall.withoutSession] 按没有会话组头与放行。 */
+    private fun sessionFor(
+        call: ApiCall,
+        read: RawRead,
+    ): SessionSnapshot? = live(read).takeUnless { call.withoutSession }
 
     /** 可读的会话；没有令牌（或读不出）为 null。 */
     private fun session(state: NetworkContext): SessionSnapshot? = live(rawRead(state))

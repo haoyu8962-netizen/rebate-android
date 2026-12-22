@@ -39,6 +39,9 @@ import com.couli.core.network.SessionScopeRaw
 import com.couli.core.network.StoredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyDecision
+import com.couli.core.privacy.PrivacyGate
+import com.couli.core.privacy.PrivacyStore
+import com.couli.core.privacy.PromptStage
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.router.PrivacyState
 import com.couli.feature.login.LegalVersions
@@ -64,6 +67,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -368,6 +372,40 @@ class FirstLaunchConsentReportTest {
         Process()
         until("换了人之后补报") { pending() == null }
         assertEquals("不记到别人名下", listOf(null, null), consents.map { it.authorization })
+    }
+
+    /** 政策升级后重新同意，落盘到一半被杀：新版本不能先于待上报标记落盘，否则下次不再弹窗、也没有可报的。 */
+    @Test
+    fun aReconsentCutShortIsAskedAgain() {
+        val disk =
+            SharedPreferencesPrivacyStore(context).apply {
+                consentedVersion = "1"
+                consentedAtMillis = 1L
+                decisionRaw = PrivacyDecision.CONSENTED.raw
+            }
+        val markers = FirstLaunchConsentStore(context)
+        var markedBeforeVersion = false
+        val killedAtVersion =
+            object : PrivacyStore by disk {
+                override var consentedVersion: String?
+                    get() = disk.consentedVersion
+                    set(value) {
+                        markedBeforeVersion = markers.read()?.versions == mapOf("privacy" to 2, "agreement" to 2)
+                        error("写 $value 时被杀")
+                    }
+            }
+        val gate = PrivacyGate(ConsentRecordingStore(killedAtVersion, markers, agreementVersion = 2), { now }, bundledPolicyVersion = "2")
+        gate.coldStart()
+        assertThrows(IllegalStateException::class.java) { gate.agree() }
+
+        assertTrue("标记先于版本落盘", markedBeforeVersion)
+        assertEquals("盘上仍是旧版本", "1", disk.consentedVersion)
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers, agreementVersion = 2), { now }, bundledPolicyVersion = "2")
+        next.coldStart()
+        assertEquals("下次冷启动再问一次", PromptStage.FIRST, next.state(now).promptStage)
+        next.agree()
+        assertEquals("2", disk.consentedVersion)
+        assertEquals(TAPPED_AT, disk.consentedAtMillis)
     }
 
     // ---------------------------------------------------------------- 撤回、基本模式、旧安装

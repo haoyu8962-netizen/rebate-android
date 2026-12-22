@@ -21,7 +21,7 @@
 | 单元测试 | `./gradlew testDebugUnitTest` |
 | UI 冒烟（需模拟器） | `./gradlew connectedDebugAndroidTest` |
 | Release 制品扫描 | `tools/ci/release-scan.sh app/build/outputs/apk/release/app-release-unsigned.apk`；`--self-test` 证明扫描有效 |
-| 正式包发布闸（只对要发出去的包） | `python3 tools/ci/release-gate.py <apk> --last-version-code <上一版>`，见「怎么出正式包」 |
+| 正式包发布闸（只对要发出去的包） | `python3 tools/ci/release-gate.py <apk> --last-version-code <上一版> --legal-versions <隐私政策版本>,<用户协议版本>`，见「怎么出正式包」 |
 
 ## 构建类型（03 §3.6）
 

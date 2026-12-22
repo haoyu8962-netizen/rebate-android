@@ -156,10 +156,11 @@ data class ApiCall(
      */
     val sendsWhenIdentityUnknown: Boolean = false,
     /**
-     * 以设备为主体的记录（首启同意的补报，BR-ID-12）：已经登录也不带令牌（契约 POST /v1/consents 带令牌就记成用户级），拿不到设备标识本地拒绝
-     * device_not_ready。身份未知照旧不发（不进 [sendsWhenIdentityUnknown] 的名单）。只给 x-auth=optional 的接口用。
+     * 这一次按没有会话发：已经登录也不带令牌，拿不到设备标识时本地拒绝 device_not_ready。x-auth=optional 的接口带令牌就记到此刻登录的账号名下，
+     * 所以首启同意的补报（recordConsent，BR-ID-12）与游客时采集的事件（ingestEvents，03 §4.7）要用它。身份未知照旧按 [sendsWhenIdentityUnknown]。
+     * 缺省 false；需要登录的接口不置。
      */
-    val deviceSubject: Boolean = false,
+    val withoutSession: Boolean = false,
 )
 
 /**

@@ -94,22 +94,46 @@ class FirstLaunchConsentStore(
 }
 
 /**
- * 隐私闸门的存储外面加一层（不改 PrivacyGate）：闸门点【同意】时最后才写决定——在那之前先把待上报标记落盘，中途被杀留下的仍是「未同意」，
- * 标记单独存在不会被发出（[FirstLaunchConsentReport] 只在已同意时发）；进基本模式即作废。
+ * 隐私闸门的存储外面加一层（不改 PrivacyGate）：点【同意】时闸门依次写版本、时间、决定，这里把版本与时间先留在内存，写决定时才按
+ * 「待上报标记 → 版本 → 时间 → 决定」落盘。政策升级后重新同意时旧决定本来就是「已同意」，只比版本：标记没落盘之前不能让新版本先落盘，
+ * 否则中途被杀就再也不弹、也没有可报的。标记单独存在不影响是否弹窗，再点一次会被盖掉。进基本模式即作废。
  */
 class ConsentRecordingStore(
     private val base: PrivacyStore,
     private val report: FirstLaunchConsentStore,
     private val agreementVersion: Int,
 ) : PrivacyStore by base {
+    private var pendingVersion: String? = null
+    private var pendingAtMillis: Long? = null
+
+    override var consentedVersion: String?
+        get() = pendingVersion ?: base.consentedVersion
+        set(value) {
+            pendingVersion = value
+            if (value == null) base.consentedVersion = null
+        }
+
+    override var consentedAtMillis: Long?
+        get() = pendingAtMillis ?: base.consentedAtMillis
+        set(value) {
+            pendingAtMillis = value
+            if (value == null) base.consentedAtMillis = null
+        }
+
     override var decisionRaw: String
         get() = base.decisionRaw
         set(value) {
             val consented = value == PrivacyDecision.CONSENTED.raw
+            val version = consentedVersion
+            val atMillis = consentedAtMillis
+            pendingVersion = null
+            pendingAtMillis = null
             if (consented) {
                 // 版本与时间取闸门刚写下的那一份，不另取一次
-                val privacy = checkNotNull(base.consentedVersion?.toIntOrNull()) { "同意时没有隐私政策版本" }
-                report.record(checkNotNull(base.consentedAtMillis) { "同意时没有点击时间" }, privacy, agreementVersion)
+                val privacy = checkNotNull(version?.toIntOrNull()) { "同意时没有隐私政策版本" }
+                report.record(checkNotNull(atMillis) { "同意时没有点击时间" }, privacy, agreementVersion)
+                base.consentedVersion = version
+                base.consentedAtMillis = atMillis
             }
             base.decisionRaw = value
             if (!consented) report.clear()
