@@ -130,6 +130,11 @@ def check_pointer(kind, pointer):
     return {key: pointer[key] for key in POINTER_FIELDS}
 
 
+def same_number(value, expected):
+    """Python 里 True == 1，先看类型。"""
+    return type(value) is int and value == expected
+
+
 def same_pointer(pointer, other):
     return isinstance(other, dict) and all(other.get(key) == pointer[key] for key in POINTER_FIELDS)
 
@@ -141,8 +146,10 @@ def read_page(fetch, kind, listed, legal):
         require(same_pointer(pointer, listed.get(kind)), f'{name}在总表里没有，或与分类型读到的不一致')
         configured = legal.get(kind)
         require(
-            isinstance(configured, dict) and configured.get('version') == pointer['version']
-            and configured.get('min_version', pointer['min_version']) == pointer['min_version'],
+            isinstance(configured, dict) and same_number(configured.get('version'), pointer['version'])
+            and (same_number(configured.get('min_version'), pointer['min_version'])
+                 # 契约里只有用户协议可以不下发最低版本
+                 or (kind == 'agreement' and 'min_version' not in configured)),
             f'{name}在 /v1/config 里的版本与发布的不一致',
         )
     article = fetch(f'/v1/articles/{pointer["article_id"]}?version={pointer["article_version"]}')

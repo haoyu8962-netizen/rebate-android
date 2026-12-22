@@ -37,6 +37,7 @@ import com.couli.core.privacy.PermissionPrompts
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.privacy.ShownPolicyVersions
+import com.couli.core.router.PrivacyState
 import com.couli.core.update.MemoryUpdateStore
 import com.couli.core.update.UpdateGate
 import com.couli.feature.login.LegalVersions
@@ -74,7 +75,7 @@ class LegalVersionWiringTest {
         agreement: Int,
     ) = """{"h5_base_url":"https://h5.example.test/","legal":{"privacy":{"version":$privacy},"agreement":{"version":$agreement}}}"""
 
-    /** 冷启动先读回上次成功的配置、再判首启闸门：只有线上升级、这次断网，也要重弹。 */
+    /** 冷启动先读回上次成功的配置、再判首启闸门、最后才联网：只有线上升级、这次断网，也要重弹；拉配置时已不是「已同意」，不带令牌与设备号。 */
     @Test
     fun theColdStartComparesAgainstTheLastSuccessfulConfig() {
         listOf(CouliPreferenceNamespaces.PRIVACY_DECISION, FirstLaunchConsentStore.NAME).forEach(context::deleteSharedPreferences)
@@ -84,13 +85,18 @@ class LegalVersionWiringTest {
             consentedAtMillis = 1L
             decisionRaw = PrivacyDecision.CONSENTED.raw
         }
+        val privacyAtFetch = mutableListOf<PrivacyState>()
+        lateinit var privacy: AppPrivacy
         val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }
         val config =
             AppConfig(
                 ConfigStore(
                     readFile = { """{"format":1,"saved_at":1,"data":${legal(1, 2)}}""" },
                     writeFile = {},
-                    fetcher = { _, done -> done(ConfigReply(ConfigReply.FAILURE, null, null)) },
+                    fetcher = { _, done ->
+                        privacyAtFetch += privacy.conclusion
+                        done(ConfigReply(ConfigReply.FAILURE, null, null))
+                    },
                     clock = { NOW },
                     bundled = "{}",
                 ),
@@ -119,11 +125,12 @@ class LegalVersionWiringTest {
                 InFlightCalls(),
                 AppModule.currentLegalVersions(bundled, Provider { config }),
             )
-        val privacy = AppPrivacy(gate, environmentSettled = { environment.isSettled }, clock = { NOW })
+        privacy = AppPrivacy(gate, environmentSettled = { environment.isSettled }, clock = { NOW })
 
         AppStartup(environment, config, privacy, update(), tracker(environment)).onApplicationCreate()
 
         assertTrue(privacy.promptShowing)
+        assertEquals("恰好拉一次，且在隐私结论定下之后", listOf(PrivacyState.NOT_DECIDED), privacyAtFetch)
         assertEquals(ShownPolicyVersions(privacy = 1, agreement = 2), privacy.fixShownVersions())
     }
 

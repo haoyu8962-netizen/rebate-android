@@ -184,6 +184,9 @@ class AccountFollowupAnd0715Test : AccountHarness() {
         assertTrue("统一错误文案：$shown", shown.contains(t("error.50001").substringBefore("（")))
         assertTrue("带 trace 末 6 位：$shown", shown.contains("fx0905"))
         assertFalse("不说成断网：$shown", shown.contains(t(com.couli.core.me.MeDraftTexts.NETWORK_KEY)))
+        // 等页面自己的第二次读也用掉了预置的 10405：机器慢时抢在它前面点【重试】，重试拿到的就是那份 10405
+        idleUntil("会话刷新后页面再读一次") { all("GET", WALLET).size == 2 && enabled(AccountTags.DELETE_FUNDS_RETRY) }
+        settle()
         assertTrue("【重试】可用", enabled(AccountTags.DELETE_FUNDS_RETRY))
         tap(AccountTags.DELETE_FUNDS_RETRY)
         idleUntil("重试成功显示资金") { has(AccountTags.DELETE_FUNDS) && !has(AccountTags.DELETE_FUNDS_ERROR) }
