@@ -322,8 +322,8 @@ fun AppShell(
     BackHandler(enabled = showPrompt) {}
     // 可关闭更新提示：不在首启弹窗、强更页之上弹
     if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE)
-    // 登录成功后的邀请绑定结果（LoginInviteBound / LoginInviteFailed）：显示在恢复的页面之上
-    if (login != null && !showPrompt) LoginNoticeHost(login) { routing.router.open(inAppRequest(ME_ROUTE)) }
+    // 登录成功后的提示（邀请绑定结果、绑手机引导）：显示在恢复的页面之上
+    if (login != null && !showPrompt) LoginNoticeHost(login)
     // 剪贴板 parse / 手动粘贴的结果（轻提示、30132【用商品名搜索】、多卡弹层）：只在发起页仍是当前页时显示
     if (clipboard != null && !showPrompt) ClipboardResultHost(clipboard)
     // 统一客服出口的半屏、撤回同意落盘失败的提示（APP-12）
@@ -505,7 +505,6 @@ internal const val AGREEMENT_ROUTE = "Agreement"
 internal const val PRIVACY_CENTER_ROUTE = "PrivacyCenter"
 internal const val SEARCH_ROUTE = "Search"
 internal const val SETTINGS_ROUTE = "Settings"
-private const val ME_ROUTE = "Me"
 private const val EMPTY_PARAMS = "{}"
 
 /** 设置页的剪贴板开关一行（APP-07）：只在已同意隐私政策时显示（游客也显示）；基本模式、撤回同意后不显示。 */

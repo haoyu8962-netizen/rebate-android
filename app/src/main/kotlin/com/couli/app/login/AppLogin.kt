@@ -59,15 +59,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 登录成功后在外壳上显示的提示（LoginInviteBound 轻提示、LoginInviteFailed 弹窗；BR-INV-06 细则）。 */
+/** 登录成功后在外壳上显示的提示（邀请码绑定成功、未生效都只出轻提示；BR-INV-06 细则）。 */
 sealed interface LoginNotice {
     data object InviteBound : LoginNotice
 
-    data class InviteFailed(
-        val rateLimited: Boolean,
-    ) : LoginNotice
-
-    /** 登录页已关闭时的轻提示（如受限登录 10405 no_account 回到强更页后提示）。 */
+    /** 登录页已关闭时的轻提示（邀请码未生效的原因、受限登录 10405 no_account 回到强更页后的提示等）。 */
     data class Message(
         val text: String,
     ) : LoginNotice
@@ -709,9 +705,18 @@ class AppLogin(
         mutableNotice.value =
             when (outcome.inviteResult) {
                 INVITE_BOUND -> LoginNotice.InviteBound
-                INVITE_FAILED -> LoginNotice.InviteFailed(rateLimited = outcome.inviteCode == RATE_LIMITED)
+                INVITE_FAILED -> LoginNotice.Message(inviteFailedText(outcome.inviteCode))
                 else -> null
             }
+    }
+
+    /**
+     * 「刚才的邀请码未生效：{原因}」（BR-INV-06 细则，原因取 BR-TEXT-14 表 A）。码缺失或不在这几个里时用 50001 的通用句，不留空原因。
+     * 「填写邀请码」页在正式包里没有开放，所以仍可补填的情形也只轻提示，不引导去补填；开放后按 BR-INV-03 细则改为进入该页。
+     */
+    private fun inviteFailedText(code: Int?): String {
+        val known = code?.takeIf { it in INVITE_FAILED_CODES } ?: GENERIC_ERROR
+        return LoginDraftTexts.format("invite.auto_bind_failed", mapOf("reason" to LoginDraftTexts.text("error.$known")))
     }
 
     private fun open(route: String) {
@@ -763,7 +768,10 @@ class AppLogin(
         const val AUTH_PHONE = "phone"
         const val INVITE_BOUND = "bound"
         const val INVITE_FAILED = "failed"
-        const val RATE_LIMITED = 42901
+        const val GENERIC_ERROR = 50001
+
+        /** 随登录绑定失败时服务端会给的码。 */
+        val INVITE_FAILED_CODES = setOf(30401, 30403, 30408, 42901, GENERIC_ERROR)
 
         /** 桥调用打开登录页后，等登录页出现在回退栈里的最长时间。 */
         const val ENTRY_WAIT_MS = 5_000L

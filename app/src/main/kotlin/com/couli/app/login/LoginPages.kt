@@ -137,14 +137,11 @@ fun SettingsRoute(
 }
 
 /**
- * 登录成功后的邀请绑定结果（LoginInviteBound 轻提示 / LoginInviteFailed 弹窗；BR-INV-06 细则）：bound → 轻提示；failed → 弹窗，【去补填】
- * 打开「我的」（补填页另有任务）；ignored_existing_user 不提示。不改变登录后的路由计划（AFTER-03）。显示在外壳上（登录页已关闭）。
+ * 登录成功后的提示（BR-INV-06 细则）：邀请码 bound、failed 都是自动消失的轻提示，ignored_existing_user 不提示；另有第三方新号的绑手机引导。
+ * 不改变登录后的路由计划（AFTER-03）。显示在外壳上（登录页已关闭）。
  */
 @Composable
-fun LoginNoticeHost(
-    login: AppLogin,
-    onOpenMe: () -> Unit,
-) {
+fun LoginNoticeHost(login: AppLogin) {
     val notice by login.notice.collectAsStateWithLifecycle()
     val texts = LoginDraftTexts
     val current = notice
@@ -154,7 +151,7 @@ fun LoginNoticeHost(
                 delay(TOAST_MILLIS)
                 login.consumeNotice()
             }
-            val message = (current as? LoginNotice.Message)?.text ?: texts.text("login.invite_bound")
+            val message = (current as? LoginNotice.Message)?.text ?: texts.text("invite.bound_toast")
             Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
                 CouliToast(
                     message = message,
@@ -167,20 +164,6 @@ fun LoginNoticeHost(
         // 第三方新号绑手机引导（LoginBindPhoneGuide）：【暂不】、遮罩、返回 → 只恢复待办；【去绑定】→ BindPhone
         current is LoginNotice.BindPhoneGuide -> {
             BindPhoneGuideDialog(texts = texts, onSkip = login::guideSkipped, onGo = login::guideGo)
-        }
-
-        current is LoginNotice.InviteFailed -> {
-            CouliDialog(
-                title = texts.text("login.invite_failed.title"),
-                message = texts.text(if (current.rateLimited) "login.invite_failed.rate_limited" else "login.invite_failed.body"),
-                confirmText = texts.text("login.invite_failed.backfill"),
-                onConfirm = {
-                    login.consumeNotice()
-                    onOpenMe()
-                },
-                onDismissRequest = login::consumeNotice,
-                dismissText = texts.text("login.invite_failed.ok"),
-            )
         }
     }
 }
