@@ -167,7 +167,9 @@ internal fun openInBrowser(
     // 只交给已确认是浏览器的那个包（不让系统按 App Links 交给别的 App）；解析不到时什么都不做
     val intent = BrowserExit.intentFor(context.packageManager, url) ?: return false
     if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return runCatching { context.startActivity(intent) }.onFailure { if (it !is ActivityNotFoundException) throw it }.isSuccess
+    return runCatching { context.startActivity(intent) }
+        .onFailure { if (it !is ActivityNotFoundException && it !is SecurityException) throw it }
+        .isSuccess
 }
 
 /**

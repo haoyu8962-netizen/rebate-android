@@ -36,7 +36,7 @@ BUNDLED_CONFIG = 'default_config.json'
 DEFAULT_JAVA_HOME = '/Applications/Android Studio.app/Contents/jbr/Contents/Home'
 
 PLACEHOLDER = re.compile(rb'(?:https?://)?[A-Za-z0-9.-]*couli\.invalid|https?://[A-Za-z0-9.-]+\.invalid')
-PROD_ADDRESSES = ('https://api.couliapp.com', 'https://stream.couliapp.com')
+PROD_ADDRESSES = ('https://api.couliapp.com', 'https://h5.couliapp.com', 'https://stream.couliapp.com')
 # 公钥项 `env:kid:<SPKI DER 十六进制>`（ConfigSignKeys.parse）；P-256 的 SPKI DER 恒为固定头 + 65 字节未压缩点
 SIGN_KEY = re.compile(
     rb'(local|test|staging|prod):([^\s:,\0]+):(3059301306072a8648ce3d020106082a8648ce3d03010703420004[0-9a-f]{128})(?![0-9a-z])',
@@ -219,8 +219,8 @@ def check_debug_residue(apk, dex, version_name):
     problems = [line[:160] for line in hits]
     problems += sorted({f'非生产验签公钥 {m.group(1).decode()}:{m.group(2).decode(errors="replace")}'
                         for d in dex for m in SIGN_KEY.finditer(d) if m.group(1).lower() != b'prod'})
-    if not re.fullmatch(r'[0-9]{1,9}(\.[0-9]{1,9}){2}', version_name):
-        problems.append(f'版本名 {version_name} 不是「数字.数字.数字」（每段最多 9 位，再长 App 自己比较不了版本，页面会都走升级提示）')
+    if not re.fullmatch(r'[1-9][0-9]{0,8}(\.(0|[1-9][0-9]{0,8})){2}', version_name):
+        problems.append(f'版本名 {version_name} 不是「1.2.0」这样的三段数字（不低于 1.0.0、每段最多 9 位、不带前导零；否则页面会都走升级提示）')
     if problems:
         yield 'debug-residue', '包里混进了测试用的东西：' + '；'.join(problems)
 

@@ -293,7 +293,6 @@ class BridgeHost(
         if (!decision.allow) return reject(id, method, decision.errorCode ?: BridgeCode.NOT_ALLOWED, reply, decision.data)
         val contract = BridgeContract.methods.getValue(method)
         if (contract.sinceAndroid == null || method !in IMPLEMENTED) return reject(id, method, BridgeCode.NOT_SUPPORTED, reply)
-        if (method in LOCAL_GESTURE_METHODS && !userGesture) return reject(id, method, BridgeCode.GESTURE_MISSING, reply)
         start(id, contract, params, state, Reply(reply, deliver))
     }
 
@@ -744,12 +743,6 @@ class BridgeHost(
                 "ext.openBrowser",
                 "cs.open",
             )
-
-        /**
-         * 契约没标 gesture_required、本端另要最近 1 秒内有用户点击的方法：ext.openBrowser 会离开 App，不让页面脚本自己把人带走。缺手势同样回 90404。
-         * 判在协议准入之后（平台链接的 90403、参数的 90002 照契约先给出），不改 [BridgeProtocol.decide] 的三端共用判定。
-         */
-        private val LOCAL_GESTURE_METHODS: Set<String> = setOf("ext.openBrowser")
 
         /**
          * 本端还不实现、返回 90001 的方法与负责的任务（不臆造实现）：

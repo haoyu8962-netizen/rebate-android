@@ -1,7 +1,9 @@
 package com.couli.app.web
 
 import android.app.Application
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.test.core.app.ApplicationProvider
@@ -15,8 +17,10 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,6 +153,20 @@ class BridgeExternalExitsTest {
     fun openBrowserWithoutABrowserFailsInsteadOfPretending() {
         bridge { assertEquals(90500, call("ext.openBrowser", json("""{"url":"$PAGE"}""")).code()) }
         assertNull(shadowOf(context).nextStartedActivity)
+    }
+
+    /** 系统或工作资料策略不让启动这个浏览器时抛的是 SecurityException：按没打开处理，不闪退；别的异常照抛，不吞掉。 */
+    @Test
+    fun aBrowserTheSystemRefusesToStartCountsAsNotOpened() {
+        registerBrowser()
+
+        fun refusing(error: RuntimeException) =
+            object : ContextWrapper(context) {
+                override fun startActivity(intent: Intent?): Unit = throw error
+            }
+        assertFalse(openInBrowser(refusing(SecurityException("denied")), PAGE))
+        assertFalse(openInBrowser(refusing(ActivityNotFoundException()), PAGE))
+        assertThrows(IllegalStateException::class.java) { openInBrowser(refusing(IllegalStateException()), PAGE) }
     }
 
     private companion object {

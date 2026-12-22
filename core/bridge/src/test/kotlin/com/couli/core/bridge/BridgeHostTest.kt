@@ -414,11 +414,13 @@ class BridgeHostTest {
         assertEquals(listOf("https://example.com/"), browserOpens)
     }
 
-    /** ext.openBrowser 会离开 App：没有最近 1 秒内的用户点击不打开（90404）；平台链接的白名单拒绝仍先于手势。 */
+    /** 契约没给 ext.openBrowser 标 gesture_required：不带手势照常打开，本端不另加限制；平台链接与非 https 仍一律拒绝。 */
     @Test
-    fun openBrowserNeedsAUserTapAndNeverOpensPlatformLinks() {
+    fun openBrowserFollowsTheContractWithoutAGestureAndNeverOpensPlatformLinks() {
         call("ext.openBrowser", """{"url":"https://example.com/"}""")
-        assertEquals(90404, lastCode())
+        assertEquals(0, lastCode())
+        assertEquals(listOf("https://example.com/"), browserOpens)
+        browserOpens.clear()
         call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-2")
         assertEquals(90403, lastCode())
         call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-3", gesture = true)

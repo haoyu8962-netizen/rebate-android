@@ -181,7 +181,7 @@ class ReleaseGateTest(unittest.TestCase):
                 self.assert_blocked(self.gate(self.package(dex=(address, PROD_KEY))), 'address')
 
     def test_missing_production_address_is_blocked(self):
-        for host in (b'https://api.couliapp.com', b'https://stream.couliapp.com'):
+        for host in (b'https://api.couliapp.com', b'https://h5.couliapp.com', b'https://stream.couliapp.com'):
             with self.subTest(host):
                 broken = self.package(dex_replace=(host, host.replace(b'couliapp', b'elsewher')))
                 self.assert_blocked(self.gate(broken), 'address')
@@ -275,7 +275,7 @@ class ReleaseGateTest(unittest.TestCase):
         self.assert_blocked(self.gate(self.package(), apksigner=self.tool('apksigner', 0, DEBUG_CERT)), 'unsigned')
 
     def test_version_name_the_router_cannot_read_is_blocked(self):
-        for name, blocked in (('1.2.999999999', False), ('1.2.2026122210', True), ('1.2.0-staging', True)):
+        for name, blocked in (('1.2.999999999', False), ('0.9.0', True), ('1.02.0', True), ('1.2.2026122210', True), ('1.2.0-staging', True)):
             with self.subTest(name):
                 badging = f"package: name='com.couli.app' versionCode='{self.version_code}' versionName='{name}'"
                 result = self.gate(self.package(), AAPT2=str(self.badging_tool(badging)))
