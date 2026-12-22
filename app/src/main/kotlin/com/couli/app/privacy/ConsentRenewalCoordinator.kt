@@ -1,0 +1,412 @@
+package com.couli.app.privacy
+
+import com.couli.app.clientcore.ApiEventsSink
+import com.couli.app.clientcore.gatewayRateLimited
+import com.couli.core.me.shanghaiIso
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.network.CallEpochs
+import com.couli.core.network.CallOwnership
+import com.couli.core.network.ConsentDemand
+import com.couli.core.network.ConsentRenewalGate
+import com.couli.core.network.IdentityVerdict
+import com.couli.core.network.PageApi
+import com.couli.core.network.RequestSigner
+import com.couli.core.network.ResultSignals
+import com.couli.core.network.SessionIdentity
+import com.couli.core.privacy.PrivacyDecision
+import com.couli.core.privacy.PrivacyStore
+import com.couli.generated.ConsentChannel
+import com.couli.generated.ConsentType
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * 请用户同意的那一份线上隐私政策。
+ * @property version 协议版本（GET /v1/agreements/privacy 的 version），同意与上报的就是它。
+ * @property body 后台发布的 Tiptap 文档（与 [LegalCopy.body] 同一种），原文已核对过 text_sha256。
+ */
+data class ConsentRenewalDocument(
+    val title: String,
+    val version: Int,
+    val body: JsonObject,
+)
+
+/** 补同意弹窗的状态：[Hidden] 不显示，其余都显示。 */
+sealed interface ConsentRenewalState {
+    data object Hidden : ConsentRenewalState
+
+    /** 正在取线上当前版本：还不能同意，可以拒绝。 */
+    data object Loading : ConsentRenewalState
+
+    /** 可以同意、可以拒绝。 */
+    data class Ready(
+        val document: ConsentRenewalDocument,
+    ) : ConsentRenewalState
+
+    /** 已点同意，正在核对版本并上报：两个按钮都不可点。 */
+    data class Submitting(
+        val document: ConsentRenewalDocument,
+    ) : ConsentRenewalState
+
+    /**
+     * 可以重试、可以拒绝，不能同意。
+     * @property document 上报没成功时仍是用户点过同意的那一份；取不到正文或版本变了为 null，重试会重新取。
+     * @property retryAfterMillis 被限流时【重试】要禁用多久，没有为 0。
+     */
+    data class Failed(
+        val reason: ConsentRenewalFailure,
+        val document: ConsentRenewalDocument?,
+        val retryAfterMillis: Long,
+    ) : ConsentRenewalState
+}
+
+enum class ConsentRenewalFailure {
+    /** 取不到线上当前版本或正文，或内容与摘要不符。 */
+    LOAD,
+
+    /** 点同意之后发现线上又换了版本：没有上报，要看过新的一版再同意。 */
+    VERSION_CHANGED,
+
+    /** 版本没变，但上报没成功。 */
+    SUBMIT,
+}
+
+/**
+ * 10004（consent_type=privacy）的当场补同意（BR-ID-11 细则「包内协议副本」②、BR-ID-12）：线上隐私政策的最低版本提高后，已登录用户的请求被拒，
+ * 请他看过线上当前版并同意，带令牌上报成功后网络层重放原请求 1 次。界面只读 [state]、调 [agree] / [decline] / [retry]。
+ * - 独立于隐私闸门：不改「已同意 / 未决定 / 基本模式」的结论，只在上报成功后抬高本机记的版本（[raiseConsentedPrivacy]）。
+ * - 同一次登录只有一个弹窗，同时被拦的调用都等它；同意之前就已发出的调用后来才收到 10004，不再问。
+ * - 给人同意的只有线上当前版：版本、正文与摘要逐项对上才能同意，点了之后、上报之前再核一次没有换版。
+ * - 换账号、退出、重新登录、撤回同意、切环境：关掉弹窗，不上报、不重放。[onSessionChanged] 是通知，点按钮与每个响应回来时自己再核一次。
+ * - 等待的调用自己走了（离开页面、桥调用到期）不关弹窗，用户同意照样上报。
+ * 状态只在 [scope] 的线程上改（生产为主线程）；动作在主线程调。
+ * @param identity 此刻的会话身份；读不出时不当成换了人，但也不上报。
+ * @param consented 本机仍是「已同意」，且没有撤回正在进行。任意线程调用。
+ * @param onAccepted 上报成功之后、重放之前：写本机记录。写不进只少记一次，不影响这次同意。
+ * @param onDeclined 用户拒绝（或关闭）之后的去向，**待负责人定**（停在原页、进基本模式，还是退出登录）。缺省什么都不做：原调用按原来的 10004
+ *   结束，不改授权状态、不写记录，下一个 10004 照样再问。
+ */
+@Suppress("LongParameterList", "TooManyFunctions") // 各来源逐项注入；状态机的每个动作一个入口
+class ConsentRenewalCoordinator(
+    private val api: () -> PageApi,
+    private val identity: () -> SessionIdentity,
+    private val consented: () -> Boolean,
+    private val onAccepted: (account: String, version: Int) -> Unit,
+    private val scope: CoroutineScope,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val onDeclined: (account: String) -> Unit = {},
+) : ConsentRenewalGate {
+    /** 问的是哪一次登录、哪一代隐私与环境。 */
+    private data class Subject(
+        val account: String,
+        val loginEpoch: Long,
+        val epochs: CallEpochs,
+    )
+
+    private enum class Standing { SAME, UNKNOWN, CHANGED }
+
+    /** 一个弹窗，从打开到关闭。 */
+    private inner class Flight(
+        val subject: Subject,
+    ) {
+        @Volatile var active = true
+        val outcome = CompletableDeferred<Boolean>()
+
+        /** 这个弹窗发的请求：关掉之后不再写出。 */
+        val ownership = CallOwnership(subject.epochs, sendAllowed = consented) { active }
+        var job: Job? = null
+        var policy: OnlinePolicy? = null
+
+        /** 点【同意】的时刻（client_at）；上报重试不变，换版后重新点才更新。 */
+        var tappedAt = 0L
+
+        /** 被限流时，这个时刻之前不能重试。 */
+        var retryAt = 0L
+    }
+
+    private val mutableState = MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden)
+    val state: StateFlow<ConsentRenewalState> = mutableState.asStateFlow()
+
+    /** 界面已接上。缺省不启用：没有人显示弹窗时网络层照旧只交回错误，不会让请求一直等着。 */
+    @Volatile
+    override var enabled: Boolean = false
+        private set
+
+    private var flight: Flight? = null
+
+    /** 最近一次同意成功：是谁、什么时刻。 */
+    private var accepted: Pair<Subject, Long>? = null
+
+    /** 能显示弹窗的界面准备好之后调（主线程）。 */
+    fun enable() {
+        enabled = true
+    }
+
+    /** 界面不在了：关掉弹窗，等待的调用按原来的 10004 结束。 */
+    fun disable() {
+        enabled = false
+        close()
+    }
+
+    override suspend fun awaitConsent(demand: ConsentDemand): Boolean =
+        withContext(checkNotNull(scope.coroutineContext[ContinuationInterceptor])) { ask(demand)?.await() ?: false }
+
+    override fun prompt(demand: ConsentDemand) {
+        scope.launch { ask(demand) }
+    }
+
+    /** 【同意】：只在 [ConsentRenewalState.Ready] 有效。 */
+    fun agree() {
+        val current = flight?.takeIf { mutableState.value is ConsentRenewalState.Ready } ?: return
+        current.tappedAt = clock()
+        submit(current)
+    }
+
+    /** 【不同意】或关闭弹窗。上报已经发出去的不能反悔，等它有结果。 */
+    fun decline() {
+        val current = flight?.takeIf { mutableState.value !is ConsentRenewalState.Submitting } ?: return
+        finish(current, renewed = false)
+        onDeclined(current.subject.account)
+    }
+
+    /** 【重试】：取不到或换了版就重新取，上报没成功就再报一次。只在 [ConsentRenewalState.Failed] 且过了限流时间有效。 */
+    fun retry() {
+        val current = flight?.takeIf { mutableState.value is ConsentRenewalState.Failed && clock() >= it.retryAt } ?: return
+        if (current.policy == null) load(current) else submit(current)
+    }
+
+    /** 会话、隐私结论可能变了（主线程）：不再是弹窗问的那个人就关掉。 */
+    fun onSessionChanged() {
+        flight?.let(::closeIfChanged)
+    }
+
+    /** 确认撤回同意、切换环境：关掉弹窗，等待的调用不重放。 */
+    fun close() {
+        flight?.let { finish(it, renewed = false) }
+    }
+
+    /** 加入正在问的，或开一个新的；不该问返回 null，已经同意过返回已完成的 true。 */
+    private fun ask(demand: ConsentDemand): Deferred<Boolean>? {
+        val subject = Subject(demand.account, demand.loginEpoch, demand.epochs)
+        flight?.let(::closeIfChanged)
+        val agreedBefore = accepted?.let { (who, at) -> who == subject && demand.startedAtMillis <= at } == true
+        return when {
+            !enabled || standing(subject) != Standing.SAME -> null
+            agreedBefore -> CompletableDeferred(true)
+            else -> (flight ?: Flight(subject).also(::open)).outcome
+        }
+    }
+
+    private fun open(opened: Flight) {
+        flight = opened
+        load(opened)
+    }
+
+    private fun load(current: Flight) {
+        current.policy = null
+        mutableState.value = ConsentRenewalState.Loading
+        current.job =
+            scope.launch {
+                val pointer = api().send(pointerCall(current))
+                if (closeIfChanged(current)) return@launch
+                val known = (pointer as? ApiResult.Success)?.let(::policyPointer)
+                val article = known?.let { api().send(articleCall(current, it)) }
+                if (closeIfChanged(current)) return@launch
+                val document = (article as? ApiResult.Success)?.let { verifiedDocument(known, it) }
+                if (document == null) {
+                    fail(current, ConsentRenewalFailure.LOAD, article ?: pointer)
+                } else {
+                    current.policy = OnlinePolicy(known, document)
+                    mutableState.value = ConsentRenewalState.Ready(document)
+                }
+            }
+    }
+
+    private fun submit(current: Flight) {
+        val policy = current.policy ?: return
+        if (closeIfChanged(current)) return
+        mutableState.value = ConsentRenewalState.Submitting(policy.document)
+        current.job =
+            scope.launch {
+                val pointer = api().send(pointerCall(current))
+                if (closeIfChanged(current)) return@launch
+                val latest = (pointer as? ApiResult.Success)?.let(::policyPointer)
+                if (latest != null && latest != policy.pointer) {
+                    // 用户看的已经不是当前版：没看过的不能替他同意
+                    current.policy = null
+                    fail(current, ConsentRenewalFailure.VERSION_CHANGED, pointer)
+                } else if (latest == null || standing(current.subject) != Standing.SAME) {
+                    fail(current, ConsentRenewalFailure.SUBMIT, pointer)
+                } else {
+                    report(current, policy)
+                }
+            }
+    }
+
+    private suspend fun report(
+        current: Flight,
+        policy: OnlinePolicy,
+    ) {
+        val result = api().send(reportCall(current, policy))
+        if (closeIfChanged(current)) return
+        if (result !is ApiResult.Success) return fail(current, ConsentRenewalFailure.SUBMIT, result)
+        accepted = current.subject to clock()
+        runCatching { onAccepted(current.subject.account, policy.document.version) }
+        finish(current, renewed = true)
+    }
+
+    private fun fail(
+        current: Flight,
+        reason: ConsentRenewalFailure,
+        result: ApiResult,
+    ) {
+        val wait = if (gatewayRateLimited(result)) ApiEventsSink.RATE_LIMIT_PAUSE_MILLIS else ResultSignals.disableMillis(result)
+        current.retryAt = clock() + wait
+        mutableState.value = ConsentRenewalState.Failed(reason, current.policy?.document, wait)
+    }
+
+    private fun finish(
+        current: Flight,
+        renewed: Boolean,
+    ) {
+        current.active = false
+        flight = null
+        mutableState.value = ConsentRenewalState.Hidden
+        current.outcome.complete(renewed)
+        current.job?.cancel()
+        if (!renewed) api().cancelOwned(current.ownership)
+    }
+
+    /** 不再是这个弹窗问的那次登录：关掉并返回 true。身份暂时读不出不算。 */
+    private fun closeIfChanged(current: Flight): Boolean {
+        val changed = standing(current.subject) == Standing.CHANGED
+        if (changed && current.active) finish(current, renewed = false)
+        return changed || !current.active
+    }
+
+    private fun standing(subject: Subject): Standing {
+        if (!consented() || api().epochs() != subject.epochs) return Standing.CHANGED
+        return when (identity().verdictFor(subject.account, subject.loginEpoch, partition = null, trackPartition = false)) {
+            IdentityVerdict.SAME -> Standing.SAME
+            IdentityVerdict.UNKNOWN -> Standing.UNKNOWN
+            else -> Standing.CHANGED
+        }
+    }
+
+    private fun pointerCall(current: Flight) =
+        ApiCall("getAgreementVersion", mapOf("type" to ConsentType.PRIVACY.raw), ownership = current.ownership)
+
+    private fun articleCall(
+        current: Flight,
+        pointer: PolicyPointer,
+    ) = ApiCall(
+        "getArticle",
+        mapOf("article_id" to pointer.articleId),
+        query = "version=${pointer.articleVersion}",
+        ownership = current.ownership,
+    )
+
+    /** 只记在弹窗问的那个账号名下：会话已不是他、或此刻没有会话，网络层都不发（不会记成设备级）。 */
+    private fun reportCall(
+        current: Flight,
+        policy: OnlinePolicy,
+    ) = ApiCall(
+        "recordConsent",
+        body =
+            JsonObject(
+                mapOf(
+                    "type" to JsonPrimitive(ConsentType.PRIVACY.raw),
+                    "version" to JsonPrimitive(policy.document.version),
+                    "accepted" to JsonPrimitive(true),
+                    "channel" to JsonPrimitive(ConsentChannel.PRIVACY_CENTER.raw),
+                    "client_at" to JsonPrimitive(shanghaiIso(current.tappedAt)),
+                ),
+            ).toString(),
+        ownership = current.ownership,
+        expectedAccount = current.subject.account,
+        requiresSession = true,
+    )
+}
+
+/** 线上当前版的指针（GET /v1/agreements/privacy）：版本、正文文章、摘要有一项不同就不是同一份。 */
+private data class PolicyPointer(
+    val version: Int,
+    val articleId: String,
+    val articleVersion: Int,
+    val sha256: String,
+)
+
+private class OnlinePolicy(
+    val pointer: PolicyPointer,
+    val document: ConsentRenewalDocument,
+)
+
+/** 不是隐私政策、缺字段或版本低于它自己的最低版本都为 null。 */
+@Suppress("ReturnCount") // 逐项核对，缺一项就不成立
+private fun policyPointer(result: ApiResult.Success): PolicyPointer? {
+    val data = (result.data as? JsonObject)?.takeIf { it.text("type") == ConsentType.PRIVACY.raw } ?: return null
+    val minimum = data.int("min_version") ?: return null
+    val version = data.int("version")?.takeIf { it >= maxOf(minimum, 1) } ?: return null
+    val articleId = data.text("article_id")?.takeIf { it.isNotBlank() } ?: return null
+    val articleVersion = data.int("article_version") ?: return null
+    val sha256 = data.text("text_sha256") ?: return null
+    return PolicyPointer(version, articleId, articleVersion, sha256)
+}
+
+/** 正文确实是 [pointer] 指的那一份：文章、版本、类别、摘要都对上，且是一份 Tiptap 文档；否则 null。 */
+@Suppress("ReturnCount") // 逐项核对，缺一项就不成立
+private fun verifiedDocument(
+    pointer: PolicyPointer,
+    result: ApiResult.Success,
+): ConsentRenewalDocument? {
+    val data = (result.data as? JsonObject)?.takeIf { it.text("category") == ARTICLE_CATEGORY } ?: return null
+    if (data.text("article_id") != pointer.articleId || data.int("version") != pointer.articleVersion) return null
+    val title = data.text("title")?.takeIf { it.isNotBlank() } ?: return null
+    val raw = data.text("body")?.takeIf { RequestSigner.sha256Hex(it.encodeToByteArray()) == pointer.sha256 } ?: return null
+    val body = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
+    return ConsentRenewalDocument(title, pointer.version, body)
+}
+
+private const val ARTICLE_CATEGORY = "agreement"
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+private fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+
+/**
+ * 本机记的已同意隐私政策版本抬到 [version]（BR-ID-12），只升不降。决定、时间都不动；已经不是「已同意」（撤回、基本模式、清理没做完）时不写。
+ * 要用落盘的那份存储：[ConsentRecordingStore] 只在点首启【同意】时才把版本写下去。
+ */
+fun raiseConsentedPrivacy(
+    store: PrivacyStore,
+    version: Int,
+) {
+    val standing = store.decisionRaw == PrivacyDecision.CONSENTED.raw && !store.basicMode && !store.withdrawalCleanupPending
+    if (standing && version > (store.consentedVersion?.toIntOrNull() ?: 0)) store.consentedVersion = version.toString()
+}
+
+/**
+ * 首启同意里还没报成功的那条隐私政策，如果就是这个账号的、版本又不高于刚同意的 [version]，不用再报：服务端按最后收到的一条算，补报旧版会把新的
+ * 盖掉，用户又会被拦一次。
+ */
+fun FirstLaunchConsentStore.supersedePrivacy(
+    subject: String,
+    version: Int,
+) {
+    val pending = read()?.takeIf { it.subject == subject } ?: return
+    val old = pending.versions[ConsentType.PRIVACY.raw] ?: return
+    if (old <= version) reported(pending.id, ConsentType.PRIVACY.raw)
+}

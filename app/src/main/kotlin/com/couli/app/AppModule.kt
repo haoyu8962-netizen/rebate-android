@@ -43,9 +43,12 @@ import com.couli.app.orders.AppOrders
 import com.couli.app.orders.connectCleanup
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.ConsentRecordingStore
+import com.couli.app.privacy.ConsentRenewalCoordinator
 import com.couli.app.privacy.CurrentLegalVersions
 import com.couli.app.privacy.FirstLaunchConsentReport
 import com.couli.app.privacy.FirstLaunchConsentStore
+import com.couli.app.privacy.raiseConsentedPrivacy
+import com.couli.app.privacy.supersedePrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.NavTickets
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -251,6 +254,8 @@ object AppModule {
             // Agent 页（APP-10 G06）：同步作废控制器（关连接、停计时、清消息与金额，不发 cancel）与还没交出的情境；对话只在内存，没有要删的本机数据。
             // 第一步的在途请求作废已经让旧环境的请求不再发出（假服务的每次发包另核对环境）
             register { _, _ -> agentInstance?.onEnvironmentSwitching() }
+            // 补同意弹窗：旧环境的不上报、不重放
+            register { _, _ -> consentRenewalInstance?.close() }
             register { _, _ -> homeLkgStore(context).clearAll() }
             register { _, _ -> homePrefsStore(context).clearAll() }
             // F-X-25（I5）：明确清会话——不读凭据，直接隔离全部可信页面并登记可信 Web 数据待清理（清理成功后重载为新文档）；
@@ -380,11 +385,15 @@ object AppModule {
                                 homeInstance?.sync()
                                 // Agent 页（APP-10）：会话换代即作废旧控制器（不发 cancel），按新身份重建（从空对话开始）
                                 agentInstance?.sync()
+                                // 补同意弹窗（BR-ID-11 细则 ②）：不再是弹窗问的那次登录就关掉
+                                consentRenewalInstance?.onSessionChanged()
                             }
                         },
                     // 10006 的统一落点（APP-12 G09）：入口时的导航票据（AppRouting 建好之前没有，落点一律不放行）与切到主线程后的一处判断
                     navigationTicket = { navTickets?.ticket() },
                     onRiskNotice = { ticket, stillValid -> main.post { meInstance?.on10006(ticket, stillValid) } },
+                    // 10004（隐私政策）的当场补同意：建好并启用之前照旧只交回错误（见 [consentRenewal]）
+                    consentRenewal = { consentRenewalInstance },
                 ),
             inFlight = inFlight,
             // debug / staging：Debug 专用的本机假登录服务（打开时整段在本机回答，不连任何地址）；release 是普通 OkHttpClient
@@ -512,6 +521,37 @@ object AppModule {
             withdrawing = { meInstance?.env?.withdrawing?.value == true },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
         )
+
+    /**
+     * 10004（隐私政策最低版本提高）的当场补同意（BR-ID-11 细则 ②）。这里只装配、**不启用**：弹窗界面接上之后由那一步在能显示弹窗时调
+     * [ConsentRenewalCoordinator.enable]、界面销毁时调 disable；在那之前网络层照旧只交回 10004。拒绝之后去哪里还没定（待负责人定），
+     * 没有给 onDeclined。
+     */
+    @Provides
+    @Singleton
+    fun consentRenewal(
+        @ApplicationContext context: Context,
+        client: ApiClient,
+        privacy: AppPrivacy,
+    ): ConsentRenewalCoordinator =
+        ConsentRenewalCoordinator(
+            api = { ApiClientPageApi(client) },
+            identity = client::sessionIdentity,
+            consented = {
+                privacy.conclusion == PrivacyState.CONSENTED &&
+                    !privacy.credentialAccess.cleanupPending &&
+                    meInstance?.env?.withdrawing?.value != true
+            },
+            onAccepted = { account, version ->
+                FirstLaunchConsentStore(context).supersedePrivacy(webCodeAccountTag(account), version)
+                raiseConsentedPrivacy(SharedPreferencesPrivacyStore(context), version)
+            },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        ).also { renewal ->
+            privacy.onWithdrawConfirmed(renewal::close)
+            privacy.onConclusionChanged { renewal.onSessionChanged() }
+            consentRenewalInstance = renewal
+        }
 
     /** 隐私闸门（APP-02b）：本机隐私决定存 couli_privacy（切换环境保留）；初始化步骤见 PrivacyGate.kt。 */
     @Provides
@@ -1466,6 +1506,10 @@ object AppModule {
     /** 已构造的 AppAgent（会话通知、撤回与环境切换的清理在它建好之前不取它）。 */
     @Volatile
     private var agentInstance: AppAgent? = null
+
+    /** 已构造的补同意协调器（网络层、会话通知与环境切换的清理在它建好之前不取它）。 */
+    @Volatile
+    private var consentRenewalInstance: ConsentRenewalCoordinator? = null
 
     /** 已构造的 AppHome（环境切换的清理与结束通知在它建好之前不取它）。 */
     @Volatile
