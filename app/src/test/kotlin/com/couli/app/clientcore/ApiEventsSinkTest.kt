@@ -424,6 +424,9 @@ class ApiEventsSinkTest {
                 },
             )
         Thread.sleep(2_000)
+        // 机器忙时 2 秒里可能一批都没来得及发：继续跑到真的发出过
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        while (sent.isEmpty() && System.nanoTime() < deadline) Thread.sleep(20)
         running.set(false)
         tasks.forEach { it.get(15, TimeUnit.SECONDS) }
 

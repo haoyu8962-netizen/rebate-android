@@ -220,6 +220,20 @@ class LegalBundleTest(unittest.TestCase):
                 self.data['/v1/config']['legal'][kind][key] = value
                 self.assert_refused('/v1/config')
 
+    def test_config_true_is_not_version_one(self):
+        for key in ('version', 'min_version'):
+            with self.subTest(key):
+                self.data = fixture()
+                for pointer in (self.data['/v1/agreements/privacy'], self.data['/v1/agreements']['privacy']):
+                    pointer.update(version=1, min_version=1)
+                self.data['/v1/config']['legal']['privacy'] = {'version': 1, 'min_version': 1, key: True}
+                self.assert_refused('/v1/config')
+
+    def test_config_must_carry_the_privacy_minimum(self):
+        self.data = fixture()
+        del self.data['/v1/config']['legal']['privacy']['min_version']
+        self.assert_refused('/v1/config')
+
     def test_pointer_numbers_must_make_sense(self):
         for kind, key, value, reason in (('sdk_list', 'min_version', 4, '最低版本'), ('sdk_list', 'version', '5', '版本号'),
                                          ('collect_list', 'article_version', 0, '版本号'), ('collect_list', 'article_id', '../x', '文章编号')):

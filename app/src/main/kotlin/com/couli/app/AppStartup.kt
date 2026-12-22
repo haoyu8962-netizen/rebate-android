@@ -9,7 +9,7 @@ import com.couli.core.config.EnvironmentGate
 
 /**
  * 真实启动流程（CouliApplication.onCreate 与 MainActivity 的闸门变化共用，APP-03b R2-04 把它拆出来以便接线测试）：
- * 环境对账 → 配置冷启动 → 隐私冷启动与初始化 → Tracker（读回旧队列、启动定时上报）→ 强更冷启动检查。
+ * 环境对账 → 读回上次的配置 → 隐私冷启动 → 拉取配置 → 隐私初始化 → Tracker（读回旧队列、启动定时上报）→ 强更冷启动检查。
  */
 class AppStartup(
     private val environmentGate: EnvironmentGate,
@@ -27,10 +27,13 @@ class AppStartup(
         if (state is EnvironmentGate.State.Blocked) {
             Log.e(TAG, "environment cleanup failed; app is blocked until retry succeeds", state.cause)
         }
-        // 配置（APP-03b，03 §4.1 F、§4.3）：环境就绪后先读 LKG，再后台拉 /v1/config（同意前也可拉：getConfig 在白名单内）
-        config.startIfReady()
-        // 隐私闸门（03 §4.4：环境 → 隐私 → Tab）：读本机隐私决定、比对包内版本；已同意当前版本且环境已就绪才初始化 SDK。
+        // 先只读 LKG：隐私闸门要拿线上版本比对（BR-ID-12）
+        config.loadLocalIfReady()
+        // 隐私闸门（03 §4.4：环境 → 隐私 → Tab）：读本机隐私决定、比对当前版本；已同意当前版本且环境已就绪才初始化 SDK。
         privacy.coldStart()
+        // 配置（APP-03b，03 §4.1 F、§4.3）：隐私结论定下之后才后台拉 /v1/config（同意前也可拉：getConfig 在白名单内）——
+        // 早一步的话，协议升级后的这次冷启动会按旧结论带上令牌与设备号
+        config.startIfReady()
         privacy.initializeIfReady()
         // Tracker（APP-03b R2-04）：环境与隐私状态就绪后显式初始化，读回上次留下的队列并每 10 秒定时上报
         tracker.startIfReady()
