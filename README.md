@@ -42,7 +42,7 @@
 | --- | --- | --- |
 | 正式签名证书、别名、两个口令 | 负责人（证书自己保管并备份：丢了就再也不能给已安装的用户升级） | 环境变量，见下；证书放仓库外面，不入库、不发聊天 |
 | 生产验签公钥（当前一把 + 备用一把） | 后端 / 运维 | `app/build.gradle.kts` 的 `configSignKeysProd` |
-| 线上已发布的隐私政策、用户协议版本号 | 后台「协议版本」 | 两处要一起改：① 包内 `default_config.json`（生成物，目前仍取接口文档的示例值，未改）；② `AppModule.kt` 的 `BUNDLED_PRIVACY_POLICY_VERSION`（用户首次打开点「同意」时记下的隐私政策版本，目前是占位的 1，未改），要与 ① 的隐私政策版本相同 |
+| 线上已发布的隐私政策、用户协议版本号 | 后台「协议版本」 | `tools/codegen/legal-versions.json`（唯一登记处，含隐私政策最低版本；现填 1 / 1 / 1，待线上发布后核对）。改完运行 `python3 tools/codegen/gen.py`，首次同意记下的版本、登录上报的版本都跟着变 |
 | 上一版的 versionCode | 上次发版的归档记录 | 发布闸的参数；第一次发填 0 |
 
 **2. 构建**（在自己的终端里执行；口令用 `read -rs` 输入，不会显示，也不会留在命令历史里）
@@ -63,14 +63,14 @@ read -rs COULI_SIGNING_KEY_PASSWORD; export COULI_SIGNING_KEY_PASSWORD
 - 也可以用 gradle 属性（`couli.version.code`、`couli.version.name`、`couli.signing.storeFile`、`couli.signing.storePassword`、
   `couli.signing.keyAlias`、`couli.signing.keyPassword`），两处都给时属性优先。口令不要用 `-P` 写在命令行上（会进命令历史和进程列表）。
 
-**3. 过发布闸**（以 0 退出才能发；有一项要读源码，所以要在打这个包的同一个提交上跑）
+**3. 过发布闸**（以 0 退出才能发；有一项要读仓库里的协议版本登记，所以要在打这个包的同一个提交上跑）
 
 ```bash
-python3 tools/ci/release-gate.py app/build/outputs/apk/release/app-release.apk --last-version-code 1
+python3 tools/ci/release-gate.py app/build/outputs/apk/release/app-release.apk --last-version-code 1 --legal-versions 1,1
 ```
 
-它检查生产地址、生产验签公钥、协议版本（含首次同意时记下的版本是否与包内一致）、签名、版本号和调试残留，缺的一次列全。退出码：0 可以发，1 不能发，2 工具自己出错（不算结论）。
-协议版本默认只拦「仍是示例值」；知道线上版本号时加 `--legal-versions 隐私政策版本,用户协议版本`，会要求包里与线上完全一致。
+它检查生产地址、生产验签公钥、协议版本（线上、登记文件、包内三处要完全相同）、签名、版本号和调试残留，缺的一次列全。退出码：0 可以发，1 不能发，2 工具自己出错（不算结论）。
+`--legal-versions` 必填，写线上已发布的「隐私政策版本,用户协议版本」（到后台「协议版本」核对，不要照抄登记文件）。
 通过时会打印签名证书指纹，人工核对它就是登记的那一个。
 
 **4. 归档**（每一版都要，和安装包放在一起，存仓库外）

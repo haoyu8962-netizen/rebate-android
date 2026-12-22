@@ -1506,18 +1506,21 @@ class ApiClient(
     ): HeaderDecision {
         val deviceId = if (credentialsAllowed(state)) device.deviceId else null
         val bodyJson = call.body?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-        return RequestHeaderPolicy.decide(
-            NetworkRequestState(
-                privacy = state.privacy,
-                sessionScope = session.scopeOrFull(),
-                hasAccessToken = session?.accessToken != null,
-                deviceId = deviceId,
-                environmentSettled = state.environmentSettled,
-                credentialsReadable = state.credentialsReadable,
-            ),
-            operation,
-            bodyJson,
-        )
+        val decision =
+            RequestHeaderPolicy.decide(
+                NetworkRequestState(
+                    privacy = state.privacy,
+                    sessionScope = session.scopeOrFull(),
+                    hasAccessToken = session?.accessToken != null && !call.deviceSubject,
+                    deviceId = deviceId,
+                    environmentSettled = state.environmentSettled,
+                    credentialsReadable = state.credentialsReadable,
+                ),
+                operation,
+                bodyJson,
+            )
+        val missingDevice = call.deviceSubject && decision.send && !decision.includeDeviceId
+        return if (missingDevice) decision.copy(send = false, localRejectReason = LocalRejectReason.DEVICE_NOT_READY) else decision
     }
 
     /** 公共头 → 签名：决定要带的头，读凭据（只在可读时），算签名。 */

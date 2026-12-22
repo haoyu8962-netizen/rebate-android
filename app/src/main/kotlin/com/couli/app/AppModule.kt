@@ -42,6 +42,9 @@ import com.couli.app.me.variantPushTokenSource
 import com.couli.app.orders.AppOrders
 import com.couli.app.orders.connectCleanup
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRecordingStore
+import com.couli.app.privacy.FirstLaunchConsentReport
+import com.couli.app.privacy.FirstLaunchConsentStore
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.NavTickets
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -121,6 +124,7 @@ import com.couli.core.privacy.AndroidPermissionSystem
 import com.couli.core.privacy.CredentialCleanerRegistry
 import com.couli.core.privacy.MainThreadRetryScheduler
 import com.couli.core.privacy.PermissionPrompts
+import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.privacy.permissionPreferences
@@ -459,12 +463,43 @@ object AppModule {
             // Debug 假账号服务按账号保存的状态（APP-13a §2 第 11 项；Release 为空实现）
             register(FAKE_ACCOUNT_CLEANER) { variantResetFakeAccount(context) }
             // 首页（APP-11，G16 ②、G11）：LKG 全部作用域（含临时文件）与设备级的公告关闭记录、弹窗计数；直接登记在这里，启动时 PrivacyGate 的补清理同样执行，
+            // 首启同意的待上报标记（BR-ID-12）：撤回即作废。补做上次没清干净的撤回时用户可能已经重新同意，那是新的一次，留着
+            register(FirstLaunchConsentReport.CLEANER) {
+                val consentedAgain = SharedPreferencesPrivacyStore(context).decisionRaw == PrivacyDecision.CONSENTED.raw
+                check(consentedAgain || FirstLaunchConsentStore(context).clear()) { "清除首启同意的待上报标记失败" }
+            }
             // 删除要确认，失败保留待清理（LKG 的标记在目录外）并抛错
             register(AppHome.HOME_LKG_CLEANER) { homeLkgStore(context).clearAll() }
             register(AppHome.HOME_PREFS_CLEANER) { homePrefsStore(context).clearAll() }
             val missing = CredentialCleanerRegistry.REQUIRED - registeredNames().toSet()
             check(missing.isEmpty()) { "撤回同意的清理项没有注册：$missing" }
         }
+
+    /**
+     * 当前的协议版本（BR-ID-04、BR-ID-12）：首启同意记录与登录请求都取它，来源只有包内默认配置。
+     * TODO(N-16): 接入法务定稿的包内协议副本、/v1/config.legal 后按「实际展示的版本」记录。
+     */
+    @Provides
+    @Singleton
+    fun legalVersions(): LegalVersions = LegalVersions.parse(BundledConfig.dataJson)
+
+    /** 首启同意的上报（BR-ID-12）：设备注册成功后由隐私闸门的注册步骤触发（见 [privacyGate]）。 */
+    @Provides
+    @Singleton
+    fun firstLaunchConsentReport(
+        @ApplicationContext context: Context,
+        client: Provider<ApiClient>,
+        privacy: Provider<AppPrivacy>,
+    ): FirstLaunchConsentReport =
+        FirstLaunchConsentReport(
+            store = FirstLaunchConsentStore(context),
+            api = { ApiClientPageApi(client.get()) },
+            identity = { client.get().sessionIdentity() },
+            accountTag = ::webCodeAccountTag,
+            consented = { privacy.get().let { it.conclusion == PrivacyState.CONSENTED && !it.credentialAccess.cleanupPending } },
+            withdrawing = { meInstance?.env?.withdrawing?.value == true },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        )
 
     /** 隐私闸门（APP-02b）：本机隐私决定存 couli_privacy（切换环境保留）；初始化步骤见 PrivacyGate.kt。 */
     @Provides
@@ -476,14 +511,18 @@ object AppModule {
         device: Provider<DeviceRegistry>,
         trade: Provider<AppTrade>,
         push: Provider<PushTokenSource>,
+        legal: LegalVersions,
+        consentReport: Provider<FirstLaunchConsentReport>,
         readBarrier: CredentialReadBarrier = CredentialReadBarrier(),
         inFlight: InFlightCalls = InFlightCalls(),
     ): PrivacyGate =
         PrivacyGate(
-            store = SharedPreferencesPrivacyStore(context),
+            // 点【同意】时把待上报标记与决定一起落盘（BR-ID-12）
+            store = ConsentRecordingStore(SharedPreferencesPrivacyStore(context), FirstLaunchConsentStore(context), legal.agreement),
             clock = System::currentTimeMillis,
-            bundledPolicyVersion = BUNDLED_PRIVACY_POLICY_VERSION,
+            bundledPolicyVersion = legal.privacy.toString(),
         ).apply {
+            val main = Handler(Looper.getMainLooper())
             retryScheduler = MainThreadRetryScheduler()
             // F-X-03（第 1 轮评审 R1-01）：撤回同意记下「待清理」（对外可见）之前，屏障先关内部闸、等已准入的读取结束、作废并取消在途请求
             credentialBarrier = withdrawalBarrier(readBarrier, inFlight::onPrivacyRevoked)
@@ -493,8 +532,13 @@ object AppModule {
                 union = { trade.get().initializeUnionSdk() },
                 // 推送（APP-12 G17）：只启动令牌来源（Release 为空操作，不初始化任何推送 SDK）
                 push = { push.get().start() },
-            ) { onResult -> device.get().registerAsync(onResult) }
-            val main = Handler(Looper.getMainLooper())
+            ) { onResult ->
+                device.get().registerAsync { registered ->
+                    onResult(registered)
+                    // 注册成功（冷启动时早已注册也算）：补报首启同意
+                    if (registered) main.post { consentReport.get().onDeviceRegistered() }
+                }
+            }
             // 10402 后重新注册失败（凭据已丢）：回到主线程从第 1 次开始按退避重新注册
             device.get().onCredentialsLost = { main.post { restartDeviceRegistration() } }
         }
@@ -778,6 +822,7 @@ object AppModule {
         pendingInvite: PendingInviteCode,
         lastLoginMethod: LastLoginMethodStore,
         webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
+        legal: LegalVersions = legalVersions(),
     ): AppLogin =
         AppLogin(
             client = client,
@@ -785,7 +830,7 @@ object AppModule {
             routing = routing,
             updateCheck = { update.routerUpdate },
             markBelow = { update.onServerForced() },
-            legal = LegalVersions.parse(BundledConfig.dataJson),
+            legal = legal,
             // 第三方登录（APP-05b）：Release 微信适配器恒不可用；Debug / Staging 本机假服务打开时是假适配器
             adapters = listOf(variantWechatAdapter(context, AndroidInstalledAppProbe(context))),
             pendingInvite = pendingInvite,
@@ -1391,12 +1436,6 @@ object AppModule {
             // 规则表变化（features.flags 的电商平台开关）：作废候选已不被允许的提示条（FU-CLIP §2.1 第 5 条）
             board.connectRules(config.store)
         }
-
-    /**
-     * 包内隐私政策版本（整数，BR-ID-12）。TODO(N-16): 法务定稿的包内协议副本与版本号；接入 /v1/config.legal 后
-     * 按「实际展示的版本」记录（rule-gaps：§2.1 API 只有包内版本）。
-     */
-    private const val BUNDLED_PRIVACY_POLICY_VERSION = "1"
 
     /** 已构造的 AppMe（网络层的会话通知、10006 落点、清理入口在它建好之前不取它，避免 Dagger 循环依赖）。 */
     @Volatile

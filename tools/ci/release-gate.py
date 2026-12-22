@@ -3,14 +3,14 @@
 
 用法：
   python3 tools/ci/release-gate.py <release.apk> --last-version-code <上一版的 versionCode，第一次发填 0>
-                                   [--legal-versions <隐私政策版本>,<用户协议版本>]
+                                   --legal-versions <线上已发布的隐私政策版本>,<用户协议版本>
 
 任一条不满足就以 1 退出，并把缺的一次列全：
   address        包里还有 .invalid 占位地址，或找不到正式的 api / stream 地址（规划/02 §3.4）
   sign-key       没有可用的生产验签公钥（BuildConfig.CONFIG_SIGN_KEYS 的 prod 项）
-  legal-version  包内默认配置的协议版本仍是契约示例值；给了 --legal-versions 时改为必须与它（线上已发布的版本）完全一致
-  consent-version 首启点「同意」时记下的隐私政策版本（源码 AppModule.kt 的常量）与包内默认配置的不一致；
-                 从当前工作树读源码，所以要在打这个包的同一个提交上跑
+  legal-version  包内默认配置的协议版本与 --legal-versions（线上已发布的版本）不完全一致
+  consent-version 包内默认配置的协议版本与登记文件 tools/codegen/legal-versions.json 不一致（首启同意、登录上报都取包内这份）；
+                 从当前工作树读登记文件，所以要在打这个包的同一个提交上跑
   unsigned       没有签名、签名无效，或用的是调试证书
   version-code   versionCode 不大于上一版
   debug-residue  调试残留：tools/ci/release-scan.sh 命中、混进非生产验签公钥、版本名不是三段数字（每段最多 9 位）
@@ -30,8 +30,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_SCAN = ROOT / 'tools/ci/release-scan.sh'
-OPENAPI = ROOT / 'contracts/snapshot/contracts/openapi.json'
-APP_MODULE = ROOT / 'app/src/main/kotlin/com/couli/app/AppModule.kt'
+LEGAL_VERSIONS = ROOT / 'tools/codegen/legal-versions.json'
 BUNDLED_CONFIG = 'default_config.json'
 DEFAULT_JAVA_HOME = '/Applications/Android Studio.app/Contents/jbr/Contents/Home'
 
@@ -48,7 +47,6 @@ PRINTABLE_RUN = re.compile(rb'[\t\n\r -~]{40,}')
 PROD_KEY_LIKE = re.compile(rb'prod:[^\s:,\0]*:[0-9a-z]+', re.IGNORECASE)
 P256_P = 2**256 - 2**224 + 2**192 + 2**96 - 1
 P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
-CONSENT_VERSION = re.compile(r'^ *private const val BUNDLED_PRIVACY_POLICY_VERSION = "([1-9][0-9]*)"$', re.MULTILINE)
 
 
 class ToolFailure(Exception):
@@ -112,74 +110,57 @@ def check_sign_key(dex):
         yield 'sign-key', '没有可用的生产验签公钥，App 会不信任任何内嵌网页（帮助、消息等打不开）。要后端提供生产 kid 与公钥，填进 app/build.gradle.kts 的 configSignKeysProd'
 
 
-def legal_versions(config):
-    """(隐私政策版本, 用户协议版本)；取不到正整数的一项为 None。"""
+def legal_versions(legal):
+    """(隐私政策版本, 用户协议版本, 隐私政策最低版本)；取不到正整数的一项为 None。"""
     versions = []
-    for kind in ('privacy', 'agreement'):
-        node = config
-        for key in ('legal', kind, 'version'):
-            node = node.get(key) if isinstance(node, dict) else None
-        versions.append(node if type(node) is int and node >= 1 else None)
+    for kind, key in (('privacy', 'version'), ('agreement', 'version'), ('privacy', 'min_version')):
+        node = legal.get(kind) if isinstance(legal, dict) else None
+        value = node.get(key) if isinstance(node, dict) else None
+        versions.append(value if type(value) is int and value >= 1 else None)
     return tuple(versions)
-
-
-def example_legal_versions():
-    try:
-        operation = json.loads(OPENAPI.read_text(encoding='utf-8'))['paths']['/v1/config']['get']
-        versions = legal_versions(operation['responses']['200']['content']['application/json']['example']['data'])
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ToolFailure(f'读不出契约快照里的协议版本示例值（{OPENAPI}）：{error!r}') from error
-    if None in versions:
-        raise ToolFailure(f'契约快照里没有协议版本示例值（{OPENAPI}）')
-    return versions
 
 
 def bundled_legal_versions(contents):
     try:
-        return legal_versions(json.loads(contents[BUNDLED_CONFIG]))
+        config = json.loads(contents[BUNDLED_CONFIG])
     except (KeyError, ValueError):
-        return None, None
+        config = None
+    return legal_versions(config.get('legal') if isinstance(config, dict) else None)
 
 
-def consent_version():
-    """首启点「同意」写进同意记录的隐私政策版本（PrivacyGate.agree 用的包内版本）。"""
+def registered_legal_versions():
     try:
-        found = CONSENT_VERSION.findall(APP_MODULE.read_text(encoding='utf-8'))
+        versions = legal_versions(json.loads(LEGAL_VERSIONS.read_text(encoding='utf-8')))
     except (OSError, ValueError) as error:
-        raise ToolFailure(f'读不了 {APP_MODULE}：{error}') from error
-    if len(found) != 1:
-        raise ToolFailure(f'{APP_MODULE} 里应当恰好有一处 BUNDLED_PRIVACY_POLICY_VERSION = "正整数"，读到 {len(found)} 处')
-    return int(found[0])
-
-
-def check_consent_version(contents):
-    recorded = consent_version()
-    bundled = bundled_legal_versions(contents)[0]
-    # 包内配置读不出版本时由 legal-version 报
-    if bundled is not None and recorded != bundled:
-        yield 'consent-version', (
-            f'用户首次打开点「同意」时，记下的隐私政策版本是 {recorded}，包内默认配置写的却是 {bundled}，同意记录会对不上。'
-            '两处要一起改：AppModule.kt 的 BUNDLED_PRIVACY_POLICY_VERSION 与 default_config.json'
-        )
+        raise ToolFailure(f'读不了协议版本登记文件 {LEGAL_VERSIONS}：{error}') from error
+    if None in versions:
+        raise ToolFailure(f'协议版本登记文件 {LEGAL_VERSIONS} 里三个版本要都是正整数')
+    return versions
 
 
 def check_legal_version(contents, published):
-    example = example_legal_versions()
-    bundled = bundled_legal_versions(contents)
-    names = ('隐私政策', '用户协议')
+    bundled = bundled_legal_versions(contents)[:2]
     if None in bundled:
-        missing = '、'.join(n for n, v in zip(names, bundled) if v is None)
+        missing = '、'.join(n for n, v in zip(('隐私政策', '用户协议'), bundled) if v is None)
         yield 'legal-version', f'包内默认配置（{BUNDLED_CONFIG}）里读不出{missing}的版本号'
-    elif published is not None:
-        if bundled != published:
-            yield 'legal-version', f'包内协议版本（隐私政策 {bundled[0]}、用户协议 {bundled[1]}）与线上已发布的（{published[0]}、{published[1]}）不一致'
-    else:
-        same = [f'{n} {b}' for n, b, e in zip(names, bundled, example) if b == e]
-        if same:
-            yield 'legal-version', (
-                f'协议版本还是接口文档里的示例值（{"、".join(same)}），用户同意的会是一个不存在的版本。要换成线上真正发布的版本；'
-                '若线上确实就是这个号，用 --legal-versions 写明'
-            )
+    elif bundled != published:
+        yield 'legal-version', (
+            f'包内协议版本（隐私政策 {bundled[0]}、用户协议 {bundled[1]}）与线上已发布的（{published[0]}、{published[1]}）不一致。'
+            '要改 tools/codegen/legal-versions.json、重新生成再打包'
+        )
+
+
+def check_consent_version(contents):
+    registered = registered_legal_versions()
+    bundled = bundled_legal_versions(contents)
+    # 包内配置读不出版本时由 legal-version 报
+    if None not in bundled[:2] and registered != bundled:
+        names = ('隐私政策', '用户协议', '隐私政策最低版本')
+        different = '、'.join(f'{n}登记 {r}、包内 {b}' for n, r, b in zip(names, registered, bundled) if r != b)
+        yield 'consent-version', (
+            f'包内默认配置的协议版本与登记的不一致（{different}），用户点「同意」和登录时报上去的版本会不对。'
+            '要重新运行 python3 tools/codegen/gen.py，并在同一个提交上打包和跑发布闸'
+        )
 
 
 def check_signature(apk):
@@ -263,7 +244,7 @@ def main():
     parser = argparse.ArgumentParser(description='正式包发布闸：缺一样就不让发（说明见文件头）')
     parser.add_argument('apk', type=Path)
     parser.add_argument('--last-version-code', type=non_negative, required=True, metavar='N', help='上一版的 versionCode；第一次发填 0')
-    parser.add_argument('--legal-versions', type=version_pair, metavar='隐私,协议', help='线上已发布的协议版本，如 1,1')
+    parser.add_argument('--legal-versions', type=version_pair, required=True, metavar='隐私,协议', help='线上已发布的协议版本（隐私政策,用户协议），如 1,1')
     args = parser.parse_args()
     try:
         hits, summary = inspect(args)

@@ -321,6 +321,62 @@ class EventsSchemaTest(SnapshotCase):
         self.assertIn("非生产地址", str(caught.exception))
 
 
+class LegalVersionsTest(SnapshotCase):
+    """协议版本只登记在 tools/codegen/legal-versions.json：包内配置取它，不取接口示例；登记写坏了不生成。"""
+
+    def register(self, text):
+        path = os.path.join(self.tmp, "legal-versions.json")
+        Path(path).unlink(missing_ok=True)
+        if text is not None:
+            Path(path).write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+        patcher = patch.object(gen, "LEGAL_VERSIONS", path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def bundled_legal(self):
+        self.generate()
+        return json.loads(self.read(f"{gen.RESOURCES}/default_config.json"))["legal"]
+
+    def test_registered_versions_replace_the_example(self):
+        self.register({"privacy": {"version": 12, "min_version": 11}, "agreement": {"version": 13}})
+        example = gen.load("contracts/openapi.json")["paths"][gen.CONFIG_PATH]["get"]["responses"]["200"]["content"]
+        third_party = example["application/json"]["example"]["data"]["legal"]["ai_third_party"]
+        self.assertEqual(
+            {"privacy": {"version": 12, "min_version": 11}, "agreement": {"version": 13}, "ai_third_party": third_party},
+            self.bundled_legal(),
+        )
+
+    def test_committed_config_uses_the_committed_registration(self):
+        with open(gen.LEGAL_VERSIONS, encoding="utf-8") as f:
+            registered = json.load(f)
+        with open(os.path.join(gen.ROOT, gen.RESOURCES, "default_config.json"), encoding="utf-8") as f:
+            legal = json.load(f)["legal"]
+        self.assertEqual((registered["privacy"], registered["agreement"]), (legal["privacy"], legal["agreement"]))
+
+    def test_broken_registration_fails(self):
+        def registration(version=1, min_version=1, agreement=1):
+            return {"privacy": {"version": version, "min_version": min_version}, "agreement": {"version": agreement}}
+
+        cases = {
+            "没有文件": None,
+            "不是 JSON": "{",
+            "不是对象": [],
+            "缺隐私政策": {"agreement": {"version": 1}},
+            "缺最低版本": {"privacy": {"version": 1}, "agreement": {"version": 1}},
+            "缺用户协议": {"privacy": {"version": 1, "min_version": 1}},
+            "最低版本大于当前版本": registration(version=1, min_version=2),
+        }
+        for bad in (0, -1, True, "1", 1.0, None):
+            cases[f"隐私政策 {bad!r}"] = registration(version=bad)
+            cases[f"最低版本 {bad!r}"] = registration(min_version=bad)
+            cases[f"用户协议 {bad!r}"] = registration(agreement=bad)
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.register(text)
+                with self.assertRaisesRegex(gen.GenError, "legal-versions.json"):
+                    self.generate()
+
+
 def token_nodes(node, prefix=""):
     """测试自己的遍历器；不能复用被测 token_leaves，否则漏段会一起漏断言。"""
     for key, child in node.items():

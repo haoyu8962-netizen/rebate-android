@@ -155,6 +155,11 @@ data class ApiCall(
      * （recordConsent，type=privacy 且 accepted=false）；其余（含 step_up 发码）都不置。有令牌照旧带上发、确认游客照旧不带令牌发，与它无关。
      */
     val sendsWhenIdentityUnknown: Boolean = false,
+    /**
+     * 以设备为主体的记录（首启同意的补报，BR-ID-12）：已经登录也不带令牌（契约 POST /v1/consents 带令牌就记成用户级），拿不到设备标识本地拒绝
+     * device_not_ready。身份未知照旧不发（不进 [sendsWhenIdentityUnknown] 的名单）。只给 x-auth=optional 的接口用。
+     */
+    val deviceSubject: Boolean = false,
 )
 
 /**

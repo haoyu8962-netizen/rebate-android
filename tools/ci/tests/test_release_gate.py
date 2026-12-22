@@ -19,13 +19,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[3]
 GATE = ROOT / 'tools/ci/release-gate.py'
 RELEASE = ROOT / 'app/build/outputs/apk/release/app-release-unsigned.apk'
-# 发布闸没有「换一份源码来读」的开关（那会变成绕过的口子）；自测在子进程里载入它、只换掉 AppModule.kt 的路径再跑 main
-GATE_WITH_APP_MODULE = '''
+REGISTERED = ROOT / 'tools/codegen/legal-versions.json'
+# 发布闸没有「换一份登记来读」的开关（那会变成绕过的口子）；自测在子进程里载入它、只换掉协议版本登记文件的路径再跑 main
+GATE_WITH_REGISTRATION = '''
 import importlib.util, pathlib, sys
 spec = importlib.util.spec_from_file_location('release_gate', sys.argv.pop(1))
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
-gate.APP_MODULE = pathlib.Path(sys.argv.pop(1))
+gate.LEGAL_VERSIONS = pathlib.Path(sys.argv.pop(1))
 sys.exit(gate.main())
 '''
 
@@ -51,29 +52,21 @@ BUNDLED_PROD_KEY = re.compile(rb'prod:[^\s:,\0]+:3059[0-9a-fA-F]+')
 DEBUG_CERT = CERT.replace('CN=Couli Test Only', 'C=US, O=Android, CN=Android Debug')
 
 
-def example_legal():
-    openapi = json.loads((ROOT / 'contracts/snapshot/contracts/openapi.json').read_text(encoding='utf-8'))
-    example = openapi['paths']['/v1/config']['get']['responses']['200']['content']['application/json']['example']
-    legal = example['data']['legal']
-    return legal['privacy']['version'], legal['agreement']['version']
-
-
 @unittest.skipUnless(RELEASE.is_file(), '没有 release 制品（先跑 ./gradlew assembleRelease）')
 class ReleaseGateTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix='couli-release-gate-')
         self.addCleanup(temporary.cleanup)
         self.dir = Path(temporary.name)
-        self.example_privacy, self.example_agreement = example_legal()
-        self.legal = (self.example_privacy + 10, self.example_agreement + 10)
+        self.legal = (13, 12)  # 随便一组两项不同的版本；最低版本与隐私政策版本相同
         metadata = json.loads((RELEASE.parent / 'output-metadata.json').read_text(encoding='utf-8'))
         self.version_code = metadata['elements'][0]['versionCode']
 
     # ---------------------------------------------------------------- 合成制品与假工具
 
     def package(self, *, legal='real', dex=(PROD_KEY,), assets=(), drop_config=False, dex_replace=None):
-        """legal 为 (隐私, 用户协议)，'real' 是与示例不同的一组；dex / assets 是额外放进去的字符串。"""
-        legal = self.legal if legal == 'real' else legal
+        """legal 为 (隐私, 用户协议) 或 (隐私, 用户协议, 最低版本)，'real' 是 self.legal；dex / assets 是额外放进去的字符串。"""
+        privacy, agreement, *minimum = self.legal if legal == 'real' else legal
         target = self.dir / 'synthetic.apk'
         with zipfile.ZipFile(RELEASE) as source, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:
             for name in source.namelist():
@@ -82,7 +75,8 @@ class ReleaseGateTest(unittest.TestCase):
                     if drop_config:
                         continue
                     config = json.loads(content)
-                    config['legal']['privacy']['version'], config['legal']['agreement']['version'] = legal
+                    config['legal']['privacy'] = {'version': privacy, 'min_version': minimum[0] if minimum else privacy}
+                    config['legal']['agreement'] = {'version': agreement}
                     content = json.dumps(config).encode()
                 if name.endswith('.dex'):
                     content = BUNDLED_PROD_KEY.sub(lambda m: b'0' * len(m.group()), content)
@@ -112,15 +106,16 @@ class ReleaseGateTest(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def app_module(self, text=None, *, version=None):
-        """假的 AppModule.kt：默认写着与合成包一致的隐私政策版本。"""
-        target = self.dir / 'AppModule.kt'
-        version = self.legal[0] if version is None else version
-        target.write_text(text if text is not None else f'    private const val BUNDLED_PRIVACY_POLICY_VERSION = "{version}"\n', encoding='utf-8')
+    def registration(self, text=None, *, legal=None):
+        """假的协议版本登记文件：默认与合成包一致。"""
+        privacy, agreement, *minimum = legal or self.legal
+        content = {'privacy': {'version': privacy, 'min_version': minimum[0] if minimum else privacy}, 'agreement': {'version': agreement}}
+        target = self.dir / 'legal-versions.json'
+        target.write_text(json.dumps(content) if text is None else text, encoding='utf-8')
         return target
 
-    def gate(self, apk, *args, last='0', apksigner='signed', path=None, app_module=None, **env):
-        """app_module 不给时用与合成包一致的假源码；给 'real' 时原样运行发布闸，读仓库里真正的源码。"""
+    def gate(self, apk, *args, last='0', legal='real', apksigner='signed', path=None, registration=None, **env):
+        """legal 是「线上已发布的版本」（None 不传）；registration 不给时用与合成包一致的假登记，给 'real' 时原样运行发布闸。"""
         environment = {k: v for k, v in os.environ.items() if k not in ('APKSIGNER', 'AAPT2')}
         if apksigner == 'signed':
             environment['APKSIGNER'] = str(self.tool('apksigner', 0, CERT))
@@ -129,12 +124,15 @@ class ReleaseGateTest(unittest.TestCase):
         if path:
             environment['PATH'] = f"{path}:{environment['PATH']}"
         environment.update(env)
-        if app_module == 'real':
+        if registration == 'real':
             command = ['python3', str(GATE), str(apk), *args]
         else:
-            command = ['python3', '-c', GATE_WITH_APP_MODULE, str(GATE), str(app_module or self.app_module()), str(apk), *args]
+            command = ['python3', '-c', GATE_WITH_REGISTRATION, str(GATE), str(registration or self.registration()), str(apk), *args]
         if last is not None:
             command += ['--last-version-code', last]
+        if legal is not None:
+            published = self.legal if legal == 'real' else legal
+            command += ['--legal-versions', published if isinstance(published, str) else ','.join(map(str, published))]
         return subprocess.run(command, capture_output=True, text=True, env=environment)
 
     def assert_blocked(self, result, *codes):
@@ -161,15 +159,14 @@ class ReleaseGateTest(unittest.TestCase):
 
     def test_every_gap_is_listed_at_once(self):
         """真实工具、不注入：缺项一次列全，不是遇到第一条就停。"""
-        example = (self.example_privacy, self.example_agreement)
-        bare = self.package(legal=example, dex=('https://api.prod.couli.invalid',), assets=('COULI_DEBUG_PANEL',))
+        bare = self.package(legal=(3, 2), dex=('https://api.prod.couli.invalid',), assets=('COULI_DEBUG_PANEL',))
         self.assert_blocked(
             self.gate(bare, last=str(self.version_code), apksigner=None),
             'address', 'sign-key', 'legal-version', 'consent-version', 'unsigned', 'version-code', 'debug-residue',
         )
 
     def test_the_everyday_unsigned_build_cannot_be_sent(self):
-        result = self.gate(RELEASE, apksigner=None, app_module='real')
+        result = self.gate(RELEASE, apksigner=None, registration='real')
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn('不能发 [unsigned]', result.stdout)
 
@@ -205,14 +202,6 @@ class ReleaseGateTest(unittest.TestCase):
         with self.subTest('只出现在资源文件里，代码读不到'):
             self.assert_blocked(self.gate(self.package(dex=(), assets=(PROD_KEY,))), 'sign-key')
 
-    def test_example_legal_versions_are_blocked(self):
-        real_privacy, real_agreement = self.legal
-        example_privacy, example_agreement = self.example_privacy, self.example_agreement
-        for legal in ((example_privacy, example_agreement), (example_privacy, real_agreement), (real_privacy, example_agreement)):
-            with self.subTest(legal):
-                source = self.app_module(version=legal[0])
-                self.assert_blocked(self.gate(self.package(legal=legal), app_module=source), 'legal-version')
-
     def test_unreadable_legal_versions_are_blocked(self):
         self.assert_blocked(self.gate(self.package(drop_config=True)), 'legal-version')
         for legal in (('4', 4), (0, 4), (True, 4), (None, 4)):
@@ -220,53 +209,50 @@ class ReleaseGateTest(unittest.TestCase):
                 self.assert_blocked(self.gate(self.package(legal=legal)), 'legal-version')
 
     def test_declared_legal_versions_must_match_exactly(self):
-        privacy, agreement = self.legal
+        """线上已发布的版本必填，三处（线上、登记、包内）要完全相等。"""
         package = self.package()
-        self.assertEqual(0, self.gate(package, '--legal-versions', f'{privacy},{agreement}').returncode)
-        self.assert_blocked(self.gate(package, '--legal-versions', f'{privacy},{agreement + 1}'), 'legal-version')
-        self.assert_blocked(self.gate(package, '--legal-versions', f'{privacy + 1},{agreement}'), 'legal-version')
-        # 线上真发布到了与示例相同的号：写明之后按「与线上一致」判断，不会永远发不出去
-        same = self.package(legal=(self.example_privacy, self.example_agreement))
-        declared = f'{self.example_privacy},{self.example_agreement}'
-        source = self.app_module(version=self.example_privacy)
-        self.assertEqual(0, self.gate(same, '--legal-versions', declared, app_module=source).returncode)
+        self.assertEqual(0, self.gate(package).returncode)
+        self.assert_tool_failure(self.gate(package, legal=None))
+        privacy, agreement = self.legal
+        for published in ((privacy, agreement + 1), (privacy + 1, agreement), (agreement, privacy)):
+            with self.subTest(published):
+                self.assert_blocked(self.gate(package, legal=published), 'legal-version')
 
-    def test_recorded_consent_version_must_match_the_bundled_one(self):
-        """首启点「同意」记下的版本来自 AppModule.kt 的常量：只改 default_config.json、漏改它，记下的就不是包里那一版。"""
+    def test_registered_versions_must_match_the_bundled_ones(self):
+        """登记文件改了却没重新生成（或手改了生成物）：首启同意与登录报的就不是登记的那一版。"""
         package = self.package()
         privacy, agreement = self.legal
-        for version in (1, privacy - 1, privacy + 1):
-            with self.subTest(version):
-                self.assert_blocked(self.gate(package, app_module=self.app_module(version=version)), 'consent-version')
-        with self.subTest('写明线上版本也不放行'):
-            stale = self.app_module(version=1)
-            self.assert_blocked(self.gate(package, '--legal-versions', f'{privacy},{agreement}', app_module=stale), 'consent-version')
+        for registered in ((privacy + 1, agreement), (privacy, agreement + 1), (privacy, agreement, privacy - 1)):
+            with self.subTest(registered):
+                self.assert_blocked(self.gate(package, registration=self.registration(legal=registered)), 'consent-version')
+        with self.subTest('登记与线上一致、只有包内是旧的'):
+            fresh = (privacy + 1, agreement)
+            self.assert_blocked(self.gate(package, legal=fresh, registration=self.registration(legal=fresh)), 'legal-version', 'consent-version')
 
-    def test_unreadable_consent_version_is_a_tool_failure(self):
+    def test_unreadable_registration_is_a_tool_failure(self):
         package = self.package()
-        line = f'private const val BUNDLED_PRIVACY_POLICY_VERSION = "{self.legal[0]}"\n'
         cases = {
-            '没有这个常量': 'object AppModule\n',
-            '被注释掉': '// ' + line,
-            '不是直接写的数字': line.replace(f'"{self.legal[0]}"', 'PRIVACY'),
-            '是 0': line.replace(f'"{self.legal[0]}"', '"0"'),
-            '写了两处': line * 2,
+            '不是 JSON': '{',
+            '不是对象': '[]',
+            '缺用户协议': '{"privacy": {"version": 13, "min_version": 13}}',
+            '缺最低版本': '{"privacy": {"version": 13}, "agreement": {"version": 12}}',
+            '写成文字': '{"privacy": {"version": "13", "min_version": 13}, "agreement": {"version": 12}}',
+            '是 0': '{"privacy": {"version": 13, "min_version": 13}, "agreement": {"version": 0}}',
         }
         for name, text in cases.items():
             with self.subTest(name):
-                self.assert_tool_failure(self.gate(package, app_module=self.app_module(text)))
+                self.assert_tool_failure(self.gate(package, registration=self.registration(text)))
         with self.subTest('没有这个文件'):
-            self.assert_tool_failure(self.gate(package, app_module=self.dir / 'nowhere.kt'))
+            self.assert_tool_failure(self.gate(package, registration=self.dir / 'nowhere.json'))
 
-    def test_the_gate_reads_the_repository_source(self):
-        """不换源码路径：真正的 AppModule.kt 读得出来，包内版本与它相同就过、不同就拦。"""
-        source = (ROOT / 'app/src/main/kotlin/com/couli/app/AppModule.kt').read_text(encoding='utf-8')
-        real = int(re.search(r'BUNDLED_PRIVACY_POLICY_VERSION = "(\d+)"', source).group(1))
-        agreement = self.legal[1]
-        same = self.gate(self.package(legal=(real, agreement)), '--legal-versions', f'{real},{agreement}', app_module='real')
+    def test_the_gate_reads_the_repository_registration(self):
+        """不换路径：仓库里真正的登记读得出来，包内与它相同就过、不同就拦。"""
+        registered = json.loads(REGISTERED.read_text(encoding='utf-8'))
+        real = (registered['privacy']['version'], registered['agreement']['version'], registered['privacy']['min_version'])
+        same = self.gate(self.package(legal=real), legal=real[:2], registration='real')
         self.assertEqual(0, same.returncode, same.stdout + same.stderr)
-        other = self.gate(self.package(legal=(real + 1, agreement)), '--legal-versions', f'{real + 1},{agreement}', app_module='real')
-        self.assert_blocked(other, 'consent-version')
+        other = (real[0], real[1] + 1, real[2])
+        self.assert_blocked(self.gate(self.package(legal=other), legal=other[:2], registration='real'), 'consent-version')
 
     def test_unsigned_package_is_blocked_by_the_real_apksigner(self):
         self.assert_blocked(self.gate(self.package(), apksigner=None), 'unsigned')
@@ -329,7 +315,7 @@ class ReleaseGateTest(unittest.TestCase):
                 self.assert_tool_failure(self.gate(package, last=last))
         for legal in ('3', '0,1', 'a,b', '1,2,3'):
             with self.subTest(legal):
-                self.assert_tool_failure(self.gate(package, '--legal-versions', legal))
+                self.assert_tool_failure(self.gate(package, legal=legal))
 
 
 def run_in_parallel():

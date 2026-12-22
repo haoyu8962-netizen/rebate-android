@@ -28,11 +28,11 @@
   },
   "legal": {
     "privacy": {
-      "version": 3,
-      "min_version": 3
+      "version": 1,
+      "min_version": 1
     },
     "agreement": {
-      "version": 2
+      "version": 1
     },
     "ai_third_party": {
       "version": 1
