@@ -109,22 +109,29 @@ class FirstLaunchConsentStore(
 }
 
 /**
- * 隐私闸门的存储外面加一层（不改 PrivacyGate）：点【同意】时闸门依次写版本、时间、决定，这里把版本与时间先留在内存，写决定时才按
- * 「待上报标记 → 版本 → 时间 → 决定」落盘。政策升级后重新同意时旧决定本来就是「已同意」，只比版本：标记没落盘之前不能让新版本先落盘，
+ * 隐私闸门的存储外面加一层（不改 PrivacyGate）：点【同意】时闸门依次写两份协议的版本、时间、决定，这里把版本与时间先留在内存，写决定时才按
+ * 「待上报标记 → 版本 → 时间 → 决定」落盘。协议升级后重新同意时旧决定本来就是「已同意」，只比版本：标记没落盘之前不能让新版本先落盘，
  * 否则中途被杀就再也不弹、也没有可报的。标记单独存在不影响是否弹窗，再点一次会被盖掉。进基本模式即作废。
  *
  * 上次撤回已确认、没做完进程就没了：待上报标记那时已作废，同意不能再留着，构造时先提交撤回，清理由闸门冷启动照「待清理」重试。
+ *
+ * 早先的安装同意过、没存用户协议版本：那时展示的只有包内那一份，构造时按包内版本 [bundledAgreementVersion] 补记，否则会无故重弹。
  */
 class ConsentRecordingStore(
     private val base: PrivacyStore,
     private val report: FirstLaunchConsentStore,
-    private val agreementVersion: Int,
+    bundledAgreementVersion: Int,
 ) : PrivacyStore by base {
     private var pendingVersion: String? = null
+    private var pendingAgreement: Int? = null
     private var pendingAtMillis: Long? = null
 
     init {
         if (report.withdrawUnfinished) base.commitWithdrawal()
+        if (base.decisionRaw == PrivacyDecision.CONSENTED.raw && base.consentedAgreementVersion == null) {
+            // 没写成不拦启动，下次启动再补
+            runCatching { base.consentedAgreementVersion = bundledAgreementVersion }
+        }
     }
 
     override var consentedVersion: String?
@@ -132,6 +139,13 @@ class ConsentRecordingStore(
         set(value) {
             pendingVersion = value
             if (value == null) base.consentedVersion = null
+        }
+
+    override var consentedAgreementVersion: Int?
+        get() = pendingAgreement ?: base.consentedAgreementVersion
+        set(value) {
+            pendingAgreement = value
+            if (value == null) base.consentedAgreementVersion = null
         }
 
     override var consentedAtMillis: Long?
@@ -146,13 +160,20 @@ class ConsentRecordingStore(
         set(value) {
             val consented = value == PrivacyDecision.CONSENTED.raw
             val version = consentedVersion
+            val agreement = consentedAgreementVersion
             val atMillis = consentedAtMillis
             pendingVersion = null
+            pendingAgreement = null
             pendingAtMillis = null
             if (consented) {
                 // 版本与时间取闸门刚写下的那一份，不另取一次
                 val privacy = checkNotNull(version?.toIntOrNull()) { "同意时没有隐私政策版本" }
-                report.record(checkNotNull(atMillis) { "同意时没有点击时间" }, privacy, agreementVersion)
+                report.record(
+                    atMillis = checkNotNull(atMillis) { "同意时没有点击时间" },
+                    privacy = privacy,
+                    agreement = checkNotNull(agreement) { "同意时没有用户协议版本" },
+                )
+                base.consentedAgreementVersion = agreement
                 base.consentedVersion = version
                 base.consentedAtMillis = atMillis
             }

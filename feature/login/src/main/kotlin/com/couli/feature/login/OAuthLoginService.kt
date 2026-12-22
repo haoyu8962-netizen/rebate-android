@@ -139,11 +139,12 @@ class OAuthLoginService(
     /**
      * [consentAtMillis]：勾选或确认框同意的时刻（同短信登录，BR-ID-04）。[consentNow]：页面此刻的同意时刻（未同意为 null）——授权在途期间
      * 用户可能取消勾选（F6），拉起第三方前、提交凭证前各复核一次：取消了就终止尝试（[OAuthLoginOutcome.CONSENT_WITHDRAWN]），
-     * 不以开始时取走的同意时刻登录；仍同意时请求带此刻的同意时刻。
+     * 不以开始时取走的同意时刻登录；仍同意时请求带此刻的同意时刻。[legal]：页面展示的协议版本，随登录上报。
      */
     suspend fun loginWith(
         provider: String,
         consentAtMillis: Long?,
+        legal: LegalVersions = this.legal,
         consentNow: () -> Long? = { consentAtMillis },
     ): OAuthLoginOutcome {
         val adapter = adapters[provider]
@@ -165,7 +166,7 @@ class OAuthLoginService(
         val bound = { tokens.loginEpoch == startEpoch && client.inFlight.epochs() == startEpochs }
         val ticket = login.beginThirdParty(bound) { epoch -> phoneBinding.markUnverified(epoch) }
         try {
-            return run(provider, operationId, adapter, consentNow, ticket, bound).copy(provider = provider)
+            return run(provider, operationId, adapter, consentNow, legal, ticket, bound).copy(provider = provider)
         } finally {
             running = false
             login.thirdPartyBusy = false
@@ -179,6 +180,7 @@ class OAuthLoginService(
         operationId: String,
         adapter: ThirdPartyAuthAdapter,
         consentNow: () -> Long?,
+        legal: LegalVersions,
         ticket: AttemptTicket,
         bound: () -> Boolean,
     ): OAuthLoginOutcome {
@@ -263,7 +265,7 @@ class OAuthLoginService(
             return OAuthLoginOutcome(OAuthLoginOutcome.CONSENT_WITHDRAWN)
         }
         // 3. 客户端自查：SDK 回传的 state 必须等于本次 nonce（微信 state；Apple 由服务端核对 nonce）
-        val body = loginBody(provider, attemptId, accepted, consentAt)
+        val body = loginBody(provider, attemptId, accepted, consentAt, legal)
         if ((provider == OAuthProvider.WECHAT && accepted.state != nonce) || body == null) {
             session.cancel()
             return OAuthLoginOutcome(OAuthLoginErrorAction.REAUTHORIZE, textKey = REAUTHORIZE_KEY)
@@ -383,6 +385,7 @@ class OAuthLoginService(
         attemptId: String,
         credential: ThirdPartyAuthResult,
         consentAtMillis: Long,
+        legal: LegalVersions,
     ): String? {
         val fields = mutableMapOf<String, kotlinx.serialization.json.JsonElement>("attempt_id" to JsonPrimitive(attemptId))
         when (provider) {

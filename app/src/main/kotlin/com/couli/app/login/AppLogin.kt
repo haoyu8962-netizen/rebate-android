@@ -8,6 +8,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.app.shell.AGREEMENT_ROUTE
+import com.couli.app.shell.agreementParams
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
@@ -128,6 +130,8 @@ class AppLogin(
      * 共用这一份。没有偏好存储的旧夹具不给（不记）。
      */
     lastLoginMethod: LastLoginMethodStore? = null,
+    /** 当前的协议版本（包内与线上逐项取高），每次打开登录页取一次；旧夹具不给时就是 [legal]。 */
+    private val currentLegal: () -> LegalVersions = { legal },
 ) : LoginHost,
     BindPhoneHost {
     val service: LoginService =
@@ -452,6 +456,7 @@ class AppLogin(
             texts = LoginDraftTexts,
             restricted = restricted,
             sessionExpired = expired,
+            legal = currentLegal(),
             // 第三方登录（APP-05b）：Android 只有微信；适配器不可用（正式包恒为不可用）或本机确知没装时不显示（任务书 §2.2）
             oauth = oauth,
             // 共性第 28 条（FU-AND-0716 第 2 轮）：受限登录也保留第三方入口——仅第三方身份的已有账号要能登进 deletion_only 去注销（BR-ID-01）
@@ -462,7 +467,7 @@ class AppLogin(
                     onClose = ::closeLogin,
                     // login.help_entry / login.code.help_entry：读 help_links.login_help（坑 18），没配或不合法打开帮助中心首页
                     onHelp = ::openLoginHelp,
-                    onAgreement = { type -> openAgreement(type, restricted) },
+                    onAgreement = { type, version -> openAgreement(type, version, restricted) },
                     // 统一客服出口（APP-12 brief §2.9，G20）：原样 kf.url，未装微信给复制客服链接与帮助中心
                     onCustomerService = { customerService(RouteNames.LOGIN) },
                     onForceUpdate = { message ->
@@ -733,9 +738,10 @@ class AppLogin(
     /** 协议链接：受限登录（强更状态）以「从强更页进入」打开，否则守卫会把它重定向回强更页（03 §4.1）。 */
     private fun openAgreement(
         type: String,
+        version: Int,
         restricted: Boolean,
     ) {
-        val request = RouteRequest(AGREEMENT_ROUTE, JsonObject(mapOf("type" to JsonPrimitive(type))), RouteSource.IN_APP)
+        val request = RouteRequest(AGREEMENT_ROUTE, agreementParams(type, version), RouteSource.IN_APP)
         val state = routing.guardState()
         routing.router.open(request, if (restricted) state.copy(fromForceUpdatePage = true) else state)
     }
@@ -755,7 +761,6 @@ class AppLogin(
         const val LOGIN_HELP_KEY = "login_help"
         const val ARTICLE_ID = "article_id"
         const val AUTH_PHONE = "phone"
-        const val AGREEMENT_ROUTE = "Agreement"
         const val INVITE_BOUND = "bound"
         const val INVITE_FAILED = "failed"
         const val RATE_LIMITED = 42901

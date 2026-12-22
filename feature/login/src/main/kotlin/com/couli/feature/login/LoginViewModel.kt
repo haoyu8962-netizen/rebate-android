@@ -33,8 +33,8 @@ class LoginPageActions(
      * 没配或不合法时打开帮助中心首页（坑 18）。
      */
     val onHelp: () -> Unit = {},
-    /** 协议链接：type 为 agreement / privacy（Agreement 路由参数）。 */
-    val onAgreement: (type: String) -> Unit = {},
+    /** 协议链接：type 为 agreement / privacy，version 为这一页展示的版本（Agreement 路由参数）。 */
+    val onAgreement: (type: String, version: Int) -> Unit = { _, _ -> },
     /** 联系客服（申诉）。 */
     val onCustomerService: () -> Unit = {},
     /** 10405（受限登录没有账号等）：关闭登录页回到强更页，[message] 由外壳在强更页上提示（登录页已关闭）。 */
@@ -62,6 +62,8 @@ class LoginPageConfig(
     val thirdParty: List<String> = emptyList(),
     val clock: () -> Long = System::currentTimeMillis,
     val actions: LoginPageActions = LoginPageActions(),
+    /** 当前的协议版本；页面只取第一次给的那一份（[LoginViewModel]）。 */
+    val legal: LegalVersions = service.legal,
 )
 
 /** 登录页两步。 */
@@ -140,6 +142,9 @@ class LoginViewModel(
     initial: LoginPageConfig,
 ) : ViewModel() {
     private var config: LoginPageConfig = initial
+
+    /** 这一页展示的协议版本：打开时取定，协议链接与登录上报都用它；从协议页返回会重新 [bind]，期间线上升级了也不换。 */
+    private val legal: LegalVersions = initial.legal
     private val service: LoginService get() = config.service
     private val texts: LoginTexts get() = config.texts
     private val agreement = AgreementState(clock = { config.clock() })
@@ -317,7 +322,7 @@ class LoginViewModel(
     /** 确认框里的协议链接：关确认框（不算同意）并打开协议页（共性第 8 条）。 */
     fun onConfirmLink(type: String) {
         onCancelConfirm()
-        config.actions.onAgreement(type)
+        openAgreement(type)
     }
 
     fun onDismissDialog() = mutableState.update { it.copy(dialog = null) }
@@ -331,7 +336,8 @@ class LoginViewModel(
     fun help() = config.actions.onHelp()
 
     /** 协议行的链接：打开协议页（不改变勾选）。 */
-    fun openAgreement(type: String) = config.actions.onAgreement(type)
+    fun openAgreement(type: String) =
+        config.actions.onAgreement(type, if (type == LoginAgreementType.PRIVACY) legal.privacy else legal.agreement)
 
     /** 弹窗里的【联系客服申诉】/【联系客服】。 */
     fun customerService() {
@@ -520,7 +526,7 @@ class LoginViewModel(
         mutableState.update { it.copy(loggingIn = true, codeError = null) }
         val revision = codeRevision
         viewModelScope.launch {
-            val outcome = service.login(current.phone, current.code, agreement.consentAtMillis, config.restricted)
+            val outcome = service.login(current.phone, current.code, agreement.consentAtMillis, config.restricted, legal)
             mutableState.update { it.copy(loggingIn = false) }
             onLoginOutcome(outcome, revision == codeRevision)
         }
@@ -532,7 +538,7 @@ class LoginViewModel(
         mutableState.update { it.copy(oauthBusy = provider) }
         viewModelScope.launch {
             // F6：授权回来后按页面此刻的同意状态复核（同 S1-1 口径），取消勾选了就不登录
-            val outcome = oauth.loginWith(provider, agreement.consentAtMillis) { agreement.consentAtMillis?.takeIf { consented() } }
+            val outcome = oauth.loginWith(provider, agreement.consentAtMillis, legal) { agreement.consentAtMillis?.takeIf { consented() } }
             mutableState.update { it.copy(oauthBusy = null) }
             onOAuthOutcome(outcome)
         }

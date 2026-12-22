@@ -43,6 +43,7 @@ import com.couli.app.orders.AppOrders
 import com.couli.app.orders.connectCleanup
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.ConsentRecordingStore
+import com.couli.app.privacy.CurrentLegalVersions
 import com.couli.app.privacy.FirstLaunchConsentReport
 import com.couli.app.privacy.FirstLaunchConsentStore
 import com.couli.app.routing.AppRouting
@@ -127,6 +128,7 @@ import com.couli.core.privacy.PermissionPrompts
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
+import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.privacy.permissionPreferences
 import com.couli.core.privacy.registerPlaceholderCredentialCleaners
 import com.couli.core.privacy.registerProductionInitSteps
@@ -476,13 +478,22 @@ object AppModule {
             check(missing.isEmpty()) { "撤回同意的清理项没有注册：$missing" }
         }
 
-    /**
-     * 当前的协议版本（BR-ID-04、BR-ID-12）：首启同意记录与登录请求都取它，来源只有包内默认配置。
-     * TODO(N-16): 接入法务定稿的包内协议副本、/v1/config.legal 后按「实际展示的版本」记录。
-     */
+    /** 包内的协议版本（BR-ID-04、BR-ID-12），来源是包内默认配置。TODO(N-16): 接入法务定稿的包内协议副本。 */
     @Provides
     @Singleton
     fun legalVersions(): LegalVersions = LegalVersions.parse(BundledConfig.dataJson)
+
+    /** 当前的协议版本：包内与生效配置（本次拉到的、上次成功的）逐项取高；首启同意记录与登录请求都取它。 */
+    @Provides
+    @Singleton
+    fun currentLegalVersions(
+        legal: LegalVersions,
+        config: Provider<AppConfig>,
+    ): CurrentLegalVersions =
+        CurrentLegalVersions(legal) {
+            val store = config.get().store
+            store.snapshots.value.data
+        }
 
     /** 首启同意的上报（BR-ID-12）：设备注册成功后由隐私闸门的注册步骤触发（见 [privacyGate]）。 */
     @Provides
@@ -516,12 +527,14 @@ object AppModule {
         consentReport: Provider<FirstLaunchConsentReport>,
         readBarrier: CredentialReadBarrier = CredentialReadBarrier(),
         inFlight: InFlightCalls = InFlightCalls(),
+        currentLegal: CurrentLegalVersions = CurrentLegalVersions(legal),
     ): PrivacyGate =
         PrivacyGate(
             // 点【同意】时把待上报标记与决定一起落盘（BR-ID-12）
             store = ConsentRecordingStore(SharedPreferencesPrivacyStore(context), FirstLaunchConsentStore(context), legal.agreement),
             clock = System::currentTimeMillis,
             bundledPolicyVersion = legal.privacy.toString(),
+            currentVersions = { currentLegal.read().let { ShownPolicyVersions(it.privacy, it.agreement) } },
         ).apply {
             val main = Handler(Looper.getMainLooper())
             retryScheduler = MainThreadRetryScheduler()
@@ -810,8 +823,8 @@ object AppModule {
     ): LastLoginMethodStore = LastLoginMethodStore(LastLoginMethodPreferences(context)).also { it.installCleaner(credentialCleaners) }
 
     /**
-     * 登录（APP-05a）：LoginService（ApiClient 保存会话、Router 恢复 pending_action）、守卫的会话状态、登出。协议版本取包内默认配置的
-     * legal.*.version（BR-ID-04）。隐私结论、强更状态变化后重新同步会话状态（撤回清理、受限会话刷新会改变它）。
+     * 登录（APP-05a）：LoginService（ApiClient 保存会话、Router 恢复 pending_action）、守卫的会话状态、登出。协议版本按打开登录页时包内与线上
+     * 取高（BR-ID-04）。隐私结论、强更状态变化后重新同步会话状态（撤回清理、受限会话刷新会改变它）。
      */
     @Provides
     @Singleton
@@ -829,6 +842,7 @@ object AppModule {
         lastLoginMethod: LastLoginMethodStore,
         webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
         legal: LegalVersions = legalVersions(),
+        currentLegal: CurrentLegalVersions = CurrentLegalVersions(legal),
     ): AppLogin =
         AppLogin(
             client = client,
@@ -841,6 +855,7 @@ object AppModule {
             adapters = listOf(variantWechatAdapter(context, AndroidInstalledAppProbe(context))),
             pendingInvite = pendingInvite,
             lastLoginMethod = lastLoginMethod,
+            currentLegal = currentLegal::read,
         ).also { login ->
             privacy.onConclusionChanged { login.syncSession() }
             update.onRouterUpdate { login.syncSession() }
