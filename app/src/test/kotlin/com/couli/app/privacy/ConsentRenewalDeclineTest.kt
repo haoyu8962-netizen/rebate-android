@@ -40,7 +40,6 @@ import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.router.PrivacyState
-import java.io.File
 import java.lang.reflect.Proxy
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
@@ -341,14 +340,6 @@ class ConsentRenewalDeclineTest {
         main.idle()
         val reply = Json.parseToJsonElement(replies.single()).jsonObject
         assertEquals(CANCELLED, reply.getValue("code").jsonPrimitive.int)
-    }
-
-    /** 「我的」要停的那几样由 AppModule 在拒绝之后调（按源码核对装配；各停什么见 StopAfterRenewalDeclinedTest）。 */
-    @Test
-    fun theAppStopsTheMePageThereToo() {
-        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
-        val module = File(root, "app/src/main/kotlin/com/couli/app/AppModule.kt").readText().filterNot(Char::isWhitespace)
-        assertTrue(module.contains("bridges.invalidateAll()meInstance?.stopAfterRenewalDeclined()}"))
     }
 
     // ---------------------------------------------------------------- 重新同意

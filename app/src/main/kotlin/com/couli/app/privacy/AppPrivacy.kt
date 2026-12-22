@@ -1,5 +1,6 @@
 package com.couli.app.privacy
 
+import android.util.Log
 import com.couli.core.privacy.CredentialAccessGuard
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
@@ -99,11 +100,13 @@ class AppPrivacy(
 
     /**
      * 运行中补同意（10004）被两次拒绝：进基本模式，不是撤回（见 [PrivacyGate.declineRenewal]）。[state] 在凭据屏障里就先变，通知的次序与其他动作一样。
+     * 落盘失败只记日志、不抛给点击：本次运行按内存里的基本模式继续；盘上还是已同意的话，下次启动后再收到 10004 会重新问。
      */
     fun declineRenewal() =
         update {
             val wasConsented = gate.state(clock()).fullyConsented
-            gate.declineRenewal(clock()) { mutableState.value = gate.state(clock()) }
+            runCatching { gate.declineRenewal(clock()) { mutableState.value = gate.state(clock()) } }
+                .onFailure { Log.e(TAG, "basic mode not saved after a declined re-consent", it) }
             if (wasConsented && conclusion == PrivacyState.BASIC_MODE) ConsentEvent.DECLINED else null
         }
 
@@ -147,6 +150,10 @@ class AppPrivacy(
             event?.let { happened -> eventListeners.forEach { it(happened) } }
             initializeIfReady()
         }
+    }
+
+    private companion object {
+        const val TAG = "AppPrivacy"
     }
 }
 

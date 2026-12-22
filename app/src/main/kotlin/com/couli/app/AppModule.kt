@@ -549,7 +549,7 @@ object AppModule {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
             onDeclined = {
                 // 不是撤回：撤回清理名单一项都不跑。在途请求由凭据屏障取消，Agent、首页、订单、钱包、埋点、剪贴板由隐私结论与会话的通知停下，
-                // 这里只补它们停不到的
+                // 这里只补它们停不到的。基本模式没能落盘也不抛（见 [AppPrivacy.declineRenewal]），下面两样照样停
                 privacy.declineRenewal()
                 bridges.invalidateAll()
                 meInstance?.stopAfterRenewalDeclined()

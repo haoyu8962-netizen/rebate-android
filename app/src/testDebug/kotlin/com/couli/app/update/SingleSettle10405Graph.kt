@@ -36,6 +36,7 @@ import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyStore
 import com.couli.core.privacy.RetryScheduler
 import com.couli.core.push.NoPushTokenSource
+import com.couli.core.push.PushTokenSource
 import com.couli.core.router.SessionState
 import com.couli.core.update.SharedPreferencesUpdateStore
 import com.couli.core.update.UpdateCheckOutcome
@@ -55,6 +56,8 @@ import kotlinx.coroutines.SupervisorJob
  */
 internal class SingleSettle10405Graph(
     initialScope: String = "full",
+    push: PushTokenSource = NoPushTokenSource(),
+    privacyStore: PrivacyStore = ConsentedStore(),
 ) : AutoCloseable {
     val context: Context = ApplicationProvider.getApplicationContext<Application>()
     private val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
@@ -81,7 +84,7 @@ internal class SingleSettle10405Graph(
     val update: AppUpdate
     val privacy =
         AppPrivacy(
-            PrivacyGate(ConsentedStore(), { NOW }, "1").apply {
+            PrivacyGate(privacyStore, { NOW }, "1").apply {
                 withdrawalCleanup = {}
                 retryScheduler = RetryScheduler { _, _ -> }
             },
@@ -235,7 +238,7 @@ internal class SingleSettle10405Graph(
                 trade,
                 wallet,
                 orders,
-                NoPushTokenSource(),
+                push,
             )
         home =
             AppModule.appHome(
