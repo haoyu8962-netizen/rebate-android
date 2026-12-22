@@ -48,6 +48,11 @@ class SingleSettle10405Wire {
                             """{"items":[],"next_cursor":null}"""
                         }
 
+                        "/v1/agreements/privacy" -> {
+                            // 补同意弹窗取线上版本：给不出正文，弹窗停在「取不到」，照样可以拒绝
+                            "null"
+                        }
+
                         else -> {
                             error("未配置的传输请求：$path")
                         }
