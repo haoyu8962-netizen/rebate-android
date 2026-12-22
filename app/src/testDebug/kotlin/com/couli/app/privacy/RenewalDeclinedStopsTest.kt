@@ -158,6 +158,19 @@ class RenewalDeclinedStopsTest {
         assertTrue("留下记录", ShadowLog.getLogs().any { it.type == Log.ERROR && it.throwable?.message == "写不进" })
     }
 
+    /** AppModule 真的把补同意登记成了首页弹窗的阻挡项：开着就让位，关了就放开。 */
+    @Test
+    fun theHomePopupWaitsWhileTheDialogIsOpen() {
+        val shown = graph.homeRenewal
+        assertFalse(BLOCKER in graph.home.blockers())
+        shown.enable()
+        shown.prompt(ConsentDemand("fixture-user", graph.tokens.loginEpoch, graph.client.inFlight.epochs(), startedAtMillis = 0L))
+        until("弹窗已开") { shown.state.value != ConsentRenewalState.Hidden }
+        assertTrue(BLOCKER in graph.home.blockers())
+        shown.disable()
+        assertFalse(BLOCKER in graph.home.blockers())
+    }
+
     private inline fun <reified T> unused(): T =
         Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ -> error("不该用到 ${method.name}") } as T
 
@@ -176,5 +189,6 @@ class RenewalDeclinedStopsTest {
     private companion object {
         const val ORIGIN = "https://h5.couli.example"
         const val CANCELLED = 90500
+        const val BLOCKER = "consent_renewal"
     }
 }

@@ -16,6 +16,7 @@ import com.couli.app.login.AppLogin
 import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRenewalCoordinator
 import com.couli.app.trade.AppTrade
 import com.couli.app.wallet.AppWallet
 import com.couli.core.clientcore.BundledConfig
@@ -111,6 +112,9 @@ internal class SingleSettle10405Graph(
     private lateinit var wallet: AppWallet
     val me: AppMe
     val home: AppHome
+
+    /** 首页认的那个补同意协调器。 */
+    val homeRenewal: ConsentRenewalCoordinator
 
     init {
         fakeHomeOff()
@@ -241,7 +245,7 @@ internal class SingleSettle10405Graph(
                 push,
             )
         val consentReport = AppModule.firstLaunchConsentReport(context, Provider { client }, Provider { privacy })
-        val renewal = AppModule.consentRenewal(context, client, privacy, Provider { consentReport }, AppModule.bridgeHostRegistry())
+        homeRenewal = AppModule.consentRenewal(context, client, privacy, Provider { consentReport }, AppModule.bridgeHostRegistry())
         home =
             AppModule.appHome(
                 context,
@@ -257,7 +261,7 @@ internal class SingleSettle10405Graph(
                 board,
                 me,
                 permissions,
-                consentRenewal = renewal,
+                consentRenewal = homeRenewal,
             )
         writes.clear()
         writeStacks.clear()

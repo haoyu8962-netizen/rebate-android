@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -316,7 +317,7 @@ private fun PhoneStep(
     if (!config.restricted) HelpEntry(model, texts.text("login.help_entry"))
 }
 
-/** 手机号步的待绑定码提示，受限登录由 ViewModel 隐藏。 */
+/** 待绑定码提示，受限登录由 ViewModel 隐藏。 */
 @Composable
 private fun PendingInviteNotice(
     row: PendingInviteRow,
@@ -361,6 +362,12 @@ private fun CodeStep(
             style = CouliTypography.footnote,
             color = CouliColors.textSecondary,
         )
+    }
+    // 停在这一步时又从邀请链接收到新码：满 6 位就会带着它登录，先让人看到、能移除。进这一步之前就有的码在手机号步已经提示过
+    val pendingCode by model.pendingInviteChanges.collectAsStateWithLifecycle()
+    val known = rememberSaveable { pendingCode.orEmpty() }
+    if (pendingCode != null && pendingCode != known) {
+        model.pendingInviteRow?.let { row -> PendingInviteNotice(row, texts, model::removePendingInvite) }
     }
     // 满 6 位自动提交（没有【登录】按钮、没有勾选行）；失败清格时输入框不卸载，焦点与键盘留在格子上（坑 23）
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {

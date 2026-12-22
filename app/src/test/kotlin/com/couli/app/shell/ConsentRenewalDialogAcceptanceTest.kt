@@ -126,6 +126,19 @@ class ConsentRenewalDialogAcceptanceTest {
         rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsDisplayed()
     }
 
+    /** 首屏一行文字都没有（全是分隔线）：滚到露出文字之前不能同意。 */
+    @Test
+    fun agreementWaitsUntilALineOfTextIsOnScreen() {
+        show(ready(*Array(LONG) { """{"type":"horizontalRule"}""" }, paragraphJson(LAST)))
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsNotEnabled()
+        var swipes = 0
+        while (rule.onAllNodesWithText(LAST).fetchSemanticsNodes().isEmpty() && swipes++ < LONG) {
+            rule.onNodeWithTag(CONSENT_RENEWAL_BODY_TAG).performTouchInput { swipeUp() }
+        }
+        rule.onNodeWithTag(CONSENT_RENEWAL_BODY_TAG).performTouchInput { swipeUp() }
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsEnabled()
+    }
+
     /** 一段就比窗口长：最后一行也要看得到。 */
     @Test
     fun aSingleHugeParagraphScrollsToItsEnd() {
@@ -290,7 +303,10 @@ class ConsentRenewalDialogAcceptanceTest {
                 val tags = mutableListOf(PRIVACY_AGREE_TAG, if (second) PRIVACY_STILL_DISAGREE_TAG else PRIVACY_DISAGREE_TAG)
                 if (next is ConsentRenewalState.Failed && !second) tags += CONSENT_RENEWAL_RETRY_TAG
                 tags.forEach { tag -> problems += buttonProblems(tag).map { "$name $tag $it" } }
-                if (next is ConsentRenewalState.Ready && !second) problems += readingProblems().map { "$name $it" }
+                if (next is ConsentRenewalState.Ready && !second) {
+                    problems += readingProblems().map { "$name $it" }
+                    rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsEnabled()
+                }
                 if (second) problems += noticeProblems().map { "$name $it" } else problems += statusProblems().map { "$name $it" }
             }
         }

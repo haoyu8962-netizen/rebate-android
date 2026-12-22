@@ -185,6 +185,20 @@ class LoginPendingInviteScreenTest {
         rule.onNodeWithText("已识别好友邀请码 K7M2QX").assertIsDisplayed()
     }
 
+    /** 停在验证码步时点了新的邀请链接：输满 6 位就会带着它登录，要当场看得到、能移除。 */
+    @Test
+    fun aNewCodeArrivingOnTheCodeStepIsShownAndCanBeRemoved() {
+        show()
+        setInvite("K7M2QX")
+        enterCode()
+        setInvite("P8N3RY")
+        rule.onNodeWithText("已识别好友邀请码 P8N3RY").assertIsDisplayed()
+        rule.onNodeWithTag(LoginTags.REMOVE_PENDING_INVITE).performClick()
+        rule.onNodeWithTag(LoginTags.PENDING_INVITE).assertDoesNotExist()
+        assertEquals(null, fixture.service.pendingInvite.peek())
+        assertEquals("还在验证码步", LoginStep.CODE, fixture.model.state.value.step)
+    }
+
     @Test
     fun restrictedLoginKeepsTheCodeWithoutShowingIt() {
         show(restricted = true)
