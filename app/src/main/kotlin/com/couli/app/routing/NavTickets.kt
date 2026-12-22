@@ -67,6 +67,16 @@ class NavTickets {
         return Ticket(serial, top(), tab, background)
     }
 
+    /** 从 [since] 到现在用户还停在原处。发起时还没有的（没有外壳，或冷启动外壳刚挂上、页面和 Tab 还没报上来）不比。 */
+    fun stayed(since: Ticket?): Boolean {
+        if (since == null) return true
+        val now = ticket()
+        return now?.copy(
+            top = now.top.takeIf { since.top != null },
+            tab = now.tab.takeIf { since.tab != null },
+        ) == since
+    }
+
     /** 只看导航次数与进后台次数（退出登录的落点：发起后的页面清理由会话换代带走，不算用户导航，R1-09）。 */
     fun routerTicket(): Pair<Long, Long> = serial to background
 }

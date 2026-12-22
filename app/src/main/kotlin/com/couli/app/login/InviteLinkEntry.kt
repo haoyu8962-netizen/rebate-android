@@ -20,7 +20,7 @@ import kotlinx.serialization.json.booleanOrNull
  * 邀请链接拉起 App（BR-INV-04 细则「邀请链接拉起 App」）：链接经启动意图排队与统一入口守卫放行后，由 [AppRouting.inviteLink] 交到这里，按
  * [InviteLinkDispatcher] 的判定去 Login、InviteBackfill 或 Home。
  * - 是不是游客按网络层此刻的会话现算，不看 Router 里的会话状态：重新同意隐私政策时 Router 先收到结论、排着的链接随即交出，登录侧随后才同步；
- * - 只有最后一次点击能导航；取本人资料期间退出、换号、切换环境的也不再导航；
+ * - 只有最后一次点击能导航；取本人资料期间退出、换号、切换环境的，或用户自己去了别的页面的，也不再导航；
  * - InviteBackfill 还没放行（AppRouting 的本地发布闸）时改去 Home，放行后自动打开。
  * 只在主线程使用。
  */
@@ -38,6 +38,7 @@ internal class InviteLinkEntry(
         val tap = ++taps
         val epoch = tokens.loginEpoch
         val generation = routing.router.generation
+        val ticket = routing.navTickets.ticket()
         val dispatcher =
             InviteLinkDispatcher(
                 pending = login.pendingInvite,
@@ -47,7 +48,8 @@ internal class InviteLinkEntry(
                 guest = { login.sessionState() == SessionState.GUEST },
                 getMe = { readMe(epoch) },
                 open = { route, params ->
-                    val live = tap == taps && tokens.loginEpoch == epoch && routing.router.generation == generation
+                    val sameUser = tokens.loginEpoch == epoch && routing.router.generation == generation
+                    val live = tap == taps && sameUser && routing.navTickets.stayed(ticket)
                     live && navigate(route, params[InviteLinkDispatcher.PARAM_PREFILL], epoch)
                 },
             )

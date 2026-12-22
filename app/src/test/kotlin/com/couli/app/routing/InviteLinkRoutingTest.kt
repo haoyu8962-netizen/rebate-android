@@ -177,6 +177,8 @@ class InviteLinkRoutingTest {
                 login = login,
             )
         }
+        // 生产由 AppMe 接上（AppShell 的 me.attach），这里没有「我的」
+        rule.runOnIdle { routing.navTickets.attach(navController) }
         settle()
     }
 
@@ -373,7 +375,14 @@ class InviteLinkRoutingTest {
     @Test
     fun aLateProfileDoesNotNavigateAfterAccountSwitch() = lateProfile { tokens.save("access-two", "refresh-two", "full", "two") }
 
-    private fun lateProfile(change: () -> Unit) {
+    /** 等本人资料时用户自己打开了别的页面：迟到的结果不能把它关掉或盖住。 */
+    @Test
+    fun aLateProfileDoesNotReplaceThePageTheUserOpenedMeanwhile() = lateProfile(stack = listOf("Help", "About")) { open("About") }
+
+    private fun lateProfile(
+        stack: List<String> = listOf("Help"),
+        change: () -> Unit,
+    ) {
         launch(user = "one")
         idleUntil { login.phoneChecksSettled() }
         openInApp("Help")
@@ -393,7 +402,7 @@ class InviteLinkRoutingTest {
         settle()
         idleUntil { login.phoneChecksSettled() }
         settle()
-        assertEquals("迟到的结果不导航", listOf("Help"), stack())
+        assertEquals("迟到的结果不导航", stack, stack())
         assertNull(pending.peek())
     }
 
@@ -454,8 +463,12 @@ class InviteLinkRoutingTest {
     }
 
     private fun openInApp(route: String) {
-        rule.runOnUiThread { routing.router.open(RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)) }
+        rule.runOnUiThread { open(route) }
         settle()
+    }
+
+    private fun open(route: String) {
+        routing.router.open(RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP))
     }
 
     @SuppressLint("RestrictedApi")
