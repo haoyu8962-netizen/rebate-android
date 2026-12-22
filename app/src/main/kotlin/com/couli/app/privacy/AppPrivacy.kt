@@ -16,7 +16,7 @@ enum class ConsentEvent {
     /** 点了【同意】且已同意当前版本：完成了一个前置步骤（R1-03）。 */
     AGREED,
 
-    /** 二次说明里点了【仍不同意】（首启或基本模式下补同意）：本次补同意对应的待办不可达（R1-04）。 */
+    /** 二次说明里点了【仍不同意】（首启、基本模式下补同意、运行中收到 10004 的补同意）：本次补同意对应的待办不可达（R1-04）。 */
     DECLINED,
 }
 
@@ -95,6 +95,16 @@ class AppPrivacy(
             val wasSecond = gate.state(clock()).promptStage == PromptStage.SECOND
             gate.stillDisagree(clock())
             if (wasSecond && !gate.state(clock()).mustPrompt) ConsentEvent.DECLINED else null
+        }
+
+    /**
+     * 运行中补同意（10004）被两次拒绝：进基本模式，不是撤回（见 [PrivacyGate.declineRenewal]）。[state] 在凭据屏障里就先变，通知的次序与其他动作一样。
+     */
+    fun declineRenewal() =
+        update {
+            val wasConsented = gate.state(clock()).fullyConsented
+            gate.declineRenewal(clock()) { mutableState.value = gate.state(clock()) }
+            if (wasConsented && conclusion == PrivacyState.BASIC_MODE) ConsentEvent.DECLINED else null
         }
 
     /** 基本模式点【开启完整功能】，或 Router 要求补同意（基本模式下点需同意的功能）。 */

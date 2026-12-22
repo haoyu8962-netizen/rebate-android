@@ -138,6 +138,7 @@ class MainThreadRetryScheduler : RetryScheduler {
  *   agree 不内部转调 [onConsented]（rule-gaps 最后一条：未规定，两步分开，调用方按 03 §4.4 顺序在环境就绪后调）。
  * - [disagree]：首启弹窗 → 二次说明；[stillDisagree]：二次说明 → 基本模式（持久化）。
  * - [requestFullFunction]：基本模式点【开启完整功能】或需同意的功能 → 重新首启弹窗。
+ * - [declineRenewal]：运行中补同意被拒 → 基本模式（持久化），不是撤回。
  * - [withdraw]：撤回同意（BR-ID-13）：调 [withdrawalCleanup] 清本地令牌、device_id、install_secret → 基本模式（持久化）。
  *
  * 不是当前弹窗对应的操作（如没有弹窗时 [stillDisagree]）忽略不处理（rule-gaps 第 5 条：未规定，保守地不改状态）。
@@ -169,7 +170,7 @@ class PrivacyGate(
     var retryScheduler: RetryScheduler = MainThreadRetryScheduler()
 
     /**
-     * 凭据读取屏障（F-X-03，FU-AND-0714）：撤回同意记下「待清理」（凭据从此不可读、对外可见）这一步经它执行。生产接 AppModule 的
+     * 凭据读取屏障（F-X-03，FU-AND-0714）：撤回同意记下「待清理」（凭据从此不可读、对外可见）、运行中补同意被拒进基本模式这两步经它执行。生产接 AppModule 的
      * withdrawalBarrier（第 1 轮评审 R1-01）：先关屏障内部闸、等已准入的令牌 / 设备凭据读取结束、作废并取消在途请求，**最后**才执行这一步——
      * 标记发布之后不再有凭据读取。缺省直接执行（单测）。
      */
@@ -187,10 +188,10 @@ class PrivacyGate(
      */
     private var deviceStep: ((onResult: (Boolean) -> Unit) -> Unit)? = null
 
-    /** 本同意周期内是否已经初始化过（同一实例只初始化一次；撤回后重置）。 */
+    /** 本同意周期内是否已经初始化过（同一实例只初始化一次；撤回、运行中拒绝补同意后重置）。 */
     private var initialized = false
 
-    /** 设备注册代次：撤回同意、重新开始注册（[restartDeviceRegistration]）时加一，之前排着的设备注册重试作废。 */
+    /** 设备注册代次：撤回同意、运行中拒绝补同意、重新开始注册（[restartDeviceRegistration]）时加一，之前排着的设备注册重试作废。 */
     private var consentGeneration = 0
 
     // 三端 API 统一带 now（brief §2.1）；本端的状态迁移只有 agree 用到时间，其余操作不看时间。
@@ -249,6 +250,31 @@ class PrivacyGate(
         if (stage != PromptStage.SECOND) return
         store.persistBasicMode()
         stage = PromptStage.NONE
+    }
+
+    /**
+     * 运行中补同意被两次拒绝（10004，BR-ID-11 细则「包内协议副本」②）：已同意 → 基本模式（持久化）。只在已同意且没有弹窗时有效。
+     * 不是撤回：不调 [withdrawalCleanup]，令牌、device_id、同意版本都留着，只是不再使用。
+     *
+     * 冷启动时拒绝没有在途请求，这里有，所以经 [credentialBarrier]。[publish] 在屏障里、落盘之后立即调（落盘抛错也调）：调用方在里面更新网络层看的
+     * 隐私结论——留到屏障打开之后再更新，后台线程会在中间仍按「已同意」读令牌发请求。
+     */
+    @Suppress("UnusedParameter")
+    fun declineRenewal(
+        now: Long = clock(),
+        publish: () -> Unit = {},
+    ) {
+        if (!state(now).fullyConsented) return
+        // 新的同意周期：再同意时重新走 onConsented（设备注册步骤会带出首启同意的上报）；排着的设备注册重试作废
+        consentGeneration += 1
+        initialized = false
+        credentialBarrier {
+            try {
+                store.persistBasicMode()
+            } finally {
+                publish()
+            }
+        }
     }
 
     /** 基本模式点【开启完整功能】或需同意的功能：重新弹首启弹窗。已同意当前版本时不弹。 */
