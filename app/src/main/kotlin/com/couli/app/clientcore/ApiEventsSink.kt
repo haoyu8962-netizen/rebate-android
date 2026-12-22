@@ -72,13 +72,17 @@ class ApiEventsSink(
     /** 服务端 42901，或网关直接回的 429（没有统一外壳）。 */
     private fun rateLimited(result: ApiResult): Boolean =
         (result as? ApiResult.Failure)?.code == ResultSignals.RATE_LIMITED ||
-            (result as? ApiResult.TransportFailure)?.httpStatus == HTTP_TOO_MANY_REQUESTS
+            gatewayRateLimited(result)
 
     companion object {
         /** 限流后最短停多久。 */
         const val RATE_LIMIT_PAUSE_MILLIS = 60_000L
 
         private const val INGEST_EVENTS = "ingestEvents"
-        private const val HTTP_TOO_MANY_REQUESTS = 429
     }
 }
+
+/** 网关直接回的 429：没有统一外壳，网络层不带出它的 Retry-After。 */
+internal fun gatewayRateLimited(result: ApiResult): Boolean = (result as? ApiResult.TransportFailure)?.httpStatus == HTTP_TOO_MANY_REQUESTS
+
+private const val HTTP_TOO_MANY_REQUESTS = 429

@@ -468,7 +468,7 @@ object AppModule {
             // 首启同意的待上报标记（BR-ID-12）：撤回即作废。补做上次没清干净的撤回时用户可能已经重新同意，那是新的一次，留着
             register(FirstLaunchConsentReport.CLEANER) {
                 val consentedAgain = SharedPreferencesPrivacyStore(context).decisionRaw == PrivacyDecision.CONSENTED.raw
-                check(consentedAgain || FirstLaunchConsentStore(context).clear()) { "清除首启同意的待上报标记失败" }
+                check(consentedAgain || FirstLaunchConsentStore(context).voidUnreported()) { "清除首启同意的待上报标记失败" }
             }
             // 首页（APP-11，G16 ②、G11）：LKG 全部作用域（含临时文件）与设备级的公告关闭记录、弹窗计数；直接登记在这里，启动时 PrivacyGate 的补清理同样执行，
             // 删除要确认，失败保留待清理（LKG 的标记在目录外）并抛错

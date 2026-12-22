@@ -404,6 +404,66 @@ class FirstLaunchConsentReportTest {
         assertEquals("记在 A 名下", webCodeAccountTag("account-A"), pending()?.subject)
     }
 
+    /** 点的那一刻身份读不出：先不定、不发；登录世代没变时读出来是谁就记谁，换过登录就记设备。 */
+    @Test
+    fun anUnreadableIdentityAtTheTapIsSettledLaterWithinTheSameLogin() {
+        val unknown = SessionIdentity.unknown(loginEpoch = 3)
+        val cases =
+            listOf(
+                SessionIdentity(known = true, account = "A", loginEpoch = 3, partition = null) to "A",
+                SessionIdentity(known = true, account = null, loginEpoch = 3, partition = null) to "",
+                SessionIdentity(known = true, account = "B", loginEpoch = 4, partition = null) to "",
+            )
+        for ((later, subject) in cases) {
+            val api = ScriptedApi { ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false) }
+            val fixture = ReportFixture(api, unknown)
+            fixture.report.bindSubject()
+            assertNull("先不定", fixture.store.read()?.subject)
+            fixture.report.onDeviceRegistered()
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals("不知道是谁不发", 0, api.calls.size)
+
+            fixture.who = later
+            main.idleFor(Duration.ofSeconds(4))
+            assertEquals(subject, fixture.store.read()?.subject)
+            assertEquals("带谁的令牌", setOf(subject.ifEmpty { null }), api.calls.map { it.expectedAccount }.toSet())
+            fixture.scope.cancel()
+        }
+    }
+
+    /** 登录的不是点同意的人：这一轮就此结束，不再每分钟读一次会话；下次冷启动再看。 */
+    @Test
+    fun aRecordOfSomeoneElseStopsReadingTheSession() {
+        val api = ScriptedApi { ApiResult.Success(null, null, null) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = "B", loginEpoch = 1, partition = null))
+        fixture.store.bind(fixture.store.read()!!.id, "A")
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        val reads = fixture.reads
+        main.idleFor(Duration.ofMinutes(10))
+        assertEquals(reads, fixture.reads)
+        assertEquals(0, api.calls.size)
+
+        fixture.who = SessionIdentity(known = true, account = "A", loginEpoch = 2, partition = null)
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        assertNull("再次触发时是本人就报", fixture.store.read())
+        fixture.scope.cancel()
+    }
+
+    /** 网关直接回的 429（没有统一外壳）：同样不接着发下一条，固定等 60 秒。 */
+    @Test
+    fun aGatewayRateLimitEndsTheRoundForAMinute() {
+        val api = ScriptedApi { ApiResult.TransportFailure("http", 429, null, pendingKeyUnknown = false) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = null, loginEpoch = 1, partition = null))
+        fixture.report.onDeviceRegistered()
+        main.idleFor(Duration.ofSeconds(59))
+        assertEquals("只发了第一条", 1, api.calls.size)
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(2, api.calls.size)
+        fixture.scope.cancel()
+    }
+
     /** 限流：这一轮到此为止，不接着发下一条。 */
     @Test
     fun aRateLimitEndsTheRound() {
@@ -587,6 +647,48 @@ class FirstLaunchConsentReportTest {
         assertEquals(PrivacyState.CONSENTED, running.last().privacy.conclusion)
     }
 
+    /**
+     * 撤回的事务与「清理完成」都没能落盘（盘满等；进程内的偏好已经改了，盘上还是已同意）：「撤回已确认」要留到隐私决定写成之后，
+     * 下次启动才不会恢复成已同意。
+     */
+    @Test
+    fun aWithdrawalThatNeverReachedTheDiskIsNotForgotten() {
+        val disk = SharedPreferencesPrivacyStore(context)
+        val consentedOnDisk = {
+            disk.withdrawalCleanupPending = false
+            disk.basicMode = false
+            disk.consentedVersion = "1"
+            disk.consentedAtMillis = 1L
+            disk.decisionRaw = PrivacyDecision.CONSENTED.raw
+        }
+        consentedOnDisk()
+        val markers = FirstLaunchConsentStore(context).also { it.record(TAPPED_AT, privacy = 1, agreement = 1) }
+        val fullDisk =
+            object : PrivacyStore by disk {
+                override var withdrawalCleanupPending: Boolean
+                    get() = disk.withdrawalCleanupPending
+                    set(_) = error("写不进")
+
+                override fun commitWithdrawal() {
+                    disk.commitWithdrawal()
+                    error("写不进")
+                }
+            }
+        val gate = PrivacyGate(ConsentRecordingStore(fullDisk, markers, 1), { now }, "1")
+        gate.withdrawalCleanup = Process().cleaners::cleanAll
+        markers.withdrawConfirmed()
+        runCatching { gate.withdraw() }
+        runCatching { gate.credentialAccess.readable() }
+
+        // 进程没了，读回盘上的
+        consentedOnDisk()
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers, 1), { now }, "1")
+        next.withdrawalCleanup = {}
+        next.coldStart()
+        assertEquals("下次启动把撤回做完", PrivacyDecision.BASIC_MODE, next.state(now).decision)
+        assertFalse("做完才去掉", markers.withdrawUnfinished)
+    }
+
     /** 上次撤回没清干净就又同意了：补做的清理不能抹掉新的同意记录。 */
     @Test
     fun aRetriedWithdrawalCleanupKeepsTheNewConsent() {
@@ -653,6 +755,37 @@ class FirstLaunchConsentReportTest {
     }
 
     // ---------------------------------------------------------------- 工具
+
+    /** 直接给结果的发送口，记下每次调用。 */
+    private class ScriptedApi(
+        private val answer: () -> ApiResult,
+    ) : PageApi {
+        val calls = mutableListOf<ApiCall>()
+
+        override suspend fun send(call: ApiCall): ApiResult {
+            calls += call
+            return answer()
+        }
+
+        override fun cancelOwned(owner: CallOwnership) = Unit
+
+        override fun epochs() = CallEpochs(0, 0)
+    }
+
+    /** 只有上报本身：身份由 [who] 给，读一次记一次；已有一份待上报的同意。 */
+    private inner class ReportFixture(
+        api: PageApi,
+        var who: SessionIdentity,
+    ) {
+        var reads = 0
+        val scope = MainScope()
+        val store = FirstLaunchConsentStore(context).also { it.record(TAPPED_AT, privacy = 1, agreement = 1) }
+        private val read = {
+            reads += 1
+            who
+        }
+        val report = FirstLaunchConsentReport(store, { api }, read, { it }, { true }, { false }, scope)
+    }
 
     private fun legalConfig(
         privacy: Int,
