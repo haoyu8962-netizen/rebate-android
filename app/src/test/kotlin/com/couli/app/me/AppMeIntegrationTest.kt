@@ -2737,6 +2737,28 @@ class AppMeIntegrationTest {
         assertTrue("登录流程补查 + Tab 自动同步：${lines()}", count("GET", "/v1/me") >= 2)
     }
 
+    /**
+     * 邀请链接拉起 App（BR-INV-04 细则、AC-S1-182 ⑩ 的 U12）：已登录且可补填 → 打开「填写邀请码」页并预填，不自动提交；再点一条链接换成新的码；
+     * 之后从「我的」自己进这一页是空的。
+     */
+    @Test
+    fun anInviteLinkPrefillsTheBackfillPageAndSubmitsNothing() {
+        inviterBound = false
+        answers["/v1/me"] = { envelope(meJson("user-one").replace("\"eligible\":false", "\"eligible\":true")) }
+        launch()
+        routing.availabilityOverrides = { setOf("InviteBackfill") }
+        listOf("P8N3RY", "K7M2QX").forEach { code ->
+            composeRule.runOnUiThread { routing.onLaunchIntent("couli-dev://r/InviteLink?code=$code", coldStart = false) }
+            idleUntil { stack() == listOf("InviteBackfill") && text(code) == 1 }
+        }
+        assertEquals("旧码不再显示", 0, text("P8N3RY"))
+        assertTrue("不自动提交：${lines()}", synchronized(requests) { requests.none { it.method != "GET" && "inviter" in it.path } })
+        composeRule.runOnUiThread { navController.popBackStack() }
+        open("InviteBackfill")
+        idleUntil { has("backfill.submit") }
+        assertEquals("自己进来的不预填", 0, text("K7M2QX"))
+    }
+
     private companion object {
         const val KF_URL = "https://example.test/kf?source=config"
         const val WAIT_S = 10L

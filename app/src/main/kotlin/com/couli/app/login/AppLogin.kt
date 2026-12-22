@@ -199,6 +199,8 @@ class AppLogin(
         routing.router.sessionTag = { tokens.loginEpoch }
         // APP-05b 共性第 8 条：恢复手机号级路由前，phone_bound 未知的会话（冷启动）先查清
         routing.router.resumeGate = ::phoneLevelReady
+        // 邀请链接（InviteLink 不是页面）：守卫放行后在这里分流到 Login、InviteBackfill 或 Home
+        routing.inviteLink = InviteLinkEntry(this, client, tokens, routing, meReadLimit(), sessionScope)::open
         // 短信登录的会话手机号已知已绑（保存同步区里记下）
         service.smsSessionSaved = { epoch -> phoneBinding.set(epoch, true) }
         publish(sessionState(), resumePending = false)
@@ -560,11 +562,20 @@ class AppLogin(
     override fun closeLogin() = closeRoute(RouteNames.LOGIN)
 
     /** 从回退栈移除最上面的 [name] 路由页（登录页、绑手机页）。 */
-    @SuppressLint("RestrictedApi") // 完整回退栈只有 currentBackStack 给得出（只读）
     private fun closeRoute(name: String) {
-        val controller = navController ?: return
-        val entry = controller.currentBackStack.value.lastOrNull { isRoute(it, name) } ?: return
-        controller.popBackStack(entry.toRoute<RouteDestination>(), inclusive = true)
+        popTo(name, inclusive = true)
+    }
+
+    /** 退到回退栈里最上面的 [name] 路由页，[inclusive] 时连它一起移除；栈里没有这一页为 false。 */
+    @SuppressLint("RestrictedApi") // 完整回退栈只有 currentBackStack 给得出（只读）
+    internal fun popTo(
+        name: String,
+        inclusive: Boolean,
+    ): Boolean {
+        val controller = navController
+        val entry = controller?.currentBackStack?.value?.lastOrNull { isRoute(it, name) } ?: return false
+        controller.popBackStack(entry.toRoute<RouteDestination>(), inclusive)
+        return true
     }
 
     override fun resumePending() {

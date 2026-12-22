@@ -135,7 +135,11 @@ internal fun shellRoutePages(
                     navController.popBackStack()
                     Unit
                 }
-                PromotionPage(me, BACKFILL, back) { InviteBackfillRoute(it, clipboard::pasteForInvite, back) }
+                val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
+                PromotionPage(me, BACKFILL, back) { access ->
+                    val prefill = { routing.invitePrefill.claim(entryId, access.user.epoch) }
+                    InviteBackfillRoute(access, clipboard::pasteForInvite, prefill, back)
+                }
             } else {
                 PlaceholderRoutePage(page)
             }

@@ -32,14 +32,6 @@ data class InviteLinkDecision(
 }
 
 /**
- * 邀请链接的解析端口（G03）：链接路径与参数名由契约线定，现在没有实现，也不接系统深链、不改生成的路由表。实现返回链接里的原始码
- * （交给 [InviteLinkDispatcher.dispatch]，格式在那里校验），不是邀请链接返回 null。
- */
-fun interface InviteLinkParser {
-    fun codeOf(link: String): String?
-}
-
-/**
  * 邀请链接分流（R08 ①–⑤，APP-17c；对标 iOS fe53a11、鸿蒙 f7c4648）。顺序：统一入口守卫 → 同意 → 格式 → 本人码 → 游客 → eligible。
  * - drop：守卫拒绝、未同意、格式不合格（复用 [InviteField]）、或是本人码：什么都不做（不导航、不动待绑定码）；
  * - login（游客）：先写待绑定码（替换旧码），再打开 Login（无参数）。打开失败（例如守卫后来拒绝）码仍保留：按 R08 ③「记为待绑定码」可以接受；
@@ -99,7 +91,7 @@ class InviteLinkDispatcher(
         }
 
     companion object {
-        /** 路由名（Login、Home 已在路由表；InviteBackfill 等契约线补，G03 先按名字本地使用）。 */
+        /** 路由名；[PARAM_PREFILL] 只交给打开页面的端口，不是 InviteBackfill 的路由参数。 */
         const val ROUTE_LOGIN = "Login"
         const val ROUTE_HOME = "Home"
         const val ROUTE_INVITE_BACKFILL = "InviteBackfill"

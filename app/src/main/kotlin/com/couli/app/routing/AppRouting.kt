@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * AppRouting 需要的两个隐私状态源（APP-02b；生产由 AppModule 接 AppPrivacy）：
@@ -124,6 +125,15 @@ class AppRouting
         /** 搜相似打开的搜索页要去掉的原商品（进程内交接，不进路由参数）。 */
         val similarOrigins = SimilarOrigins()
 
+        /** 邀请链接带来的码，交给它打开的那一页「填写邀请码」（进程内交接，不进路由参数）。 */
+        val invitePrefill = InvitePrefill()
+
+        /**
+         * 邀请链接的分流（BR-INV-04 细则「邀请链接拉起 App」）：InviteLink 不是页面，守卫放行后把链接里的原始码交给它（AppLogin 接 InviteLinkEntry），
+         * 不推页面。
+         */
+        var inviteLink: (rawCode: String) -> Unit = {}
+
         /**
          * 路由可用性覆盖（APP-13a G01）：本地发布闸里的路由（[RELEASE_GATED_ROUTES]，DeleteAccount 和 InviteBackfill）在 Debug / Staging 由状态文件打开，
          * 只给冒烟、截图与集成测试；Release 恒为空集（变体源码集，release-scan 不得命中开关标记）。守卫与页面入口都按 [availableRoutes] 判定，不写死。
@@ -131,12 +141,12 @@ class AppRouting
         var availabilityOverrides: () -> Set<String> = variantRouteOverrides(context)
 
         /**
-         * 本端可用的路由（since 满足或被 Debug 覆盖，再去掉本端没有页面的与本地发布闸关着的）：设置、封禁、申诉、强更页的注销入口与 10007 落点的
+         * 本端可用的路由（since 满足或被 Debug 覆盖，再去掉本端没有页面的、只分流不是页面的与本地发布闸关着的）：设置、封禁、申诉、强更页的注销入口与 10007 落点的
          * 唯一判定（G01）。
          */
         fun availableRoutes(): Set<String> {
             val overrides = availabilityOverrides()
-            return RouteAvailability.all(BuildConfig.VERSION_NAME, overrides) - UNHOSTED_ROUTES - closedGatedRoutes(overrides)
+            return RouteAvailability.all(BuildConfig.VERSION_NAME, overrides) - UNHOSTED_ROUTES - INVITE_LINK - closedGatedRoutes(overrides)
         }
 
         /**
@@ -376,6 +386,10 @@ class AppRouting
                 readonly: Boolean,
             ) {
                 trace()
+                if (route == INVITE_LINK) {
+                    (params["code"] as? JsonPrimitive)?.let { inviteLink(it.content) }
+                    return
+                }
                 navTickets.onNavigate()
                 navigator?.open(route, params, readonly)
             }
@@ -420,6 +434,9 @@ class AppRouting
         private companion object {
             const val DELETE_ACCOUNT = "DeleteAccount"
 
+            /** 邀请链接的分流入口：只从深链进入，不是页面（BR-ID-10 细则「路由入口矩阵」）。 */
+            const val INVITE_LINK = "InviteLink"
+
             /**
              * 本地发布闸（FU-AND-DELETION-ENTRY-GATE，D10-2913 ①、D10-2914、D10-2967）：契约 since.android 已是 1.0.0，RouteAvailability 会自动判可用，
              * 本地闸让入口保持关门——不在 [availabilityOverrides] 里时从 [availableRoutes] 去掉，守卫按本端未发布处理（升级提示；App 内的
@@ -435,11 +452,10 @@ class AppRouting
             /**
              * 契约已登记（since.android 有值）、本端没有按路由名打开的承载页的原生路由：守卫按不可用给升级提示、可用路由集合里去掉，不进占位页（Release 也编入，
              * 屏上只有英文路由名；FU-X-NO-PLACEHOLDER-RELEASE）。
-             * - InviteLink：页面另立单实现（D10 11:24「P1 取 B」，同鸿蒙 FU-HM-INVITE-PAGES）；
              * - Launch、BasicMode：启动底图与基本模式首页是外壳的状态，不是能推入的页面；
              * - JumpTip、AgentConsent：是购买与 Agent 流程里的半屏 / 对话框，由各自的控制器带着上下文弹出，没有独立页面。
              * 漏登记由 ReleasedRoutesHaveAPageTest 拦下；哪一条接上了页面就从这里去掉。
              */
-            val UNHOSTED_ROUTES: Set<String> = setOf("InviteLink", "Launch", "BasicMode", "JumpTip", "AgentConsent")
+            val UNHOSTED_ROUTES: Set<String> = setOf("Launch", "BasicMode", "JumpTip", "AgentConsent")
         }
     }
