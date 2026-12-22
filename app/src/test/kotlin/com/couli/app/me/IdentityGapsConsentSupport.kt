@@ -69,7 +69,7 @@ internal class IdentityGapsConsentSupport(
             sleeper = {},
         )
 
-    fun me(): AppMe =
+    fun me(push: PushTokenSource = NoPush): AppMe =
         AppMe(
             client = client,
             tokens = tokens,
@@ -83,7 +83,7 @@ internal class IdentityGapsConsentSupport(
             local = MeLocalStore(context).also { it.clearAll() },
             mask = null,
             system = NoSystem(),
-            pushSource = NoPush,
+            pushSource = push,
             nickname = null,
             notify = null,
             clock = { NOW },

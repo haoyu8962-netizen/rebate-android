@@ -199,8 +199,9 @@ class ConsentRenewalCoordinatorTest {
             assertTrue(renewal.state.value is ConsentRenewalState.Submitting)
             renewal.agree()
             renewal.retry()
-            renewal.decline()
+            renewal.declineTwice()
             runCurrent()
+            assertFalse(renewal.declining.value)
             assertTrue("已经发出去了，等结果", renewal.state.value is ConsentRenewalState.Submitting)
             answer.complete(ApiResult.Success(null, null, null))
             assertTrue(waiting.await())
@@ -233,7 +234,7 @@ class ConsentRenewalCoordinatorTest {
             cases.forEach { (label, breakIt) ->
                 val server = Server().apply(breakIt)
                 val renewal =
-                    ConsentRenewalCoordinator({ server }, { who }, { true }, { _, _ -> error(label) }, backgroundScope, { now })
+                    ConsentRenewalCoordinator({ server }, { who }, { true }, { _, _ -> error(label) }, backgroundScope, { now }, {})
                 renewal.enable()
                 val waiting = ask(renewal)
                 assertEquals(label, ConsentRenewalState.Failed(ConsentRenewalFailure.LOAD, null, 0L), renewal.state.value)
@@ -249,7 +250,7 @@ class ConsentRenewalCoordinatorTest {
                 renewal.retry()
                 runCurrent()
                 assertTrue("$label：重试后能看到", renewal.state.value is ConsentRenewalState.Ready)
-                renewal.decline()
+                renewal.declineTwice()
                 assertFalse(waiting.await())
             }
         }
@@ -347,12 +348,132 @@ class ConsentRenewalCoordinatorTest {
 
     // ---------------------------------------------------------------- 拒绝
 
+    private fun ConsentRenewalCoordinator.declineTwice() {
+        decline()
+        confirmDecline()
+    }
+
+    /** 第一次【不同意】只给二次说明：弹窗、等待的调用、正在取的正文都不受影响。 */
+    @Test
+    fun theFirstRefusalOnlyShowsTheSecondNotice() =
+        runTest {
+            val article = CompletableDeferred<Unit>()
+            server.override = {
+                if (it.operationId == ARTICLE) article.await()
+                null
+            }
+            val renewal = coordinator()
+            val waiting = ask(renewal)
+            renewal.confirmDecline()
+            assertEquals("没看过二次说明，不能直接拒绝", ConsentRenewalState.Loading, renewal.state.value)
+            renewal.decline()
+            assertTrue(renewal.declining.value)
+            assertEquals(ConsentRenewalState.Loading, renewal.state.value)
+            renewal.agree()
+            assertTrue("正文还没到，不能同意", renewal.declining.value)
+            article.complete(Unit)
+            runCurrent()
+            assertTrue("取正文照常完成", renewal.state.value is ConsentRenewalState.Ready)
+            assertTrue(renewal.declining.value)
+            assertTrue(declined.isEmpty() && !waiting.isCompleted)
+
+            renewal.backFromDecline()
+            assertFalse(renewal.declining.value)
+            renewal.confirmDecline()
+            assertFalse("返回之后要重新点一次【不同意】", waiting.isCompleted)
+
+            renewal.decline()
+            renewal.agree()
+            assertFalse("二次说明里同意就是同意", renewal.declining.value)
+            runCurrent()
+            assertTrue(waiting.await())
+            assertEquals(1, server.posts.size)
+            assertTrue(declined.isEmpty())
+        }
+
+    /** 上报发出后超时：服务端可能已经记下同意，仍然允许拒绝，照样进基本模式。 */
+    @Test
+    fun aReportWithAnUnknownResultCanStillBeDeclined() =
+        runTest {
+            server.override = { if (it.operationId == POST) OFFLINE else null }
+            val renewal = coordinator()
+            val waiting = ask(renewal)
+            renewal.agree()
+            runCurrent()
+            assertEquals(ConsentRenewalFailure.SUBMIT, (renewal.state.value as ConsentRenewalState.Failed).reason)
+            renewal.declineTwice()
+            assertFalse(waiting.await())
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+            assertEquals(listOf("account-A"), declined)
+            assertTrue("不当成同意", accepted.isEmpty())
+            assertEquals("不再报", 1, server.posts.size)
+        }
+
+    /** 弹窗因为别的原因关掉：二次说明一起收起，不算用户拒绝；下一个弹窗从头来。 */
+    @Test
+    fun theSecondNoticeGoesAwayWithTheDialog() =
+        runTest {
+            val ends =
+                changes.mapValues { (_, change) ->
+                    { renewal: ConsentRenewalCoordinator ->
+                        change()
+                        renewal.onSessionChanged()
+                    }
+                } + mapOf("关闭" to { it.close() }, "停用" to { it.disable() })
+            ends.forEach { (label, end) ->
+                reset()
+                val renewal = coordinator()
+                val waiting = ask(renewal)
+                renewal.decline()
+                end(renewal)
+                assertFalse(label, renewal.declining.value)
+                assertFalse(label, waiting.await())
+                renewal.confirmDecline()
+                assertTrue("$label：没有拒绝", declined.isEmpty())
+            }
+            // 通知还没到就点了【仍不同意】：弹窗问的已经不是现在这个人，只关掉
+            reset()
+            val renewal = coordinator()
+            ask(renewal)
+            renewal.decline()
+            who = signedIn("account-B", 3)
+            renewal.confirmDecline()
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+            assertTrue(declined.isEmpty())
+            ask(renewal, demand("account-B", 3))
+            assertFalse(renewal.declining.value)
+        }
+
+    /** 进基本模式之前，弹窗与等待的调用都已经结束。 */
+    @Test
+    fun theDialogIsOverBeforeTheRefusalTakesEffect() =
+        runTest {
+            val seen = mutableListOf<Any>()
+            lateinit var renewal: ConsentRenewalCoordinator
+            renewal =
+                ConsentRenewalCoordinator(
+                    { server },
+                    { who },
+                    { true },
+                    { _, _ -> },
+                    backgroundScope,
+                    { now },
+                    { seen.add(listOf(renewal.state.value, renewal.declining.value)) },
+                )
+            renewal.enable()
+            ask(renewal)
+            val owned = server.calls.last().ownership!!
+            renewal.declineTwice()
+            assertEquals(listOf<Any>(listOf(ConsentRenewalState.Hidden, false)), seen)
+            assertFalse(owned.stillOwned())
+        }
+
     @Test
     fun decliningEndsEveryWaitingCallAndTheNextOneAsksAgain() =
         runTest {
             val renewal = coordinator()
             val waiting = List(2) { ask(renewal) }
-            renewal.decline()
+            renewal.declineTwice()
             assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
             assertEquals(listOf(false, false), waiting.map { it.await() })
             assertEquals(listOf("account-A"), declined)
@@ -371,7 +492,7 @@ class ConsentRenewalCoordinatorTest {
             val renewal = coordinator()
             val first = ask(renewal)
             assertEquals(ConsentRenewalState.Loading, renewal.state.value)
-            renewal.decline()
+            renewal.declineTwice()
             assertFalse(first.await())
             slow.complete(OFFLINE)
             runCurrent()
@@ -379,7 +500,7 @@ class ConsentRenewalCoordinatorTest {
 
             server.override = { OFFLINE }
             val second = ask(renewal)
-            renewal.decline()
+            renewal.declineTwice()
             assertFalse(second.await())
             assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
         }
@@ -402,6 +523,7 @@ class ConsentRenewalCoordinatorTest {
         server.override = { null }
         server.calls.clear()
         accepted.clear()
+        declined.clear()
     }
 
     @Test

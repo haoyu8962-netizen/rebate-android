@@ -86,8 +86,9 @@ enum class ConsentRenewalFailure {
 
 /**
  * 10004（consent_type=privacy）的当场补同意（BR-ID-11 细则「包内协议副本」②、BR-ID-12）：线上隐私政策的最低版本提高后，已登录用户的请求被拒，
- * 请他看过线上当前版并同意，带令牌上报成功后网络层重放原请求 1 次。界面只读 [state]、调 [agree] / [decline] / [retry]。
- * - 独立于隐私闸门：不改「已同意 / 未决定 / 基本模式」的结论，只在上报成功后抬高本机记的版本（[raiseConsentedPrivacy]）。
+ * 请他看过线上当前版并同意，带令牌上报成功后网络层重放原请求 1 次。界面只读 [state] 与 [declining]，调 [agree] / [retry] / [decline] /
+ * [backFromDecline] / [confirmDecline]。
+ * - 独立于隐私闸门：同意只在上报成功后抬高本机记的版本（[raiseConsentedPrivacy]），不改闸门的结论；两次拒绝才由 [onDeclined] 进基本模式。
  * - 同一次登录只有一个弹窗，同时被拦的调用都等它；同意之前就已发出的调用后来才收到 10004，不再问。
  * - 给人同意的只有线上当前版：版本、正文与摘要逐项对上才能同意，点了之后、上报之前再核一次没有换版。
  * - 换账号、退出、重新登录、撤回同意、切环境：关掉弹窗，不上报、不重放。[onSessionChanged] 是通知，点按钮与每个响应回来时自己再核一次。
@@ -96,8 +97,8 @@ enum class ConsentRenewalFailure {
  * @param identity 此刻的会话身份；读不出时不当成换了人，但也不上报。
  * @param consented 本机仍是「已同意」，且没有撤回正在进行。任意线程调用。
  * @param onAccepted 上报成功之后、重放之前：写本机记录。写不进只少记一次，不影响这次同意。
- * @param onDeclined 用户拒绝（或关闭）之后的去向，**待负责人定**（停在原页、进基本模式，还是退出登录）。缺省什么都不做：原调用按原来的 10004
- *   结束，不改授权状态、不写记录，下一个 10004 照样再问。
+ * @param onDeclined 二次说明里点了【仍不同意】、弹窗与等待的调用都已结束之后：进基本模式（负责人 2026-12-22）。只有用户拒绝才调，弹窗因别的原因关闭
+ *   不调。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各来源逐项注入；状态机的每个动作一个入口
 class ConsentRenewalCoordinator(
@@ -107,7 +108,7 @@ class ConsentRenewalCoordinator(
     private val onAccepted: (account: String, version: Int) -> Unit,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val onDeclined: (account: String) -> Unit = {},
+    private val onDeclined: (account: String) -> Unit,
 ) : ConsentRenewalGate {
     /** 问的是哪一次登录、哪一代隐私与环境。 */
     private data class Subject(
@@ -140,6 +141,11 @@ class ConsentRenewalCoordinator(
     private val mutableState = MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden)
     val state: StateFlow<ConsentRenewalState> = mutableState.asStateFlow()
 
+    private val mutableDeclining = MutableStateFlow(false)
+
+    /** 正在显示二次说明（点过一次【不同意】）。[state] 照常变化：取正文不因为它停下，能不能【同意】仍只看 [state]。弹窗关闭即为 false。 */
+    val declining: StateFlow<Boolean> = mutableDeclining.asStateFlow()
+
     /** 界面已接上。缺省不启用：没有人显示弹窗时网络层照旧只交回错误，不会让请求一直等着。 */
     @Volatile
     override var enabled: Boolean = false
@@ -168,23 +174,41 @@ class ConsentRenewalCoordinator(
         scope.launch { ask(demand) }
     }
 
-    /** 【同意】：只在 [ConsentRenewalState.Ready] 有效。 */
+    /** 【同意】（弹窗里与二次说明里是同一个）：只在 [ConsentRenewalState.Ready] 有效。 */
     fun agree() {
         val current = flight?.takeIf { mutableState.value is ConsentRenewalState.Ready } ?: return
+        mutableDeclining.value = false
         current.tappedAt = clock()
         submit(current)
     }
 
-    /** 【不同意】或关闭弹窗。上报已经发出去的不能反悔，等它有结果。 */
+    /** 【不同意】：先给 1 次二次说明，弹窗不关。上报正在途中的不能反悔，等它有结果。 */
     fun decline() {
-        val current = flight?.takeIf { mutableState.value !is ConsentRenewalState.Submitting } ?: return
+        if (declinable() != null) mutableDeclining.value = true
+    }
+
+    /** 二次说明里返回弹窗。 */
+    fun backFromDecline() {
+        mutableDeclining.value = false
+    }
+
+    /**
+     * 二次说明里的【仍不同意】：弹窗与等待的调用先结束，再进基本模式。
+     * 上次上报结果未知（超时、断线）的也允许：服务端可能已有那条同意，但不能把断网的用户困在弹窗里；他以后开启完整功能时会重新请他同意。
+     */
+    fun confirmDecline() {
+        val current = declinable()?.takeIf { mutableDeclining.value } ?: return
+        if (closeIfChanged(current)) return
         finish(current, renewed = false)
         onDeclined(current.subject.account)
     }
 
+    private fun declinable(): Flight? = flight?.takeIf { mutableState.value !is ConsentRenewalState.Submitting }
+
     /** 【重试】：取不到或换了版就重新取，上报没成功就再报一次。只在 [ConsentRenewalState.Failed] 且过了限流时间有效。 */
     fun retry() {
         val current = flight?.takeIf { mutableState.value is ConsentRenewalState.Failed && clock() >= it.retryAt } ?: return
+        mutableDeclining.value = false
         if (current.policy == null) load(current) else submit(current)
     }
 
@@ -284,6 +308,7 @@ class ConsentRenewalCoordinator(
     ) {
         current.active = false
         flight = null
+        mutableDeclining.value = false
         mutableState.value = ConsentRenewalState.Hidden
         current.outcome.complete(renewed)
         current.job?.cancel()
@@ -396,17 +421,4 @@ fun raiseConsentedPrivacy(
 ) {
     val standing = store.decisionRaw == PrivacyDecision.CONSENTED.raw && !store.basicMode && !store.withdrawalCleanupPending
     if (standing && version > (store.consentedVersion?.toIntOrNull() ?: 0)) store.consentedVersion = version.toString()
-}
-
-/**
- * 首启同意里还没报成功的那条隐私政策，如果就是这个账号的、版本又不高于刚同意的 [version]，不用再报：服务端按最后收到的一条算，补报旧版会把新的
- * 盖掉，用户又会被拦一次。
- */
-fun FirstLaunchConsentStore.supersedePrivacy(
-    subject: String,
-    version: Int,
-) {
-    val pending = read()?.takeIf { it.subject == subject } ?: return
-    val old = pending.versions[ConsentType.PRIVACY.raw] ?: return
-    if (old <= version) reported(pending.id, ConsentType.PRIVACY.raw)
 }

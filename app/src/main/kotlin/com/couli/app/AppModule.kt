@@ -48,7 +48,6 @@ import com.couli.app.privacy.CurrentLegalVersions
 import com.couli.app.privacy.FirstLaunchConsentReport
 import com.couli.app.privacy.FirstLaunchConsentStore
 import com.couli.app.privacy.raiseConsentedPrivacy
-import com.couli.app.privacy.supersedePrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.NavTickets
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -524,8 +523,7 @@ object AppModule {
 
     /**
      * 10004（隐私政策最低版本提高）的当场补同意（BR-ID-11 细则 ②）。这里只装配、**不启用**：弹窗界面接上之后由那一步在能显示弹窗时调
-     * [ConsentRenewalCoordinator.enable]、界面销毁时调 disable；在那之前网络层照旧只交回 10004。拒绝之后去哪里还没定（待负责人定），
-     * 没有给 onDeclined。
+     * [ConsentRenewalCoordinator.enable]、界面销毁时调 disable；在那之前网络层照旧只交回 10004。
      */
     @Provides
     @Singleton
@@ -533,6 +531,8 @@ object AppModule {
         @ApplicationContext context: Context,
         client: ApiClient,
         privacy: AppPrivacy,
+        consentReport: Provider<FirstLaunchConsentReport>,
+        bridges: BridgeHostRegistry,
     ): ConsentRenewalCoordinator =
         ConsentRenewalCoordinator(
             api = { ApiClientPageApi(client) },
@@ -543,10 +543,17 @@ object AppModule {
                     meInstance?.env?.withdrawing?.value != true
             },
             onAccepted = { account, version ->
-                FirstLaunchConsentStore(context).supersedePrivacy(webCodeAccountTag(account), version)
+                consentReport.get().supersedePrivacy(account, version)
                 raiseConsentedPrivacy(SharedPreferencesPrivacyStore(context), version)
             },
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            onDeclined = {
+                // 不是撤回：撤回清理名单一项都不跑。在途请求由凭据屏障取消，Agent、首页、订单、钱包、埋点、剪贴板由隐私结论与会话的通知停下，
+                // 这里只补它们停不到的
+                privacy.declineRenewal()
+                bridges.invalidateAll()
+                meInstance?.stopAfterRenewalDeclined()
+            },
         ).also { renewal ->
             privacy.onWithdrawConfirmed(renewal::close)
             privacy.onConclusionChanged { renewal.onSessionChanged() }
