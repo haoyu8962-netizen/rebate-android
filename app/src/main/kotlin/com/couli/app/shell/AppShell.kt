@@ -44,6 +44,8 @@ import com.couli.app.me.MeOverlayHost
 import com.couli.app.me.MeTabRoute
 import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRenewalCoordinator
+import com.couli.app.privacy.ConsentRenewalState
 import com.couli.app.privacy.toRouterPrivacy
 import com.couli.app.routing.AppNavHost
 import com.couli.app.routing.AppRouting
@@ -52,6 +54,7 @@ import com.couli.app.routing.RouteDestination
 import com.couli.app.routing.RoutePageRegistry
 import com.couli.app.routing.ShellHooks
 import com.couli.app.routing.UpgradeStore
+import com.couli.app.routing.hasForceUpdatePage
 import com.couli.app.search.AppSearch
 import com.couli.app.trade.openAuthManage
 import com.couli.app.update.AppUpdate
@@ -69,6 +72,7 @@ import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
+import com.couli.core.update.UpdateStatus
 import com.couli.core.wallet.WalletRoutes
 import com.couli.feature.home.LocalHomePlatformRail
 import com.couli.feature.home.homeGrayscale
@@ -122,6 +126,7 @@ fun AppShell(
     me: AppMe? = null,
     home: AppHome? = null,
     agent: AppAgent? = null,
+    consentRenewal: ConsentRenewalCoordinator? = null,
 ) {
     val privacyState by privacy.state.collectAsStateWithLifecycle()
     val conclusion = privacyState.toRouterPrivacy()
@@ -320,8 +325,13 @@ fun AppShell(
     val readingAgreement = topRoute == AGREEMENT_ROUTE
     val showPrompt = privacyState.mustPrompt && !readingAgreement
     BackHandler(enabled = showPrompt) {}
-    // 可关闭更新提示：不在首启弹窗、强更页之上弹
-    if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE)
+    val noRenewal = remember { MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden) }
+    val renewalState by (consentRenewal?.state ?: noRenewal).collectAsStateWithLifecycle()
+    val forceUpdate = updateStatus == UpdateStatus.BELOW_MIN || hasForceUpdatePage(navController)
+    val renewalAvailable = conclusion == PrivacyState.CONSENTED && !privacyState.mustPrompt && !forceUpdate
+    // 可关闭更新提示在首启、强更和补同意之后。
+    val showRenewal = renewalAvailable && renewalState != ConsentRenewalState.Hidden
+    if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE || showRenewal)
     // 登录成功后的提示（邀请绑定结果、绑手机引导）：显示在恢复的页面之上
     if (login != null && !showPrompt) LoginNoticeHost(login)
     // 剪贴板 parse / 手动粘贴的结果（轻提示、30132【用商品名搜索】、多卡弹层）：只在发起页仍是当前页时显示
@@ -330,6 +340,9 @@ fun AppShell(
     if (me != null && !showPrompt) MeOverlayHost(me)
     // APP-13a G01 ③：10007 cooling 想打开不可用的 DeleteAccount → 只提示 error.10007（不进升级页、不导航）
     if (!showPrompt) DeletionPromptHost(routing)
+    if (consentRenewal != null && renewalAvailable) {
+        ConsentRenewalHost(consentRenewal, renewalState, web)
+    }
     if (showPrompt) {
         PrivacyPromptDialog(
             stage = privacyState.promptStage,
