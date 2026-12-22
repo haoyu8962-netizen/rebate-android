@@ -38,6 +38,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -138,6 +139,8 @@ class DetailDisplayClockTest {
             call.join(WAIT_MS)
             assertEquals(1, web.requestCount)
             assertEquals("收到之后按服务端时间", server / SECOND, config.displayClock() / SECOND)
+            assertTrue("限流与连点仍按手机时钟", abs(config.clock() - System.currentTimeMillis()) < DAY / 2)
+            assertTrue(abs(config.displayClock() - System.currentTimeMillis()) > DAY)
         }
     }
 

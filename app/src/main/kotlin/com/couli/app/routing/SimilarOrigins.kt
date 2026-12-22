@@ -1,6 +1,7 @@
 package com.couli.app.routing
 
 import com.couli.feature.search.SearchExclusion
+import com.couli.generated.NoRebateCause
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,12 +55,12 @@ class SimilarOrigins {
         claimed.keys.retainAll(ids)
     }
 
-    /** 商品本身下架或没有返利（判定条件见 BR-PRICE-08 细则「搜相似商品」）；比价无返利只是那一次点击的结论，不算。 */
+    /** 商品本身下架或没有返利（判定条件见 BR-PRICE-08 细则「搜相似商品」，不认识的原因按没有处理）；比价无返利只是那一次点击的结论，不算。 */
     private fun unavailable(product: JsonObject): Boolean =
         product.text("availability") == "off_shelf" ||
             (
                 product.text("rebate_basis") == "no_rebate" &&
-                    product.text("no_rebate_cause") == null &&
+                    NoRebateCause.known.none { it.raw == product.text("no_rebate_cause") } &&
                     (product["tlj"] ?: JsonNull) == JsonNull
             )
 

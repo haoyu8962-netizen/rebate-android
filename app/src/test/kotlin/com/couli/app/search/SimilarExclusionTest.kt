@@ -161,6 +161,8 @@ class SimilarExclusionTest {
 
     @Test fun noRebateOriginStaysOutOnLaterPagesAndOtherWords() = staysOut(""""rebate_basis":"no_rebate","no_rebate_cause":null""")
 
+    @Test fun anUnknownCauseCountsAsNoRebate() = staysOut(""""rebate_basis":"no_rebate","no_rebate_cause":"later_added"""")
+
     private fun staysOut(origin: String) {
         val page = search().similarFromDetail(card(origin))
         assertEquals(listOf("tb:2"), page.state.value.keys)
