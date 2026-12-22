@@ -2653,7 +2653,7 @@
   {"h": "59b95ec7a5053e92cbfb6e28729fc6b7cbf428d70b08cf040e710461e0b265e0", "p": "feature/login/src/main/kotlin/com/couli/feature/login/PendingInviteCode.kt"},
   {"h": "847844b9e38850c3e24587ae6fc227bbabd1b239a88bfce1072b0e9a54aec5ea", "p": "feature/login/src/main/kotlin/com/couli/feature/login/ThirdPartyAuth.kt"},
   {"h": "361510b36467d27cef6f11edd6e748b9593ed508af8ca73bef03253184676314", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneLateOwnerTest.kt"},
-  {"h": "23f13352e1e716f0d77bcf3c648552821cbbd72a6d48b23fadbfc30b6365c8cb", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneScreenTest.kt"},
+  {"h": "20a5b36fbcae9aa96a8ea92785f94f2816d006992d752db1fd9edb780674ab46", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneScreenTest.kt"},
   {"h": "e196a2b59a5ea63973cb2e71640c58ae295ac47ce4c0da745a02286d0f217855", "p": "feature/login/src/test/kotlin/com/couli/feature/login/InviteLink17cTest.kt"},
   {"h": "df4ec284326d8be335deb02ec6514ec635a78ccff8aa355b7c3c89c53fbf49ad", "p": "feature/login/src/test/kotlin/com/couli/feature/login/LastLoginMethod17aTest.kt"},
   {"h": "716321d4848895734bb82deb2e21e5abf79565d23ab8908bd96c06de7ed5e307", "p": "feature/login/src/test/kotlin/com/couli/feature/login/LastOAuthMethod17aTest.kt"},
@@ -2987,12 +2987,12 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "ae63fe0b3f01847a87128ed2877fc45b3952a4549ccbe87c28b08b1a45adc272",
+   "h": "1077231a0196d2ca5c9d64cd90ca23d062cf16be5084405b0241212814a0f99f",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "ed0416afe4fe5893c103593f94c7e21e068787050c9a934fcc2ec6e7fdf508d9",
+   "h": "e96d27c840108ee250a249620de09e1ac4020d5f30afcb54dc46ceac4f05ada2",
    "swaps": 1
   }
  ],

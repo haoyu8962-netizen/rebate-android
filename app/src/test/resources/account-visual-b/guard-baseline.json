@@ -2596,7 +2596,7 @@
   {"h": "59b95ec7a5053e92cbfb6e28729fc6b7cbf428d70b08cf040e710461e0b265e0", "p": "feature/login/src/main/kotlin/com/couli/feature/login/PendingInviteCode.kt"},
   {"h": "847844b9e38850c3e24587ae6fc227bbabd1b239a88bfce1072b0e9a54aec5ea", "p": "feature/login/src/main/kotlin/com/couli/feature/login/ThirdPartyAuth.kt"},
   {"h": "361510b36467d27cef6f11edd6e748b9593ed508af8ca73bef03253184676314", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneLateOwnerTest.kt"},
-  {"h": "23f13352e1e716f0d77bcf3c648552821cbbd72a6d48b23fadbfc30b6365c8cb", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneScreenTest.kt"},
+  {"h": "20a5b36fbcae9aa96a8ea92785f94f2816d006992d752db1fd9edb780674ab46", "p": "feature/login/src/test/kotlin/com/couli/feature/login/BindPhoneScreenTest.kt"},
   {"h": "e196a2b59a5ea63973cb2e71640c58ae295ac47ce4c0da745a02286d0f217855", "p": "feature/login/src/test/kotlin/com/couli/feature/login/InviteLink17cTest.kt"},
   {"h": "df4ec284326d8be335deb02ec6514ec635a78ccff8aa355b7c3c89c53fbf49ad", "p": "feature/login/src/test/kotlin/com/couli/feature/login/LastLoginMethod17aTest.kt"},
   {"h": "716321d4848895734bb82deb2e21e5abf79565d23ab8908bd96c06de7ed5e307", "p": "feature/login/src/test/kotlin/com/couli/feature/login/LastOAuthMethod17aTest.kt"},
@@ -3597,7 +3597,7 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "bc77e462e3e42127319092d8eaa58cd1a244e598f27bc2282f4c897d95b82344"
+   "h": "3a30cb86b95a69ec766030dfcd9522505149cf1483578dea06f5de3a0c737f31"
   }
  ],
  "hostSheetCrops": [
