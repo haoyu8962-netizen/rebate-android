@@ -110,7 +110,7 @@ import kotlinx.serialization.json.jsonObject
  */
 @Suppress("TooManyFunctions", "LongParameterList") // 两个页面的配置、路由出口与回退栈同步集中在一处
 class AppSearch(
-    client: ApiClient,
+    private val client: ApiClient,
     private val store: ConfigStore,
     private val routing: AppRouting,
     private val privacy: () -> PrivacyState,
@@ -540,6 +540,7 @@ class AppSearch(
                     onShare = share?.takeIf { it.entryAvailable() }?.let { s -> { product -> s.openFromDetail(platform, key, product) } },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
+            displayClock = client::serverNow,
             creditEnabled = ::creditEnabled,
             purchase = purchase?.let { productSlots(it, entryId) } ?: ProductPurchaseSlots(),
             // 详情卡就绪、票刚登记时试认领冷启动恢复槽（D10-3690；搜索页不接，票到期照 C-4 只提示再点一次）

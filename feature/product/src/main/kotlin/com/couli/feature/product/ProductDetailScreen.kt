@@ -113,6 +113,8 @@ class ProductPageConfig(
     val actions: ProductPageActions = ProductPageActions(),
     val bindLeave: (leave: () -> Unit) -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
+    /** 只给取价时间判断「是不是当天」用（BR-TEXT-11）：App 给服务端校准后的时钟。42901 禁用期、分享连点等计时仍用 [clock]。 */
+    val displayClock: () -> Long = clock,
     /**
      * 平台的入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04）：true 开、false 关、null 拿不到（锁定契约的 /v1/config 还没有
      * 下发这个开关，TODO(N-27)）。详情页已不展示口径与入账说明（BR-PRICE-03 细则），这个开关与 [CreditNote] 目前没有界面在用，待单独清理。
@@ -397,7 +399,7 @@ private fun ColumnScope.Content(
         ProductCardMapper.map(
             product,
             texts,
-            model.config.clock(),
+            model.config.displayClock(),
             buyEnabled = view.buyEnabled,
             purchaseStatus = view.purchaseStatus,
         )
