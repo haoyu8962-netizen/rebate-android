@@ -2,13 +2,13 @@
  "base": "e9fdd94ce114ab8e670cea731accb3e6d4e2170c",
  "files": [
   {"h": "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "c32c62987e5ac12e927accaffe1be5f37b9ce5e32ed24677eaba88c27b043e4c", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "34f37fa52f93c7f2e0fd6929f0410287e790f1338f7802301f0221a379055b71", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "93fc0eda7f6f57036de64ed19bfb2a21b0a64c351d0fb4f523e3aeb79eaa088e", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
+  {"h": "33d5a2347e930e7e4088f8c7bf535e76a3c8461c2c1dbbe803696148f44ebe98", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
-  {"h": "0965e34ee9a90a25826c9dee7c9e4311c81cbdb7ef3187aa3bf00fec5a173ba8", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
+  {"h": "a5ca76fc4ea5291be85eab681ade35f17f87ce8f6202dd7df404e81de3fd1a95", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
   {"h": "0cce39b7a8c726c30824b2e635e985630efd014b86936182f3ee8bf8ed5c1aaf", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualA11yTest.kt"},
   {"h": "33c6408ae335203972d62b1fc59f6c8b85fa9aa361780d2b191476869958aa01", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualAboutTest.kt"},
   {"h": "252272405f06e242f9b1374f6011fa3e76f6b0870766bdcd7fd0979ec85066e0", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualAdaptationTest.kt"},
@@ -1185,9 +1185,9 @@
   {"h": "2da459b309d1372b94de7792d406cf19c8a898819af2d49feee8addf488245fe", "p": "core/me/src/test/kotlin/com/couli/core/me/account/AccountVectorTest.kt"},
   {"h": "6a3898eee9e917c50f3da0dd892873679b8543e775e35f6d2edaf080e60e2a49", "p": "core/network/build.gradle.kts"},
   {"h": "4cd0890a63dabc133db39c1e2ce73318e247805783346238b8ba06b6434aad1c", "p": "core/network/src/main/kotlin/com/couli/core/network/AndroidDeviceIdReader.kt"},
-  {"h": "f85f1adf60f7a04c8049a5775f4ac46871365cd948e446bad9dd5b446cfa4c9f", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
+  {"h": "98d4e2c35ec38534e381f31c16e962a998b6ba2750860a745b7d17c89ee111f5", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
   {"h": "1bf041fa1632163b10c57c5b5483b046479671fcdacd3ae376479df9ca1ab2f0", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiConfigFetcher.kt"},
-  {"h": "a0bfa5852c11f45d2999d0cabc70a647e5b7be6300f1ad9de528c9aa130b34c2", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
+  {"h": "98f9617b2f007ba0b606f377e7f37c768f1fecf165d790412294771b8a8fffdd", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
   {"h": "a4e39b11c86e33c7ef6fe8665c6ed1ab03876ea3661f6dad680663dcd902fcee", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiStream.kt"},
   {"h": "459ffdcd4dc3877ee4ba274847ce6b446e6fab7390609d1f9d34ddb4741883ae", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiUpdateChecker.kt"},
   {"h": "9c13f9075e41af496b2030790de5d918daa793bf827cca879ed04ca28334cf7b", "p": "core/network/src/main/kotlin/com/couli/core/network/CredentialReadBarrier.kt"},
@@ -1239,7 +1239,7 @@
   {"h": "dfb8d8970c184acd853c69123746f572a773a66f194968a8f657502b91646354", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/AndroidPermissions.kt"},
   {"h": "fc188f6f6a19a5f6413a32afea12ee0d44ee26e7f1b986c81f1f54d8ccd408a8", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/CredentialCleanerRegistry.kt"},
   {"h": "b11069647419fa5dfbe9f9d4a6a3af3e01d733c307466d8633aa89accdbdc4e3", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PlaceholderCredentialKeys.kt"},
-  {"h": "5bb043d18b88dcb12af567ad7eddaa65f06a6577d8e793ef2c72286778007740", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PrivacyGate.kt"},
+  {"h": "103a6cf3e132cdc793ec65dabeff09fc208e978664a7cf209a3dc515955ddeca", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PrivacyGate.kt"},
   {"h": "2a4f3d41161b01797c7dc5076b50d9ba546a79017438a75cf530fd795925b349", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/SharedPreferencesPrivacyStore.kt"},
   {"h": "082111b9f345f59a1f73621a1726a090529033be5a57e873a9cfceb7d6f227ae", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/AndroidPermissionRequesterTest.kt"},
   {"h": "b92d0a8ab3516c43c32b6d22e44757346965d2d4b4f655b897ae16a1d62c0674", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PermissionCallValidityTest.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "6d10169fee449dbaa4a09f9b96f4790c64b2b5fa2472d71f1b75bebeda7f2225",
- "privacyGuardNormalized": "7410ba76d650ba0d02b13c570839a54a7c052759e7cee121499395dcfbafdaa6"
+ "settingsGuardNormalized": "fdcc4f7acb507f310162d3b13eac67502f89241a3c667ecaa43617bc49a89eb3",
+ "privacyGuardNormalized": "af32c6aba306712e2ceece86f0fda692f54eba4d14a1c36e9f96156a2e4161b8"
 }
