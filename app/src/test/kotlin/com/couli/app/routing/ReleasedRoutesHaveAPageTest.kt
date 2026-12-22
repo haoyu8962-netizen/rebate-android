@@ -26,6 +26,7 @@ import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
 import com.couli.generated.Routes
+import java.io.File
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -120,6 +121,23 @@ class ReleasedRoutesHaveAPageTest {
     fun authSheetRouteIsHostedInsteadOfTheUpgradePrompt() {
         assertTrue("AuthSheet 登记了页面", "AuthSheet" in hosted())
         assertFalse("AuthSheet 不在不可用名单里", "AuthSheet" in routing.guardState().unhostedRoutes)
+    }
+
+    /** 三处接线只在完整 App 里生效，外壳单测碰不到：按源码核对，拆掉任何一处都会退回「点了没反应」或占位页。 */
+    @Test
+    fun releaseWiringOfTheFormerDeadEndsStaysInPlace() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").exists() }
+
+        fun source(path: String) = File(root, "app/src/main/kotlin/com/couli/app/$path").readText().filterNot(Char::isWhitespace)
+        assertTrue(
+            "升级提示页接上真实的选店与打开",
+            source("shell/AppShell.kt").contains("upgradeStore=remember(update){update?.let{UpgradeStore(it::canGoToStore,it::goToStore)}"),
+        )
+        assertTrue("桥 cs.open 接上统一客服出口", source("AppModule.kt").contains("customerService={me.get().cs}"))
+        assertTrue(
+            "AuthSheet 打开的是授权管理页",
+            source("shell/ShellRoutePages.kt").contains("AUTH_SHEET_ROUTEto{page->search?.trade?.let{AuthManageRoute(it,search)"),
+        )
     }
 
     private fun settle() {

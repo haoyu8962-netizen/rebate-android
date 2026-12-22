@@ -152,6 +152,13 @@ class ReleaseGateTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn('c0' * 32, result.stdout, '通过时打印签名证书指纹，供人工核对')
 
+    def test_two_keys_separated_the_way_the_app_reads_them_pass(self):
+        for separator in (' ', ',', '\n'):
+            with self.subTest(separator):
+                result = self.gate(self.package(dex=(f'{PROD_KEY}{separator}prod:config-prod-next:{SPKI}',)))
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIn('config-prod-next、config-prod-test', result.stdout, '打印每把公钥的名字，供人工核对够不够两把')
+
     def test_every_gap_is_listed_at_once(self):
         """真实工具、不注入：缺项一次列全，不是遇到第一条就停。"""
         example = (self.example_privacy, self.example_agreement)
@@ -187,6 +194,9 @@ class ReleaseGateTest(unittest.TestCase):
             '没有 kid': (f'prod::{SPKI}',),
             '环境名大写（App 按原文比对，认不出）': (PROD_KEY.replace('prod:', 'PROD:', 1),),
             '点不在曲线上': (f'prod:config-prod-test:{SPKI_HEAD}' + 'ab' * 64,),
+            '两把之间用分号（App 整项丢掉）': (f'{PROD_KEY};prod:config-prod-next:{SPKI}',),
+            '末尾多一个分号': (f'{PROD_KEY};',),
+            '环境名多了字': (f'x{PROD_KEY}',),
             '第一把好、第二把截断': (PROD_KEY, f'prod:config-prod-next:{SPKI[:-2]}'),
         }
         for name, dex in cases.items():

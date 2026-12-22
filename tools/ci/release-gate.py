@@ -42,7 +42,9 @@ SIGN_KEY = re.compile(
     rb'(local|test|staging|prod):([^\s:,\0]+):(3059301306072a8648ce3d020106082a8648ce3d03010703420004[0-9a-f]{128})(?![0-9a-z])',
     re.IGNORECASE,
 )
-# 看着像生产公钥的任何一项（大小写、长度不论）：每一项都得真能用，不能只有其中一把对
+# 含「像生产公钥」内容的整串常量：按 App 自己的切法（ConfigSignKeys.parse：空白与逗号）拆开逐项验，不在字节里找子串——
+# 分隔符写错时 App 会把整项丢掉，找子串却看不出来。dex 字符串前面是长度字节（这个长度下末字节是控制字符）、后面是 0 字节，都不会并进来。
+PRINTABLE_RUN = re.compile(rb'[\t\n\r -~]{40,}')
 PROD_KEY_LIKE = re.compile(rb'prod:[^\s:,\0]*:[0-9a-z]+', re.IGNORECASE)
 P256_P = 2**256 - 2**224 + 2**192 + 2**96 - 1
 P256_B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
@@ -88,13 +90,25 @@ def usable_prod_key(entry):
     return x < P256_P and y < P256_P and (y * y - (x * x * x - 3 * x + P256_B)) % P256_P == 0
 
 
+def sign_key_items(dex):
+    """公钥表里的每一项，切法与 App 相同。"""
+    constants = {m.group() for d in dex for m in PRINTABLE_RUN.finditer(d) if PROD_KEY_LIKE.search(m.group())}
+    return sorted({item for constant in constants for item in re.split(rb'[\s,]+', constant) if item})
+
+
+def prod_kids(dex):
+    return sorted({item.split(b':')[1].decode('utf-8', 'replace') for item in sign_key_items(dex) if usable_prod_key(item)})
+
+
 def check_sign_key(dex):
-    entries = sorted({m.group() for d in dex for m in PROD_KEY_LIKE.finditer(d)})
-    broken = [entry for entry in entries if not usable_prod_key(entry)]
+    items = sign_key_items(dex)
+    # 混进来的测试环境公钥由 debug-residue 报
+    broken = [item for item in items if not usable_prod_key(item) and not SIGN_KEY.fullmatch(item)]
+    broken += [item for item in items if SIGN_KEY.fullmatch(item) and item[:5].lower() == b'prod:' and not usable_prod_key(item)]
     if broken:
-        names = '、'.join(entry.rsplit(b':', 1)[0].decode('utf-8', 'replace') for entry in broken)
-        yield 'sign-key', f'这些生产验签公钥用不了（写错、截断或不是 P-256 公钥）：{names}。要核对 app/build.gradle.kts 的 configSignKeysProd'
-    elif not entries:
+        names = '、'.join(item[:48].decode('utf-8', 'replace') for item in broken)
+        yield 'sign-key', f'这些生产验签公钥用不了（写错、截断、分隔符不是空格或不是 P-256 公钥）：{names}。要核对 app/build.gradle.kts 的 configSignKeysProd'
+    elif not items:
         yield 'sign-key', '没有可用的生产验签公钥，App 会不信任任何内嵌网页（帮助、消息等打不开）。要后端提供生产 kid 与公钥，填进 app/build.gradle.kts 的 configSignKeysProd'
 
 
@@ -242,7 +256,7 @@ def inspect(args):
         *check_version_code(version_code, args.last_version_code),
         *check_debug_residue(args.apk, dex, version_name),
     ]
-    return hits, f'versionName {version_name}，versionCode {version_code}，证书 SHA-256 {"、".join(digests) or "无"}'
+    return hits, f'versionName {version_name}，versionCode {version_code}，生产验签公钥 {"、".join(prod_kids(dex)) or "无"}，证书 SHA-256 {"、".join(digests) or "无"}'
 
 
 def main():
@@ -262,7 +276,7 @@ def main():
     if hits:
         print(f'release-gate：不能发，共 {len(hits)} 条', file=sys.stderr)
         return 1
-    print('release-gate：通过。发之前请人工核对证书指纹是登记的那一个，并归档 mapping.txt')
+    print('release-gate：通过。发之前请人工核对：证书指纹是登记的那一个；生产验签公钥有当前和备用两把；并归档 mapping.txt')
     return 0
 
 
