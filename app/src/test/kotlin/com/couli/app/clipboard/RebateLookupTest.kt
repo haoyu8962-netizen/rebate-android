@@ -6,6 +6,7 @@ import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.json
 import com.couli.core.network.ApiResult
 import com.couli.core.router.PrivacyState
+import com.couli.feature.search.SearchExclusion
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -198,6 +199,18 @@ class RebateLookupTest {
             val (route, params) = f.navigations.single()
             assertEquals("Search", route)
             assertEquals(mapOf("q" to "无返利的商品", "platform" to "jd"), params.mapValues { (it.value as JsonPrimitive).content })
+        }
+
+    /** 搜相似的结果里要去掉这件商品（BR-PRICE-08 例）：交给打开的那一页，换了词也算。 */
+    @Test fun theSimilarPageIsToldWhichProductToLeaveOut() =
+        lookup {
+            reply(
+                """{"results":[{"card":{"product_key":"jd:1","platform":"jd","title":"无返利的商品","final_price_fen":2990,
+                "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}}]}""",
+            )
+            ask(LINK)
+            assertTrue(desk.searchSimilar(onlyCard()))
+            assertEquals(SearchExclusion("jd:1", onlyKeyword = null), f.routing.similarOrigins.claim("page", "无返利的商品", "jd"))
         }
 
     @Test fun mixedResultsKeepTheirOwnOutcome() =

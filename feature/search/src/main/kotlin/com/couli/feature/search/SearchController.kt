@@ -126,6 +126,15 @@ data class SearchConditions(
     val fromRecognition: Boolean = false,
 )
 
+/**
+ * 从【搜相似商品】【看看相似商品】打开的页面要去掉的原商品（BR-PRICE-08，客户端过滤）。[onlyKeyword]：比价无返利只算那一次点击的结论，只在搜
+ * 这个词时去掉；来源是下架或本来就没有返利的为 null，换了词也不再出现。
+ */
+data class SearchExclusion(
+    val productKey: String,
+    val onlyKeyword: String? = null,
+)
+
 /** 搜索页的阶段。 */
 object SearchPhase {
     /** 还没搜（输入态 SearchTyping）。 */
@@ -195,6 +204,8 @@ class SearchController(
     private val scope: CoroutineScope,
     /** 输入框提交的链接 / 口令识别；没有给时提交一律关键词搜（放在 [clock] 之前：既有调用以尾随 lambda 传 clock）。 */
     private val links: SearchLinkPort? = null,
+    /** 搜相似打开的页面要去掉的原商品；普通搜索为 null。 */
+    private val excluded: SearchExclusion? = null,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val session = SearchSession()
@@ -817,15 +828,17 @@ class SearchController(
         )
 
     private fun applyPager(seq: Long) {
-        val items = pager.items.toList()
-        val fallback = pager.fallbackItems
+        // 去掉原商品只影响显示：页数与游标照旧，只剩原商品时是空结果、仍能继续翻页
+        val key = excluded?.takeIf { it.onlyKeyword == null || SearchQuery.normalizeKeyword(it.onlyKeyword) == s.keyword }?.productKey
+        val items = pager.items.filter { key == null || it.string("product_key") != key }
+        val fallback = pager.fallbackItems.filter { key == null || it.string("product_key") != key }
         update {
             it.copy(
                 items = items,
                 fallbackItems = fallback,
                 endReached = pager.endReached,
                 loadingMore = false,
-                phase = if (pager.stateRaw == SearchStateRaw.CONTENT) SearchPhase.CONTENT else SearchPhase.EMPTY,
+                phase = if (items.isNotEmpty()) SearchPhase.CONTENT else SearchPhase.EMPTY,
                 stale = (items + fallback).any(ProductCardMapper::stale),
                 error = null,
                 loadMoreError = null,

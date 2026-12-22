@@ -8,6 +8,7 @@ import androidx.navigation.NavGraph
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
+import com.couli.app.search.AppSearch
 import com.couli.app.trade.AppTrade
 import com.couli.core.agent.AgentCancelDispatch
 import com.couli.core.agent.AgentCancelLedger
@@ -546,7 +547,10 @@ class AppAgent(
         override fun open(
             route: String,
             params: JsonObject,
-        ) = owner.open(route, params)
+        ) {
+            if (route == AppSearch.SEARCH_ROUTE) routing.similarOrigins.put(controller.currentCard, params)
+            owner.open(route, params)
+        }
 
         override fun contactService() = customerService()
 
