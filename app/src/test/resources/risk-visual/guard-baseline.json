@@ -2,7 +2,7 @@
  "base": "e9fdd94ce114ab8e670cea731accb3e6d4e2170c",
  "files": [
   {"h": "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "6fbbbe55287ab1eca4c6d726727f27532bdb0f9ecffe687c0ee1b216a9aba112", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "c32c62987e5ac12e927accaffe1be5f37b9ce5e32ed24677eaba88c27b043e4c", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "ac6817cd132d4ab3322ee785a6a5f31c6c8f83e403d8b31993f5b083563f9d86", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
@@ -1185,7 +1185,7 @@
   {"h": "2da459b309d1372b94de7792d406cf19c8a898819af2d49feee8addf488245fe", "p": "core/me/src/test/kotlin/com/couli/core/me/account/AccountVectorTest.kt"},
   {"h": "6a3898eee9e917c50f3da0dd892873679b8543e775e35f6d2edaf080e60e2a49", "p": "core/network/build.gradle.kts"},
   {"h": "4cd0890a63dabc133db39c1e2ce73318e247805783346238b8ba06b6434aad1c", "p": "core/network/src/main/kotlin/com/couli/core/network/AndroidDeviceIdReader.kt"},
-  {"h": "2dc2b66815b69b859fe5ed45213dcb567b5450eaa175328731801e502b070cc4", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
+  {"h": "f85f1adf60f7a04c8049a5775f4ac46871365cd948e446bad9dd5b446cfa4c9f", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
   {"h": "1bf041fa1632163b10c57c5b5483b046479671fcdacd3ae376479df9ca1ab2f0", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiConfigFetcher.kt"},
   {"h": "a0bfa5852c11f45d2999d0cabc70a647e5b7be6300f1ad9de528c9aa130b34c2", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
   {"h": "a4e39b11c86e33c7ef6fe8665c6ed1ab03876ea3661f6dad680663dcd902fcee", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiStream.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "2bb53430322a114a953c3369a8a97333549a0081b514bd01142968630e784235",
- "privacyGuardNormalized": "32cf45b528fc022321cc3dda27a502fe952290936e95fcc7ce18a79a4bfec375"
+ "settingsGuardNormalized": "ed3609fce93bb89e22303840815b3941a6d3627cbceeda0765a03e7e152a7824",
+ "privacyGuardNormalized": "3132e66eb5fa7b119f94a5b524c8337488c3a3c102c40c96d8e543e28690bfb0"
 }
