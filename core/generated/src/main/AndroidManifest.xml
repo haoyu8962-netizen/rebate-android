@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 生成物，禁止手改；来源 contracts/apps.json inbound（tools/codegen/gen.py 由 contracts/snapshot/ 生成） -->
+<!-- 生成物，禁止手改；来源 contracts/apps.json 的 apps、inbound（tools/codegen/gen.py 由 contracts/snapshot/ 生成） -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 外跳目标 App 的已装检测（apps.json apps.*.android.packages，只收 status=verified；BR-ATTR-27 ①） -->
+    <queries>
+        <package android:name="com.xunmeng.pinduoduo" />
+    </queries>
 
     <application>
         <!--
