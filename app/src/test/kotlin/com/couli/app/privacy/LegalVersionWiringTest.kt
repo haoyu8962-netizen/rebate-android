@@ -12,8 +12,12 @@ import com.couli.app.clientcore.AppTracker
 import com.couli.app.clipboard.ClipboardReviewCipher0724
 import com.couli.app.clipboard.ClipboardReviewLogin0724Graph
 import com.couli.app.clipboard.ClipboardReviewLogin0724Wire
+import com.couli.app.shell.AgreementLink
+import com.couli.app.shell.openAgreement
 import com.couli.app.update.AppUpdate
 import com.couli.app.update.StoreAccess
+import com.couli.app.web.AppWeb
+import com.couli.app.web.BridgeHostRegistry
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigReply
 import com.couli.core.clientcore.ConfigStore
@@ -26,7 +30,10 @@ import com.couli.core.network.CredentialReadBarrier
 import com.couli.core.network.DeviceRegistry
 import com.couli.core.network.InFlightCalls
 import com.couli.core.network.MemoryDeviceCredentialStore
+import com.couli.core.privacy.AndroidPermissionRequester
+import com.couli.core.privacy.AndroidPermissionSystem
 import com.couli.core.privacy.CredentialCleanerRegistry
+import com.couli.core.privacy.PermissionPrompts
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
 import com.couli.core.privacy.ShownPolicyVersions
@@ -35,6 +42,7 @@ import com.couli.core.update.UpdateGate
 import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.LoginAgreementType
 import com.couli.feature.login.LoginViewModel
+import com.couli.generated.Routes
 import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -64,7 +72,7 @@ class LegalVersionWiringTest {
     private fun legal(
         privacy: Int,
         agreement: Int,
-    ) = """{"legal":{"privacy":{"version":$privacy},"agreement":{"version":$agreement}}}"""
+    ) = """{"h5_base_url":"https://h5.example.test/","legal":{"privacy":{"version":$privacy},"agreement":{"version":$agreement}}}"""
 
     /** 冷启动先读回上次成功的配置、再判首启闸门：只有线上升级、这次断网，也要重弹。 */
     @Test
@@ -116,7 +124,7 @@ class LegalVersionWiringTest {
         AppStartup(environment, config, privacy, update(), tracker(environment)).onApplicationCreate()
 
         assertTrue(privacy.promptShowing)
-        assertEquals(ShownPolicyVersions(privacy = 1, agreement = 2), privacy.shownVersions)
+        assertEquals(ShownPolicyVersions(privacy = 1, agreement = 2), privacy.fixShownVersions())
     }
 
     @Test
@@ -130,13 +138,64 @@ class LegalVersionWiringTest {
             try {
                 model.openAgreement(LoginAgreementType.PRIVACY)
                 graph.settle()
-                val request = checkNotNull(graph.routing.router.lastOutcome.value).request
-                assertEquals("Agreement", request.route)
-                assertEquals("""{"type":"privacy","version":3}""", request.params.toString())
+                assertOpened(graph, """{"type":"privacy","version":3}""", "https://h5.example.test/agreement?type=privacy&version=3")
             } finally {
                 model.viewModelScope.cancel()
             }
         }
+    }
+
+    /** 首启弹窗的四个链接：两份协议带上各自展示的版本、一直带到最终网址；两份清单不带。 */
+    @Test
+    @Config(shadows = [ClipboardReviewLogin0724Wire::class, ClipboardReviewCipher0724::class])
+    fun thePromptLinksOpenTheShownVersions() {
+        ClipboardReviewLogin0724Graph(legal(1, 1)).use { graph ->
+            val expected =
+                mapOf(
+                    AgreementLink.PRIVACY to ("""{"type":"privacy","version":4}""" to "type=privacy&version=4"),
+                    AgreementLink.AGREEMENT to ("""{"type":"agreement","version":6}""" to "type=agreement&version=6"),
+                    AgreementLink.COLLECT_LIST to ("""{"type":"collect_list"}""" to "type=collect_list"),
+                    AgreementLink.SDK_LIST to ("""{"type":"sdk_list"}""" to "type=sdk_list"),
+                )
+            assertEquals(AgreementLink.entries.toSet(), expected.keys)
+            expected.forEach { (link, opened) ->
+                openAgreement(graph.routing, link, ShownPolicyVersions(privacy = 4, agreement = 6))
+                graph.settle()
+                assertOpened(graph, opened.first, "https://h5.example.test/agreement?${opened.second}")
+            }
+        }
+    }
+
+    /** 最近一次打开的是协议页，路由参数与 H5 容器最终加载的网址都对。 */
+    private fun assertOpened(
+        graph: ClipboardReviewLogin0724Graph,
+        params: String,
+        url: String,
+    ) {
+        val request = checkNotNull(graph.routing.router.lastOutcome.value).request
+        assertEquals("Agreement", request.route)
+        assertEquals(params, request.params.toString())
+        assertEquals(url, web(graph).h5Url(checkNotNull(Routes.spec(request.route)), request.params.toString()))
+    }
+
+    private fun web(graph: ClipboardReviewLogin0724Graph): AppWeb {
+        val prefs = context.getSharedPreferences("couli_permission", Context.MODE_PRIVATE)
+        val system = AndroidPermissionSystem(context, prefs, sdkInt = 33, declared = { true }, granted = { false })
+        return AppWeb(
+            context,
+            graph.config,
+            Provider { graph.client },
+            graph.routing,
+            graph.privacy,
+            update(),
+            Provider { error("本用例不埋点") },
+            AndroidPermissionRequester(system, PermissionPrompts(), prefs),
+            BridgeHostRegistry(),
+            graph.tokens,
+            InFlightCalls(),
+            Provider { graph.login },
+            Provider { graph.board },
+        )
     }
 
     private fun update(): AppUpdate {

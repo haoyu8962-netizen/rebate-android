@@ -9,7 +9,6 @@ import com.couli.app.AppModule
 import com.couli.app.clipboard.ClipboardReviewCipher0724
 import com.couli.app.clipboard.ClipboardReviewLogin0724Graph
 import com.couli.app.clipboard.ClipboardReviewLogin0724Wire
-import com.couli.app.shell.agreementParams
 import com.couli.app.web.BridgeHostRegistry
 import com.couli.core.clientcore.BundledConfig
 import com.couli.core.clientcore.ClientPlatformRaw
@@ -496,13 +495,13 @@ class FirstLaunchConsentReportTest {
                     }
             }
         val second = { ShownPolicyVersions(privacy = 2, agreement = 2) }
-        val gate = PrivacyGate(ConsentRecordingStore(killedAtVersion, markers, 1), { now }, "2", second)
+        val gate = PrivacyGate(ConsentRecordingStore(killedAtVersion, markers), { now }, "2", second)
         gate.coldStart()
         assertThrows(IllegalStateException::class.java) { gate.agree() }
 
         assertTrue("标记先于版本落盘", markedBeforeVersion)
         assertEquals("盘上仍是旧版本", "1", disk.consentedVersion)
-        val next = PrivacyGate(ConsentRecordingStore(disk, markers, 1), { now }, "2", second)
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers), { now }, "2", second)
         next.coldStart()
         assertEquals("下次冷启动再问一次", PromptStage.FIRST, next.state(now).promptStage)
         next.agree()
@@ -529,8 +528,8 @@ class FirstLaunchConsentReportTest {
 
             val next = Process(online = { online })
             assertEquals("$privacy/$agreement 重弹", PromptStage.FIRST, next.privacy.state.value.promptStage)
-            assertEquals(ShownPolicyVersions(privacy, agreement), next.privacy.shownVersions)
-            // 弹窗开着时线上又升级：记的仍是展示的那一版
+            assertEquals(ShownPolicyVersions(privacy, agreement), next.privacy.fixShownVersions())
+            // 点开看过之后线上又升级：记的仍是看过的那一版
             online = legalConfig(9, 9)
             next.privacy.agree()
             until("补报") { consents.size == 2 && pending() == null }
@@ -541,21 +540,36 @@ class FirstLaunchConsentReportTest {
         assertEquals("已是当前版本", PrivacyState.CONSENTED, Process(online = { online }).privacy.conclusion)
     }
 
+    /** 新装机：弹窗先出来、线上配置后到，点开的与记下的都是新版本，下次冷启动不再弹。 */
     @Test
-    fun anUpgradeDoesNotPromptInBasicMode() {
+    fun aNewInstallRecordsTheVersionThatArrivedWhileThePromptWasOpen() {
+        var online: JsonObject? = null
+        val app = Process(online = { online })
+        assertTrue(app.privacy.promptShowing)
+        online = legalConfig(2, 2)
+        assertEquals("点开的", ShownPolicyVersions(2, 2), app.privacy.fixShownVersions())
+        app.privacy.agree()
+        until("上报") { consents.size == 2 && pending() == null }
+        assertEquals("记下的", mapOf("privacy" to 2, "agreement" to 2), consents.associate { it.type to it.version })
+        kill()
+        assertFalse(Process(online = { online }).privacy.promptShowing)
+    }
+
+    /** 基本模式里线上升级不弹；点【开启完整功能】时用新版本。 */
+    @Test
+    fun anUpgradeInBasicModeIsUsedOnlyWhenTheFullFunctionIsRequested() {
+        var online: JsonObject? = null
         Process().privacy.apply {
             disagree()
             stillDisagree()
         }
         kill()
-        assertFalse(Process(online = { legalConfig(5, 5) }).privacy.promptShowing)
-    }
-
-    /** 弹窗里点开的是会被记下的那一版；清单没有同意版本。 */
-    @Test
-    fun thePromptLinksOpenTheVersionThatWillBeRecorded() {
-        assertEquals("""{"type":"privacy","version":4}""", agreementParams("privacy", 4).toString())
-        assertEquals("""{"type":"sdk_list"}""", agreementParams("sdk_list", null).toString())
+        val app = Process(online = { online })
+        online = legalConfig(5, 6)
+        assertFalse(app.privacy.promptShowing)
+        app.privacy.requestFullFunction()
+        app.privacy.agree()
+        assertEquals(mapOf("privacy" to 5, "agreement" to 6), pending()?.versions)
     }
 
     // ---------------------------------------------------------------- 撤回、基本模式、旧安装
@@ -674,7 +688,7 @@ class FirstLaunchConsentReportTest {
                     error("写不进")
                 }
             }
-        val gate = PrivacyGate(ConsentRecordingStore(fullDisk, markers, 1), { now }, "1")
+        val gate = PrivacyGate(ConsentRecordingStore(fullDisk, markers), { now }, "1")
         gate.withdrawalCleanup = Process().cleaners::cleanAll
         markers.withdrawConfirmed()
         runCatching { gate.withdraw() }
@@ -682,7 +696,7 @@ class FirstLaunchConsentReportTest {
 
         // 进程没了，读回盘上的
         consentedOnDisk()
-        val next = PrivacyGate(ConsentRecordingStore(disk, markers, 1), { now }, "1")
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers), { now }, "1")
         next.withdrawalCleanup = {}
         next.coldStart()
         assertEquals("下次启动把撤回做完", PrivacyDecision.BASIC_MODE, next.state(now).decision)
@@ -737,7 +751,7 @@ class FirstLaunchConsentReportTest {
         assertEquals(0, consents.size)
     }
 
-    /** 升级前就同意过的安装：本机没存用户协议版本，按包内版本补记，不误弹；没有待上报标记，不上报。 */
+    /** 升级前就同意过的安装：本机没存用户协议版本，按第 1 版补记，不误弹；没有待上报标记，不上报。 */
     @Test
     fun anInstallThatConsentedBeforeTheUpgradeReportsNothing() {
         SharedPreferencesPrivacyStore(context).apply {
@@ -752,6 +766,17 @@ class FirstLaunchConsentReportTest {
         assertEquals(1, SharedPreferencesPrivacyStore(context).consentedAgreementVersion)
         kill()
         assertTrue("之后用户协议升级照样重弹", Process(online = { legalConfig(1, 2) }).privacy.promptShowing)
+    }
+
+    /** 包内已是第 2 版：没存版本的老安装同意的仍是第 1 版，要弹。 */
+    @Test
+    fun anInstallWithoutAnAgreementVersionIsAskedWhenTheBundledOneIsNewer() {
+        SharedPreferencesPrivacyStore(context).apply {
+            consentedVersion = "1"
+            consentedAtMillis = 1L
+            decisionRaw = PrivacyDecision.CONSENTED.raw
+        }
+        assertTrue(Process(legal = LegalVersions(privacy = 1, agreement = 2)).privacy.promptShowing)
     }
 
     // ---------------------------------------------------------------- 工具

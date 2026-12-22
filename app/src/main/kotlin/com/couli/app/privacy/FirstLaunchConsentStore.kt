@@ -127,12 +127,11 @@ class FirstLaunchConsentStore(
  *
  * 上次撤回已确认、没做完进程就没了：待上报标记那时已作废，同意不能再留着，构造时先提交撤回，清理由闸门冷启动照「待清理」重试。
  *
- * 早先的安装同意过、没存用户协议版本：那时展示的只有包内那一份，构造时按包内版本 [bundledAgreementVersion] 补记，否则会无故重弹。
+ * 早先的安装同意过、没存用户协议版本：那时发布过的只有第 1 版，构造时补记 1，否则会无故重弹；不能跟随包内版本，否则包内升级后不会重弹。
  */
 class ConsentRecordingStore(
     private val base: PrivacyStore,
     private val report: FirstLaunchConsentStore,
-    bundledAgreementVersion: Int,
 ) : PrivacyStore by base {
     private var pendingVersion: String? = null
     private var pendingAgreement: Int? = null
@@ -142,7 +141,7 @@ class ConsentRecordingStore(
         if (report.withdrawUnfinished) base.commitWithdrawal()
         if (base.decisionRaw == PrivacyDecision.CONSENTED.raw && base.consentedAgreementVersion == null) {
             // 没写成不拦启动，下次启动再补
-            runCatching { base.consentedAgreementVersion = bundledAgreementVersion }
+            runCatching { base.consentedAgreementVersion = UNRECORDED_AGREEMENT_VERSION }
         }
     }
 
@@ -200,4 +199,9 @@ class ConsentRecordingStore(
             base.decisionRaw = value
             if (!consented) report.clear()
         }
+
+    private companion object {
+        /** 没存用户协议版本的安装同意的是哪一版。 */
+        const val UNRECORDED_AGREEMENT_VERSION = 1
+    }
 }

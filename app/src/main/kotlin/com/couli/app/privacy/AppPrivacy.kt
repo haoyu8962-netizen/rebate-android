@@ -109,8 +109,8 @@ class AppPrivacy(
     /** 本机已同意的隐私政策版本（APP-12 撤回记录的 version）；没有为 null。 */
     fun consentedVersion(): String? = gate.consentedVersion()
 
-    /** 首启弹窗展示的协议版本（本次冷启动固定）：弹窗里的协议链接打开的就是【同意】记下的那一版。 */
-    val shownVersions: ShownPolicyVersions get() = gate.shownVersions
+    /** 弹窗里点开协议时取展示的版本并固定：打开的就是【同意】记下的那一版。 */
+    fun fixShownVersions(): ShownPolicyVersions = gate.fixShownVersions()
 
     /** 会话层读凭据前调 [CredentialAccessGuard.readable]（R1-01）：撤回清理未完成时先重试，仍未完成返回 false（当作没有凭据）。 */
     val credentialAccess: CredentialAccessGuard get() = gate.credentialAccess

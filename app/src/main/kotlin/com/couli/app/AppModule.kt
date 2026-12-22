@@ -531,7 +531,7 @@ object AppModule {
     ): PrivacyGate =
         PrivacyGate(
             // 点【同意】时把待上报标记与决定一起落盘（BR-ID-12）
-            store = ConsentRecordingStore(SharedPreferencesPrivacyStore(context), FirstLaunchConsentStore(context), legal.agreement),
+            store = ConsentRecordingStore(SharedPreferencesPrivacyStore(context), FirstLaunchConsentStore(context)),
             clock = System::currentTimeMillis,
             bundledPolicyVersion = legal.privacy.toString(),
             currentVersions = { currentLegal.read().let { ShownPolicyVersions(it.privacy, it.agreement) } },

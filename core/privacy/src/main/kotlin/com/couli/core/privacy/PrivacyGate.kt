@@ -46,7 +46,7 @@ data class PrivacyGateState(
 }
 
 /**
- * 一次冷启动里首启弹窗展示、点【同意】时记下的协议版本（BR-ID-12）。
+ * 首启弹窗展示、点【同意】时记下的协议版本（BR-ID-12）。
  * @property agreement 用户协议版本；null = 不看用户协议（只管隐私政策的单测）。
  */
 data class ShownPolicyVersions(
@@ -132,8 +132,9 @@ class MainThreadRetryScheduler : RetryScheduler {
  * 以及**第三方 SDK 初始化的唯一入口** [onConsented]。自定义规则 sdk-init-only-in-privacy-gate 只放行本文件里的 SDK 初始化调用。
  *
  * - 冷启动（[coldStart]）：未决定 → 首启弹窗；已同意但隐私政策或用户协议任一项同意的版本低于当前版本（整数比较，9 < 10）→ 本次冷启动
- *   重新首启弹窗；基本模式 → 不弹（版本升级也不自动弹）。当前版本冷启动时取一次、固定为 [shownVersions]，当次运行里线上再升级不打断。
- * - [agree]：先在本地记录同意（版本 = [shownVersions]，时间 = 点击时间），再由调用方调 [onConsented] 初始化。
+ *   重新首启弹窗；基本模式 → 不弹（版本升级也不自动弹）。只在冷启动时比较，当次运行里线上再升级不打断。
+ * - 弹窗展示的版本第一次点开协议或点【同意】时才取定（[fixShownVersions]）：新装机弹窗先出来、线上配置后到，记下的也是新版本。
+ * - [agree]：先在本地记录同意（版本 = [fixShownVersions]，时间 = 点击时间），再由调用方调 [onConsented] 初始化。
  *   agree 不内部转调 [onConsented]（rule-gaps 最后一条：未规定，两步分开，调用方按 03 §4.4 顺序在环境就绪后调）。
  * - [disagree]：首启弹窗 → 二次说明；[stillDisagree]：二次说明 → 基本模式（持久化）。
  * - [requestFullFunction]：基本模式点【开启完整功能】或需同意的功能 → 重新首启弹窗。
@@ -143,7 +144,7 @@ class MainThreadRetryScheduler : RetryScheduler {
  * 非线程安全，在主线程使用。
  *
  * @param bundledPolicyVersion 包内隐私政策版本（十进制整数串）；第一次 [coldStart] 之前按它判断。
- * @param currentVersions 当前版本（App 按包内与线上逐项取高），每次 [coldStart] 取一次；缺省只有包内隐私政策。
+ * @param currentVersions 当前版本（App 按包内与线上逐项取高），用到时现取；缺省只有包内隐私政策。
  */
 @Suppress("TooManyFunctions") // 状态迁移逐项一个入口；APP-03b 加了异步设备注册步骤与重新开始注册
 class PrivacyGate(
@@ -152,13 +153,14 @@ class PrivacyGate(
     bundledPolicyVersion: String,
     private val currentVersions: (() -> ShownPolicyVersions)? = null,
 ) {
-    /** 本次冷启动展示的协议版本：首启弹窗的协议链接与【同意】记录都用它。 */
-    var shownVersions: ShownPolicyVersions =
+    private val bundledVersions =
         ShownPolicyVersions(
             privacy = requireNotNull(bundledPolicyVersion.toIntOrNull()) { "包内隐私政策版本必须是整数：$bundledPolicyVersion" },
             agreement = null,
         )
-        private set
+
+    /** 这次弹窗已取定的版本；还没点开过协议、没点【同意】为 null。 */
+    private var shownVersions: ShownPolicyVersions? = null
 
     /** 撤回同意时的本地清理入口（生产接 [CredentialCleanerRegistry]）。没接线就撤回 = 漏删，直接失败。 */
     var withdrawalCleanup: () -> Unit = { error("PrivacyGate.withdrawalCleanup 未接线：撤回同意必须清本地令牌、device_id、install_secret") }
@@ -173,7 +175,7 @@ class PrivacyGate(
      */
     var credentialBarrier: (() -> Unit) -> Unit = { it() }
 
-    private var stage: PromptStage = store.recoverInterruptedWithdrawal().coldStartStage(shownVersions)
+    private var stage: PromptStage = store.recoverInterruptedWithdrawal().coldStartStage(bundledVersions)
 
     /** 撤回清理的「待清理」记录与凭据读取闸（R1-01）：会话层读凭据前调 [CredentialAccessGuard.readable]。 */
     val credentialAccess: CredentialAccessGuard = CredentialAccessGuard(store) { withdrawalCleanup() }
@@ -206,16 +208,26 @@ class PrivacyGate(
         // 再重试清理（R1-01）；清理成功只删标记、不改基本模式，仍失败就留着标记，读凭据前再试
         store.recoverInterruptedWithdrawal()
         credentialAccess.readable()
-        currentVersions?.let { shownVersions = it() }
-        stage = store.coldStartStage(shownVersions)
+        shownVersions = null
+        stage = store.coldStartStage(latestVersions())
     }
 
-    /** 首启弹窗或二次说明里点【同意】：记录同意（版本 = [shownVersions]，时间 = [now]）。 */
+    private fun latestVersions(): ShownPolicyVersions = currentVersions?.invoke() ?: bundledVersions
+
+    /** 弹窗里点开协议或点【同意】时取展示的版本：第一次取当前值并固定，这次弹窗结束前不再变。 */
+    fun fixShownVersions(): ShownPolicyVersions {
+        val shown = shownVersions ?: latestVersions()
+        if (stage != PromptStage.NONE) shownVersions = shown
+        return shown
+    }
+
+    /** 首启弹窗或二次说明里点【同意】：记录同意（版本 = [fixShownVersions]，时间 = [now]）。 */
     fun agree(now: Long = clock()) {
         if (stage == PromptStage.NONE) return
         // 先写版本与时间，最后写决定：中途进程被杀时留下的仍是「未同意」，不会误初始化。
-        store.consentedVersion = shownVersions.privacy.toString()
-        shownVersions.agreement?.let { store.consentedAgreementVersion = it }
+        val shown = fixShownVersions()
+        store.consentedVersion = shown.privacy.toString()
+        shown.agreement?.let { store.consentedAgreementVersion = it }
         store.consentedAtMillis = now
         store.basicMode = false
         store.decisionRaw = PrivacyDecision.CONSENTED.raw
@@ -242,6 +254,8 @@ class PrivacyGate(
     /** 基本模式点【开启完整功能】或需同意的功能：重新弹首启弹窗。已同意当前版本时不弹。 */
     fun requestFullFunction(now: Long = clock()) {
         if (state(now).fullyConsented) return
+        // 新开一次弹窗就重新取版本；弹窗本来就开着的，看过的那一版不变
+        if (stage == PromptStage.NONE) shownVersions = null
         stage = PromptStage.FIRST
     }
 

@@ -343,7 +343,7 @@ fun AppShell(
                         // 进程可能还在：下次进入按冷启动重新判断，从首启弹窗开始
                         privacy.coldStart()
                     },
-                    onOpenAgreement = { link -> openAgreement(routing, link, privacy.shownVersions) },
+                    onOpenAgreement = { link -> openAgreement(routing, link, privacy.fixShownVersions()) },
                 ),
         )
     }
