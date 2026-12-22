@@ -370,6 +370,6 @@ class FirstLaunchConsentRenewalTest {
         const val ME = "/v1/me"
         const val CONSENTS = "/v1/consents"
         const val POINTER = "/v1/agreements/privacy"
-        const val TEXT = """{"type":"doc","content":[]}"""
+        const val TEXT = """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"正文"}]}]}"""
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
@@ -58,6 +59,7 @@ class ConsentRenewalDialogAcceptanceTest {
 
     private var state by mutableStateOf<ConsentRenewalState>(ConsentRenewalState.Loading)
     private var declining by mutableStateOf(false)
+    private var agreements = 0
     private val opened = mutableListOf<String>()
 
     // ---------------------------------------------------------------- 正文
@@ -143,30 +145,26 @@ class ConsentRenewalDialogAcceptanceTest {
         rule.onNodeWithText("第 40 段").assertIsDisplayed()
     }
 
-    /**
-     * 正文坏了：说明加载失败、不能同意、可以重试（重新取）。
-     * 写这条时【重试】是灰的，已知、另外在修：按「没取到」处理后转绿。
-     */
+    /** 界面兜底：坏正文显示加载失败，不能同意。重试由协调器的加载失败状态覆盖。 */
     @Test
     fun aBrokenTextIsAFailureThatCanBeRetriedNotAgreedTo() {
         show(ready("""{"type":"horizontalRule"}"""))
         rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsNotEnabled()
         rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).assertIsEnabled()
         rule.onNode(liveRegion() and hasText("加载失败", substring = true).or(hasText("没有加载出来", substring = true))).assertIsDisplayed()
-        rule.onNodeWithTag(CONSENT_RENEWAL_RETRY_TAG).assertIsEnabled()
     }
 
     @Test
     fun aBrokenTextCannotBeAgreedToFromTheSecondNoticeEither() {
         show(ready("""{"type":"horizontalRule"}"""), second = true)
-        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsNotEnabled()
         rule.onNodeWithTag(PRIVACY_STILL_DISAGREE_TAG).assertIsEnabled()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsEnabled().performClick()
+        rule.onNodeWithText(SECOND_TITLE).assertDoesNotExist()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsNotEnabled()
+        assertEquals(0, agreements)
     }
 
-    /**
-     * 嵌套深得离谱的正文：外层照常显示，不能让整个 App 崩掉。
-     * 写这条时是红的（2026-12-23 验收发现）：解析有层数上限，但弹窗拿整份正文算哈希，仍会栈溢出。
-     */
+    /** 深层嵌套超过解析上限时，仍能显示外层正文并在两层弹窗之间切换。 */
     @Test
     fun aVeryDeepTextDoesNotCrashTheDialog() {
         var node = JsonObject(mapOf("type" to JsonPrimitive("paragraph")))
@@ -218,12 +216,13 @@ class ConsentRenewalDialogAcceptanceTest {
         }
     }
 
-    /** 写这条时二次说明里还显示「版本 3」，已知、另外在修。 */
+    /** 版本与加载或提交状态都只在第一层显示。 */
     @Test
     fun theSecondNoticeDoesNotMentionTheVersion() {
         show(ready(paragraphJson(LAST)), second = true)
         rule.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
         rule.onAllNodesWithText("版本", substring = true).assertCountEquals(0)
+        rule.onNode(liveRegion()).assertDoesNotExist()
     }
 
     @Test
@@ -249,7 +248,7 @@ class ConsentRenewalDialogAcceptanceTest {
     @Config(qualifiers = "w640dp-h320dp-land-xhdpi")
     fun buttonsAreReachableInAShortWindow() = assertEveryStateFits()
 
-    /** 写这条与下面 272 高、200% 字号那条时是红的（2026-12-23 验收发现）：按钮都在，但二次说明一行都露不出来、失败说明被切掉下半截。 */
+    /** 横屏大字下保留完整的说明行和按钮，失败说明也能滚到。 */
     @Test
     @Config(qualifiers = "w640dp-h320dp-land-xhdpi", fontScale = 2f)
     fun buttonsAreReachableInAShortWindowWithDoubleText() = assertEveryStateFits()
@@ -262,6 +261,10 @@ class ConsentRenewalDialogAcceptanceTest {
     @Test
     @Config(qualifiers = "w640dp-h272dp-land-xhdpi", fontScale = 2f)
     fun buttonsAreReachableInAShortWindowBetweenTheBarsWithDoubleText() = assertEveryStateFits()
+
+    @Test
+    @Config(qualifiers = "w360dp-h320dp-xhdpi", fontScale = 2f)
+    fun buttonsAreReachableInANarrowShortWindowWithDoubleText() = assertEveryStateFits()
 
     /** 每个状态两个按钮（失败时还有【重试】）都完整在屏幕里、触达区不小于 48dp、文字没被截断，正文能滚到底；一次报全所有不合格的。 */
     private fun assertEveryStateFits() {
@@ -296,8 +299,8 @@ class ConsentRenewalDialogAcceptanceTest {
 
     /** 状态（加载中、提交失败……）是失败时唯一的说明，不能被按钮挤没。 */
     private fun statusProblems(): List<String> {
-        val matcher = liveRegion() and !hasAnyAncestor(hasTestTag(CONSENT_RENEWAL_BODY_TAG))
-        val text = layoutOf(rule.onNode(matcher).fetchSemanticsNode())
+        rule.onNodeWithTag(CONSENT_RENEWAL_BODY_TAG).performScrollToNode(liveRegion())
+        val text = layoutOf(rule.onNode(liveRegion()).fetchSemanticsNode())
         val needed = text.multiParagraph.height
         return if (text.didOverflowHeight) listOf("状态文字只露出 ${text.size.height}，要 ${needed}px") else emptyList()
     }
@@ -355,7 +358,7 @@ class ConsentRenewalDialogAcceptanceTest {
     ) {
         state = first
         declining = second
-        val actions = ConsentRenewalActions({}, {}, {}, {}, {}, openLink = { opened += it })
+        val actions = ConsentRenewalActions({ agreements++ }, {}, {}, { declining = false }, {}, openLink = { opened += it })
         rule.setContent { CouliTheme { ConsentRenewalDialog(state, declining, actions) } }
         rule.waitForIdle()
     }

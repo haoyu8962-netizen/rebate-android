@@ -239,6 +239,8 @@ class ConsentRenewalShellAcceptanceTest {
         rule.onNodeWithText(RENEWAL_TITLE).assertIsDisplayed()
 
         rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).performClick()
+        rule.onNodeWithTag(PRIVACY_STILL_DISAGREE_TAG).assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(SECOND_NOTICE_WAIT_MILLIS)
         rule.onNodeWithTag(PRIVACY_STILL_DISAGREE_TAG).performTouchInput {
             click()
             advanceEventTime(20)
@@ -259,12 +261,68 @@ class ConsentRenewalShellAcceptanceTest {
     fun agreeingInTheSecondNoticeIsAnOrdinaryAgreement() {
         showShell()
         val waiting = ask()
+        rule.onNodeWithText(ConsentRenewalServer.LAST_PARAGRAPH).assertIsDisplayed()
         rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).performClick()
         rule.onNodeWithTag(PRIVACY_AGREE_TAG).performClick()
         settle()
         assertTrue(waiting.getCompleted())
         assertEquals(1, server.reports.size)
         assertTrue(declined.isEmpty())
+        assertNoRenewalDialog()
+    }
+
+    @Test
+    fun aTextLoadedDuringTheSecondNoticeMustBeShownBeforeAgreement() {
+        val articleArrived = CompletableDeferred<Unit>()
+        server.override = {
+            if (it.operationId == "getArticle") articleArrived.await()
+            null
+        }
+        showShell()
+        val waiting = ask()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsNotEnabled()
+        rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).performClick()
+        rule.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
+
+        articleArrived.complete(Unit)
+        settle()
+        assertTrue(renewal.state.value is ConsentRenewalState.Ready)
+        rule.onNodeWithText(ConsentRenewalServer.LAST_PARAGRAPH).assertDoesNotExist()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsEnabled().performClick()
+        rule.onNodeWithText(SECOND_TITLE).assertDoesNotExist()
+        rule.onNodeWithText(ConsentRenewalServer.LAST_PARAGRAPH).assertIsDisplayed()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsEnabled()
+        assertTrue(server.reports.isEmpty())
+        assertFalse(waiting.isCompleted)
+
+        rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).performClick()
+        rule.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
+        rule.onNodeWithTag(PRIVACY_AGREE_TAG).performClick()
+        settle()
+        assertEquals(1, server.reports.size)
+        assertTrue(waiting.getCompleted())
+    }
+
+    @Test
+    fun aQuickSecondRefusalDoesNotSkipTheNotice() {
+        showShell()
+        val waiting = ask()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(PRIVACY_DISAGREE_TAG).performClick()
+        rule.mainClock.advanceTimeByFrame()
+        rule.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithTag(PRIVACY_STILL_DISAGREE_TAG).performClick()
+        rule.onNodeWithText(SECOND_TITLE).assertIsDisplayed()
+        assertTrue(declined.isEmpty())
+        assertFalse(waiting.isCompleted)
+
+        rule.mainClock.advanceTimeBy(SECOND_NOTICE_WAIT_MILLIS)
+        rule.onNodeWithTag(PRIVACY_STILL_DISAGREE_TAG).performClick()
+        rule.mainClock.autoAdvance = true
+        settle()
+        assertEquals(listOf(ACCOUNT), declined)
+        assertFalse(waiting.getCompleted())
         assertNoRenewalDialog()
     }
 
@@ -389,7 +447,6 @@ class ConsentRenewalShellAcceptanceTest {
     /**
      * 两个界面先后重叠：主界面是 singleTop，别的 App 在自己的任务里用链接拉起时会有第二个实例；关掉再马上打开时，旧实例的销毁也在新实例显示之后。
      * 后离开的那个不能把还在显示的这个一起关掉。
-     * 写这条时是红的（2026-12-23 验收发现）：离开时无条件 disable()，还在显示的界面从此不再弹窗，直到它重新进入组合。
      */
     @Test
     fun anOlderScreenLeavingDoesNotTurnTheDialogOffForTheOneStillShowing() {
@@ -630,6 +687,7 @@ class ConsentRenewalShellAcceptanceTest {
         const val ACCOUNT = "account-A"
         const val HOME_TAG = "test_home"
         const val SECOND_TITLE = "温馨提示"
+        const val SECOND_NOTICE_WAIT_MILLIS = 500L
         const val START_MILLIS = 1_800_000_000_000L
         const val WAIT_MILLIS = 7_000L
         const val MARGIN_MILLIS = 200L

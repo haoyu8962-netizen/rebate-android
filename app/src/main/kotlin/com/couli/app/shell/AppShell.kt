@@ -138,6 +138,9 @@ fun AppShell(
     val updateUi by (update?.ui ?: noUpdate).collectAsStateWithLifecycle()
     // 可关闭的更新提示此刻显示（剪贴板自动识别排在它之后，G22）
     val updateDialog = updateUi?.state?.showPrompt == true
+    val noRenewal = remember { MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden) }
+    val renewalState by (consentRenewal?.state ?: noRenewal).collectAsStateWithLifecycle()
+    val renewalDialog = renewalState != ConsentRenewalState.Hidden
     val registry =
         remember(homeContent, update, web, login, search, clipboard, orders, wallet, me, home, agent) {
             RoutePageRegistry(
@@ -212,12 +215,15 @@ fun AppShell(
             onDispose { clipboard.onShellDetached() }
         }
         SideEffect { clipboard.onShell(selection.tab.route, basicShell) }
-        // G22：自动识别排在可关闭的更新提示与强更之后——它们在时等待，更新提示关掉后同一轮接着尝试（G31 修正）
-        DisposableEffect(clipboard, update) {
-            clipboard.otherDialogShowing = { update?.let { it.ui.value.state.showPrompt } == true }
+        // 更新或补同意弹窗打开时，剪贴板自动识别等待；关掉后同一轮接着尝试（G22、G31）。
+        DisposableEffect(clipboard, update, consentRenewal) {
+            clipboard.otherDialogShowing = {
+                update?.let { it.ui.value.state.showPrompt } == true ||
+                    (consentRenewal != null && consentRenewal.state.value != ConsentRenewalState.Hidden)
+            }
             onDispose { clipboard.otherDialogShowing = { false } }
         }
-        LaunchedEffect(clipboard, updateDialog, updateUi?.status) { clipboard.onDialogsChanged() }
+        LaunchedEffect(clipboard, updateDialog, updateUi?.status, renewalDialog) { clipboard.onDialogsChanged() }
     }
 
     // 隐私结论变化（先于 Router 收到通知，AppPrivacy.onConclusionChanged(beforeRouting = true)）：
@@ -325,12 +331,10 @@ fun AppShell(
     val readingAgreement = topRoute == AGREEMENT_ROUTE
     val showPrompt = privacyState.mustPrompt && !readingAgreement
     BackHandler(enabled = showPrompt) {}
-    val noRenewal = remember { MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden) }
-    val renewalState by (consentRenewal?.state ?: noRenewal).collectAsStateWithLifecycle()
     val forceUpdate = updateStatus == UpdateStatus.BELOW_MIN || hasForceUpdatePage(navController)
     val renewalAvailable = conclusion == PrivacyState.CONSENTED && !privacyState.mustPrompt && !forceUpdate
     // 可关闭更新提示在首启、强更和补同意之后。
-    val showRenewal = renewalAvailable && renewalState != ConsentRenewalState.Hidden
+    val showRenewal = renewalAvailable && renewalDialog
     if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE || showRenewal)
     // 登录成功后的提示（邀请绑定结果、绑手机引导）：显示在恢复的页面之上
     if (login != null && !showPrompt) LoginNoticeHost(login)

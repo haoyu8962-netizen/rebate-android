@@ -306,7 +306,7 @@ class ConsentRenewalWire {
         fun reset() = calls.clear()
 
         private const val BLOCKED = """{"code":10004,"msg":"","data":{"consent_type":"privacy"},"trace_id":"fixture-consent"}"""
-        private const val TEXT = """{"type":"doc","content":[]}"""
+        private const val TEXT = """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"正文"}]}]}"""
         private const val LOGIN =
             """{"user_id":"account-A","is_new_user":false,"tokens":{"access_token":"sample-access-A",""" +
                 """"access_expires_at":"2099-01-01T00:00:00Z","refresh_token":"sample-refresh-A",""" +

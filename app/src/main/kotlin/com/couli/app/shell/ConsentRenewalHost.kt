@@ -19,7 +19,7 @@ internal fun ConsentRenewalHost(
 ) {
     DisposableEffect(coordinator) {
         coordinator.enable()
-        // disable() resolves waiting requests with their original result, including on Activity recreation.
+        // 最后一个宿主离开时，等待中的请求才按原来的结果结束。
         onDispose { coordinator.disable() }
     }
     val declining by coordinator.declining.collectAsStateWithLifecycle()

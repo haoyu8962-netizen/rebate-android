@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -291,11 +292,21 @@ internal fun PrivacyCard(
     padding: Dp = CouliSpacing.space5,
     spacing: Dp = CouliSpacing.space4,
 ) {
-    val titleFocus = remember { FocusRequester() }
-    LaunchedEffect(titleFocus, focusKey) {
-        delay(TITLE_FOCUS_DELAY_MILLIS)
-        runCatching { titleFocus.requestFocus() }
+    PrivacyCardFrame(title, tag, padding, spacing) {
+        PrivacyCardTitle(title, focusKey, titleMaxLines)
+        body(Modifier.weight(1f, fill = false))
+        buttons()
     }
+}
+
+@Composable
+internal fun PrivacyCardFrame(
+    title: String,
+    tag: String,
+    padding: Dp,
+    spacing: Dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
         modifier =
             Modifier
@@ -306,24 +317,35 @@ internal fun PrivacyCard(
                 .semantics { paneTitle = title }
                 .testTag(tag),
         verticalArrangement = Arrangement.spacedBy(spacing),
-    ) {
-        Text(
-            text = title,
-            style = CouliTextStyles.bodySemibold,
-            color = CouliColors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = titleMaxLines,
-            overflow = if (titleMaxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .semantics { heading() }
-                    .focusRequester(titleFocus)
-                    .focusable(),
-        )
-        body(Modifier.weight(1f, fill = false))
-        buttons()
+        content = content,
+    )
+}
+
+@Composable
+internal fun PrivacyCardTitle(
+    title: String,
+    focusKey: Any?,
+    maxLines: Int = Int.MAX_VALUE,
+) {
+    val titleFocus = remember { FocusRequester() }
+    LaunchedEffect(titleFocus, focusKey) {
+        delay(TITLE_FOCUS_DELAY_MILLIS)
+        runCatching { titleFocus.requestFocus() }
     }
+    Text(
+        text = title,
+        style = CouliTextStyles.bodySemibold,
+        color = CouliColors.textPrimary,
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics { heading() }
+                .focusRequester(titleFocus)
+                .focusable(),
+    )
 }
 
 @Composable

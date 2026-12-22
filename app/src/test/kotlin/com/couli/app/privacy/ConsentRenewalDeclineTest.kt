@@ -407,6 +407,6 @@ class ConsentRenewalDeclineTest {
         const val ORIGIN = "https://h5.couli.example"
         const val CANCELLED = 90500
         const val BLOCKED = """{"consent_type":"privacy"}"""
-        const val TEXT = """{"type":"doc","content":[]}"""
+        const val TEXT = """{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"正文"}]}]}"""
     }
 }

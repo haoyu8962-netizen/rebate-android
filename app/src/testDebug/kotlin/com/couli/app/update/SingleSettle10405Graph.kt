@@ -240,6 +240,8 @@ internal class SingleSettle10405Graph(
                 orders,
                 push,
             )
+        val consentReport = AppModule.firstLaunchConsentReport(context, Provider { client }, Provider { privacy })
+        val renewal = AppModule.consentRenewal(context, client, privacy, Provider { consentReport }, AppModule.bridgeHostRegistry())
         home =
             AppModule.appHome(
                 context,
@@ -255,6 +257,7 @@ internal class SingleSettle10405Graph(
                 board,
                 me,
                 permissions,
+                consentRenewal = renewal,
             )
         writes.clear()
         writeStacks.clear()

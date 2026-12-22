@@ -44,6 +44,7 @@ import com.couli.app.orders.connectCleanup
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.ConsentRecordingStore
 import com.couli.app.privacy.ConsentRenewalCoordinator
+import com.couli.app.privacy.ConsentRenewalState
 import com.couli.app.privacy.CurrentLegalVersions
 import com.couli.app.privacy.FirstLaunchConsentReport
 import com.couli.app.privacy.FirstLaunchConsentStore
@@ -1088,7 +1089,7 @@ object AppModule {
     /**
      * 首页 SDUI（APP-11）：控制器按身份建立与作废、三级兜底（LKG noBackupFilesDir/couli_home_lkg，待清理标记在目录外）、公告关闭记录与弹窗计数（couli_home_prefs）、
      * 待定 operation 的本机假服务（debug / staging，环境允许 MOCK_DATA 才接管；Release 为 null）、sdui_card_error 进 Tracker 本地队列、
-     * 弹窗的阻挡项（首启隐私弹窗、强更、可选更新提示、剪贴板提示条、半屏 / 对话框）、读屏状态与置灰开关；诊断信息「首页版本」改取它（G31）。
+     * 弹窗的阻挡项（首启隐私弹窗、补同意、强更、可选更新提示、剪贴板提示条、半屏 / 对话框）、读屏状态与置灰开关；诊断信息「首页版本」改取它（G31）。
      */
     @Provides
     @Singleton
@@ -1107,6 +1108,7 @@ object AppModule {
         clipboard: AppClipboard,
         me: AppMe,
         permissions: AndroidPermissionRequester,
+        consentRenewal: ConsentRenewalCoordinator,
     ): AppHome =
         AppHome(
             client = client,
@@ -1133,6 +1135,7 @@ object AppModule {
             }
             // 弹窗的阻挡项（G14 ④）：任一来源变化都通知首页与预览实例复核（共性第 21 条）
             home.addBlocker(BLOCKER_PRIVACY, { privacy.promptShowing }, privacy.state)
+            home.addBlocker(BLOCKER_CONSENT_RENEWAL, { consentRenewal.state.value != ConsentRenewalState.Hidden }, consentRenewal.state)
             home.addBlocker(BLOCKER_FORCE_UPDATE, { update.ui.value.status == UpdateStatus.BELOW_MIN }, update.ui)
             home.addBlocker(BLOCKER_UPDATE_PROMPT, { update.ui.value.state.showPrompt }, update.ui)
             home.addBlocker(BLOCKER_CLIPBOARD, { clipboard.prompt.value != null }, clipboard.prompt)
@@ -1529,6 +1532,7 @@ object AppModule {
     private var productImagesInstance: AppProductImages? = null
 
     private const val BLOCKER_PRIVACY = "privacy_dialog"
+    private const val BLOCKER_CONSENT_RENEWAL = "consent_renewal"
     private const val BLOCKER_FORCE_UPDATE = "force_update"
     private const val BLOCKER_UPDATE_PROMPT = "update_prompt"
     private const val BLOCKER_CLIPBOARD = "clipboard_prompt"

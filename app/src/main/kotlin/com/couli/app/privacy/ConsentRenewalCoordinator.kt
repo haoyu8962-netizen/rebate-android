@@ -2,6 +2,7 @@ package com.couli.app.privacy
 
 import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.gatewayRateLimited
+import com.couli.app.shell.parseConsentArticle
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
@@ -179,13 +180,19 @@ class ConsentRenewalCoordinator(
     /** 最近一次首启同意报成功；够不够最低版本要到被拦时才核对（[awaitFirstLaunch]）。 */
     private var firstLaunchReported: FirstLaunchReported? = null
 
-    /** 能显示弹窗的界面准备好之后调（主线程）。 */
+    /** 此刻有几个界面能显示弹窗：新旧两个 Activity 会重叠，旧的后销毁。 */
+    private var hosts = 0
+
+    /** 能显示弹窗的界面准备好之后调（主线程），与 [disable] 成对。 */
     fun enable() {
+        hosts++
         enabled = true
     }
 
-    /** 界面不在了：关掉弹窗，等待的调用按原来的 10004 结束。 */
+    /** 界面不在了：最后一个走了才停用，关掉弹窗，等待的调用按原来的 10004 结束。 */
     fun disable() {
+        hosts = (hosts - 1).coerceAtLeast(0)
+        if (hosts > 0) return
         enabled = false
         close()
     }
@@ -478,8 +485,9 @@ private fun verifiedDocument(
     if (data.text("article_id") != pointer.articleId || data.int("version") != pointer.articleVersion) return null
     val title = data.text("title")?.takeIf { it.isNotBlank() } ?: return null
     val raw = data.text("body")?.takeIf { RequestSigner.sha256Hex(it.encodeToByteArray()) == pointer.sha256 } ?: return null
-    val body = runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject ?: return null
-    return ConsentRenewalDocument(title, pointer.version, body)
+    // 读不出文字的正文等于没取到：不能请人同意看不到的内容
+    val body = (runCatching { Json.parseToJsonElement(raw) }.getOrNull() as? JsonObject)?.takeIf { parseConsentArticle(it) != null }
+    return body?.let { ConsentRenewalDocument(title, pointer.version, it) }
 }
 
 private const val ARTICLE_CATEGORY = "agreement"

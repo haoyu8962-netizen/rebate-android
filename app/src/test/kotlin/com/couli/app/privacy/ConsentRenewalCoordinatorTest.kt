@@ -297,6 +297,43 @@ class ConsentRenewalCoordinatorTest {
             assertTrue(server.posts.isEmpty())
         }
 
+    /** 正文读不出文字等于没取到：不能同意，修好后重试能重新取。 */
+    @Test
+    fun aTextWithNothingToReadIsFetchedAgainOnRetry() =
+        runTest {
+            server.text = """{"type":"doc","content":[{"type":"horizontalRule"}]}"""
+            val renewal = coordinator()
+            val waiting = ask(renewal)
+            assertEquals(ConsentRenewalState.Failed(ConsentRenewalFailure.LOAD, null, 0L), renewal.state.value)
+            renewal.agree()
+            runCurrent()
+            assertTrue("看不到正文不能上报", server.posts.isEmpty())
+
+            server.text = TEXT
+            renewal.retry()
+            runCurrent()
+            assertTrue(renewal.state.value is ConsentRenewalState.Ready)
+            assertFalse(waiting.isCompleted)
+        }
+
+    /** 新旧两个 Activity 重叠：旧的后走，不能关掉新的正在显示的弹窗；都走了才停用。 */
+    @Test
+    fun theDialogStaysUntilTheLastScreenLeaves() =
+        runTest {
+            val renewal = coordinator()
+            renewal.enable()
+            val waiting = ask(renewal)
+            renewal.disable()
+            assertTrue(renewal.enabled)
+            assertTrue(renewal.state.value is ConsentRenewalState.Ready)
+            assertFalse(waiting.isCompleted)
+
+            renewal.disable()
+            assertFalse(renewal.enabled)
+            assertEquals(ConsentRenewalState.Hidden, renewal.state.value)
+            assertFalse("没同意，按原来的 10004 结束", waiting.await())
+        }
+
     // ---------------------------------------------------------------- 上报失败
 
     @Test
