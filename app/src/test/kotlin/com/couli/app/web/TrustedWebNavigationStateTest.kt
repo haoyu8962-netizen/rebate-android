@@ -1,0 +1,562 @@
+package com.couli.app.web
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.net.Uri
+import android.net.http.SslCertificate
+import android.net.http.SslError
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.FakeWebResourceError
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.bridge.BridgeUi
+import com.couli.core.bridge.TrustedAuthSync
+import com.couli.core.bridge.TrustedWebStore
+import com.couli.core.bridge.WebAuthIdentity
+import com.couli.core.bridge.WebDataJournal
+import com.couli.core.bridge.WebDataOwner
+import com.couli.core.bridge.WebDataOwnerRecord
+import com.couli.feature.web.BACK_TAG
+import com.couli.feature.web.CLOSE_TAG
+import com.couli.feature.web.TrustedWebConfig
+import com.couli.feature.web.TrustedWebScreen
+import com.couli.feature.web.TrustedWebViewFactory
+import com.couli.generated.DefaultTexts
+import java.io.ByteArrayInputStream
+import java.util.Date
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
+
+/**
+ * 可信容器的返回、加载提示与失败态（安卓第六批）。容器是正式的 [TrustedWebScreen]，WebView 是 Robolectric 替身：不走网络，由测试按真实
+ * 顺序调用它的 WebViewClient 回调（HTTP 错误先于文档提交，出错的那份正文随后照样提交、加载完成）。真实 WebView 的行为见 feature:web 的
+ * TrustedWebLoadStateDeviceTest。
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(application = Application::class, sdk = [36], qualifiers = "w411dp-h891dp-mdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TrustedWebNavigationStateTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private var hostView: View? = null
+    private var ui: BridgeUi? = null
+    private var backDispatcher: OnBackPressedDispatcher? = null
+    private var closes = 0
+    private val opened = mutableListOf<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var sync: TrustedAuthSync? = null
+
+    @After
+    fun tearDown() {
+        composeRule.runOnUiThread {
+            sync?.close()
+            scope.cancel()
+        }
+    }
+
+    // ---------------------------------------------------------------- 返回
+
+    @Test
+    fun backArrowGoesBackInPageHistoryThenClosesLikeTheSystemBack() {
+        start()
+        loaded()
+        val web = webView()
+        repeat(3) { shadowOf(web).pushEntryToHistory("$PAGE/$it") }
+
+        tapBack()
+        assertEquals("有页内历史：退一页", 1, shadowOf(web).goBackInvocations)
+        assertEquals("不关闭", 0, closes)
+        systemBack()
+        assertEquals("系统返回走同一条路", 2, shadowOf(web).goBackInvocations)
+        assertEquals(0, closes)
+
+        assertFalse("先正：历史已退完", web.canGoBack())
+        tapBack()
+        assertEquals("没有历史：关闭容器", 1, closes)
+        assertEquals(2, shadowOf(web).goBackInvocations)
+    }
+
+    @Test
+    fun systemBackClosesWhenThereIsNoHistory() {
+        start()
+        loaded()
+        systemBack()
+        assertEquals(1, closes)
+    }
+
+    @Test
+    fun backStaysWithItsAccessibleNameInEveryTitleBarStyle() {
+        start()
+        loaded()
+        assertBackButton()
+        assertEquals("普通标题栏同时有关闭", 1, count(CLOSE_TAG))
+
+        navBar("""{"hide_close":true}""")
+        assertBackButton()
+        assertEquals("hide_close 只去掉关闭", 0, count(CLOSE_TAG))
+
+        navBar("""{"immersive":true,"text_color":"#FF0000","bg_color":"#00FF00"}""")
+        assertBackButton()
+        // 绿底上画红箭头：1 倍屏的细线都带抗锯齿，不会有纯红像素
+        val red = backButtonPixels().any { Color.red(it) > 0xE0 && Color.green(it) < 0x20 }
+        assertTrue("沉浸式标题栏的返回箭头颜色随 text_color", red)
+    }
+
+    @Test
+    fun backFromAFailedPageShowsThePreviousPageAgain() {
+        start()
+        loaded()
+        val web = webView()
+        repeat(2) { shadowOf(web).pushEntryToHistory("$PAGE/$it") }
+        httpError(NEXT, SERVER_ERROR)
+        assertEquals(1, failedCount())
+        tapBack()
+        assertEquals(1, shadowOf(web).goBackInvocations)
+        assertEquals("退回上一页后不再盖着失败态", 0, failedCount())
+    }
+
+    // ---------------------------------------------------------------- 加载提示
+
+    @Test
+    fun theOverlayCoversTheWholeDocumentLoadAndNeverBlocksBackOrClose() {
+        start()
+        assertTrue("请求一发出就显示（慢网时新文档还没提交）", overlay())
+        client { onPageStarted(it, PAGE, null) }
+        assertTrue(overlay())
+        assertBackButton()
+        client { onPageFinished(it, PAGE) }
+        assertFalse(overlay())
+        // 页内 pushState 只有历史变化的回调
+        client { doUpdateVisitedHistory(it, "$PAGE/tab", false) }
+        assertFalse("页内切换不触发", overlay())
+
+        // 页面自己发起的跨文档导航：拦截入口放行时就显示
+        assertNull(intercept(request(NEXT)))
+        assertTrue(overlay())
+        composeRule.onNode(hasTestTag(CLOSE_TAG)).performClick()
+        settle()
+        assertEquals("加载中也能关闭", 1, closes)
+    }
+
+    @Test
+    fun theBackArrowWorksWhileTheOverlayIsShown() {
+        start()
+        assertTrue(overlay())
+        tapBack()
+        assertEquals(1, closes)
+    }
+
+    @Test
+    fun theOverlayIsPutAwayOnEveryFailure() {
+        val failures =
+            mapOf<String, WebViewClient.(WebView) -> Unit>(
+                "断网" to { onReceivedError(it, request(PAGE), FakeWebResourceError()) },
+                "证书错误" to {
+                    onReceivedSslError(
+                        it,
+                        ReflectionHelpers.callConstructor(SslErrorHandler::class.java),
+                        SslError(SslError.SSL_UNTRUSTED, SslCertificate("CN=test", "CN=test", Date(), Date()), PAGE),
+                    )
+                },
+                "渲染进程退出" to { onRenderProcessGone(it, Gone) },
+                "500" to { onReceivedHttpError(it, request(PAGE), response(SERVER_ERROR)) },
+            )
+        start()
+        failures.forEach { (name, fail) ->
+            assertTrue("$name 之前在加载", overlay())
+            client { fail(it) }
+            assertFalse("$name 后收起", overlay())
+            assertEquals("$name 显示失败态", 1, failedCount())
+            clickRetry()
+        }
+    }
+
+    @Test
+    fun theOverlayGivesUpAfterTenSecondsWithoutCallingItAFailure() {
+        start()
+        idleFor(9)
+        assertTrue(overlay())
+        idleFor(2)
+        assertFalse(overlay())
+        assertEquals("收起不等于判失败", 0, failedCount())
+        client { onPageStarted(it, PAGE, null) }
+        assertFalse("同一次加载迟到的提交不再显示", overlay())
+    }
+
+    @Test
+    fun theOverlayAndTheH5LoadingDoNotClearEachOther() {
+        start()
+        client { onPageStarted(it, PAGE, null) }
+        onUi { checkNotNull(ui).showLoading(H5_TEXT) }
+        settle()
+        client { onPageFinished(it, PAGE) }
+        assertTrue("主文档完成，H5 的加载层仍在", has(H5_TEXT))
+        onUi { checkNotNull(ui).hideLoading() }
+        settle()
+        assertFalse("H5 收起后才消失", has(H5_TEXT) || overlay())
+
+        assertNull(intercept(request(NEXT)))
+        client { onPageStarted(it, NEXT, null) }
+        onUi { checkNotNull(ui).showLoading(H5_TEXT) }
+        onUi { checkNotNull(ui).hideLoading() }
+        settle()
+        assertTrue("H5 收起自己的，主文档还没完成：加载层仍在", overlay())
+        client { onPageFinished(it, NEXT) }
+        assertFalse(overlay())
+    }
+
+    @Test
+    fun aNewDocumentDropsTheLoadingLeftByTheOldOne() {
+        start()
+        loaded()
+        onUi { checkNotNull(ui).showLoading(H5_TEXT) }
+        settle()
+        assertTrue(has(H5_TEXT))
+        client { onPageStarted(it, NEXT, null) }
+        client { onPageFinished(it, NEXT) }
+        assertFalse("旧文档已不在，没人会再调 hideLoading", has(H5_TEXT))
+    }
+
+    // ---------------------------------------------------------------- HTTP 错误
+
+    @Test
+    fun mainDocumentHttpErrorsShowTheFailureUntilRetrySucceeds() {
+        start()
+        for (status in listOf(SERVER_ERROR, NOT_FOUND)) {
+            httpError(PAGE, status)
+            assertEquals("$status：错误正文随后加载完成，也不盖掉失败态", 1, failedCount())
+            assertEquals(1, retryCount())
+            assertFalse(overlay())
+            val reloads = shadowOf(webView()).reloadInvocations
+            clickRetry()
+            assertEquals("走原来的 reload", reloads + 1, shadowOf(webView()).reloadInvocations)
+            assertTrue("重试时重新显示加载层", overlay())
+            loaded()
+            assertEquals("重试成功后恢复", 0, failedCount())
+            assertFalse(overlay())
+        }
+    }
+
+    @Test
+    fun subresourceErrorsAndCancelledNavigationsAreNotFailures() {
+        start()
+        client { onPageStarted(it, PAGE, null) }
+        client { onReceivedHttpError(it, request("$PAGE/logo.png", main = false), response(SERVER_ERROR)) }
+        client { onReceivedHttpError(it, request("$PAGE/v1/list", main = false), response(SERVER_ERROR)) }
+        assertEquals("图片、接口 500 不算", 0, failedCount())
+        assertTrue("也不提前收起加载层", overlay())
+        client { onPageFinished(it, PAGE) }
+
+        // 外域主框架请求（如表单 POST）由拦截入口回 204，不发出；子框架文档回 403
+        val blocked = checkNotNull(intercept(request(OUTSIDE)))
+        assertEquals(NO_CONTENT, blocked.statusCode)
+        client { onReceivedHttpError(it, request(OUTSIDE), blocked) }
+        val frame = checkNotNull(intercept(request("$PAGE/frame", main = false, headers = mapOf("Accept" to "text/html"))))
+        assertEquals(FORBIDDEN, frame.statusCode)
+        client { onReceivedHttpError(it, request("$PAGE/frame", main = false), frame) }
+        assertEquals("自造的 204 / 403 不算", 0, failedCount())
+        assertFalse("拦下的导航不显示加载层", overlay())
+
+        // 取消的导航：交给外部容器，原页面不动
+        client { assertTrue(shouldOverrideUrlLoading(it, request(OUTSIDE))) }
+        assertEquals(listOf(OUTSIDE), opened)
+        assertEquals(0, failedCount())
+        assertFalse(overlay())
+    }
+
+    @Test
+    fun aRedirectOutOfTheTrustedOriginsPutsTheOverlayAway() {
+        start()
+        assertTrue(overlay())
+        client { assertTrue(shouldOverrideUrlLoading(it, request(OUTSIDE, redirect = true))) }
+        assertFalse("这次导航已取消，不会再有完成回调", overlay())
+        assertEquals(0, failedCount())
+    }
+
+    // ---------------------------------------------------------------- 切账号
+
+    @Test
+    fun callbacksOfTheOldAccountsPageDoNotTouchTheNewPage() {
+        val coordinator = TrustedAuthSync(scope, Journal(), Owner(), Store(), SYNC_TIMEOUT_MS).also { sync = it }
+        onUi { coordinator.observe(WebAuthIdentity(true, OLD_ACCOUNT, 1L)) }
+        start(coordinator)
+        assertTrue(overlay())
+        val old = webView()
+        val oldClient = shadowOf(old).webViewClient
+
+        onUi { coordinator.observe(WebAuthIdentity(true, NEW_ACCOUNT, 2L)) }
+        settle()
+        assertEquals("旧页在拆除：等 about:blank 提交", BLANK, shadowOf(old).lastLoadedUrl)
+        assertFalse("切号隔离期间不显示加载层", overlay())
+        onUi {
+            oldClient.onPageStarted(old, BLANK, null)
+            oldClient.onReceivedError(old, request(PAGE), FakeWebResourceError())
+            oldClient.onReceivedHttpError(old, request(PAGE), response(SERVER_ERROR))
+        }
+        settle()
+        assertFalse(overlay())
+        assertEquals("旧页的失败不显示", 0, failedCount())
+
+        onUi { oldClient.onPageFinished(old, BLANK) }
+        settle()
+        val fresh = webView()
+        assertNotSame("新账号建了新页面", old, fresh)
+        assertEquals(PAGE, shadowOf(fresh).lastLoadedUrl)
+        assertTrue("新页面在加载", overlay())
+        onUi {
+            oldClient.onPageFinished(old, PAGE)
+            oldClient.onReceivedHttpError(old, request(PAGE), response(SERVER_ERROR))
+            oldClient.onReceivedError(old, request(PAGE), FakeWebResourceError())
+        }
+        settle()
+        assertTrue("旧页迟到的完成不收起新页的加载层", overlay())
+        assertEquals("旧页迟到的失败不改新页", 0, failedCount())
+        loaded()
+        assertFalse(overlay())
+    }
+
+    // ---------------------------------------------------------------- 辅助
+
+    private fun start(authSync: TrustedAuthSync? = null) {
+        val factory = authSync?.let { TrustedWebViewFactory(Store(), profiles = false) }
+        composeRule.setContent {
+            hostView = LocalView.current
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            TrustedWebScreen(
+                url = PAGE,
+                config = TrustedWebConfig(setOf(TRUSTED), emptySet(), "1.0.0"),
+                hostFactory = { captured, _ ->
+                    ui = captured
+                    null
+                },
+                onOpenExternal = { opened += it },
+                onClose = { closes += 1 },
+                authSync = authSync,
+                webViews = factory,
+            )
+        }
+        settle()
+    }
+
+    /** 当前页面的主文档正常提交并加载完成。 */
+    private fun loaded() {
+        client { onPageStarted(it, PAGE, null) }
+        client { onPageFinished(it, PAGE) }
+    }
+
+    /** 主文档回 [status]：真实顺序是先报 HTTP 错误，那份错误正文随后照样提交并加载完成。 */
+    private fun httpError(
+        url: String,
+        status: Int,
+    ) {
+        client { onReceivedHttpError(it, request(url), response(status)) }
+        client { onPageStarted(it, url, null) }
+        client { onPageFinished(it, url) }
+    }
+
+    private fun client(action: WebViewClient.(WebView) -> Unit) {
+        val web = webView()
+        onUi { shadowOf(web).webViewClient.action(web) }
+        settle()
+    }
+
+    private fun intercept(request: WebResourceRequest): WebResourceResponse? {
+        val web = webView()
+        return shadowOf(web).webViewClient.shouldInterceptRequest(web, request).also { settle() }
+    }
+
+    private fun navBar(params: String) {
+        onUi { assertTrue(checkNotNull(ui).setNavBar(Json.parseToJsonElement(params).jsonObject)) }
+        settle()
+    }
+
+    private fun tapBack() {
+        composeRule.onNode(hasTestTag(BACK_TAG)).performClick()
+        settle()
+    }
+
+    private fun systemBack() {
+        assertNotNull(backDispatcher)
+        onUi { backDispatcher?.onBackPressed() }
+        settle()
+    }
+
+    private fun assertBackButton() {
+        composeRule
+            .onNode(hasTestTag(BACK_TAG) and hasContentDescription(BACK_LABEL) and hasClickAction())
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+    }
+
+    /** 返回按钮范围内的像素：把界面画到位图上再取那一块。 */
+    private fun backButtonPixels(): Set<Int> {
+        val bounds = composeRule.onNode(hasTestTag(BACK_TAG)).fetchSemanticsNode().boundsInRoot
+        val out = mutableSetOf<Int>()
+        onUi {
+            val host = checkNotNull(hostView)
+            val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
+            host.draw(Canvas(bitmap))
+            for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                for (y in bounds.top.toInt() until bounds.bottom.toInt()) out += bitmap.getPixel(x, y)
+            }
+        }
+        return out
+    }
+
+    private fun clickRetry() {
+        composeRule.onNode(hasText(RETRY) and hasClickAction()).performClick()
+        settle()
+    }
+
+    private fun overlay(): Boolean = has(LOADING)
+
+    private fun has(text: String): Boolean = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun failedCount(): Int = composeRule.onAllNodes(hasText(FAILED)).fetchSemanticsNodes().size
+
+    private fun retryCount(): Int = composeRule.onAllNodes(hasText(RETRY) and hasClickAction()).fetchSemanticsNodes().size
+
+    private fun count(tag: String): Int = composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().size
+
+    private fun onUi(action: () -> Unit) = composeRule.runOnUiThread(action)
+
+    private fun idleFor(seconds: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS)
+        settle()
+    }
+
+    private fun settle() {
+        repeat(SETTLE_ROUNDS) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+        }
+    }
+
+    private fun webView(): WebView {
+        val out = mutableListOf<WebView>()
+
+        fun walk(view: View) {
+            if (view is WebView) out += view
+            if (view is ViewGroup) (0 until view.childCount).forEach { walk(view.getChildAt(it)) }
+        }
+        composeRule.runOnUiThread { hostView?.rootView?.let(::walk) }
+        return out.single()
+    }
+
+    private fun request(
+        url: String,
+        main: Boolean = true,
+        redirect: Boolean = false,
+        headers: Map<String, String> = emptyMap(),
+    ): WebResourceRequest =
+        object : WebResourceRequest {
+            override fun getUrl(): Uri = Uri.parse(url)
+
+            override fun isForMainFrame(): Boolean = main
+
+            override fun isRedirect(): Boolean = redirect
+
+            override fun hasGesture(): Boolean = false
+
+            override fun getMethod(): String = "GET"
+
+            override fun getRequestHeaders(): Map<String, String> = headers
+        }
+
+    private fun response(status: Int) =
+        WebResourceResponse("text/html", "utf-8", status, "Error", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    private object Gone : RenderProcessGoneDetail() {
+        override fun didCrash(): Boolean = true
+
+        override fun rendererPriorityAtExit(): Int = WebView.RENDERER_PRIORITY_IMPORTANT
+    }
+
+    private class Journal : WebDataJournal {
+        private var pending: WebAuthIdentity? = null
+
+        override fun readPending(): WebAuthIdentity? = pending
+
+        override fun markPending(owner: WebAuthIdentity): Boolean = true.also { pending = owner }
+
+        override fun clearPending(): Boolean = true.also { pending = null }
+    }
+
+    private class Owner : WebDataOwnerRecord {
+        private var current: WebDataOwner? = WebDataOwner(OLD_ACCOUNT)
+
+        override fun read(): WebDataOwner? = current
+
+        override fun write(owner: WebDataOwner): Boolean = true.also { current = owner }
+    }
+
+    private class Store : TrustedWebStore {
+        override fun current(): String = "store"
+
+        override fun rotate(completed: (Boolean) -> Unit) = completed(true)
+
+        override fun discardPending(completed: (Boolean) -> Unit) = completed(true)
+    }
+
+    private companion object {
+        const val TRUSTED = "https://h5.example.test"
+        const val PAGE = "$TRUSTED/help"
+        const val NEXT = "$TRUSTED/rules"
+        const val OUTSIDE = "https://outside.example.test/post"
+        const val BLANK = "about:blank"
+        const val OLD_ACCOUNT = "account-old"
+        const val NEW_ACCOUNT = "account-new"
+        const val H5_TEXT = "h5-loading"
+        const val NO_CONTENT = 204
+        const val FORBIDDEN = 403
+        const val NOT_FOUND = 404
+        const val SERVER_ERROR = 500
+        const val SETTLE_ROUNDS = 5
+        const val SYNC_TIMEOUT_MS = 60_000L
+        val LOADING = DefaultTexts.text("state.loading").orEmpty()
+        val FAILED = DefaultTexts.text("h5.load_failed").orEmpty()
+        val RETRY = DefaultTexts.text("external_page.retry").orEmpty()
+        val BACK_LABEL = DefaultTexts.text("web_page.back").orEmpty()
+    }
+}

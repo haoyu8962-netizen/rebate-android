@@ -59,8 +59,8 @@ object WebConfigReader {
         keys: List<String>,
     ): JsonObject = JsonObject(keys.filter { it in H5_CONFIG_KEYS }.mapNotNull { key -> config[key]?.let { key to it } }.toMap())
 
-    /** app.getConfig 可以给 H5 的键（TODO(N-22)）。 */
-    val H5_CONFIG_KEYS: Set<String> = setOf("features", "h5_release", "display", "claim", "help_links")
+    /** app.getConfig 可以给 H5 的键（TODO(N-22)）。invite 只有活动开关、金额与天数，没有个人信息；邀请页读不到就会按活动无效显示。 */
+    val H5_CONFIG_KEYS: Set<String> = setOf("features", "h5_release", "display", "claim", "help_links", "invite")
 
     private fun JsonObject.strings(key: String): List<String> =
         (get(key) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }.orEmpty()
