@@ -10,6 +10,7 @@ import com.couli.core.network.LocalRejectReason
 import com.couli.core.network.ReplayMode
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.feature.me.NotifySwitches
 import java.io.File
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,7 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - wechat=no|yes（微信已装检测的覆盖，只给截图；缺省 unknown）；cs_open=fail（打开微信失败）；kf=none（不下发客服链接）；
  * - push_denied_hours=<小时>（通知被拒于多少小时前，给 MeHidden 截图造引导条；缺省不覆盖）；push_token=<测试令牌>（缺省 test-push-token-0001）。
  * banned / appealing 场景下白名单（BR-ID-31：/v1/me、申诉、提现记录、配置、设备、退出、同意记录、推送上报）之外的接口回 10006。
- * 待定 operation（G01 改昵称、G02 通知设置）只在进程内实现：每月 3 次后 30415；昵称含「敏感」或 mingan（adb 输不了中文）→ 20001
+ * 改昵称（G01）、通知设置（G02，字段同契约 NotificationSettings）在进程内实现：每月 3 次后 30415；昵称含「敏感」或 mingan（adb 输不了中文）→ 20001
  * nickname_sensitive。
  */
 @Suppress("TooManyFunctions")
@@ -40,7 +41,7 @@ internal class DebugFakeMe(
 
     @Volatile private var nicknameChanges = 0
 
-    @Volatile private var service = true
+    @Volatile private var switches = NotifySwitches(service = true, subscription = true, marketing = true)
 
     @Volatile private var submitted: JsonObject? = null
 
@@ -227,7 +228,7 @@ internal class DebugFakeMe(
 
     private fun JsonObject?.orEmpty(): Map<String, kotlinx.serialization.json.JsonElement> = this ?: emptyMap()
 
-    // ---------------------------------------------------------------- 待定 operation（G01、G02），进程内
+    // ---------------------------------------------------------------- 改昵称、通知设置（G01、G02），进程内
 
     val nicknameBackend: NicknameBackend =
         object : NicknameBackend {
@@ -264,18 +265,18 @@ internal class DebugFakeMe(
             ): ApiResult {
                 if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
                 if (!switchOn()) return ApiResult.TransportFailure("disconnect", null, null, false)
-                return ApiResult.Success(JsonObject(mapOf("service" to JsonPrimitive(service))), "fake-trace-notify", null)
+                return ApiResult.Success(switches.toJson(), "fake-trace-notify", null)
             }
 
             override suspend fun put(
                 account: String,
-                service: Boolean,
+                switches: NotifySwitches,
                 allowed: () -> Boolean,
             ): ApiResult {
                 if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
                 if (!switchOn()) return ApiResult.TransportFailure("disconnect", null, null, false)
-                this@DebugFakeMe.service = service
-                return ApiResult.Success(JsonObject(mapOf("service" to JsonPrimitive(service))), "fake-trace-notify", null)
+                this@DebugFakeMe.switches = switches
+                return ApiResult.Success(switches.toJson(), "fake-trace-notify", null)
             }
         }
 

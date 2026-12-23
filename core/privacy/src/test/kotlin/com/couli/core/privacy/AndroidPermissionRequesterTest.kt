@@ -10,11 +10,13 @@ import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.SharedPreferencesNamespaceCleaner
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 
 /**
  * Android 的 PermissionRequester 接线（APP-03b，03 §4.9）：系统调用经可注入的 [PermissionActivityHost]；用途说明浮层与系统框同时
@@ -116,6 +118,21 @@ class AndroidPermissionRequesterTest {
             assertEquals(PermissionStatusRaw.UNAVAILABLE, result.resultRaw)
             assertTrue(host.requested.isEmpty())
         }
+
+    /** 需要运行时授权而清单没声明：在系统里也开不了；每次现查清单，声明后即恢复；Android 13 以下通知不需要运行时授权，与清单无关。 */
+    @Test
+    fun undeclaredFollowsTheInstalledManifestAndOnlyRuntimePermissions() {
+        fun system(sdk: Int) = AndroidPermissionSystem(context, preferences, sdkInt = sdk)
+        val requester = AndroidPermissionRequester(system(34), PermissionPrompts(), preferences, clock = { now })
+        assertTrue(requester.undeclared(PermissionTypeRaw.PUSH))
+        assertFalse("Android 13 以下", system(32).undeclared(PermissionTypeRaw.PUSH))
+        assertFalse("不需要运行时权限的相册写入", system(34).undeclared(PermissionTypeRaw.PHOTOS))
+        assertFalse("不认识的类型", system(34).undeclared("camera"))
+
+        shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName).requestedPermissions =
+            arrayOf(AndroidPermissionSystem.POST_NOTIFICATIONS)
+        assertFalse("清单声明后同一个实例即恢复", requester.undeclared(PermissionTypeRaw.PUSH))
+    }
 
     @Test
     fun photosNeedNoRuntimePermissionOnScopedStorage() =

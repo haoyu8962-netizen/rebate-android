@@ -80,6 +80,12 @@ class AndroidPermissionSystem(
     }
 
     /**
+     * [type] 需要运行时授权、而安装包的清单没声明它（每次现查清单）：系统不会弹授权框，系统设置里也打不开，页面不给任何开启入口（BR-ID-13）。与 [status] 的
+     * unavailable 分开：那里还包括「当前没有 Activity」这种一时的情形。这个系统版本不需要运行时权限的不算（Android 13 以下的通知在系统设置里照常能开）。
+     */
+    fun undeclared(type: String): Boolean = type in KNOWN_TYPES && androidPermission(type)?.let { !declared(it) } == true
+
+    /**
      * 弹系统授权框（只在 [status] 为 not_asked / denied 之后调用）。[isValid] 在真正调系统接口之前最后查一次（APP-04 三端共性
      * 第 14 条）：调用已失效时不弹框、不记「申请过」，按 unavailable 结束。
      */
@@ -250,6 +256,9 @@ class AndroidPermissionRequester(
 
     /** 只读状态（perm.getPushStatus、隐私中心的系统权限一节），不触发申请。 */
     fun status(type: String): String = system.status(type)
+
+    /** 安装包没声明 [type] 要的系统权限（[AndroidPermissionSystem.undeclared]）：申请不了，去系统设置也开不了。 */
+    fun undeclared(type: String): Boolean = system.undeclared(type)
 
     /** 本机记下的最近一次被拒时刻（只读，APP-12 G28）；没有为 null，读不出按此刻。 */
     fun lastDeniedAt(type: String): Long? = core.lastDeniedAt(type)
