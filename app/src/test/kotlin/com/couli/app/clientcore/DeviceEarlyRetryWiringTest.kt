@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.ConnectivityManager.NetworkCallback
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,6 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetwork
+import org.robolectric.shadows.ShadowNetworkCapabilities
 
 /** BR-ID-11：断网首次打开 → 网络恢复 → 立即补一次设备注册，走 AppModule 的真实组合（系统网络回调 → 主线程 → 隐私闸门 → 设备注册）。 */
 @RunWith(AndroidJUnit4::class)
@@ -98,6 +100,9 @@ class DeviceEarlyRetryWiringTest {
         assertEquals("只监听一次", 1, callbacks().size)
         gate.retryDeviceRegistrationEarly(DeviceRetryTrigger.LOGIN_TAP)
         assertEquals(4, attempts)
+
+        runCatching { gate.withdraw() }
+        assertTrue("撤回同意后停止监听", callbacks().isEmpty())
     }
 
     @Test
@@ -113,4 +118,29 @@ class DeviceEarlyRetryWiringTest {
         callback.onAvailable(network)
         assertEquals(2, recovered)
     }
+
+    @Test
+    fun wifiThatStartsReachingTheInternetCounts() {
+        var recovered = 0
+        val monitor = NetworkRecoveryMonitor(context) { recovered += 1 }
+        monitor.start()
+        val callback = callbacks().single()
+        callback.onAvailable(network)
+        callback.onCapabilitiesChanged(network, capabilities(validated = false))
+        assertEquals("连上了但还上不了网", 1, recovered)
+        callback.onCapabilitiesChanged(network, capabilities(validated = true))
+        callback.onCapabilitiesChanged(network, capabilities(validated = true))
+        assertEquals("认证完成、能上网了", 2, recovered)
+
+        monitor.stop()
+        monitor.stop()
+        assertTrue(callbacks().isEmpty())
+        monitor.start()
+        assertEquals("停止后可以再开始", 1, callbacks().size)
+    }
+
+    private fun capabilities(validated: Boolean): NetworkCapabilities =
+        ShadowNetworkCapabilities.newInstance().also {
+            if (validated) shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
 }
