@@ -476,10 +476,18 @@ class OrderDetailController(
         // 同一身份 / 未知按固定身份重取（未知时由网络层结算，不在这里清、不另读）
         val now = env.identity()
         when (verdict(now)) {
-            IdentityVerdict.CHANGED -> return false
-            IdentityVerdict.ADOPT -> onIdentityConfirmed(now)
+            IdentityVerdict.CHANGED -> {
+                return false
+            }
+
+            IdentityVerdict.ADOPT -> {
+                onIdentityConfirmed(now)
+            }
+
             // 已有订单内容：失败也要留着（app-order-detail.md「已有数据后刷新失败」），不换成整页骨架或出错态
-            else -> if (keepsContent(fixed)) refreshKeepingContent() else fetch(bound.takeIf { identityAborted } ?: fixed)
+            else -> {
+                if (keepsContent(fixed)) refreshKeepingContent() else fetch(bound.takeIf { identityAborted } ?: fixed)
+            }
         }
         return true
     }

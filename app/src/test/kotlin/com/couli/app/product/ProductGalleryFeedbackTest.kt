@@ -114,6 +114,7 @@ class ProductGalleryFeedbackTest {
     @Test fun closingTheViewerInTheMiddleOfASwipeLeavesOnePictureOnThePage() {
         launch()
         hero.performClick()
+        viewer.assertIsDisplayed()
         rule.mainClock.autoAdvance = false
         viewer.performTouchInput { swipeLeft() }
         rule.mainClock.advanceTimeBy(SETTLING_MS)
