@@ -149,7 +149,15 @@ class ProductDetailController(
      * 本次 open 确认的 link_id 与返利状态，重新加载带卡片版本校验（A-R2-02）。失败保留原卡；重新加载、离开之后到达的丢弃。
      */
     fun refreshCard(merge: (current: JsonObject, fresh: JsonObject) -> JsonObject = { _, fresh -> fresh }) {
-        if (left || productKey.isEmpty() || mutableState.value.phase != ProductPhase.CONTENT) return
+        refreshCard(merge) {}
+    }
+
+    /** 反馈收到 30144 后要等新卡落地才允许重发。失败、被后一次刷新取代时也要解除等待。 */
+    internal fun refreshCard(
+        merge: (current: JsonObject, fresh: JsonObject) -> JsonObject,
+        finished: (ApiResult?) -> Unit,
+    ) {
+        if (left || productKey.isEmpty() || mutableState.value.phase != ProductPhase.CONTENT) return finished(null)
         refreshSeq += 1
         val seq = refreshSeq
         val shown = current
@@ -158,14 +166,18 @@ class ProductDetailController(
         val query = itemRef?.let { "item_ref=${percentEncode(it)}" }
         scope.launch {
             val result = api.send(ApiCall(GET_PRODUCT, pathParams = mapOf("product_key" to productKey), query = query, ownership = owner))
-            if (left || current != shown || refreshSeq != seq) return@launch
             owners -= owner
-            val product = (result as? ApiResult.Success)?.data as? JsonObject ?: return@launch
             val now = mutableState.value
-            if (now.phase != ProductPhase.CONTENT) return@launch
-            val shownProduct = now.product ?: return@launch
-            val next = merge(shownProduct, product)
-            mutableState.value = now.copy(product = next, view = ProductDetailState.map(next, context()))
+            val shownProduct = now.product
+            val valid = !left && current == shown && refreshSeq == seq && now.phase == ProductPhase.CONTENT
+            val product = (result as? ApiResult.Success)?.data as? JsonObject
+            if (valid && shownProduct != null && product != null) {
+                val next = merge(shownProduct, product)
+                mutableState.value = now.copy(product = next, view = ProductDetailState.map(next, context()))
+                finished(result)
+            } else {
+                finished(result.takeIf { valid && it !is ApiResult.Success })
+            }
         }
     }
 

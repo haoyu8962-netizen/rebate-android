@@ -147,6 +147,7 @@ class ProductPageConfig(
      * （entry_source=parse）。之后的【重试】、重新加载照常取详情；进程被回收后恢复本页没有种子，按路由参数取详情。
      */
     val seed: JsonObject? = null,
+    val feedbackEnabled: () -> Boolean = { true },
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */
@@ -190,6 +191,8 @@ class ProductDetailViewModel(
         private set
     val controller = ProductDetailController(initial.api, initial.context, viewModelScope, initial.clock)
 
+    internal val feedback = ProductFeedbackController(controller, viewModelScope) { config }
+
     /** 本 ViewModel 是进程被回收后按保存状态重建的（同一回退栈条目第二次建 ViewModel）。 */
     val restored: Boolean = saved.contains(K_CREATED)
     private var gone = false
@@ -198,9 +201,11 @@ class ProductDetailViewModel(
         saved[K_CREATED] = true
         initial.bindLeave {
             gone = true
+            feedback.leave()
             controller.leave()
         }
         initial.bindController(controller)
+        viewModelScope.launch { controller.state.collect { feedback.syncAccess() } }
         val gate = initial.restoreGate
         if (restored && gate != null) {
             viewModelScope.launch {
@@ -220,6 +225,7 @@ class ProductDetailViewModel(
 
     override fun onCleared() {
         gone = true
+        feedback.leave()
         controller.leave()
         super.onCleared()
     }
@@ -281,10 +287,31 @@ fun ProductDetailScreen(
     BackHandler { config.actions.onBack() }
     // 配置变化（platform_status）时重新判定按钮（APP-06a 共性第 27 条）
     DisposableEffect(model) {
-        val unsubscribe = config.subscribeConfig { model.controller.refreshView() }
+        model.feedback.syncAccess()
+        val unsubscribe =
+            config.subscribeConfig {
+                model.controller.refreshView()
+                model.feedback.syncAccess()
+            }
         onDispose(unsubscribe)
     }
     val buyFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        DetailPage(state, model, config, buyFocus, canShare)
+        if (state.phase == ProductPhase.CONTENT) ProductFeedbackOverlay(model.feedback, texts)
+    }
+    if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
+}
+
+@Composable
+private fun DetailPage(
+    state: ProductSnapshot,
+    model: ProductDetailViewModel,
+    config: ProductPageConfig,
+    buyFocus: FocusRequester,
+    canShare: () -> Boolean,
+) {
+    val texts = config.texts
     // 顶部安全区整页让出；底部由底栏按 max(导航栏, 16) 处理（D9），左右由内容列与底栏内层各自让出（底栏白底铺满整宽，D14）
     Column(
         modifier =
@@ -310,7 +337,6 @@ fun ProductDetailScreen(
             else -> Content(state, model, texts, buyFocus, canShare)
         }
     }
-    if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
 }
 
 /**
@@ -477,6 +503,7 @@ private fun ColumnScope.Content(
             if (offShelfLabel == null) {
                 ProductHero(
                     data = card.data,
+                    urls = galleryUrls(product, card.data.imageUrl),
                     description = texts.format(ProductKeys.IMAGE, mapOf("title" to card.data.title)),
                     grayscale = false,
                     texts = texts,
@@ -511,6 +538,7 @@ private fun ColumnScope.Content(
                         data = card.data.copy(specNote = specNote(product, texts)),
                         rebateOverride = compareReason,
                     )
+                    ProductFeedbackEntry(model.feedback, texts)
                 }
             }
         }
