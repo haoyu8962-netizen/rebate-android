@@ -197,6 +197,9 @@ class PrivacyGate(
     /** 现在不能提前补（服务端 42901 限流）：照原退避等。App 接 DeviceRegistry.rateLimited。 */
     var deviceRetryHeld: () -> Boolean = { false }
 
+    /** 开始一段退避等待（只在同意之后；可能在后台线程，持锁调用，不得回调本类）：App 据此开始监听网络恢复，撤回同意的清理里停止。 */
+    var onDeviceRetryWait: () -> Unit = {}
+
     // 三端 API 统一带 now（brief §2.1）；本端的状态迁移只有 agree 用到时间，其余操作不看时间。
     @Suppress("UnusedParameter")
     fun state(now: Long = clock()): PrivacyGateState =
@@ -309,10 +312,11 @@ class PrivacyGate(
      * DeviceRegistry 拦住，不会再发。在主线程调用。
      */
     fun retryDeviceRegistrationEarly(trigger: DeviceRetryTrigger) {
-        if (!initialized || !state().fullyConsented || credentialAccess.cleanupPending || deviceRetryHeld()) return
+        if (!initialized || !state().fullyConsented || credentialAccess.cleanupPending) return
+        // 限流在锁内核对：上一次提前补的结果先记下限流、再在锁内解除 early，这里不会读到旧值
         val wait =
             synchronized(deviceRetryLock) {
-                deviceRetryWait?.takeIf { !it.early && it.used.add(trigger) }?.also { it.early = true }
+                deviceRetryWait?.takeIf { !it.early && !deviceRetryHeld() && it.used.add(trigger) }?.also { it.early = true }
             } ?: return
         runDeviceStep { succeeded -> onEarlyResult(wait, succeeded) }
     }
@@ -369,6 +373,7 @@ class PrivacyGate(
         synchronized(deviceRetryLock) {
             if (generation != consentGeneration) return
             deviceRetryWait = wait
+            onDeviceRetryWait()
         }
         retryScheduler.schedule(retryDelayMillis(attempt)) { onWaitElapsed(wait) }
     }

@@ -55,7 +55,7 @@ data class NetworkContext(
     val personalizationOff: Boolean = false,
 )
 
-/** 只由用户点登录、获取验证码发起的操作。 */
+/** 登录与获取验证码用到的操作。 */
 internal object LoginOperations {
     val IDS: Set<String> =
         setOf("sendSmsCode", "createOauthAttempt", "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "loginOneTap")
@@ -92,6 +92,11 @@ class NetworkHooks(
      */
     val recoverDevice: (usedDeviceId: String?) -> Unit = {},
     /**
+     * 用户点了登录 / 获取验证码（[LoginOperations]），但设备还没注册成功、请求没有发出（device_not_ready）：App 据此提前补一次设备注册
+     * （BR-ID-11）。在网络线程上调用，接收方自己切到主线程。缺省不处理。
+     */
+    val onLoginDeviceMissing: () -> Unit = {},
+    /**
      * 会话已保存、刷新或清理（APP-05a 共性第 14 条）：登录保存、令牌刷新（含受限会话异步刷新成 full）、按世代清除之后各调一次，参数是
      * 这一刻的会话世代（[SessionTokens.generation]，单调递增，接收方据此丢弃乱序的旧通知）。在网络线程上调用，接收方自己切到主线程。
      */
@@ -112,11 +117,6 @@ class NetworkHooks(
      * 线程安全）。在网络线程上调用，接收方自己切到主线程、再核对票据与 [stillValid]。缺省不处理。
      */
     val onRiskNotice: ((ticket: Any?, stillValid: () -> Boolean) -> Unit)? = null,
-    /**
-     * 用户点了登录 / 获取验证码（[LoginOperations]），但设备还没注册成功、请求没有发出（device_not_ready）：App 据此提前补一次设备注册
-     * （BR-ID-11）。在网络线程上调用，接收方自己切到主线程。缺省不处理。
-     */
-    val onLoginDeviceMissing: () -> Unit = {},
 )
 
 /**
