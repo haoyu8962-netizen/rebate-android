@@ -245,7 +245,8 @@ internal class ProductFeedbackController(
             if (session != attempt) return@refreshCard
             if (result is ApiResult.Success) {
                 quote = detail.state.value.quote(config())
-                mutable.value = mutable.value.copy(refreshing = false)
+                // 新链接已就绪，「正在重新获取」不能还留在可点的【提交】上方
+                mutable.value = mutable.value.copy(refreshing = false, error = null)
             } else {
                 failed(result)
             }

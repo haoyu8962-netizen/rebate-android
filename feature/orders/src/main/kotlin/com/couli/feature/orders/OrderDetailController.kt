@@ -478,10 +478,13 @@ class OrderDetailController(
         when (verdict(now)) {
             IdentityVerdict.CHANGED -> return false
             IdentityVerdict.ADOPT -> onIdentityConfirmed(now)
-            else -> fetch(bound.takeIf { identityAborted } ?: fixed)
+            // 已有订单内容：失败也要留着（app-order-detail.md「已有数据后刷新失败」），不换成整页骨架或出错态
+            else -> if (keepsContent(fixed)) refreshKeepingContent() else fetch(bound.takeIf { identityAborted } ?: fixed)
         }
         return true
     }
+
+    private fun keepsContent(owner: OrderDetailOwner) = s.phase == OrderDetailPhase.CONTENT && !identityAborted && isCurrent(owner)
 
     /** 固定身份仍是此刻的会话（一份快照：世代与账号都相同；未知按不一致）。只比较，不赋值。 */
     private fun isCurrent(owner: OrderDetailOwner?): Boolean = owner != null && env.identity().isOwnedBy(owner.account, owner.epoch)

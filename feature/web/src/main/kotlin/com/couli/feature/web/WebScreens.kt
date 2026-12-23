@@ -103,7 +103,7 @@ internal class TrustedWebHolder : WebContainerHolder() {
     val loadingText: String?
         get() =
             when {
-                failed -> null
+                failed && !leavingFailed -> null
                 documentLoading -> h5Loading?.takeIf { it.isNotEmpty() } ?: text("state.loading")
                 else -> h5Loading
             }
@@ -145,11 +145,35 @@ internal class TrustedWebHolder : WebContainerHolder() {
     /** 槽位此刻要显示的视图：当前 WebView（先从上一次组合的位置摘下），没有时是空白占位。 */
     fun currentView(context: Context): View = page?.webView?.also { it.detach() } ?: View(context)
 
-    /** 返回（标题栏左侧与系统返回共用）：页内有历史先后退，没有再关闭容器。退回上一页时收起失败态，上一页自己再失败会重新显示。 */
+    /** 从失败的页面退回上一页，正等上一页提交。 */
+    private var leavingFailed by mutableStateOf(false)
+
+    /**
+     * 返回（标题栏左侧与系统返回共用）：页内有历史先后退，没有再关闭容器。失败态等上一页真的提交了才收起（[onDocumentStarted]）：
+     * 后退若只是同一文档里的历史切换，不会有新文档，先收起就会露出服务器的错误正文、也没有【重试】。
+     */
     fun back() {
         val current = controller?.takeIf { it.canGoBack() } ?: return close()
-        failed = false
+        leavingFailed = failed
         current.goBack()
+    }
+
+    /** 主文档加载失败（错误正文随后仍会提交，不收回失败态）。 */
+    fun onLoadFailed() {
+        leavingFailed = false
+        failed = true
+    }
+
+    /** 新文档已提交：叫出加载层的那份文档已不在，不会再有人收起它（新文档的桥调用都在这之后才放行）。 */
+    fun onDocumentStarted() {
+        h5Loading = null
+        if (leavingFailed) failed = false
+        leavingFailed = false
+    }
+
+    /** 失败时不收标题：那是服务器错误页自带的（如「502 Bad Gateway」）。 */
+    fun onTitle(title: String) {
+        if (!failed) pageTitle = title
     }
 
     /** 槽位换了 WebView（切号新建、拆除）：控制器跟着换，界面按新代次重挂；旧文档叫出的加载层随它消失。 */
@@ -300,18 +324,11 @@ private fun createTrustedPage(
         object : TrustedWebCallbacks {
             override fun onOpenExternal(url: String) = holder.onOpenExternal(url)
 
-            override fun onLoadFailed() {
-                holder.failed = true
-            }
+            override fun onLoadFailed() = holder.onLoadFailed()
 
-            override fun onTitle(title: String) {
-                holder.pageTitle = title
-            }
+            override fun onTitle(title: String) = holder.onTitle(title)
 
-            override fun onPageStarted() {
-                // 换了文档：叫出加载层的那份文档已不在，不会再有人收起它（新文档的桥调用都在这之后才放行）
-                holder.h5Loading = null
-            }
+            override fun onPageStarted() = holder.onDocumentStarted()
 
             override fun onLoadingChanged(loading: Boolean) {
                 holder.documentLoading = loading

@@ -153,7 +153,52 @@ class TrustedWebNavigationStateTest {
         assertEquals(1, failedCount())
         tapBack()
         assertEquals(1, shadowOf(web).goBackInvocations)
+        assertEquals("上一页还没提交：先不露出错误正文", 1, failedCount())
+        client { onPageStarted(it, "$PAGE/1", null) }
         assertEquals("退回上一页后不再盖着失败态", 0, failedCount())
+    }
+
+    /** 后退只是同一份文档里的历史切换（没有新请求）：下面仍是错误正文，失败态与【重试】要留着。 */
+    @Test
+    fun backWithinTheFailedDocumentKeepsTheFailureAndRetry() {
+        start()
+        loaded()
+        repeat(2) { shadowOf(webView()).pushEntryToHistory("$PAGE/$it") }
+        httpError(PAGE, SERVER_ERROR)
+        tapBack()
+        client { doUpdateVisitedHistory(it, PAGE, false) }
+        assertEquals(1, failedCount())
+        assertEquals(1, retryCount())
+        clickRetry()
+        loaded()
+        assertEquals(0, failedCount())
+    }
+
+    @Test
+    fun backToAPageThatAlsoFailsStaysFailed() {
+        start()
+        loaded()
+        repeat(2) { shadowOf(webView()).pushEntryToHistory("$PAGE/$it") }
+        httpError(NEXT, SERVER_ERROR)
+        tapBack()
+        httpError(PAGE, SERVER_ERROR)
+        assertEquals(1, failedCount())
+    }
+
+    @Test
+    fun theTitleOfAServerErrorPageIsNotShown() {
+        start()
+        client { onPageStarted(it, PAGE, null) }
+        title("帮助中心")
+        assertTrue(has("帮助中心"))
+        httpError(PAGE, SERVER_ERROR)
+        title(ERROR_TITLE)
+        assertFalse("不显示服务器错误页自带的标题", has(ERROR_TITLE))
+        assertTrue(has("帮助中心"))
+        clickRetry()
+        client { onPageStarted(it, PAGE, null) }
+        title("凑狸")
+        assertTrue("重试成功后照常更新", has("凑狸"))
     }
 
     // ---------------------------------------------------------------- 加载提示
@@ -401,6 +446,12 @@ class TrustedWebNavigationStateTest {
         settle()
     }
 
+    private fun title(text: String) {
+        val web = webView()
+        onUi { checkNotNull(shadowOf(web).webChromeClient).onReceivedTitle(web, text) }
+        settle()
+    }
+
     private fun intercept(request: WebResourceRequest): WebResourceResponse? {
         val web = webView()
         return shadowOf(web).webViewClient.shouldInterceptRequest(web, request).also { settle() }
@@ -552,6 +603,7 @@ class TrustedWebNavigationStateTest {
         const val FORBIDDEN = 403
         const val NOT_FOUND = 404
         const val SERVER_ERROR = 500
+        const val ERROR_TITLE = "502 Bad Gateway"
         const val SETTLE_ROUNDS = 5
         const val SYNC_TIMEOUT_MS = 60_000L
         val LOADING = DefaultTexts.text("state.loading").orEmpty()

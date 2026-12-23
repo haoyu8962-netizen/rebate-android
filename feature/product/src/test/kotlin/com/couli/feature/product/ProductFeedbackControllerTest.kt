@@ -10,6 +10,7 @@ import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.PageApi
 import com.couli.core.network.ReplayMode
 import com.couli.generated.DefaultTexts
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -232,9 +233,15 @@ class ProductFeedbackControllerTest {
             api.fresh = success(card("next", 3456, 150))
             feedback.edit(reason = FeedbackReason.INFO)
             feedback.edit("说明")
+            val card = CompletableDeferred<Unit>()
+            api.hold = card
             feedback.submit()
             runCurrent()
             assertDraft("error.30144")
+            assertFalse("重新获取时不能提交", state.canSubmit)
+            card.complete(Unit)
+            runCurrent()
+            assertDraft(null)
             assertEquals(listOf("submitProductFeedback", "getProduct"), calls.map { it.operationId })
             assertEquals("item_ref=v1.a%2Fb%2Bc%3D", calls.last().query)
             assertTrue(state.canSubmit)
@@ -306,7 +313,7 @@ class ProductFeedbackControllerTest {
         }
 
     private fun assertDraft(
-        error: String,
+        error: String?,
         note: String = "说明",
     ) {
         assertTrue(state.open)
@@ -320,11 +327,16 @@ private class FeedbackApi : PageApi {
     var answer: ApiResult = success()
     var fresh: ApiResult = success(card())
     var cancelled = 0
+
+    /** 挂住 getProduct，直到放行。 */
+    var hold: CompletableDeferred<Unit>? = null
     val calls = mutableListOf<ApiCall>()
 
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
-        return if (call.operationId == "getProduct") fresh else answer
+        if (call.operationId != "getProduct") return answer
+        hold?.await()
+        return fresh
     }
 
     override fun cancelOwned(owner: CallOwnership) {

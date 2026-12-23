@@ -65,18 +65,16 @@ internal fun galleryPictures(
         key(url, loader) {
             val selected by rememberUpdatedState(index == page)
             val picture by produceState<ImageBitmap?>(null) {
-                var visited = false
                 var attempted = false
                 snapshotFlow { selected }.collect { visible ->
-                    val retry = visible && visited && value == null
-                    if (!attempted || retry) {
+                    // 预取失败的图第一次滑到时就重取，不必等滑走再回来
+                    if (!attempted || (visible && value == null)) {
                         attempted = true
                         value =
                             runCatching { loader.load(url) }
                                 .onFailure { if (it is CancellationException) throw it }
                                 .getOrNull()
                     }
-                    if (visible) visited = true
                 }
             }
             pictures[index] = picture

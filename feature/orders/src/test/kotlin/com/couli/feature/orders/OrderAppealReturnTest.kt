@@ -223,6 +223,21 @@ class OrderAppealReturnTest {
         assertEquals("按钮仍可用", 2, session.opened.size)
     }
 
+    @Test fun retryingAfterAFailedRefetchAlsoKeepsTheContent() {
+        launch()
+        openAppeal()
+        sends.answer = failure(50001)
+        leaveAndReturn()
+        tap(OrderTags.DETAIL_STALE_RETRY)
+        assertEquals("【重试】发了一次", 3, sends.calls.size)
+        assertContentKept("重试又失败")
+        assertTrue("提示条还在，能再试", has(OrderTags.DETAIL_STALE) && has(OrderTags.DETAIL_STALE_RETRY))
+        sends.answer = ok(detail())
+        tap(OrderTags.DETAIL_STALE_RETRY)
+        assertContentKept("重试成功")
+        assertFalse("成功后收起提示条", has(OrderTags.DETAIL_STALE))
+    }
+
     @Test fun rateLimitedRefetchKeepsTheContentAndTheBlockStopsTheNextOne() {
         launch()
         openAppeal()
