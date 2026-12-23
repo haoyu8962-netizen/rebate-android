@@ -2977,12 +2977,12 @@
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "9902dfd605b7b14774a491ae57dbd662085ad7f9aa5cc6870e49d5f163754210",
+   "h": "133b061cbae6a2fca790c9df14aa287e91357835d027039029c554a866a623b2",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "0bc6ba498d710d1dc465270321db0e6e165d65372f51119c02feed3e2867a28e",
+   "h": "ee8e476c7faac64bd75ff938184f1b9d9d6113b89b1c2c645987a4688abd9ef3",
    "swaps": 1
   },
   {

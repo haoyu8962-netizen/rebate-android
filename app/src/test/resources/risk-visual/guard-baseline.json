@@ -1696,7 +1696,7 @@
   "risk.banned.desc.no_deletion",
   "appeal.next.logout.with_deletion"
  ],
- "draftOutsideAllowed": "4a6137ae90d9a9807fb43b37f50818edaadd8ad38c060a7a40d4aca495328a28",
+ "draftOutsideAllowed": "b8436ab9abf2085fa00f226b33f5385710fa4b4e758ce6dd6d099cf3c7ecae44",
  "swappable": [
   "feature/me/src/main/kotlin/com/couli/feature/me/RiskNotice.kt",
   "feature/me/src/main/kotlin/com/couli/feature/me/Appeal.kt",

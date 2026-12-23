@@ -3589,11 +3589,11 @@
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "15a75e69855a7826b9b006d94def8c33f789e301bc7fce710b0c582ef253098b"
+   "h": "9ec41d1aa88f5eec8f21a1bf8cf32e1434004d3e6e79b6028a93e0b0827ea979"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "690dc9f4e090167b7d054b8100658109cc4ef1c158db6c827adee6df86990bb0"
+   "h": "c2340f9000b46469b125a68af19e6f209d02d35e3bac09b7fbf70312df968b65"
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",

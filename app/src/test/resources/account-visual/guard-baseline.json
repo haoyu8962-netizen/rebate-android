@@ -2258,11 +2258,11 @@
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "a6cf16ed97ff5644d6054d4080d703ec20260decff115e62f3916cea36fc0a33"
+   "h": "7dfbd93008f084f1fbeb41e60d785728ae7beedff4dd3e02b9115e8bf2321032"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "d131c329a91037417544486d510f6b7064e1afe75439b34ebac83afb26de285b"
+   "h": "52c41dae0515578e4ac02fb90cdb8fb6673bc936481ff8519955a57d1934be8d"
   }
  ],
  "hostSheetCrops": [
