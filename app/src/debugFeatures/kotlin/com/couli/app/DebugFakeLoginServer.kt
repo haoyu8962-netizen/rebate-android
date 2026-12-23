@@ -150,6 +150,7 @@ internal class DebugFakeLoginServer(
                     request.headers.toMap(),
                     loggedIn,
                 ) { chain.call().isCanceled() }
+                ?: DebugFakeSearch.feedback(request.method, path)
                 ?: DebugFakeSearch.answer(
                     request.url.encodedPath,
                     request.url.encodedQuery,
