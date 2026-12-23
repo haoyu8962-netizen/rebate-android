@@ -94,7 +94,8 @@ object OrderDraftTexts : OrderTexts {
             "order_list.title" to "订单",
             "order_list.tab.self" to "自购",
             "order_list.tab.share" to "分享",
-            "order_list.help_entry" to "订单帮助",
+            // 2026-12-18 起不做订单找回，改为「订单帮助」；键名沿用本地草稿键，契约登记 order_list.help_entry 后一起换
+            "order_list.find_entry" to "订单帮助",
             "order_list.search.label" to "搜索订单",
             "order_list.search.clear" to "清除",
             "order_list.empty.self.title" to "还没有自购订单",

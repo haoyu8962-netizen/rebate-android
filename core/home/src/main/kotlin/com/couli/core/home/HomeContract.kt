@@ -198,7 +198,7 @@ data class HomeFailure(
  * 整张表都是「待定稿，不得提审」：契约补键后删除本表、改读 DefaultTexts。
  */
 object HomeDraftTexts : HomeTexts {
-    const val ORDER_HELP = "order_list.help_entry"
+    const val ORDER_HELP = "order_list.find_entry"
     const val NOTICE_CLOSE = "home.notice.close"
     const val NOTICE_ICON = "home.notice.icon"
     const val POPUP_CLOSE = "home.popup.close"

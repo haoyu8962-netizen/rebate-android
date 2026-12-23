@@ -211,7 +211,7 @@ private fun DetailContent(
         config.askAi?.takeIf { askShown }?.let { ask ->
             DetailEntryRow(texts.text("order_detail.ask_ai"), CouliIcons.chat, OrderTags.ASK_AI, ask)
         }
-        DetailEntryRow(texts.text("order_list.help_entry"), CouliIcons.help, OrderTags.ORDER_HELP) {
+        DetailEntryRow(texts.text("order_list.find_entry"), CouliIcons.help, OrderTags.ORDER_HELP) {
             controller.openOrderHelp(version)
         }
     }

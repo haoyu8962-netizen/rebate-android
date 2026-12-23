@@ -87,7 +87,7 @@ internal fun TitleRow(
         )
         if (showEntry) {
             CouliButton(
-                text = texts.text("order_list.help_entry"),
+                text = texts.text("order_list.find_entry"),
                 onClick = onHelp,
                 variant = CouliButtonVariant.TEXT,
                 size = CouliButtonSize.COMPACT,
@@ -140,7 +140,7 @@ internal fun PinnedHelpRow(
             modifier = Modifier.size(CouliSizes.iconMedium),
         )
         Text(
-            text = texts.text("order_list.help_entry"),
+            text = texts.text("order_list.find_entry"),
             style = CouliTextStyles.bodySemibold,
             color = CouliColors.brandEmphasis,
             modifier = Modifier.weight(1f),

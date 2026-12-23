@@ -591,7 +591,7 @@ class PendingTrackService(
         const val DISMISS_OPERATION = PendingTrackDismiss.OPERATION
         const val NETWORK_ERROR_KEY = "order_list.network_error"
         const val CLOSE_KEY = "pending_track_card.close"
-        const val HELP_KEY = "order_list.help_entry"
+        const val HELP_KEY = "order_list.find_entry"
         const val TITLE_KEY = "pending_track_card.title"
         const val DESC_KEY = "pending_track_card.desc"
         const val HINT_KEY = "perm.push.card_hint"
