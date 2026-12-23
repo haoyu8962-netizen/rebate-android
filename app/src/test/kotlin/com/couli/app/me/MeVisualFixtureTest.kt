@@ -79,9 +79,11 @@ class MeVisualFixtureTest {
                 // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一次 AppPrivacy.withdrawConfirmed，埋点与待上报标记当场停下；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
                 // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
                 "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27",
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2",
+                // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672",
+                // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
-                    "7d6507c8ab84365bb4379283025e043a40ee559b6e0eb6840dbc6b744e0d7f81",
+                    "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c",
                 "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt" to "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b",
             )
         frozen.forEach { (path, expected) -> assertEquals(path, expected, sha(File(MeVisualFixtures.root, path).readBytes())) }

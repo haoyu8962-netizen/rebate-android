@@ -1,14 +1,14 @@
 {
  "base": "e9fdd94ce114ab8e670cea731accb3e6d4e2170c",
  "files": [
-  {"h": "7d6507c8ab84365bb4379283025e043a40ee559b6e0eb6840dbc6b744e0d7f81", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "8c8bca072de0de4821d90f53e003d93f2ce2a191abaa033acb2fffbdba0746e7", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
+  {"h": "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
-  {"h": "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
+  {"h": "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "33d5a2347e930e7e4088f8c7bf535e76a3c8461c2c1dbbe803696148f44ebe98", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
-  {"h": "1d75ad1cb9a4609ceff78056055be119aed825ea72493ccc808b0dc0491e6fc0", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
+  {"h": "8afd66c7bf278263d411a80b6da9967f0861281e30843ba9ec8c43cdaf96526a", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
   {"h": "0cce39b7a8c726c30824b2e635e985630efd014b86936182f3ee8bf8ed5c1aaf", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualA11yTest.kt"},
   {"h": "33c6408ae335203972d62b1fc59f6c8b85fa9aa361780d2b191476869958aa01", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualAboutTest.kt"},
   {"h": "252272405f06e242f9b1374f6011fa3e76f6b0870766bdcd7fd0979ec85066e0", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualAdaptationTest.kt"},
@@ -1273,8 +1273,8 @@
   {"h": "0c93bf7cebfa8855c666457aabe10d1a6938428530589f00949a4f7840541e34", "p": "feature/me/src/main/kotlin/com/couli/feature/me/DeleteAccountController.kt"},
   {"h": "9729435d8cd039af9b0ea7ae1c1432338c50af4de72e54dd638909a88c373f81", "p": "feature/me/src/main/kotlin/com/couli/feature/me/DeleteAccountScreen.kt"},
   {"h": "15bb7b7309b5cbe2176283e6e193f2a8f93ceb9face2cdac2191468c825050dd", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MePageHolder.kt"},
-  {"h": "9038515f846cbfd6d5792893d1ca9cb07016e818dfc8b29f4431f737f4b644ef", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt"},
-  {"h": "370eec4e69ae2610a74660c7ee679117a1480edcb1d38326049d84da4ab9d216", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt"},
+  {"h": "93cb7d78a879643ed0edb8ef66c3f5e760616a4552a92a8bfaf0e74272b86eb8", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt"},
+  {"h": "c653337f28674f8b031cf96a304e439ad5c100832cb7808ae3b6521aab1f7848", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt"},
   {"h": "35bc648cbe65838733a3fd4ef871b4a37dae0477392d9d21d9542ecccea716da", "p": "feature/me/src/main/kotlin/com/couli/feature/me/MeTabParts.kt"},
   {"h": "5e2f2e1fc50c361f322036db8dcace0de5f30cba1e127b8bcffff39ffc15ebbf", "p": "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangeController.kt"},
   {"h": "747e5543fd533b5b53fed132d288b8adb3113790f3b4bd7c8d23db62e220bdf0", "p": "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangePage.kt"},
@@ -1336,8 +1336,8 @@
  "riskScreenHead": "5898274bfaace8a30a57aec2b1227c90c7e589af5dc3c33089c558bb0ed44b2b",
  "riskDialog": "d44a8f89ce40159fc287b4477920290a46aa3bdc867864ec58bc50b682da8c95",
  "riskPrimary": "valversion=state.versionvalprimaryKey=when(model.primaryRaw){RiskNoticeView.VIEW_PROGRESS->\"risk.view_progress\"RiskNoticeView.BACK_HOME->\"risk.normal.back_home\"else->\"risk.submit\"}CouliButton(text=texts.text(primaryKey),onClick={controller.primary(version)},modifier=Modifier.fillMaxWidth().testTag(MeTags.RISK_PRIMARY),",
- "appealHead": "1066276617ed3f61337199e6f12e457dbee71c2a0db669213bcc7fb48650f964",
- "appealScreenHead": "475467f772d4ecf2531273b99c51c1db377b35081bb8f364e0a2f1b1889db0f4",
+ "appealHead": "49d7859699d9bdd0fa5cfa9e451d98b3c21fa12a9ee3b029ee14f6ffe9a89691",
+ "appealScreenHead": "87400023c80b73932a6990c14ec3036fa894bf56a91fc4a3e08c2b5c83608f70",
  "appealDialog": "ab68a3a56147aca7a2bf932279121f036ed0a64260d5201f260b4ed840258b4c",
  "callbacks": {
   "RiskNotice.kt": {
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "cfa556229d01dbf22e2ea0cbec103d04b90492729a5632cfef9ceb7c9f8ac9c1",
- "privacyGuardNormalized": "b9862cf5aedb00c940c1b4c814dd75b8bb95aefbcbec7f9b40fff6c77a00b8ad"
+ "settingsGuardNormalized": "87349e10f5292abd7add6e35bda42abf461a007d082bb063b5ae39805dff6b14",
+ "privacyGuardNormalized": "78f0bfdc0f2a4de6ffed20c043194de810149f738091103fb1b7b1908bb0a47f"
 }

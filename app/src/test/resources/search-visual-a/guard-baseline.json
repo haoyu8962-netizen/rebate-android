@@ -802,7 +802,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "b325cb6088c4d803262a95ec4a879090b0c3650b8979a8b38ac0c5f195c72b24",
+  "appSearchQ11Normalized": "305dcb6f418cb48e0228a216a70ecd03546697fce5a636facd5d7c36d8782b60",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",
