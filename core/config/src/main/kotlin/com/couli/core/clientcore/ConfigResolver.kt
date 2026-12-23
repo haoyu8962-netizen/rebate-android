@@ -71,6 +71,17 @@ object ConfigResolver {
     }
 
     /**
+     * 一层里的 legal.ai_third_party.version（BR-AI-13 细则「当前版本的取值」②）：1 到 2147483647 的整数；缺失或其他形状（字符串、小数、越界）
+     * 为 null。
+     */
+    fun aiConsentVersionIn(layer: JsonObject): Int? {
+        val legal = layer["legal"] as? JsonObject
+        val value = (legal?.get("ai_third_party") as? JsonObject)?.get("version") as? JsonPrimitive
+        val version = if (value == null || value.isString) null else value.content.toIntOrNull()
+        return version?.takeIf { it >= 1 }
+    }
+
+    /**
      * 一份生效配置里的 bridge_disabled_methods（03 §5.3「方法远程禁用（试行）」；04 契约 Config.bridge_disabled_methods）。
      * 缺失 → 空集合、不记日志；存在时须为数组、每项是合 pattern 的字符串且不重复（uniqueItems），任一不满足整键按空集合并
      * [warn] 一次键名（不带原值），不逐项挑拣。不核对方法名是否在桥契约里：未知名称留在集合里，无副作用。

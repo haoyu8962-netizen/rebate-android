@@ -52,6 +52,7 @@ import com.couli.feature.agent.AgentToast
 import com.couli.feature.trade.OpenPurchaseController
 import com.couli.feature.trade.PurchaseEnv
 import com.couli.feature.trade.PurchasePhase
+import com.couli.generated.DefaultTexts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,6 +118,10 @@ class AppAgent(
     val paste: () -> String? = { null },
     /** recordConsent 记录结果后通知变体（debug 假服务记下「AI 同意已记录 / 已撤回」）。 */
     private val consentRecorded: (Boolean) -> Unit = {},
+    /** AI 同意的当前版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值，没有或不合法为 null；不含包内默认配置。 */
+    private val consentVersion: () -> Int? = { null },
+    /** 重新拉取一次 /v1/config，结算（成功或失败）后返回。 */
+    private val refreshConfig: suspend () -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis,
     private val timer: AgentTimer = MainAgentTimer(),
     private val log: (String) -> Unit = {},
@@ -177,6 +182,9 @@ class AppAgent(
     private var foreground = true
     private val mutableVisible = MutableStateFlow(false)
     val visible: StateFlow<Boolean> = mutableVisible.asStateFlow()
+
+    /** 可见性每真正变化一次 +1：等待期间离开过页面（即使又回来）据此认出。 */
+    private var visibilitySeq = 0L
     private val mutableBlocked = MutableStateFlow(false)
     val blocked: StateFlow<Boolean> = mutableBlocked.asStateFlow()
     private val mutableReader = MutableStateFlow(false)
@@ -224,6 +232,7 @@ class AppAgent(
         val now = visibleNow()
         val changed = mutableVisible.value != now
         mutableVisible.value = now
+        if (changed) visibilitySeq += 1
         mutableController.value?.let { c ->
             c.setVisible(now)
             if (now) c.start()
@@ -689,25 +698,34 @@ class AppAgent(
     /**
      * recordConsent{type: ai_third_party, version, accepted, channel, client_at}（经真实 ApiClient；绑定发起时的身份：归属与发送前闸门核对固定身份仍是此刻
      * 身份，expectedAccount 是发起时的账号）。失败保留完整结果（共性第 21 条）：42901 的 Retry-After（ApiClient 已解析成 disableMillis）、本地拒绝（没有发出）原样交回。
-     * TODO(N-36)：G16 契约没有 AgentConsent 版本键，Debug / Staging 用代拟常量 1，提审前必须替换。
+     * version 见 [agreeVersion]（同意）与 [REFUSAL_FALLBACK_VERSION]（撤回、【暂不使用】）；拿不到同意要用的版本时按没有发出结束。
      */
+    @Suppress("ReturnCount") // 身份没建立、拿不到版本、发出后三个出口
     private suspend fun recordConsent(
         accepted: Boolean,
         channel: String,
         fixed: AgentIdentity,
     ): AgentHttpResult {
+        // 页面身份没建立（F-AND-28：已登录却读不出账号）：不以 expectedAccount = null 记录同意，按没有发出结束
+        if (fixed.member && fixed.account == null) return AgentHttpResult.notSentResult()
+        // 点击那一刻；等配置重新拉取的时间不算进 client_at
+        val at = clock()
+        val version =
+            if (accepted) {
+                agreeVersion(fixed) ?: return AgentHttpResult.notSentResult()
+            } else {
+                consentVersion() ?: REFUSAL_FALLBACK_VERSION
+            }
         val body =
             JsonObject(
                 linkedMapOf(
                     "type" to JsonPrimitive(AI_CONSENT_TYPE),
-                    "version" to JsonPrimitive(AI_CONSENT_VERSION),
+                    "version" to JsonPrimitive(version),
                     "accepted" to JsonPrimitive(accepted),
                     "channel" to JsonPrimitive(channel),
-                    "client_at" to JsonPrimitive(shanghaiIso(clock())),
+                    "client_at" to JsonPrimitive(shanghaiIso(at)),
                 ),
             )
-        // 页面身份没建立（F-AND-28：已登录却读不出账号）：不以 expectedAccount = null 记录同意，按没有发出结束
-        if (fixed.member && fixed.account == null) return AgentHttpResult.notSentResult()
         val stillFixed = { runCatching { identity().ownerKey == fixed.ownerKey }.getOrDefault(false) }
         val owner = CallOwnership(fixed.epochs, sendAllowed = stillFixed) { stillFixed() }
         val r = client.send(ApiCall(RECORD_CONSENT, body = body.toString(), ownership = owner, expectedAccount = fixed.account))
@@ -717,6 +735,20 @@ class AppAgent(
             if (accepted && stillFixed()) consentLapse.agreed(fixed.ownerKey)
         }
         return r.toAgentResult()
+    }
+
+    /**
+     * 同意要提交的版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值；没有或不合法先重新拉取一次，仍没有就提示加载失败、不提交（null）。
+     * 拉取期间换过账号、离开过页面（回来也算）、撤回了隐私、页面重建或 Agent 被关闭：不提交、不提示。
+     */
+    @Suppress("ReturnCount") // 本来就有、期间已不是原页面两个提前出口
+    private suspend fun agreeVersion(fixed: AgentIdentity): Int? {
+        consentVersion()?.let { return it }
+        val seq = visibilitySeq
+        refreshConfig()
+        val samePage = visibleNow() && visibilitySeq == seq && available() && runCatching { identity() == fixed }.getOrDefault(false)
+        if (!samePage) return null
+        return consentVersion().also { if (it == null) toast(DefaultTexts.text(CONFIG_LOAD_FAILED_KEY).orEmpty()) }
     }
 
     /** 此刻的导航票据（设置页撤回的导航许可用，APP-12 G09）。 */
@@ -915,8 +947,14 @@ class AppAgent(
         const val RECORD_CONSENT = "recordConsent"
         const val AI_CONSENT_TYPE = "ai_third_party"
 
-        /** G16：代拟版本（TODO(N-36)）。 */
-        const val AI_CONSENT_VERSION = 1
+        /**
+         * 只给 accepted=false（设置页撤回、弹窗【暂不使用】）用：上一次成功的配置里没有版本时填首版 1（BR-AI-13 ①）。撤回不能被版本挡住，所以不等
+         * 重新拉取、照发；服务端判撤回只看 accepted、不看版本。同意（accepted=true）不得用它。
+         */
+        private const val REFUSAL_FALLBACK_VERSION = 1
+
+        /** 配置加载失败的提示（现有的通用加载失败文案）。 */
+        private const val CONFIG_LOAD_FAILED_KEY = "state.load_failed.desc"
         const val CHANNEL_SHEET = "agent_sheet"
         const val CHANNEL_PRIVACY_CENTER = "privacy_center"
         private const val BUY_SPM = "AgentChat.card.buy"
