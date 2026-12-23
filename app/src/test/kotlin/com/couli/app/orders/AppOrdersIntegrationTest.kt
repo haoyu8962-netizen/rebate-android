@@ -1602,7 +1602,7 @@ class AppOrdersIntegrationTest {
             listOf(
                 Triple("ord-clawed-punish", "ledger", "Ledger" to emptyMap<String, String>()),
                 Triple("ord-clawed-punish", "contact_cs", "Help" to emptyMap()),
-                Triple("ord-blacklist", "appeal", "Appeal" to emptyMap()),
+                Triple("ord-blacklist", "appeal", "Appeal" to mapOf("order_id" to "ord-blacklist")),
                 Triple("ord-reauth", "reauth", "AuthManage" to emptyMap()),
             )
         for ((id, action, expected) in details) {
@@ -1645,7 +1645,7 @@ class AppOrdersIntegrationTest {
         composeRule.onNodeWithText("查看申诉进度", useUnmergedTree = true).performClick()
         settle()
         idleUntil { top()?.name == "Appeal" }
-        assertEquals(emptyMap<String, String>(), params())
+        assertEquals(mapOf("order_id" to "ord-appealing"), params())
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
         composeRule.runOnUiThread { navController.popBackStack() }

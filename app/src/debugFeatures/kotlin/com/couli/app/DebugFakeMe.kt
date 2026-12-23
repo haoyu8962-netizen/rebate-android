@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - me=normal|frozen|frozen_open|frozen_appealing|banned|appealing|minor|unbound
  *   （frozen_appealing：申诉中但不回 10006，给冻结组的「申诉处理中」截图）（risk.state 与 invite_code / inviter_bound 场景；minor 为 invite_code=null）；
  * - reason=<category>（缺省 malicious_rights，frozen 缺省 abnormal_trade）；appeals=none|processing|upheld|revoked（账户申诉最新一条）；
+ * - order_appeal=upheld|upheld_again|revoked（本进程里提交过的订单申诉的结论，upheld_again 可再次申诉；缺省处理中）；
  * - wechat=no|yes（微信已装检测的覆盖，只给截图；缺省 unknown）；cs_open=fail（打开微信失败）；kf=none（不下发客服链接）；
  * - push_denied_hours=<小时>（通知被拒于多少小时前，给 MeHidden 截图造引导条；缺省不覆盖）；push_token=<测试令牌>（缺省 test-push-token-0001）。
  * banned / appealing 场景下白名单（BR-ID-31：/v1/me、申诉、提现记录、配置、设备、退出、同意记录、推送上报）之外的接口回 10006。
@@ -44,6 +45,9 @@ internal class DebugFakeMe(
     @Volatile private var switches = NotifySwitches(service = true, subscription = true, marketing = true)
 
     @Volatile private var submitted: JsonObject? = null
+
+    /** 本进程里提交的订单申诉（order_id → 说明），每笔订单只留一条。 */
+    private val orderAppeals = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     var switchOn: () -> Boolean = { true }
 
@@ -191,12 +195,38 @@ internal class DebugFakeMe(
                 "revoked" -> listOf(appeal("fake-appeal-1", "revoked", closed = true))
                 else -> emptyList()
             }
-        return JsonObject(mapOf("items" to JsonArray(items), "next_cursor" to kotlinx.serialization.json.JsonNull))
+        val orders = orderAppeals.keys.map(::orderAppeal)
+        return JsonObject(mapOf("items" to JsonArray(orders + items), "next_cursor" to kotlinx.serialization.json.JsonNull))
+    }
+
+    /** 订单申诉中（假订单服务的 appeal_pending）。 */
+    fun orderAppealing(orderId: String): Boolean = orderAppeals.containsKey(orderId) && orderConclusion() == null
+
+    private fun orderConclusion(): String? = state()["order_appeal"]?.takeIf { it != "processing" }
+
+    private fun orderAppeal(orderId: String): JsonObject {
+        val conclusion = orderConclusion()
+        val again = conclusion == "upheld_again"
+        val status = if (again) "upheld" else conclusion ?: "processing"
+        return JsonObject(
+            appeal("fake-appeal-$orderId", status, closed = conclusion != null) +
+                mapOf(
+                    "target_type" to JsonPrimitive("order"),
+                    "target_id" to JsonPrimitive(orderId),
+                    "content" to JsonPrimitive(orderAppeals[orderId].orEmpty()),
+                    "can_resubmit" to JsonPrimitive(again),
+                ),
+        )
     }
 
     private fun submit(body: JsonObject): Triple<Int, String, Map<String, String>> {
         val content = (body["content"] as? JsonPrimitive)?.content.orEmpty()
         if (content.isBlank()) return Triple(20001, """{"fields":["content"]}""", emptyMap())
+        (body["target_id"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { orderId ->
+            // 处理中再次提交返回原单；有结论后再提交这里不改结论，要看处理中先删掉 order_appeal
+            orderAppeals.putIfAbsent(orderId, content)
+            return ok(orderAppeal(orderId).toString())
+        }
         // 处理中再次提交返回原单（BR-ID-36）
         val existing = submitted
         if (existing != null && (existing["status"] as? JsonPrimitive)?.content == "processing") return ok(existing.toString())
