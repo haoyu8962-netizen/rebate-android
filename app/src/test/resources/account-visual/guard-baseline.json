@@ -1,7 +1,7 @@
 {
  "base": "a9fc8ae19d32fe37643145ef2e2ac5d8bf37208f",
  "files": [
-  {"h": "24cd9e665c5318de48ec677a56c94cf51c2a22228c8d57c9bb305f96bb812157", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
+  {"h": "22d5d6cd5078e72de144742254dc80b38a4133f894c1b17cc7941a004eb68611", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
   {"h": "a0ad1f6bfcdc30c594fe3a0de17d1c196dd958718804cee28fd4b57db4864d81", "p": "app/src/main/kotlin/com/couli/app/AppStartup.kt"},
   {"h": "88bc1fc1c4d7c7d804a882fddb95a89a4748c8f62a91408af6954697dad1bbe6", "p": "app/src/main/kotlin/com/couli/app/CouliApplication.kt"},
   {"h": "1e0710fd3dde6cc5efbaa7756c29d2065ee3f3b282c10e62d041966842c877ed", "p": "app/src/main/kotlin/com/couli/app/CredentialBarrierWiring.kt"},
@@ -47,7 +47,7 @@
   {"h": "3fce9adf3eaf4c211056bea3e2db6c3c4d000a0e1822a8fbbc455f7882907f33", "p": "app/src/main/kotlin/com/couli/app/shell/ShellDraftTexts.kt"},
   {"h": "be258e212feca1ff4bd26f11673ce9bde43edc708f415baa88b3a46931d901f4", "p": "app/src/main/kotlin/com/couli/app/shell/TabShell.kt"},
   {"h": "baddf687847daa2ce222a07573a7f75ed8bc5095b76dee656c17e24400329198", "p": "app/src/main/kotlin/com/couli/app/trade/AndroidJumpPorts.kt"},
-  {"h": "f5ab613f45e25a6dbeb423e8a84e40758d386da7d1da731bff4151189280d806", "p": "app/src/main/kotlin/com/couli/app/trade/AppProductImages.kt"},
+  {"h": "afabaad1eb6c622197c9b3cf0c5c265272255b9f48c1bd59855c279129b2e674", "p": "app/src/main/kotlin/com/couli/app/trade/AppProductImages.kt"},
   {"h": "9a18b8ecce02286de1e4394d1ec27f4237f8c48f8435809f3910df5e1464c464", "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt"},
   {"h": "c1a59d014b51b100a6e2c71d3b48403e801427a0cfc68132e76a25b5bfa666b1", "p": "app/src/main/kotlin/com/couli/app/trade/AuthManageRoute.kt"},
   {"h": "b07d87999226dabaaa33108e084a824e2f60d689339f61cbb08f6f279be07b12", "p": "app/src/main/kotlin/com/couli/app/trade/TradeDraftTexts.kt"},
@@ -1765,7 +1765,7 @@
   {"h": "0afff7da16e6c6397bebda58bf51ab0d6a561030eb996b6fbd1668eff98e5a00", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliFormat.kt"},
   {"h": "512385883a03396839dccc88abb265180c3a0e5e2a7c29b8e0aabc92a40c4380", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliFoundation.kt"},
   {"h": "26f582e937d9a2a79cb4064b4f21ded858ed21daef239624a0157294ac2898f3", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliIcons.kt"},
-  {"h": "3840d7b6b4071c2595fb83d587289e012caf5cb2d1443a00d2c443fcde3dbf6e", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt"},
+  {"h": "28b3aab822dd2cf8e80ded7c03c6eb9d055cd11e8cd3dcf838dbf020a87baa0d", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt"},
   {"h": "1d5e36803f70faa47a0f7eec3e34752630ecd0c9050e38c12b6eaa8a4c1bf154", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLists.kt"},
   {"h": "024bf7900f9c1d6d32bfcec461f882eb6d150418bd4cb94cc00bef001cd4f386", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLogin.kt"},
   {"h": "568f71bb3582d18591b15effa8e269d05230dbd3ed428f68744de04614d88516", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLogo.kt"},
@@ -2237,7 +2237,7 @@
   "phone_change.new_hint",
   "deletion.withdraw_hint.no_withdraw"
  ],
- "draftOutsideAllowed": "ac10cb743bcae70ef9ce6e4d0662b6874636bf73427344d1ee4ed68b376423f0",
+ "draftOutsideAllowed": "b81e6298654de8ce624421ba687bb6bc0847a9fae8fe0c6f0d19f1ec889c258c",
  "swappable": [
   "feature/me/src/main/kotlin/com/couli/feature/me/DeleteAccountScreen.kt",
   "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangePage.kt",
@@ -2254,15 +2254,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "8bf15960063365caf7205b5d857d84e808f308d183465e8ab4f61dc39b0f3432"
+   "h": "b05bdece92a2f6a78a5f8d673109e406ab6e2fdfd06190e760dfe08fae0c9728"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "2cbe3acf970c8efb3f9a33789a30ff18bc0179c4183a822f3c463c4e6100a663"
+   "h": "a6cf16ed97ff5644d6054d4080d703ec20260decff115e62f3916cea36fc0a33"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "226f1d8608728089021c48206e1b8e68a1e91aa83c990c6996b4899cef1d46cd"
+   "h": "d131c329a91037417544486d510f6b7064e1afe75439b34ebac83afb26de285b"
   }
  ],
  "hostSheetCrops": [
