@@ -38,11 +38,12 @@ class MeVisualFixtureTest {
      * 其中「未成年本人不显示【邀请好友】和本人邀请码」在正式包里也生效（BR-INV-19、BR-INV-18）。
      * 刷新、身份隔离、【提现】和其余入口的去处没有变。旧值 be1d2daa…e38e。
      * 第 5 批只改第 119 行的宫格顺序注释，冻结范围不变。
+     * 第 6 批加了铃铛的未读请求，进入、回前台和下拉时独立读取。冻结范围仍截止到切换金额显隐的同一行。
      */
-    @Test fun gm18ExecutorFirst215LinesAreExactlyFrozen() {
+    @Test fun gm18ExecutorFirst226LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
-        val prefix = source.lineSequence().take(215).joinToString("\n") + "\n"
-        assertEquals("33f4ff328ef02186ff3a21f8cb63ae84cfff8315f28e13915951b6dd0c0b5fbb", sha(prefix.toByteArray()))
+        val prefix = source.lineSequence().take(226).joinToString("\n") + "\n"
+        assertEquals("4f1ee15281941a040fb07316fcf5a49ca3e759a080592681c5dcc57a4d14b49c", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -51,8 +52,9 @@ class MeVisualFixtureTest {
                 // 第 4 批（B4 第四部分）：加了 hidePromotionForSession——分享、邀请或补填接口回 30413 后记下这个身份，缓存里的和之后每次取到的资料都标成「不显示推广入口」（BR-INV-19），
                 // 换号、退出（reset）时清掉；读取、限流、身份隔离没有变。类里的函数数到了 detekt 的上限，类上加了一行 @Suppress 并写了原因。
                 // 旧值 c2c17ef3…6d8d
+                // 第 6 批保留同一身份的上次未读结果，换代时与资料一起清空，避免跨账号显示。
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "9038515f846cbfd6d5792893d1ca9cb07016e818dfc8b29f4431f737f4b644ef",
+                    "93cb7d78a879643ed0edb8ef66c3f5e760616a4552a92a8bfaf0e74272b86eb8",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
                     "14eba263c89bc2e0b657bb54c3d4943464181fc0fe2fed72cd9e2422bb96dc6e",
@@ -75,7 +77,8 @@ class MeVisualFixtureTest {
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
                 // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一次 AppPrivacy.withdrawConfirmed，埋点与待上报标记当场停下；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "8c8bca072de0de4821d90f53e003d93f2ce2a191abaa033acb2fffbdba0746e7",
+                // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27",
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2",
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
                     "7d6507c8ab84365bb4379283025e043a40ee559b6e0eb6840dbc6b744e0d7f81",
