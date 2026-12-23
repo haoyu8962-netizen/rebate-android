@@ -1056,6 +1056,7 @@ object AppModule {
     fun appAgent(
         @ApplicationContext context: Context,
         client: ApiClient,
+        login: AppLogin,
         tokens: SessionTokens,
         routing: AppRouting,
         privacy: AppPrivacy,
@@ -1095,7 +1096,8 @@ object AppModule {
             paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
         ).also { agent ->
-            agent.connect()
+            // KeystoreSessionTokens 每次进程启动从 0 开始。首拉到接线之间发生过登录或清理时也要再确认。
+            agent.connect(config.store, login.phoneBinding::generation, configLoginEpoch = 0L)
             agent.customerService = { me.cs.open(AppAgent.AGENT_ROUTE) }
             // 同意弹窗的阻挡层（共性第 5 条）：与首页弹窗同一套来源（隐私弹窗、强更、更新提示、半屏 / 对话框）
             agent.connectBlockers({ home.blockers().isNotEmpty() }, home.blockerChanges)
@@ -1106,8 +1108,6 @@ object AppModule {
             // APP-10b G01：退出登录、撤回隐私同意的确认入口经应用级协调器先停流并尽力 cancel
             me.beginAgentIdentityChange = agent::beginIdentityChange
             me.endAgentIdentityChange = agent::endIdentityChange
-            // 配置变化（agent.enabled / agent.entry.visible）立即同步（鸿蒙 R1-07）
-            agent.connectConfig(config.store.snapshots)
             built = agent
             agentInstance = agent
         }

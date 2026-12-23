@@ -35,6 +35,7 @@ import com.couli.core.agent.AgentWithdrawFlow
 import com.couli.core.agent.AgentWithdrawOutcome
 import com.couli.core.agent.toAgentResult
 import com.couli.core.clientcore.ClientEvent
+import com.couli.core.clientcore.ConfigStore
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
@@ -53,6 +54,7 @@ import com.couli.feature.trade.PurchaseEnv
 import com.couli.feature.trade.PurchasePhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -280,6 +282,10 @@ class AppAgent(
      */
     fun sync() {
         // 隐私结论、身份、配置变化都经这里：详情页【问问 AI】的绘制随之更新（R1-04）
+        entryConfirmation?.let { gate ->
+            gate.sync(entryOwner())
+            mutableEntryVisible.value = entryVisible()
+        }
         refreshAskVisible()
         val current = mutableController.value
         val next = identity()
@@ -382,15 +388,25 @@ class AppAgent(
 
     // ---------------------------------------------------------------- 可用性与应用级准入（APP-10b）
 
-    /** 「未开放」之外（配置）：`agent.entry.visible` 与 `config.agent.enabled` 都没关（缺省可用；只认 false 为关，G32）。 */
+    /** 正式接线须经当前身份确认入口和总开关。没有配置存储的独立组件仍按 G32 读取。 */
     fun available(): Boolean = entryVisible() && agentEnabled()
 
-    /** features.flags['agent.entry.visible']（缺省可见；只认 false 为关）。Tab 与「问 AI」入口按它裁剪（G32、G56）。 */
+    private fun entryOwner(): AgentEntryOwner =
+        AgentEntryOwner(
+            envKey(),
+            tokens.loginEpoch,
+            routing.session.value.let { if (it == SessionState.PHONE_BOUND) SessionState.LOGGED_IN else it },
+            if (privacy.conclusion == PrivacyState.CONSENTED && !privacy.credentialAccess.cleanupPending) "consented" else "basic",
+            bindingGeneration(),
+        )
+
+    /** Tab 与「问 AI」同步使用当前身份的配置。只传静态配置的独立组件保留原有缺省行为。 */
     fun entryVisible(): Boolean =
         runCatching {
+            entryConfirmation?.let { return@runCatching it.visible(entryOwner()) }
             val flags = (configData()?.get(CONFIG_FEATURES) as? JsonObject)?.get(CONFIG_FLAGS) as? JsonObject
             AgentJson.boolOf(flags?.get(ENTRY_VISIBLE_FLAG)) != false
-        }.getOrDefault(true)
+        }.getOrDefault(false)
 
     /** config.agent.enabled（缺省可用；只认 false 为关）。 */
     private fun agentEnabled(): Boolean = runCatching { AgentJson.boolOf(agentConfig()?.get(CONFIG_ENABLED)) != false }.getOrDefault(true)
@@ -456,12 +472,37 @@ class AppAgent(
     }
 
     /** 接 Router 的会话状态与隐私结论（AppModule 与集成测试共用）。 */
-    fun connect() {
+    fun connect(
+        store: ConfigStore? = null,
+        bindingGeneration: () -> Long = { 0L },
+        configLoginEpoch: Long = tokens.loginEpoch,
+    ) {
+        if (store != null) {
+            this.bindingGeneration = bindingGeneration
+            observeEntry(store, configLoginEpoch)
+        } else {
+            mutableEntryVisible.value = entryVisible()
+        }
         privacy.onConclusionChanged { sync() }
         scope.launch { routing.session.drop(1).collect { sync() } }
     }
 
-    private val mutableEntryVisible = MutableStateFlow(true)
+    @Volatile private var bindingGeneration: () -> Long = { 0L }
+
+    @Volatile private var entryConfirmation: AgentEntryConfirmation? = null
+
+    private val mutableEntryVisible = MutableStateFlow(false)
+
+    /** ConfigStore 还会通知内容相同的 200 与生效的 304，StateFlow 会合并掉这两种确认。 */
+    private fun observeEntry(
+        store: ConfigStore,
+        configLoginEpoch: Long,
+    ) {
+        entryConfirmation = AgentEntryConfirmation(store, configLoginEpoch)
+        val unsubscribe = store.subscribe { scope.launch { sync() } }
+        scope.coroutineContext[Job]?.invokeOnCompletion { unsubscribe() }
+        sync()
+    }
 
     /** 底部 Agent Tab 与「问 AI」入口此刻是否显示（`agent.entry.visible`，G32、G56）；外壳与首页 / 详情页订阅它。 */
     val entryVisibleState: StateFlow<Boolean> = mutableEntryVisible.asStateFlow()
