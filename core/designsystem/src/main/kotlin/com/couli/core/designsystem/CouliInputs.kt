@@ -642,7 +642,7 @@ private class TextEditingHolder(
 ) {
     var state by mutableStateOf(EditingText(initial))
 
-    /** 业务一直没有回写最早的那次输入：等过宽限再以外部值为准。同时要求帧数和时长：设备卡顿时一帧就可能超过时长，而回写还在排队。 */
+    /** 业务一直没有回写：等过宽限再以外部值为准。同时要求帧数和时长：设备卡顿时一帧就可能超过时长，而回写还在排队。 */
     suspend fun settleLater() {
         val start = withFrameNanos { it }
         var frames = 0
@@ -670,8 +670,10 @@ internal fun rememberTextEditing(
     val base = holder.state
     val current = base.observed(value)
     SideEffect { if (holder.state === base) holder.state = current }
-    val waiting = current.pending.firstOrNull()?.id
-    LaunchedEffect(holder, waiting) { if (waiting != null) holder.settleLater() }
+    // 又有输入、或有回写销了账，都重新计时：刚输入的字不会跟着更早的那次一起退回
+    val oldest = current.pending.firstOrNull()?.id
+    val newest = current.pending.lastOrNull()?.id
+    LaunchedEffect(holder, oldest, newest) { if (newest != null) holder.settleLater() }
     // 回调只用这次组合拿到的 onValueChange（页面靠它区分输入来自哪一份渲染）；被过滤掉的输入也通知业务（撤掉旧错误等）
     return TextEditing(current.text) { next ->
         val text = filter(next)

@@ -64,6 +64,12 @@ class LateEchoInputTest {
             queue += text
         }
 
+        /** StateFlow 只留最后一个值：改了又改回来，界面什么都收不到。 */
+        fun conflate() {
+            queue.clear()
+            if (business != shown) queue += business
+        }
+
         fun deliverOne() {
             shown = queue.removeFirst()
         }
@@ -189,6 +195,59 @@ class LateEchoInputTest {
         val late = Late()
         show { CouliBasicTextField(value = late.shown, onValueChange = late::type, cursorBrush = SolidColor(Color.Black)) }
         editTwiceInOneFrame(late)
+    }
+
+    @Test
+    fun illegalCharactersWithinOneFrameDoNotSwallowLegalOnes() {
+        val late = Late()
+        show { CodeInput(value = late.shown, onValueChange = late::type, accessibilityLabel = "验证码") }
+        val ime = connect()
+        rule.runOnUiThread { "1a2".forEach { ime.commitText(it.toString(), 1) } }
+        frame()
+        onUi(late::deliverAll)
+        assertEquals("12", shownText())
+        assertEquals("12", late.business)
+    }
+
+    @Test
+    fun oneTooManyWithinOneFrameCanBeTakenBack() {
+        val late = Late()
+        show { CouliTextField(value = late.shown, onValueChange = late::type, maxLength = 3) }
+        val ime = connect()
+        rule.runOnUiThread {
+            "1234".forEach { ime.commitText(it.toString(), 1) }
+            ime.deleteSurroundingText(1, 0)
+        }
+        frame()
+        onUi(late::deliverAll)
+        assertEquals("123", shownText())
+        assertEquals("123", late.business)
+        onUi { ime.deleteSurroundingText(1, 0) }
+        assertEquals("12", late.business)
+    }
+
+    @Test
+    fun aKeyTypedJustBeforeTheGraceEndsIsNotTakenBack() {
+        val late = Late("1380")
+        showField(late)
+        select(4)
+        val ime = connect()
+        // 改了又改回来：不会有回写，从这里开始等宽限
+        rule.runOnUiThread {
+            ime.commitText("9", 1)
+            ime.deleteSurroundingText(1, 0)
+            late.conflate()
+        }
+        repeat(14) { frame() }
+        key("5")
+        repeat(4) {
+            frame()
+            assertEquals("13805", shownText())
+        }
+        onUi(late::deliverAll)
+        assertEquals("13805", shownText())
+        assertEquals("13805", late.business)
+        assertEquals(TextRange(5), cursor())
     }
 
     @Test
