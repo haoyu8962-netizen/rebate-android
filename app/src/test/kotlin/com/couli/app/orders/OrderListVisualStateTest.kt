@@ -158,12 +158,29 @@ class OrderListVisualStateTest {
         assertEquals(1, host.api.calls.size)
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-xhdpi")
+    fun selfEmptyMessageWrapsAtDoubleFontSize() {
+        host.launch(OrderListVisualFixtures.page("list_self_empty"), dark = true, fontScale = 2f)
+        val message = rule.onNodeWithText("通过凑狸下单后，订单会显示在这里。看不到订单？点「订单帮助」查看原因。", useUnmergedTree = true)
+        message.performScrollTo().assertNoTextOverflow()
+        rule
+            .onNodeWithText("去首页逛逛")
+            .performScrollTo()
+            .fetchSemanticsNode()
+            .assertTouch48()
+    }
+
     private fun empty(
         scope: String,
         title: String,
     ) {
         host.launch(OrderListVisualFixtures.page("list_${scope}_empty"), scope = scope)
         rule.onNodeWithTag(OrderTags.EMPTY).assertIsDisplayed()
+        if (scope == "self") {
+            rule.onNodeWithText("通过凑狸下单后，订单会显示在这里。看不到订单？点「订单帮助」查看原因。").assertExists()
+            rule.onNodeWithText("找回", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        }
         val heading = rule.onNodeWithText(title, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
         assertTrue(heading.config.contains(SemanticsProperties.Heading))
         val action = rule.onNodeWithText("去首页逛逛").fetchSemanticsNode()

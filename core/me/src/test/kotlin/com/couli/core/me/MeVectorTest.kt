@@ -126,6 +126,8 @@ class MeVectorTest {
             "manifest.groups",
         )
 
+        val retiredCell = Json.parseToJsonElement("""{"group":"orders_wallet","item":"找回订单","route":"FindOrder"}""")
+        var retired = 0
         for (group in groups) {
             val cases = vectors.rows(group)
             check(cases.isNotEmpty(), "$group.empty")
@@ -144,7 +146,17 @@ class MeVectorTest {
                     else -> {
                         val expected = row.getValue("expect").jsonObject
                         val actual = evaluate(group, row, permissions, label)
-                        match(actual, expected, label)
+                        // 共用向量尚未移除旧格，严格匹配整个格子，其余字段和顺序照旧核对。
+                        val current =
+                            if (group == "meView") {
+                                val grid = expected.getValue("grid").jsonArray
+                                val kept = grid.filterNot { it == retiredCell }
+                                retired += grid.size - kept.size
+                                JsonObject(expected + ("grid" to JsonArray(kept)))
+                            } else {
+                                expected
+                            }
+                        match(actual, current, label)
                         checkRoutes(actual, routes, label)
 
                         if (group == "meView") {
@@ -187,6 +199,7 @@ class MeVectorTest {
                 }
             }
         }
+        check(retired == 6, "meView.retiredCount")
     }
 
     private fun evaluate(

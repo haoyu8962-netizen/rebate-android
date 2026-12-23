@@ -3092,7 +3092,8 @@ class AgentController(
             }
 
             AgentCardType.CLAIM_DRAFT -> {
-                // G21：只显示平台、订单号、点击时间；不画【提交找回】
+                // 兼容历史卡，只用本地帮助入口，忽略提交动作。
+                val label = AgentDraftTexts.text("agent.draft.claim.title")
                 val times =
                     AgentJson.arrayOf(d["click_times"]).orEmpty().mapNotNull { AgentJson.stringOf(it) }.map {
                         AgentDraftTexts.text("agent.draft.claim.click_time") + " " + it.take(DATE_LEN) + " " +
@@ -3100,7 +3101,8 @@ class AgentController(
                     }
                 AgentCardView(
                     c,
-                    title = AgentDraftTexts.text("agent.draft.claim.title"),
+                    rule = tap(AgentTapKind.RULE, "Help", AgentJson.EMPTY, RouteSource.IN_APP, label),
+                    title = label,
                     lines =
                         listOf(
                             deps.platformName(AgentJson.stringOf(d["platform"]).orEmpty()),

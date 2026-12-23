@@ -106,7 +106,7 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.handoff.open" to "联系客服",
             "agent.draft.auth.union" to "购买前需要先完成{platform_name}授权",
             "agent.draft.auth.go" to "去授权",
-            "agent.draft.claim.title" to "订单找回信息",
+            "agent.draft.claim.title" to "订单帮助",
             "agent.draft.claim.order_no" to "订单号",
             "agent.draft.claim.click_time" to "点击时间",
             "agent.draft.order.title" to "订单",

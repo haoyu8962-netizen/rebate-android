@@ -56,7 +56,7 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * App 侧的订单（APP-08）：
- * - 网络经 ApiClient（请求带页面归属）；Router 打开 OrderDetail、FindOrder、ProductDetail、Help、Withdraw、Ledger、Appeal、AuthManage；
+ * - 网络经 ApiClient（请求带页面归属）；Router 打开 OrderDetail、ProductDetail、Help、Withdraw、Ledger、Appeal、AuthManage；
  * - 订单号复制只经 APP-07 的统一写入口（[writer] = ClipboardWriter.write：先记自写 hash 并确认落盘，记不下就不写）；
  * - 10405（dismissPendingTrack 的 x-min-version-gate）：强制进入已有的强更分流（[forceUpdate] = AppUpdate.onServerForced）；
  * - 会话世代（[sessionEpoch]）：登录、退出、换账号时 [onSessionChanged] 作废列表、详情与待跟单卡的在途请求，清掉旧账号的结果与缓存；
@@ -378,7 +378,7 @@ class AppOrders(
         val id = entryId ?: return null
         return pages.getOrPut(
             id,
-        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(FIND_ORDER, JsonObject(emptyMap())) } }
+        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(HELP_ROUTE, JsonObject(emptyMap())) } }
     }
 
     /** 一个发起页的待跟单卡：外跳执行了（[jumped]）→ 回到前台（[onStart]）后拉一次，只显示同平台那一张。 */
@@ -388,7 +388,7 @@ class AppOrders(
         clock: () -> Long,
         rateGate: OrderRateGate,
         closedAttempts: PendingClosedAttempts,
-        private val findOrder: () -> Unit,
+        private val orderHelp: () -> Unit,
     ) {
         private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val service = PendingTrackService(api, env, pageScope, clock, rateGate, closedAttempts)
@@ -429,7 +429,7 @@ class AppOrders(
             }
         }
 
-        fun openFindOrder() = findOrder()
+        fun openOrderHelp() = orderHelp()
 
         /** 会话换代、撤回、切环境：清卡、作废在途请求与票据，丢掉旧的外跳记录（回来不再按旧外跳拉卡）。 */
         fun reset() {
@@ -456,7 +456,6 @@ class AppOrders(
         private const val SCOPE = "scope"
         private const val ORDER_ID = "order_id"
         private const val HELP_LINKS = "help_links"
-        private const val FIND_ORDER = "FindOrder"
         private const val HELP_ROUTE = "Help"
         private const val ORDER_DETAIL = "OrderDetail"
         private const val NOTIFICATION_RUNTIME_SDK = 33

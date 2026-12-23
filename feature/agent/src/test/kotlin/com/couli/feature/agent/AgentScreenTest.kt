@@ -18,6 +18,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -313,7 +314,32 @@ class AgentScreenTest {
         val clickable = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         val card = composeRule.onNodeWithTag(AgentTags.card("c1"))
         card.assert(!clickable)
-        assertTrue(composeRule.onRoot(useUnmergedTree = true).printToString().contains("123456789012"))
+        val tree = composeRule.onRoot(useUnmergedTree = true).printToString()
+        assertTrue(tree.contains("123456789012"))
+        assertFalse(tree.contains("找回"))
+        assertEquals(
+            "订单帮助",
+            c.snapshot.value.turns
+                .single()
+                .cards
+                .single()
+                .title,
+        )
+        val before = kit.port.streams.size
+        composeRule
+            .onNodeWithTag(AgentTags.rule("c1"))
+            .assertTextEquals("订单帮助")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        idle()
+        assertEquals("Help", kit.opens.single().route)
+        assertTrue(
+            kit.opens
+                .single()
+                .params
+                .isEmpty(),
+        )
+        assertEquals(before, kit.port.streams.size)
     }
 
     @Test
