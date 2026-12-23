@@ -10,7 +10,10 @@ import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.login.AppLogin
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.LegalCopies
+import com.couli.app.privacy.LegalCopy
 import com.couli.app.routing.AppRouting
+import com.couli.app.shell.parseConsentArticle
 import com.couli.app.update.AppUpdate
 import com.couli.core.bridge.BridgeCallValidity
 import com.couli.core.bridge.BridgeCallerState
@@ -42,22 +45,27 @@ import com.couli.core.network.InFlightCalls
 import com.couli.core.network.SessionTokens
 import com.couli.core.privacy.AndroidPermissionRequester
 import com.couli.core.router.UpdateCheck
+import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.MeReadLimit
 import com.couli.feature.web.ExternalNavFlags
 import com.couli.feature.web.TrustedWebConfig
 import com.couli.generated.ClientPlatform
 import com.couli.generated.InstallChannel
+import java.io.InputStream
 import java.util.Collections
 import java.util.WeakHashMap
 import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -88,6 +96,8 @@ class AppWeb(
     private val webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
     /** 统一客服出口（APP-12，桥 cs.open 用）；没接「我的」的单元测试为 null。 */
     private val customerService: () -> CustomerServiceEntry? = { null },
+    /** 按文件名打开包内资源（包内协议副本，BR-ID-11）；测试换成夹具。 */
+    private val openAsset: (String) -> InputStream = { context.assets.open(it) },
 ) {
     private val bridgeLogin = BridgeLogin({ login.get() }, routing) { update.checkRound }
 
@@ -135,6 +145,39 @@ class AppWeb(
         val base = (data()["h5_base_url"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val params = runCatching { Json.parseToJsonElement(paramsJson) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         return H5RouteUrl.of(base, spec.h5Path, params)
+    }
+
+    /**
+     * 包内协议副本（BR-ID-11 细则「包内协议副本」），进程内只读一次。正文解析不出内容的那一份当作没有，其余照用；整份文件缺失或损坏时为空表。
+     */
+    private val legalCopies: Map<String, LegalCopy> by lazy {
+        LegalCopies.load(openAsset).orEmpty().filterValues { parseConsentArticle(it.body) != null }
+    }
+
+    /** [type] 的包内副本；没有为 null。读文件与算哈希都在后台线程。 */
+    internal suspend fun legalCopy(type: String): LegalCopy? = withContext(Dispatchers.IO) { legalCopies[type] }
+
+    /**
+     * 生效配置里 [type]（privacy / agreement）的线上版本；没有、不是正整数或是别的类型为 null。只读现值：不经 AppPrivacy.fixShownVersions——弹窗
+     * 显示期间调它会把【同意】要记的版本固定住（BR-ID-12）。
+     */
+    fun legalVersion(type: String): Int? {
+        val online = NO_LEGAL.raisedBy(data())
+        return when (type) {
+            "privacy" -> online.privacy
+            "agreement" -> online.agreement
+            else -> 0
+        }.takeIf { it > 0 }
+    }
+
+    /** [type] 的线上现行版本（getAgreementVersion，公开文本，匿名可读）；发不出、失败、没有发布过（30701）或回答不合形状都为 null。 */
+    suspend fun currentAgreementVersion(type: String): Int? {
+        val result = client.get().send(ApiCall(GET_AGREEMENT_VERSION, pathParams = mapOf("type" to type)))
+        val data = (result as? ApiResult.Success)?.data as? JsonObject
+        return (data?.get("version") as? JsonPrimitive)
+            ?.takeIf { !it.isString && data.text("type") == type }
+            ?.intOrNull
+            ?.takeIf { it > 0 }
     }
 
     /** 第三方页容器的判定（包内快照来自 BundledConfig；TODO(N-21) 包内规则目前为空）。 */
@@ -402,6 +445,10 @@ class AppWeb(
         private const val PAGE = "WebPage"
         private const val TAG = "AppWeb"
         private const val ISSUE_H5_TOKEN = "issueH5Token"
+        private const val GET_AGREEMENT_VERSION = "getAgreementVersion"
+
+        /** 借 [LegalVersions.raisedBy] 读配置里的协议版本：读不到的那一项是 0。 */
+        private val NO_LEGAL = LegalVersions(0, 0)
         private const val SCOPE_READ_ONLY = "read_only"
         private const val SCOPE_STANDARD = "standard"
         private const val PRODUCT_INTERCEPT = "external_page.product_intercept"

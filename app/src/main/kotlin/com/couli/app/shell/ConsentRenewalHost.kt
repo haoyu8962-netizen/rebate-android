@@ -1,5 +1,6 @@
 package com.couli.app.shell
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -34,13 +35,17 @@ internal fun ConsentRenewalHost(
                 retry = coordinator::retry,
                 backFromDecline = coordinator::backFromDecline,
                 confirmDecline = coordinator::confirmDecline,
-                openLink =
-                    web?.let { appWeb ->
-                        { url ->
-                            val protocol = appWeb.linkPatterns()?.let { BridgeProtocol(emptySet(), it, emptySet()) }
-                            if (protocol?.linkAllowedForBrowser(url) == true) openInBrowser(context, url)
-                        }
-                    },
+                openLink = web?.let { appWeb -> { url -> openArticleLink(context, appWeb, url) } },
             ),
     )
+}
+
+/** 协议正文里的链接（补同意弹窗、包内协议页共用）：过了链接形态表才交给系统浏览器，过不了什么都不做。 */
+internal fun openArticleLink(
+    context: Context,
+    web: AppWeb,
+    url: String,
+) {
+    val protocol = web.linkPatterns()?.let { BridgeProtocol(emptySet(), it, emptySet()) }
+    if (protocol?.linkAllowedForBrowser(url) == true) openInBrowser(context, url)
 }

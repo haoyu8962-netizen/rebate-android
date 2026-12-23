@@ -87,12 +87,28 @@ class HomePageApiNetworkTest {
 
     @Test
     fun n05UndecidedPrivacyStillOnlyAllowsConfigAndAgreementText() {
-        assertEquals(setOf("getConfig", "listArticles"), RequestHeaderPolicy.UNDECIDED_ALLOWED)
+        assertEquals(setOf("getConfig", "listArticles", "getAgreementVersion"), RequestHeaderPolicy.UNDECIDED_ALLOWED)
         pageOps.forEach { id ->
             val op = ApiOperations.all[id] ?: return@forEach
             val decision = RequestHeaderPolicy.decide(state(PrivacyRaw.UNDECIDED), op)
             assertFalse("隐私未决定时 $id 仍不发（BR-ID-11 同意前只放行配置与协议文本）", decision.send)
             assertEquals(LocalRejectReason.BASIC_MODE_DENIED, decision.localRejectReason)
+        }
+    }
+
+    /** 协议版本是「协议文本」的一部分（BR-ID-11）：同意之前、基本模式下发得出，只带匿名头；文章详情仍不放行（TODO(N-19)）。 */
+    @Test
+    fun n06AgreementVersionIsSentAnonymouslyBeforeConsentAndInBasicMode() {
+        listOf(PrivacyRaw.UNDECIDED, PrivacyRaw.BASIC).forEach { privacy ->
+            val decision = RequestHeaderPolicy.decide(state(privacy), ApiOperations.all.getValue("getAgreementVersion"))
+            assertTrue("$privacy：${decision.localRejectReason}", decision.send)
+            assertEquals("$privacy 只带匿名头", HeaderNames.ANONYMOUS, decision.headerNames)
+            assertFalse(decision.includeAuthorization)
+            assertFalse(decision.includeDeviceId)
+            listOf("getArticle", "getAgreements").forEach { id ->
+                val other = RequestHeaderPolicy.decide(state(privacy), ApiOperations.all.getValue(id))
+                assertEquals("$privacy 不放行 $id", LocalRejectReason.BASIC_MODE_DENIED, other.localRejectReason)
+            }
         }
     }
 }

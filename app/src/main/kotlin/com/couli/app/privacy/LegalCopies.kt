@@ -27,7 +27,9 @@ internal class LegalCopy(
 internal object LegalCopies {
     const val ASSET = "legal_pages_v1.json"
     private const val SCHEMA = 1
-    private val types = setOf("privacy", "agreement", "sdk_list", "collect_list")
+
+    /** 随包的四类；劳务协议不随包，永远开线上页。 */
+    val TYPES = setOf("privacy", "agreement", "sdk_list", "collect_list")
 
     /** [open] 按文件名打开包内资源（assets::open），没有时抛异常。 */
     fun load(open: (String) -> InputStream): Map<String, LegalCopy>? =
@@ -38,7 +40,7 @@ internal object LegalCopies {
             val root = Json.parseToJsonElement(raw).jsonObject
             require(root.getValue("schema").jsonPrimitive.int == SCHEMA)
             val pages = root.getValue("pages").jsonArray.map { page(it.jsonObject) }
-            require(pages.size == types.size && pages.map { it.type }.toSet() == types)
+            require(pages.size == TYPES.size && pages.map { it.type }.toSet() == TYPES)
             pages.associateBy { it.type }
         }.getOrNull()
 
