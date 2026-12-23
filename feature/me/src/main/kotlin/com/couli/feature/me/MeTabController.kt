@@ -387,7 +387,7 @@ private fun MessageBell(
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = CouliSpacing.space2, end = CouliSpacing.space2)
+                    .padding(top = CouliSpacing.space3, end = CouliSpacing.space3)
                     .size(CouliSpacing.space2)
                     .background(CouliColors.statusErrorText, CircleShape),
             )

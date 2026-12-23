@@ -75,7 +75,7 @@ class MessageBadgeVisualTest {
         val density = bell.meDensity()
         assertMeTargetsSeparate(bounds, rule.meTag("me.settings").meBounds(), density)
         // 直接取图标右上角的像素，装饰点无需增加读屏节点或触摸目标。
-        val center = Offset(bounds.right - 12 * density, bounds.top + 12 * density)
+        val center = Offset(bounds.right - 16 * density, bounds.top + 16 * density)
         assertEquals(host.error.toArgb(), rule.productPixels().getPixel(center.x.toInt(), center.y.toInt()))
         return center
     }
