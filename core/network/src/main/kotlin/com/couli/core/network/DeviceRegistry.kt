@@ -173,6 +173,11 @@ class DeviceRegistry(
     @Volatile
     var onCredentialsLost: () -> Unit = {}
 
+    /** 最近一次注册请求被 42901 限流：不提前重试，照退避等（BR-ID-11）。 */
+    @Volatile
+    var rateLimited: Boolean = false
+        private set
+
     /** 单飞注册锁（注册请求在锁内，可能等网络；只在后台线程上取）。 */
     private val registerLock = Any()
 
@@ -498,6 +503,7 @@ class DeviceRegistry(
     fun clear() {
         synchronized(stateLock) {
             clearGeneration += 1
+            rateLimited = false
             cached = null
             loaded = true
             revokedDeviceId = null
@@ -616,7 +622,9 @@ class DeviceRegistry(
         // 共性第 64 条（R1-07）：共享请求不带任何调用方的截止时刻，用 registerDevice 自己的网络超时；各调用方的预算只管它自己的等待
         val ownership = CallOwnership(ticket.epochs) { owns(ticket) && live() }
         val call = ApiCall(REGISTER_DEVICE, body = body, ownership = ownership)
-        return when (val result = client().execute(call)) {
+        val result = client().execute(call)
+        synchronized(stateLock) { if (ownsLocked(ticket)) rateLimited = (result as? ApiResult.Failure)?.code == RATE_LIMITED }
+        return when (result) {
             is ApiResult.Success -> {
                 val data = result.data as? JsonObject ?: return Outcome.Failed
                 val deviceId = data.text("device_id")?.takeIf { it.isNotEmpty() } ?: return Outcome.Failed
@@ -653,6 +661,9 @@ class DeviceRegistry(
 
     private companion object {
         const val REGISTER_DEVICE = "registerDevice"
+
+        /** 限流（注册过于频繁，带 Retry-After）。 */
+        const val RATE_LIMITED = 42901
 
         /** RegisterDeviceData.install_secret：16–128 个字符（openapi）。 */
         val SECRET_LENGTH = 16..128

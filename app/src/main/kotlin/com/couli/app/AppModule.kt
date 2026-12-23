@@ -13,6 +13,7 @@ import com.couli.app.agent.variantAgentConsentRecorded
 import com.couli.app.agent.variantLocalExchange
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
+import com.couli.app.clientcore.NetworkRecoveryMonitor
 import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clientcore.pendingEventsSink
 import com.couli.app.clientcore.trackerCanUpload
@@ -118,6 +119,7 @@ import com.couli.core.orders.OrderStaleCache
 import com.couli.core.privacy.AndroidPermissionRequester
 import com.couli.core.privacy.AndroidPermissionSystem
 import com.couli.core.privacy.CredentialCleanerRegistry
+import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.MainThreadRetryScheduler
 import com.couli.core.privacy.PermissionPrompts
 import com.couli.core.privacy.PrivacyGate
@@ -377,6 +379,8 @@ object AppModule {
                     // 10006 的统一落点（APP-12 G09）：入口时的导航票据（AppRouting 建好之前没有，落点一律不放行）与切到主线程后的一处判断
                     navigationTicket = { navTickets?.ticket() },
                     onRiskNotice = { ticket, stillValid -> main.post { meInstance?.on10006(ticket, stillValid) } },
+                    // 点登录 / 获取验证码时设备还没注册成功：不等退避到点，提前补一次（BR-ID-11）
+                    onLoginDeviceMissing = { main.post { privacy.onLoginDeviceMissing() } },
                 ),
             inFlight = inFlight,
             // debug / staging：Debug 专用的本机假登录服务（打开时整段在本机回答，不连任何地址）；release 是普通 OkHttpClient
@@ -487,13 +491,19 @@ object AppModule {
             // F-X-03（第 1 轮评审 R1-01）：撤回同意记下「待清理」（对外可见）之前，屏障先关内部闸、等已准入的读取结束、作废并取消在途请求
             credentialBarrier = withdrawalBarrier(readBarrier, inFlight::onPrivacyRevoked)
             withdrawalCleanup = { credentialCleaners.cleanAll() }
+            val main = Handler(Looper.getMainLooper())
+            // 网络恢复时提前补一次设备注册（BR-ID-11）；同意之后第一次注册时才开始监听
+            deviceRetryHeld = { device.get().rateLimited }
+            val network = NetworkRecoveryMonitor(context) { main.post { retryDeviceRegistrationEarly(DeviceRetryTrigger.NETWORK_RECOVERED) } }
             // 设备注册（APP-03b）在后台执行，失败按已有退避重试
             registerProductionInitSteps(
                 union = { trade.get().initializeUnionSdk() },
                 // 推送（APP-12 G17）：只启动令牌来源（Release 为空操作，不初始化任何推送 SDK）
                 push = { push.get().start() },
-            ) { onResult -> device.get().registerAsync(onResult) }
-            val main = Handler(Looper.getMainLooper())
+            ) { onResult ->
+                network.start()
+                device.get().registerAsync(onResult)
+            }
             // 10402 后重新注册失败（凭据已丢）：回到主线程从第 1 次开始按退避重新注册
             device.get().onCredentialsLost = { main.post { restartDeviceRegistration() } }
         }
