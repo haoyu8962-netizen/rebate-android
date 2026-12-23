@@ -8,6 +8,7 @@ import com.couli.core.network.ApiResult
 import com.couli.core.push.PushTokenSource
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.feature.me.NotifySwitches
 import java.io.File
 
 /**
@@ -31,11 +32,34 @@ internal fun variantNicknameBackend(
 }
 
 /**
- * debug / staging：「我的」的待定 operation（G02 通知设置）由进程内假服务实现（与假登录服务同一道统一闸门：开关 + MOCK_DATA + 环境就绪，关着时一律按断网回答，F-X-02）；推送令牌
- * 是测试令牌（假服务接管时才有，G17）；微信已装检测、打开微信失败、通知被拒时刻可用状态文件覆盖，只给设计稿截图（H04、H14 的 Android 对应）。
+ * debug / staging：通知设置（G02）与改昵称同一道统一闸门：打开时用进程内假数据，关着时走 [real]（契约接口经 ApiClient），每次调用现判。没有给 [real] 的（只测假数据的
+ * 单测）关着时按断网回答。
  */
-internal fun variantNotifyBackend(context: Context): NotifyBackend? = fakeMe(context).notifyBackend
+internal fun variantNotifyBackend(
+    context: Context,
+    real: NotifyBackend? = null,
+): NotifyBackend? {
+    val gate = DebugMockGate.of(context)
+    val fake = fakeMe(context).notifyBackend
+    if (real == null) return fake
+    return object : NotifyBackend {
+        override suspend fun get(
+            account: String,
+            allowed: () -> Boolean,
+        ): ApiResult = (if (gate()) fake else real).get(account, allowed)
 
+        override suspend fun put(
+            account: String,
+            switches: NotifySwitches,
+            allowed: () -> Boolean,
+        ): ApiResult = (if (gate()) fake else real).put(account, switches, allowed)
+    }
+}
+
+/**
+ * debug / staging：推送令牌是测试令牌（假服务接管时才有，G17）；微信已装检测、打开微信失败、通知被拒时刻可用状态文件覆盖，只给设计稿截图（H04、H14 的
+ * Android 对应）。
+ */
 internal fun variantPushTokenSource(context: Context): PushTokenSource {
     val gate = DebugMockGate.of(context)
     // 每次取令牌都过统一闸门（F-X-02）：prod / 切换中为 null（同 Release 的 NoPushTokenSource）

@@ -14,6 +14,7 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.config.EnvironmentSwitchCleanerRegistry
 import com.couli.core.network.PageApi
@@ -64,7 +65,8 @@ import kotlinx.serialization.json.jsonObject
  * - 42901（[rateGate]）：订单请求的禁用期按会话共享一份，列表、翻页、详情、待跟单查询与关闭（含商品详情 / 搜索页的卡片）共用，会话换代时重置；
  * - 断网缓存（[cache]，G10）：按账号隔离，登记进撤回清理与切换环境清理（AppModule）；
  * - 待跟单卡：订单列表自购子 Tab 顶部全部显示；发起购买的页面（商品详情、搜索结果）在外跳回到前台后拉一次，只显示同平台那一张（G07，[pendingFor]）；
- * - 通知行（G22）：Android 13 以下不出；13 及以上按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录。
+ * - 通知行（G22）：Android 13 以下不出；清单没声明通知权限时系统框弹不出来，也不出（运行时读清单，声明后自动恢复）；
+ *   其余按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录。
  * 只在主线程使用。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各能力的来源逐项注入；两个页面的配置、回退栈同步与会话出口各一个入口
@@ -196,6 +198,9 @@ class AppOrders(
                 when {
                     // Android 13 以下没有通知运行时权限（默认允许）：不出通知行（G22）
                     sdkInt < NOTIFICATION_RUNTIME_SDK -> PendingTrackRaw.SYSTEM_DEFAULT
+
+                    // 清单没声明 POST_NOTIFICATIONS：点了【开启通知】也弹不出系统框（BR-ID-13）
+                    permissions?.undeclared(PermissionTypeRaw.PUSH) == true -> PermissionStatusRaw.UNAVAILABLE
 
                     notificationsEnabled() -> PendingTrackRaw.GRANTED
 

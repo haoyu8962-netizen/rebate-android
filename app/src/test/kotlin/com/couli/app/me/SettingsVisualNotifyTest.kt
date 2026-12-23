@@ -48,6 +48,15 @@ class SettingsVisualNotifyTest {
         assertEquals(0, host.count(barText))
     }
 
+    /** 清单没声明通知权限（Android 13 起系统里开不了）：不出「去设置」提示条，服务类开关照常显示、可改（BR-ID-13、F-MSG-04）。 */
+    @Test fun unavailableHasNoStripButKeepsTheSwitch() {
+        open("unavailable")
+        assertFalse("去设置也开不了：无提示条", host.has(MeTags.NOTIFY_BAR))
+        assertFalse(host.has(MeTags.NOTIFY_GO_SETTINGS))
+        host.tap(MeTags.NOTIFY_SWITCH)
+        assertEquals("开关照常保存偏好", listOf(false), host.notify.puts)
+    }
+
     @Test fun s20LinkIsTextHeightWith48TargetAndDoesNotInflateStrip() {
         open(SettingsVisualFixtures.notify("denied"))
         val link = rule.textUnder(MeTags.NOTIFY_GO_SETTINGS, "去设置")

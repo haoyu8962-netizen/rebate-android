@@ -311,6 +311,8 @@ class AppOrdersIntegrationTest {
         config: String = CONFIG,
         sdkInt: Int = 33,
         notificationsEnabled: Boolean = false,
+        /** 清单有没有声明 POST_NOTIFICATIONS（每次现查）。 */
+        pushDeclared: () -> Boolean = { true },
         content: (@androidx.compose.runtime.Composable () -> Unit)? = null,
         withWeb: Boolean = false,
         configFetcher: ((String?, (ConfigReply) -> Unit) -> Unit)? = null,
@@ -350,7 +352,7 @@ class AppOrdersIntegrationTest {
                 context,
                 context.getSharedPreferences("couli_permission", Context.MODE_PRIVATE),
                 sdkInt = sdkInt,
-                declared = { true },
+                declared = { pushDeclared() },
                 granted = { false },
                 notificationsEnabled = { notificationsEnabled },
             ).also { it.host = host }
@@ -1005,6 +1007,24 @@ class AppOrdersIntegrationTest {
         // FU-AND-0716 窄修六：再拉卡的应答还在途；等它结算再核对「不再出现」
         ordersCallsSettled()
         assertEquals(0, composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    /** 清单没声明 POST_NOTIFICATIONS：系统框弹不出来，待跟单卡不出通知行；清单声明后下一次重算即恢复（BR-ID-13，运行时读清单，不写死）。 */
+    @Test
+    fun noNotificationRowWhileTheManifestDoesNotDeclareIt() {
+        var declared = false
+        launch(sdkInt = 33, notificationsEnabled = false, pushDeclared = { declared })
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        openOrders()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().isNotEmpty() }
+        ordersCallsSettled()
+        assertEquals(0, composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size)
+        declared = true
+        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        settle()
+        composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("不点不弹系统框", 0, host.requests)
     }
 
     @Test

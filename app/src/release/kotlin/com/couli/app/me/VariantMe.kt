@@ -13,9 +13,12 @@ internal fun variantNicknameBackend(
     real: NicknameBackend,
 ): NicknameBackend = real
 
-/** Release：通知设置接口契约还没有（G02）：不显示服务类推送开关行。TODO(N-33) */
-@Suppress("UnusedParameter", "FunctionOnlyReturningConstant")
-internal fun variantNotifyBackend(context: Context): NotifyBackend? = null
+/** Release：通知设置走真实接口（契约 getNotificationSettings / updateNotificationSettings 经 ApiClient）；没有本机假数据。 */
+@Suppress("UnusedParameter") // 与 debug / staging 源码集同一签名
+internal fun variantNotifyBackend(
+    context: Context,
+    real: NotifyBackend,
+): NotifyBackend = real
 
 /** Release：推送 SDK 与凭据未就绪（G17）：恒为无令牌，不初始化任何推送 SDK、不上报。TODO(N-33) */
 @Suppress("UnusedParameter")
