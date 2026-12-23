@@ -103,7 +103,9 @@ class Fu0730FundsGuardTest {
         // 去掉「预估返后」重钉（BR-PRICE-09：界面任何情况都不显示）。组件库这次改了五份文件，钱包页和提现页都不用，画面不变：
         // PriceComponents.kt 删 EstNetLine、副行去掉 estNet 参数；PriceModels.kt 删 EstNetModel；PriceTerms.kt 删 EST_NET；
         // ProductCard.kt 去掉 estNet / visibleEstNet；ProductCardMapper.kt 不再读 est_net_price_fen。文件数不变。旧值 9391b857…96dc
-        const val DESIGN_SYSTEM_DIGEST = "a4280738ccfb475cef652a96c435281e3dd2b0411711c62f3143dde062fad58b"
+        // 快速输入错位修正后重钉：只改 CouliInputs.kt，输入框自己拿着正在编辑的文字，外部值晚到不再覆盖新输入。钱包二次验证的六格
+        // 验证码用同一个 CodeInput，随之修正；金额输入框、请求和提交都不经过这里。文件数不变。旧值 a4280738…d58b
+        const val DESIGN_SYSTEM_DIGEST = "289082124246770f754fa5ac186ac2a7597a962433d018b3d4f3f78bbf543405"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
