@@ -20,7 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -227,12 +226,18 @@ internal class Login17aFixture(
 
     fun sends(): Int = requests.count { it.path == SMS }
 
+    /** 放行还挂着的登录应答，取消这些作用域并等它们退出。用例自己另建的页面也要先过这里再结束。 */
+    fun retire(vararg scopes: CoroutineScope) {
+        logins.forEach { it.release(envelope(20002)) }
+        val jobs = scopes.map { it.coroutineContext[Job]!! }
+        jobs.forEach { it.cancel() }
+        // 网络那一步在 IO 线程上收尾后还要回到 Main：等它们都退出再撤掉测试 Main，否则异常会算到后面的用例头上
+        until("页面与会话协程都已退出") { jobs.all { it.isCompleted } }
+    }
+
     override fun close() {
         adapter.cancel()
-        logins.forEach { it.release(envelope(20002)) }
-        model.viewModelScope.cancel()
-        scope.cancel()
-        scheduler.runCurrent()
+        retire(model.viewModelScope, scope)
         server.shutdown()
         if (useTestMain) Dispatchers.resetMain()
     }
