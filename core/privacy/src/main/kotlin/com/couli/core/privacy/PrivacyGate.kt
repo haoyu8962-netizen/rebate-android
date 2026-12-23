@@ -115,6 +115,28 @@ fun interface RetryScheduler {
     )
 }
 
+/** 退避等待期间可以提前补一次设备注册的时机（BR-ID-11，负责人 2026-12-23 确认）。 */
+enum class DeviceRetryTrigger {
+    /** 网络从不通变为可用。 */
+    NETWORK_RECOVERED,
+
+    /** 用户点登录 / 获取验证码，因设备还没注册而发不出去。 */
+    LOGIN_TAP,
+}
+
+/**
+ * 设备注册失败后的一段退避等待。提前补的那次不动原定时器：失败后照原来的时间再试，间隔不从头算。
+ * [used]：这段等待里已经用过的时机（各最多一次）；[early]：提前补的那次还没有结果；[elapsed]：它没结果时原定时间已到。
+ */
+private class DeviceRetryWait(
+    val attempt: Int,
+    val generation: Int,
+) {
+    val used = mutableSetOf<DeviceRetryTrigger>()
+    var early = false
+    var elapsed = false
+}
+
 /** 生产用：主线程 Handler 延时执行。Handler 在第一次调度时才创建（构造本对象不碰 Android 框架）。 */
 class MainThreadRetryScheduler : RetryScheduler {
     private val handler by lazy { Handler(Looper.getMainLooper()) }
@@ -193,6 +215,16 @@ class PrivacyGate(
 
     /** 设备注册代次：撤回同意、运行中拒绝补同意、重新开始注册（[restartDeviceRegistration]）时加一，之前排着的设备注册重试作废。 */
     private var consentGeneration = 0
+
+    /** 当前这段退避等待；没有在等为 null。注册结果可能在后台线程回来，与 [consentGeneration] 的改动都在 [deviceRetryLock] 下。 */
+    private var deviceRetryWait: DeviceRetryWait? = null
+    private val deviceRetryLock = Any()
+
+    /** 现在不能提前补（服务端 42901 限流）：照原退避等。App 接 DeviceRegistry.rateLimited。 */
+    var deviceRetryHeld: () -> Boolean = { false }
+
+    /** 开始一段退避等待（可能在后台线程）：App 回主线程、核对仍已同意后开始监听网络恢复，撤回同意的清理里停止。 */
+    var onDeviceRetryWait: () -> Unit = {}
 
     // 三端 API 统一带 now（brief §2.1）；本端的状态迁移只有 agree 用到时间，其余操作不看时间。
     @Suppress("UnusedParameter")
@@ -302,7 +334,7 @@ class PrivacyGate(
         credentialBarrier { credentialAccess.beginWithdrawal() }
         stage = PromptStage.NONE
         // 新的同意周期：撤回后再同意时重新注册设备（device_id 已清除）；旧周期的重试作废。
-        consentGeneration += 1
+        nextDeviceGeneration()
         initialized = false
         credentialAccess.runCleanup()?.let { throw it }
     }
@@ -336,8 +368,22 @@ class PrivacyGate(
      */
     fun restartDeviceRegistration(now: Long = clock()) {
         if (!initialized || !state(now).fullyConsented) return
-        consentGeneration += 1
-        attemptDeviceRegister(attempt = 1, generation = consentGeneration)
+        attemptDeviceRegister(attempt = 1, generation = nextDeviceGeneration())
+    }
+
+    /**
+     * 退避等待期间提前补一次设备注册（BR-ID-11）：每段等待里每种时机最多一次，同一时刻只有一次在进行；失败后仍按原来的时间与间隔
+     * 继续。没有在等（还没同意、已注册、正在注册）或被限流（[deviceRetryHeld]）时什么都不做。被 20001 拒收的标识由
+     * DeviceRegistry 拦住，不会再发。在主线程调用。
+     */
+    fun retryDeviceRegistrationEarly(trigger: DeviceRetryTrigger) {
+        if (!initialized || !state().fullyConsented || credentialAccess.cleanupPending) return
+        // 限流在锁内核对：上一次提前补的结果先记下限流、再在锁内解除 early，这里不会读到旧值
+        val wait =
+            synchronized(deviceRetryLock) {
+                deviceRetryWait?.takeIf { !it.early && !deviceRetryHeld() && it.used.add(trigger) }?.also { it.early = true }
+            } ?: return
+        runDeviceStep { succeeded -> onEarlyResult(wait, succeeded) }
     }
 
     /**
@@ -365,16 +411,64 @@ class PrivacyGate(
         generation: Int,
     ) {
         if (generation != consentGeneration || !state().fullyConsented || credentialAccess.cleanupPending) return
+        runDeviceStep { succeeded -> if (!succeeded) waitForDeviceRetry(attempt, generation) }
+    }
+
+    /** 执行一次设备注册步骤；[onResult] 只回调一次，步骤抛异常按失败。 */
+    private fun runDeviceStep(onResult: (Boolean) -> Unit) {
         val step = deviceStep ?: return
         val answered = AtomicBoolean(false)
-        val onResult = { succeeded: Boolean ->
-            if (!answered.getAndSet(true) && !succeeded) {
-                retryScheduler.schedule(retryDelayMillis(attempt)) {
-                    attemptDeviceRegister(attempt + 1, generation)
-                }
-            }
+        val once = { succeeded: Boolean -> if (!answered.getAndSet(true)) onResult(succeeded) }
+        if (runCatching { step(once) }.isFailure) once(false)
+    }
+
+    private fun nextDeviceGeneration(): Int =
+        synchronized(deviceRetryLock) {
+            deviceRetryWait = null
+            consentGeneration += 1
+            consentGeneration
         }
-        if (runCatching { step(onResult) }.isFailure) onResult(false)
+
+    /** 第 [attempt] 次失败：开始一段退避等待。代次已变（撤回、重新开始）的晚到失败不再排重试。 */
+    private fun waitForDeviceRetry(
+        attempt: Int,
+        generation: Int,
+    ) {
+        val wait = DeviceRetryWait(attempt, generation)
+        synchronized(deviceRetryLock) {
+            if (generation != consentGeneration) return
+            deviceRetryWait = wait
+        }
+        onDeviceRetryWait()
+        retryScheduler.schedule(retryDelayMillis(attempt)) { onWaitElapsed(wait) }
+    }
+
+    /** 退避到点。提前补的那次还没结果时不另发，等它的结果。 */
+    private fun onWaitElapsed(wait: DeviceRetryWait) {
+        synchronized(deviceRetryLock) {
+            if (deviceRetryWait !== wait) return
+            if (wait.early) {
+                wait.elapsed = true
+                return
+            }
+            deviceRetryWait = null
+        }
+        attemptDeviceRegister(wait.attempt + 1, wait.generation)
+    }
+
+    /** 提前补的那次有结果：成功就不再等；失败时原定时间没到就接着等，已到就当作那一次的失败、进入下一档。 */
+    private fun onEarlyResult(
+        wait: DeviceRetryWait,
+        succeeded: Boolean,
+    ) {
+        val next =
+            synchronized(deviceRetryLock) {
+                if (deviceRetryWait !== wait) return
+                wait.early = false
+                if (succeeded || wait.elapsed) deviceRetryWait = null
+                !succeeded && wait.elapsed
+            }
+        if (next) waitForDeviceRetry(wait.attempt + 1, wait.generation)
     }
 
     companion object {
