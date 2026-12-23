@@ -85,7 +85,7 @@ private fun MutableList<ConsentArticleRow>.addArticleRows(
             is ArticleBlock.ListBlock -> {
                 block.items.forEachIndexed { itemIndex, item ->
                     val parent = if (itemIndex == 0) current else current.withoutMarkers()
-                    val marker = if (block.ordered) "${itemIndex + 1}." else "•"
+                    val marker = if (block.ordered) "${block.start.toLong() + itemIndex}." else "•"
                     addArticleRows(item, parent + ArticleInset.ListItem(marker))
                 }
             }

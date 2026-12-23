@@ -45,6 +45,7 @@ internal sealed interface ArticleBlock {
     data class ListBlock(
         val ordered: Boolean,
         val items: List<List<ArticleBlock>>,
+        val start: Int = 1,
     ) : ArticleBlock
 
     data class Image(
@@ -108,7 +109,8 @@ private class ArticleParser(
                 .filter { it.string("type") == "listItem" }
                 .map { blocks(it, depth + 2) }
                 .filter { it.isNotEmpty() }
-        return items.takeIf { it.isNotEmpty() }?.let { ArticleBlock.ListBlock(ordered, it) }
+        val start = if (ordered) node.orderedListStart() else 1
+        return items.takeIf { it.isNotEmpty() }?.let { ArticleBlock.ListBlock(ordered, it, start) }
     }
 
     private fun inline(node: JsonObject): List<ArticleInline> =
@@ -149,6 +151,12 @@ private fun ArticleBlock.hasText(): Boolean =
         is ArticleBlock.ListBlock -> items.any { it.any(ArticleBlock::hasText) }
         is ArticleBlock.Image, ArticleBlock.Rule -> false
     }
+
+private fun JsonObject.orderedListStart(): Int {
+    val raw = attrs()["start"] as? JsonPrimitive
+    if (raw == null || raw.isString) return 1
+    return raw.content.toIntOrNull()?.takeIf { it > 0 } ?: 1
+}
 
 private fun JsonObject.children(): List<JsonObject> = (get("content") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
 
