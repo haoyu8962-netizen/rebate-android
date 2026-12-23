@@ -16,6 +16,7 @@ internal class MeVisualEnv : MeEnv {
     val cs = mutableListOf<String>()
     var copyOk = true
     var scope = "full"
+    var forced = false
     var guide = false
     var earnings = false
     var routes = MeVisualFixtures.routes()
@@ -65,7 +66,7 @@ internal class MeVisualEnv : MeEnv {
 
     override fun requestFullFunction() = Unit
 
-    override fun forceUpdateContext() = false
+    override fun forceUpdateContext() = forced
 
     override fun enteredBy10006(identity: MeIdentity) = false
 
