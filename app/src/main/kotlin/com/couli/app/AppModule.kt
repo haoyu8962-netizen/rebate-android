@@ -491,10 +491,11 @@ object AppModule {
             // F-X-03（第 1 轮评审 R1-01）：撤回同意记下「待清理」（对外可见）之前，屏障先关内部闸、等已准入的读取结束、作废并取消在途请求
             credentialBarrier = withdrawalBarrier(readBarrier, inFlight::onPrivacyRevoked)
             // 网络恢复时提前补一次设备注册（BR-ID-11）：第一次注册失败、开始等退避时才监听，撤回同意时停止
+            val mainQueue = Handler(Looper.getMainLooper())
             val retryOnRecovery = Runnable { retryDeviceRegistrationEarly(DeviceRetryTrigger.NETWORK_RECOVERED) }
-            val network = NetworkRecoveryMonitor(context) { Handler(Looper.getMainLooper()).post(retryOnRecovery) }
+            val network = NetworkRecoveryMonitor(context) { mainQueue.post(retryOnRecovery) }
             deviceRetryHeld = { device.get().rateLimited }
-            onDeviceRetryWait = network::start
+            onDeviceRetryWait = { mainQueue.post { if (state().fullyConsented) network.start() } }
             withdrawalCleanup = {
                 network.stop()
                 credentialCleaners.cleanAll()

@@ -23,8 +23,7 @@ class NetworkRecoveryMonitor(
     @Volatile
     private var validated = false
 
-    /** 开始监听；已在监听时不重复。 */
-    @Synchronized
+    /** 开始监听；已在监听时不重复。在主线程调用。 */
     fun start() {
         if (callback != null) return
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
@@ -58,8 +57,7 @@ class NetworkRecoveryMonitor(
         }.onFailure { Log.w(TAG, "network recovery monitor unavailable", it) }
     }
 
-    /** 停止监听（撤回同意）。 */
-    @Synchronized
+    /** 停止监听（撤回同意）。在主线程调用。 */
     fun stop() {
         val registered = callback ?: return
         callback = null

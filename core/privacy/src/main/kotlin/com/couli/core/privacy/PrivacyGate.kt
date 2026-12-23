@@ -197,7 +197,7 @@ class PrivacyGate(
     /** 现在不能提前补（服务端 42901 限流）：照原退避等。App 接 DeviceRegistry.rateLimited。 */
     var deviceRetryHeld: () -> Boolean = { false }
 
-    /** 开始一段退避等待（只在同意之后；可能在后台线程，持锁调用，不得回调本类）：App 据此开始监听网络恢复，撤回同意的清理里停止。 */
+    /** 开始一段退避等待（可能在后台线程）：App 回主线程、核对仍已同意后开始监听网络恢复，撤回同意的清理里停止。 */
     var onDeviceRetryWait: () -> Unit = {}
 
     // 三端 API 统一带 now（brief §2.1）；本端的状态迁移只有 agree 用到时间，其余操作不看时间。
@@ -373,8 +373,8 @@ class PrivacyGate(
         synchronized(deviceRetryLock) {
             if (generation != consentGeneration) return
             deviceRetryWait = wait
-            onDeviceRetryWait()
         }
+        onDeviceRetryWait()
         retryScheduler.schedule(retryDelayMillis(attempt)) { onWaitElapsed(wait) }
     }
 
