@@ -21,6 +21,9 @@ object ShareKeys {
     const val SELECT_NONE = "share.images.select_none"
     const val IMAGES_NOTE = "share.images.note"
     const val IMAGES_NONE_NOTE = "share.images.none_selected"
+
+    /** 没有【保存图片】（Android 8、9）或没有素材时：不提保存。 */
+    const val IMAGES_NONE_TEXT_ONLY = "share.images.none_selected.text_only"
     const val POSTER_BADGE = "share.images.poster"
     const val POSTER_LABEL = "share.images.poster_label"
     const val IMAGE_LABEL = "share.images.item"
@@ -50,6 +53,12 @@ object ShareKeys {
     const val COPY_LINK_ONLY = "share.copy_link_only"
     const val SYSTEM_SHARE = "share.system_share"
     const val SHARE_UNAVAILABLE = "share.system_share.unavailable"
+    const val SAVE_IMAGES = "share.save_images"
+    const val SAVING = "share.saving"
+    const val SAVED = "share.saved"
+    const val SAVE_PARTIAL = "share.save_images.partial"
+    const val SAVE_FAILED = "share.save_images.failed"
+    const val SAVE_DEDUP_ALL = "share.save_images.dedup_all"
     const val COPIED = "share.copied"
     const val COPY_FAILED = "share.copy_failed"
     const val EDITING_BLOCKED = "share.editing_blocked"

@@ -9,10 +9,12 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,6 +39,9 @@ class BridgeHostTest {
     private var permissionValidity: BridgeCallValidity? = null
     private var userValidity: BridgeCallValidity? = null
     private val permissionGate = CompletableDeferred<BridgeOutcome>()
+    private val imageSaves = mutableListOf<List<String>>()
+    private var imageValidity: BridgeCallValidity? = null
+    private val imageGate = CompletableDeferred<BridgeOutcome>()
 
     private val services =
         object : BridgeServices {
@@ -102,6 +107,15 @@ class BridgeHostTest {
             override fun openBrowser(url: String): BridgeOutcome {
                 browserOpens += url
                 return BridgeOutcome.Ok()
+            }
+
+            override suspend fun saveImages(
+                urls: List<String>,
+                validity: BridgeCallValidity,
+            ): BridgeOutcome {
+                imageSaves += urls
+                imageValidity = validity
+                return imageGate.await()
             }
 
             override fun track(
@@ -442,7 +456,71 @@ class BridgeHostTest {
         assertTrue(browserOpens.isEmpty())
     }
 
+    /** 契约 media.saveImage：L1、不要手势、没有超时；全部有结果才回一次。 */
+    @Test
+    fun saveImageIsDeclaredAndAnswersOnceWhenEveryImageHasAResult() {
+        assertTrue(SAVE_IMAGE in host.declaredMethods)
+        call(SAVE_IMAGE, IMAGES)
+        scope.testScheduler.advanceTimeBy(USER_TIMEOUT_MS * 100)
+        scope.runCurrent()
+        assertTrue("还没存完，不回也不超时", replies.isEmpty())
+        assertEquals(listOf(listOf("https://img.example.test/1.png", "https://img.example.test/2.png")), imageSaves)
+        imageGate.complete(BridgeOutcome.Ok(JsonObject(mapOf("total" to JsonPrimitive(2)))))
+        scope.runCurrent()
+        assertEquals(0, lastCode())
+        assertEquals(1, replies.size)
+    }
+
+    /** 不可信来源、子框架、未登录、非 https、强更未知都不得开始存图；存图途中换号即失效。 */
+    @Test
+    fun saveImageNeverStartsForUntrustedPagesOrBadCalls() {
+        call(SAVE_IMAGE, IMAGES, origin = "https://foreign.example.test")
+        assertEquals(90403, lastCode())
+        call(SAVE_IMAGE, IMAGES, id = "id-2", mainFrame = false)
+        assertEquals(90403, lastCode())
+        call(SAVE_IMAGE, """{"urls":["http://img.example.test/1.png"]}""", id = "id-3")
+        assertEquals(90002, lastCode())
+        call(SAVE_IMAGE, """{"urls":[]}""", id = "id-4")
+        assertEquals(90002, lastCode())
+        val signedIn = state
+        state = state.copy(accountKey = null)
+        call(SAVE_IMAGE, IMAGES, id = "id-5")
+        assertEquals(90401, lastCode())
+        state = signedIn.copy(update = BridgeUpdateState.UNKNOWN)
+        call(SAVE_IMAGE, IMAGES, id = "id-6")
+        assertEquals(90500, lastCode())
+        assertTrue(imageSaves.isEmpty())
+
+        state = signedIn
+        call(SAVE_IMAGE, IMAGES, id = "id-7")
+        assertTrue(checkNotNull(imageValidity).stillValid())
+        state = state.copy(accountKey = "account-B")
+        assertFalse(checkNotNull(imageValidity).stillValid())
+    }
+
+    /** Android 8、9 存不了：不声明，直接发消息的页面得到 90001，不是「没有权限」。 */
+    @Test
+    fun aMethodThisDeviceCannotDoIsNotDeclaredAndAnswers90001() {
+        val old =
+            BridgeHost(
+                protocol = { BridgeProtocol(setOf(ORIGIN), LINK_PATTERNS, emptySet()) },
+                caller = { state },
+                services = services,
+                ui = ui,
+                awaitUpdate = { BridgeUpdateState.UNKNOWN },
+                scope = scope,
+                unavailable = setOf(SAVE_IMAGE),
+            )
+        assertEquals(BridgeHost.IMPLEMENTED - SAVE_IMAGE, old.declaredMethods.toSet())
+        old.handle("""{"v":1,"id":"id-1","method":"$SAVE_IMAGE","params":$IMAGES}""", ORIGIN, true, false) { replies += it }
+        scope.runCurrent()
+        assertEquals(90001, lastCode())
+        assertTrue(imageSaves.isEmpty())
+    }
+
     private companion object {
+        const val SAVE_IMAGE = "media.saveImage"
+        const val IMAGES = """{"urls":["https://img.example.test/1.png","https://img.example.test/2.png"]}"""
         const val ORIGIN = "https://h5.example.test"
         const val USER_TIMEOUT_MS = 10_000L
 

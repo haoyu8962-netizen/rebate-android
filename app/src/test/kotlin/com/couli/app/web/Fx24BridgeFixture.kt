@@ -9,6 +9,7 @@ import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardPreferences
 import com.couli.app.clipboard.SAMPLE_SALT
 import com.couli.app.clipboard.SampleCipher
+import com.couli.app.gallery.GallerySaver
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -84,6 +85,8 @@ internal class Fx24BridgeFixture(
     private val customerService: CustomerServiceEntry? = null,
     /** 生效配置里额外的键（如 link_patterns）；缺省没有。 */
     private val extraConfig: JsonObject = JsonObject(emptyMap()),
+    /** 存图到系统相册；缺省没接（同 Android 8、9）。 */
+    private val gallery: GallerySaver? = null,
 ) : AutoCloseable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val now = 1_800_000_000_000L
@@ -251,6 +254,7 @@ internal class Fx24BridgeFixture(
                     clipboard
                 },
                 customerService = { customerService },
+                gallery = gallery,
             )
         host = web.newHost(NoUi, scope)
         probe = Fx24BridgeProbe(host)

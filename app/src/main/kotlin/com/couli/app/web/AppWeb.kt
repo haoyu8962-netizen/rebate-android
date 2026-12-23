@@ -8,6 +8,8 @@ import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.EventDiagnostics
 import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clipboard.AppClipboard
+import com.couli.app.gallery.GallerySaver
+import com.couli.app.gallery.saveForBridge
 import com.couli.app.login.AppLogin
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.LegalCopies
@@ -98,7 +100,12 @@ class AppWeb(
     private val customerService: () -> CustomerServiceEntry? = { null },
     /** 按文件名打开包内资源（包内协议副本，BR-ID-11）；测试换成夹具。 */
     private val openAsset: (String) -> InputStream = { context.assets.open(it) },
+    /** 存图到系统相册（桥 media.saveImage 用）；没给或本机存不了（Android 8、9）时不向 H5 声明这个方法。 */
+    private val gallery: GallerySaver? = null,
 ) {
+    /** 这台设备做不了的桥方法。 */
+    private val unavailable = if (gallery?.supported == true) emptySet() else setOf(SAVE_IMAGE)
+
     private val bridgeLogin = BridgeLogin({ login.get() }, routing) { update.checkRound }
 
     val appVersion: String = BuildConfig.VERSION_NAME.substringBefore('-')
@@ -229,7 +236,8 @@ class AppWeb(
         val override = callerOverride?.takeIf { BuildConfig.DEBUG_FEATURES }
         val caller = override?.let { adjust -> { adjust(callerState()) } } ?: ::callerState
         // 生效配置一变（含远程禁用名单），传输层把新的方法列表推进已打开的页面（F-X-24 三端口径 A）
-        return BridgeHost(protocol, caller, Services(entryId), ui, ::awaitUpdate, scope, config.store.snapshots).also(hosts::add)
+        val host = BridgeHost(protocol, caller, Services(entryId), ui, ::awaitUpdate, scope, config.store.snapshots, unavailable)
+        return host.also(hosts::add)
     }
 
     /** 上次记过 warn 的那份生效配置：协议每次调用都重建，同一份坏配置只记一条（换了配置再判）。 */
@@ -412,6 +420,15 @@ class AppWeb(
         override fun openBrowser(url: String): BridgeOutcome =
             if (openInBrowser(context, url)) BridgeOutcome.Ok() else fail(BridgeCode.NATIVE_ERROR)
 
+        /** 换号、撤回同意、页面换文档或关闭后停止，已写的半成品删掉；这时的结果由 BridgeHost 按归属失效结束，不交回页面。 */
+        override suspend fun saveImages(
+            urls: List<String>,
+            validity: BridgeCallValidity,
+        ): BridgeOutcome {
+            val saver = gallery ?: return fail(BridgeCode.NOT_SUPPORTED)
+            return BridgeOutcome.Ok(saver.saveForBridge(urls, validity::stillValid))
+        }
+
         override fun track(
             name: String,
             props: JsonObject,
@@ -443,6 +460,7 @@ class AppWeb(
 
     companion object {
         private const val PAGE = "WebPage"
+        private const val SAVE_IMAGE = "media.saveImage"
         private const val TAG = "AppWeb"
         private const val ISSUE_H5_TOKEN = "issueH5Token"
         private const val GET_AGREEMENT_VERSION = "getAgreementVersion"

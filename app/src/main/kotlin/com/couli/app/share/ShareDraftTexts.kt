@@ -76,7 +76,10 @@ internal object ShareDraftTexts : ProductTexts {
             "share.images.select_all" to "全选",
             "share.images.select_none" to "取消全选",
             "share.images.note" to "图片来自平台商品信息；点图片看大图",
-            "share.images.none_selected" to "没有选择图片，分享时只发送文案",
+            // 08 BR-TEXT-14 表 C 已有、契约还没收的原句
+            "share.images.none_selected" to "先选至少 1 张图片，才能保存图片；现在分享只带文案",
+            // 没有【保存图片】时（Android 8、9）沿用原来这一句
+            "share.images.none_selected.text_only" to "没有选择图片，分享时只发送文案",
             "share.images.poster" to "含二维码",
             "share.images.poster_label" to "含二维码的海报",
             "share.images.item" to "商品图 {index}",
@@ -104,6 +107,9 @@ internal object ShareDraftTexts : ProductTexts {
             "share.link.label" to "下单链接 · 好友打开后下单",
             "share.copy_short" to "复制",
             "share.copy_failed" to "复制没有成功，请重试",
+            // 08 BR-TEXT-14 表 C 已有、契约还没收的原句（其余保存提示契约已有：share.saved、share.save_images.partial / .failed）
+            "share.saving" to "保存中",
+            "share.save_images.dedup_all" to "所选图片已保存到相册，没有重复保存",
             "share.editing_blocked" to "正在编辑文案，点「完成」或「取消」后才能复制和分享",
             "share.system_share.unavailable" to "暂时无法打开系统分享，可以先复制文案",
             "share.chooser.title" to "分享到",

@@ -22,6 +22,8 @@ import com.couli.app.clipboard.ClipboardPreferences
 import com.couli.app.clipboard.connect
 import com.couli.app.clipboard.connectPurchaseStatus
 import com.couli.app.clipboard.connectRules
+import com.couli.app.gallery.GallerySaver
+import com.couli.app.gallery.galleryAlbum
 import com.couli.app.home.AppHome
 import com.couli.app.home.connectScreenReader
 import com.couli.app.home.homeLkgStore
@@ -955,6 +957,8 @@ object AppModule {
         clipboard: AppClipboard,
         orders: AppOrders,
         productImages: AppProductImages,
+        gallery: GallerySaver,
+        tracker: Provider<TrackerQueue>,
     ): AppSearch =
         AppSearch(
             client,
@@ -974,6 +978,8 @@ object AppModule {
                     sessionEpoch = { tokens.loginEpoch },
                     images = productImages::loadBytes,
                     copy = { text -> clipboard.writer.write(text) },
+                    gallery = gallery,
+                    track = { event -> tracker.get().track(event) },
                 ),
         )
 
@@ -1402,6 +1408,14 @@ object AppModule {
         AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
             .also { productImagesInstance = it }
 
+    /** 存图到系统相册：分享商品页与桥 media.saveImage 共用；下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun gallerySaver(
+        @ApplicationContext context: Context,
+        images: AppProductImages,
+    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal)
+
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides
     @Singleton
@@ -1427,6 +1441,7 @@ object AppModule {
         clipboard: Provider<AppClipboard>,
         webAuth: TrustedWebAuth,
         me: Provider<AppMe>,
+        gallery: GallerySaver,
     ): AppWeb =
         AppWeb(
             context,
@@ -1444,6 +1459,7 @@ object AppModule {
             clipboard,
             webAuth,
             customerService = { me.get().cs },
+            gallery = gallery,
         )
 
     /** 可信 WebView 的切号协调器（F-X-25）：全 App 一份，建好即读持久待清标记（有则补清，冷启动可信页先等补清）。 */

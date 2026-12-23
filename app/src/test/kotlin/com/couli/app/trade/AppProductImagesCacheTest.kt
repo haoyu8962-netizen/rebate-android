@@ -416,6 +416,22 @@ class AppProductImagesCacheTest {
         assertTrue(decodeThreads.isNotEmpty() && caller !in decodeThreads)
     }
 
+    /** 存相册的原图：可用的留在磁盘上、下次不重新下载；超过上限的不留。 */
+    @Test
+    fun loadOriginalReusesTheDiskButNeverKeepsAnOversizedImage() {
+        val big = ByteArray(BIG) { it.toByte() }
+        // 不带长度，只能边读边判
+        respond = { cacheable(big).removeHeader("Content-Length") }
+        val refused = runBlocking { loader().loadOriginal(url(), BIG - 1L) }
+        assertEquals(OriginalImage.Failed(OriginalImage.Reason.TOO_LARGE), refused)
+        assertEquals(emptyList<File>(), entries())
+        repeat(2) { round ->
+            val image = runBlocking { loader().loadOriginal(url(), BIG.toLong()) }
+            assertTrue("第 ${round + 1} 次：$image，请求 $requests 次", image is OriginalImage.Ready)
+        }
+        assertEquals("第三次走磁盘", 2, requests)
+    }
+
     @Test
     fun loadBytesKeepsTheFiveMegabyteLimit() {
         val images = loader()
