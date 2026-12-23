@@ -107,12 +107,11 @@ fun CouliTextField(
     val editing = rememberTextEditing(value, onValueChange, filter = { next -> if (maxLength != null) next.take(maxLength) else next })
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         BasicTextField(
-            value = editing.content,
+            value = editing.text,
             onValueChange = editing.onEdit,
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .then(editing.focusModifier)
                     .semantics {
                         if (accessibilityLabel != null) contentDescription = accessibilityLabel
                         if (error != null) error(error)
@@ -143,7 +142,7 @@ fun CouliTextField(
                                 CouliIconButton(
                                     icon = CouliIcons.close,
                                     label = label,
-                                    onClick = { editing.replace("") },
+                                    onClick = { editing.onEdit("") },
                                     modifier = clearButtonModifier,
                                     tint = CouliColors.textSecondary,
                                     iconSize = CouliSizes.iconMedium,
@@ -290,10 +289,10 @@ fun CodeInput(
         if (cells) {
             val editing = rememberTextEditing(value, onValueChange, filter = { next -> next.filter(Char::isDigit).take(length) })
             BasicTextField(
-                value = editing.content,
+                value = editing.text,
                 onValueChange = editing.onEdit,
                 modifier =
-                    Modifier.fillMaxWidth().then(inputModifier).then(editing.focusModifier).semantics {
+                    Modifier.fillMaxWidth().then(inputModifier).semantics {
                         contentDescription = accessibilityLabel
                         contentType = ContentType.SmsOtpCode
                     },

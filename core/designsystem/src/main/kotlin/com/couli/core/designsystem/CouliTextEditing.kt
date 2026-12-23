@@ -11,15 +11,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.input.TextFieldValue
-import kotlinx.coroutines.flow.first
 
 /**
  * 没有外框的输入框：参数同 `BasicTextField` 的字符串版，页面自己画外框时用它，不直接用 `BasicTextField`。
@@ -42,9 +37,9 @@ fun CouliBasicTextField(
 ) {
     val editing = rememberTextEditing(value, onValueChange)
     BasicTextField(
-        value = editing.content,
+        value = editing.text,
         onValueChange = editing.onEdit,
-        modifier = modifier.then(editing.focusModifier),
+        modifier = modifier,
         enabled = enabled,
         textStyle = textStyle,
         keyboardOptions = keyboardOptions,
@@ -62,123 +57,67 @@ internal data class SentText(
 )
 
 /**
- * 输入框正在编辑的内容与外部值的对账（不可变，纯逻辑）。[content] 是屏幕上的内容，[seen] 是最近一次看到的外部值，[pending] 是已交给业务、
+ * 输入框正在编辑的文字与外部值的对账（不可变，纯逻辑）。[text] 是屏幕上的文字，[seen] 是最近一次看到的外部值，[pending] 是已交给业务、
  * 还没见到回写的输入，按先后排列。[pending] 不空时最后一项就是屏幕上的文字，空时屏幕与外部值相同。
  */
 internal data class EditingText(
-    val content: TextFieldValue,
-    val seen: String = content.text,
+    val text: String,
+    val seen: String = text,
     val pending: List<SentText> = emptyList(),
     private val nextId: Long = 0,
 ) {
-    /** 用户改了内容或光标：立即生效。[filter] 是组件自己的过滤（只留数字、截断），过滤后没有变化的不等回写。 */
-    fun edited(
-        next: TextFieldValue,
-        filter: (String) -> String = { it },
-    ): EditingText {
-        val text = filter(next.text)
-        val shown =
-            if (text == next.text) {
-                next
-            } else {
-                val cursor = filter(next.text.take(next.selection.max)).length
-                TextFieldValue(text, TextRange(cursor.coerceAtMost(text.length)))
-            }
-        if (text == content.text) return copy(content = shown)
-        return copy(content = shown, pending = pending + SentText(nextId, text), nextId = nextId + 1)
-    }
+    /** 用户改了文字：立即生效。没有变化（组件自己过滤掉了）时不等回写。 */
+    fun edited(next: String): EditingText =
+        if (next == text) this else copy(text = next, pending = pending + SentText(nextId, next), nextId = nextId + 1)
 
     /**
      * 看到外部值：
-     * - 与上次相同：没有新消息，保留正在编辑的内容；
+     * - 与上次相同：没有新消息，保留正在编辑的文字；
      * - 等于某次还没回写的输入：是迟到的回声，只销账，不动屏幕；
      * - 其他值：业务主动改的（清空、恢复草稿、过滤后的结果），立即换上。
      */
-    fun observed(
-        value: String,
-        focused: Boolean,
-    ): EditingText {
+    fun observed(value: String): EditingText {
         val echo = pending.indexOfFirst { it.text == value }
         return when {
             value == seen -> this
             echo >= 0 -> copy(seen = value, pending = pending.drop(echo + 1))
-            else -> copy(seen = value).settled(focused)
+            else -> copy(seen = value).settled()
         }
     }
 
     /** 不再等回写，以外部值为准（业务拒绝了输入，或改写后与原值相同，都不会有新的回写）。 */
-    fun settled(focused: Boolean): EditingText =
-        copy(content = if (content.text == seen) content else replaced(seen, focused), pending = emptyList())
-
-    /** 换上外部的文字。正在输入时光标跟着原位置走，对不上就放到末尾；没有焦点时光标位置不变，长文字仍从头显示。 */
-    private fun replaced(
-        text: String,
-        focused: Boolean,
-    ): TextFieldValue {
-        if (!focused) return TextFieldValue(text, content.selection)
-        val before = content.text.take(content.selection.max)
-        val after = content.text.drop(content.selection.max)
-        val cursor =
-            when {
-                text.endsWith(after) -> text.length - after.length
-                text.startsWith(before) -> before.length
-                else -> text.length
-            }
-        return TextFieldValue(text, TextRange(cursor))
-    }
+    fun settled(): EditingText = copy(text = seen, pending = emptyList())
 }
 
-/** 本次组合要显示的内容和回调。 */
+/** 本次组合要显示的文字和回调；组件里的按钮（清除）也走 [onEdit]，当场生效。 */
 internal class TextEditing(
-    val content: TextFieldValue,
-    val onEdit: (TextFieldValue) -> Unit,
-    val focusModifier: Modifier,
-) {
-    val text: String get() = content.text
-
-    /** 组件里的按钮改内容（清除）：与键盘输入走同一条路，当场生效。 */
-    fun replace(text: String) = onEdit(TextFieldValue(text, TextRange(text.length)))
-}
+    val text: String,
+    val onEdit: (String) -> Unit,
+)
 
 private class TextEditingHolder(
     initial: String,
 ) {
-    var state by mutableStateOf(EditingText(TextFieldValue(initial)))
-    var focused = false
+    var state by mutableStateOf(EditingText(initial))
 
-    fun edit(
-        next: TextFieldValue,
-        filter: (String) -> String,
-        onValueChange: (String) -> Unit,
-    ) {
-        val before = state.content.text
-        state = state.edited(next, filter)
-        // 被过滤掉的输入也照旧通知业务（撤掉旧错误等），与字符串版 BasicTextField 相同
-        if (next.text != before) onValueChange(state.content.text)
-    }
-
-    /** 业务一直没有回写最早的那次输入：等过宽限再以外部值为准；正在组字时等这次组字结束，不打断输入法。 */
+    /** 业务一直没有回写最早的那次输入：等过宽限再以外部值为准。同时要求帧数和时长：设备卡顿时一帧就可能超过时长，而回写还在排队。 */
     suspend fun settleLater() {
-        awaitGrace()
-        while (state.content.composition != null) {
-            snapshotFlow { state.content.composition == null }.first { it }
-            awaitGrace()
-        }
-        state = state.settled(focused)
-    }
-
-    /** 同时要求帧数和时长：设备卡顿时一帧就可能超过时长，而回写还排在主线程队列里。 */
-    private suspend fun awaitGrace() {
         val start = withFrameNanos { it }
         var frames = 0
         do {
             val now = withFrameNanos { it }
             frames += 1
         } while (frames < GRACE_FRAMES || now - start < GRACE_NANOS)
+        state = state.settled()
     }
 }
 
-/** 记住正在编辑的内容，并在每次组合时与外部的 [value] 对账。 */
+/**
+ * 记住正在编辑的文字，并在每次组合时与外部的 [value] 对账。[filter] 是组件自己的过滤（只留数字、截断），当场生效。
+ *
+ * 配字符串版 `BasicTextField` 用，不用 `TextFieldValue` 版：后者把新内容与上次组合时的内容比较，相同就不回调，
+ * 卡顿时「输错一个字马上退格」落在同一帧里，退格会丢。
+ */
 @Composable
 internal fun rememberTextEditing(
     value: String,
@@ -187,13 +126,16 @@ internal fun rememberTextEditing(
 ): TextEditing {
     val holder = remember { TextEditingHolder(value) }
     val base = holder.state
-    val current = base.observed(value, holder.focused)
+    val current = base.observed(value)
     SideEffect { if (holder.state === base) holder.state = current }
     val waiting = current.pending.firstOrNull()?.id
     LaunchedEffect(holder, waiting) { if (waiting != null) holder.settleLater() }
-    val focusModifier = remember(holder) { Modifier.onFocusChanged { holder.focused = it.isFocused } }
-    // 回调只用这次组合拿到的 onValueChange（页面靠它区分输入来自哪一份渲染）
-    return TextEditing(current.content, { next -> holder.edit(next, filter, onValueChange) }, focusModifier)
+    // 回调只用这次组合拿到的 onValueChange（页面靠它区分输入来自哪一份渲染）；被过滤掉的输入也通知业务（撤掉旧错误等）
+    return TextEditing(current.text) { next ->
+        val text = filter(next)
+        holder.state = holder.state.edited(text)
+        onValueChange(text)
+    }
 }
 
 private const val GRACE_FRAMES = 3

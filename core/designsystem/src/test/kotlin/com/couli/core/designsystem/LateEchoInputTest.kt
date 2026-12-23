@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -137,6 +139,58 @@ class LateEchoInputTest {
         assertEquals("130245", late.business)
     }
 
+    /** 卡顿的典型情形：几次按键落在同一帧里，中间没有重组。三个入口用同一段操作。 */
+    private fun editTwiceInOneFrame(late: Late) {
+        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        settle()
+        val ime = connect()
+        rule.runOnUiThread { "1380".forEach { ime.commitText(it.toString(), 1) } }
+        frame()
+        onUi(late::deliverAll)
+        assertEquals("一帧里连按四个键", "1380", shownText())
+        assertEquals("1380", late.business)
+        rule.runOnUiThread {
+            ime.commitText("9", 1)
+            ime.deleteSurroundingText(1, 0)
+        }
+        frame()
+        assertEquals("输错马上退格", "1380", shownText())
+        assertEquals("1380", late.business)
+        onUi(late::deliverAll)
+        assertEquals("1380", shownText())
+        rule.runOnUiThread {
+            ime.setSelection(2, 2)
+            ime.commitText("7", 1)
+            ime.deleteSurroundingText(1, 0)
+        }
+        frame()
+        onUi(late::deliverAll)
+        settle()
+        assertEquals("中间插入马上退格", "1380", shownText())
+        assertEquals("1380", late.business)
+    }
+
+    @Test
+    fun editsWithinOneFrameAllArriveInTheTextField() {
+        val late = Late()
+        showField(late)
+        editTwiceInOneFrame(late)
+    }
+
+    @Test
+    fun editsWithinOneFrameAllArriveInTheCodeCells() {
+        val late = Late()
+        show { CodeInput(value = late.shown, onValueChange = late::type, accessibilityLabel = "验证码") }
+        editTwiceInOneFrame(late)
+    }
+
+    @Test
+    fun editsWithinOneFrameAllArriveInTheBareField() {
+        val late = Late()
+        show { CouliBasicTextField(value = late.shown, onValueChange = late::type, cursorBrush = SolidColor(Color.Black)) }
+        editTwiceInOneFrame(late)
+    }
+
     @Test
     fun oldEchoesNeverOverwriteNewerInput() {
         val late = Late()
@@ -183,7 +237,7 @@ class LateEchoInputTest {
     }
 
     @Test
-    fun restoredOrPastedValueShowsAtOnceWithTheCursorAtItsEnd() {
+    fun restoredValueShowsAtOnceAndCanBeEdited() {
         val late = Late()
         showField(late)
         key("1")
@@ -193,7 +247,7 @@ class LateEchoInputTest {
             late.deliverAll()
         }
         assertEquals("恢复的草稿", shownText())
-        assertEquals(TextRange(5), cursor())
+        select(5)
         key("！")
         assertEquals("恢复的草稿！", late.business)
     }
@@ -306,14 +360,14 @@ class LateEchoInputTest {
     }
 
     @Test
-    fun refusedCompositionIsCorrectedOnlyAfterItEnds() {
-        // 业务不收拼音字母：组字期间业务值不变、也没有回写
+    fun refusedCompositionStillAcceptsTheCommittedText() {
+        // 业务不收拼音字母：组字期间业务值不变、也没有回写，宽限过后退回业务值；之后选定的字照常进来
         val late = Late { old, new -> if (new.any { it in 'a'..'z' }) old else new }
         showField(late)
         val ime = connect()
         onUi { ime.setComposingText("ni", 1) }
         settle()
-        assertEquals("组字没有被打断", "ni", shownText())
+        assertEquals("", shownText())
         onUi { ime.commitText("你", 1) }
         onUi(late::deliverAll)
         settle()
