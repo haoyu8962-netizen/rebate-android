@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.trade.AppProductImages
 import com.couli.app.trade.OriginalImage
 import com.couli.app.trade.TestTls
+import java.io.File
 import java.net.InetAddress
 import java.net.Proxy
 import java.util.concurrent.TimeUnit
@@ -36,7 +37,9 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -47,6 +50,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(application = Application::class, sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GallerySaverTest {
+    @get:Rule val folder = TemporaryFolder()
     private val album = MemoryAlbum()
     private val png = GalleryFixtures.png()
     private var server: MockWebServer? = null
@@ -65,7 +69,7 @@ class GallerySaverTest {
     ) = GallerySaver(album, download, decode, clock)
 
     /** 真实下载与真实解码。 */
-    private fun saver(loader: AppProductImages) = GallerySaver(album, loader::loadOriginal)
+    private fun saver(loader: AppProductImages) = GallerySaver(album, loader::loadOriginal, discard = loader::dropOriginal)
 
     private suspend fun GallerySaver.results(images: List<GalleryImage>): Map<Int, GallerySave> =
         linkedMapOf<Int, GallerySave>().also { all -> save(images) { index, result -> check(all.put(index, result) == null) } }
@@ -75,8 +79,12 @@ class GallerySaverTest {
     // ---------------------------------------------------------------- 下载（真实客户端 + 本机 TLS 服务）
 
     /** 各路径的应答；路径不在表里为 404。 */
-    private fun serve(vararg replies: Pair<String, MockResponse>): AppProductImages {
-        val table = replies.toMap()
+    private fun serve(vararg replies: Pair<String, MockResponse>): AppProductImages = serve(replies.toMap())
+
+    private fun serve(
+        table: Map<String, MockResponse>,
+        cacheDir: File? = null,
+    ): AppProductImages {
         val local =
             MockWebServer().apply {
                 useHttps(TestTls.server.socketFactory, false)
@@ -97,7 +105,11 @@ class GallerySaverTest {
                     },
                 ).sslSocketFactory(TestTls.client.socketFactory, TestTls.trust)
                 .build()
-        return AppProductImages(http, source = { "prod" })
+        return if (cacheDir == null) {
+            AppProductImages(http, source = { "prod" })
+        } else {
+            AppProductImages(http, source = { "prod|real" }, cacheDir = { cacheDir })
+        }
     }
 
     private fun body(
@@ -149,6 +161,25 @@ class GallerySaverTest {
                 listOf(GallerySave.Saved),
                 saver(loader).results(listOf(GalleryImage(url("/six")))).values.toList(),
             )
+        }
+
+    /** 坏内容带着可缓存的应答头：不能留在磁盘上，服务器恢复后重试要拿到新的。 */
+    @Test
+    fun aBadImageIsNotKeptInTheCacheForTheNextTry() =
+        runBlocking {
+            listOf(GalleryFixtures.BROKEN_PNG, GalleryFixtures.NOT_AN_IMAGE).forEachIndexed { index, bad ->
+                fun cacheable(bytes: ByteArray) = body(bytes).setHeader("Cache-Control", "max-age=3600")
+                val table = mutableMapOf("/it" to cacheable(bad))
+                val saver = saver(serve(table, folder.newFolder()))
+                val images = listOf(GalleryImage(url("/it")))
+                assertTrue(saver.results(images).values.single() is GallerySave.Failed)
+                table["/it"] = cacheable(png)
+                assertEquals("第 $index 种坏内容", GallerySave.Saved, saver.results(images).values.single())
+                // 好图照常留着，不重新下载
+                assertEquals(GallerySave.Saved, saver.results(images).values.single())
+                assertEquals(2, checkNotNull(server).requestCount)
+                checkNotNull(server).shutdown()
+            }
         }
 
     @Test

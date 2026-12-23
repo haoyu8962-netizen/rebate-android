@@ -1,6 +1,7 @@
 package com.couli.app.gallery
 
 import android.app.Application
+import android.os.Build
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,12 +12,12 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** 写系统相册：占位 → 写完 → 公开；没公开的一律删掉，不留半成品（规划/03 §4.5 RA-05）。 */
 @RunWith(AndroidJUnit4::class)
@@ -98,7 +99,15 @@ class MediaStoreAlbumTest {
         }
 
     @Test
-    fun thisSystemVersionNeedsNoPermission() {
-        assertNotNull(galleryAlbum(application))
+    fun onlyAndroid10AndLaterCanSaveWithoutAPermission() {
+        val real = Build.VERSION.SDK_INT
+        try {
+            mapOf(26 to false, 28 to false, 29 to true, 36 to true).forEach { (version, supported) ->
+                ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", version)
+                assertEquals("API $version", supported, galleryAlbum(application) != null)
+            }
+        } finally {
+            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", real)
+        }
     }
 }

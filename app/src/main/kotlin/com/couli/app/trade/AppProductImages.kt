@@ -161,6 +161,12 @@ class AppProductImages(
         return image?.takeIf { sourceNow() == started } ?: OriginalImage.Failed(OriginalImage.Reason.UNAVAILABLE)
     }
 
+    /** [loadOriginal] 取到的内容不是能用的图：磁盘上那份也不能留，否则过期前每次重试都拿到同一份坏数据。 */
+    suspend fun dropOriginal(url: String) {
+        val key = Key(sourceNow(), url)
+        withContext(Dispatchers.IO) { url.toHttpUrlOrNull()?.let { diskFor(key)?.drop(diskKey(key, it)) } }
+    }
+
     /** 只有真实来源用磁盘：认得出是真实的才用，其余（假服务）不读不写。 */
     private fun diskFor(key: Key): ProductImageDisk? =
         disk?.takeIf { key.source == RELEASE_SOURCE || key.source.endsWith(REAL_SOURCE_SUFFIX) }

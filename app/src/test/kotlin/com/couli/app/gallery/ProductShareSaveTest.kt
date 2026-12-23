@@ -153,6 +153,9 @@ class ProductShareSaveTest {
         save().performClick()
         settle { named(SAVE_EVENT).size == 1 }
         rule.onNodeWithText("图片保存失败，请稍后重试").assertExists()
+        listOf(ShareTags.COPY_ONLY, ShareTags.COPY_TEXT, ShareTags.SHARE, ShareTags.SAVE_IMAGES).forEach {
+            rule.onNodeWithTag(it).assertIsEnabled()
+        }
         assertEquals(listOf(counts(1, 0, 1, 0)), named(SAVE_EVENT))
         // 失败的不算存过，可以再存
         album.fail = false
@@ -185,8 +188,13 @@ class ProductShareSaveTest {
         settle { started == 1 }
         save().assertIsNotEnabled().assertTextEquals("保存中")
         save().performClick()
+        // 其余三个也不能点（design/specs/app-product-share.md「操作」）
+        val others = listOf(ShareTags.COPY_ONLY, ShareTags.COPY_TEXT, ShareTags.SHARE)
+        others.forEach { rule.onNodeWithTag(it).assertIsNotEnabled().performClick() }
         settle()
         assertEquals(1, started)
+        assertTrue(copied.isEmpty())
+        assertTrue(named("share_handoff").isEmpty())
 
         rule.runOnUiThread { share.followBackStackIds(setOf("other")) }
         settle { named(SAVE_EVENT).size == 1 }

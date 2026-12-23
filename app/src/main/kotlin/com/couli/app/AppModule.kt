@@ -1414,7 +1414,7 @@ object AppModule {
     fun gallerySaver(
         @ApplicationContext context: Context,
         images: AppProductImages,
-    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal)
+    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropOriginal)
 
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides

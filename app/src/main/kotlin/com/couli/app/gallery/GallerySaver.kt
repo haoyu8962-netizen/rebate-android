@@ -69,6 +69,8 @@ class GallerySaver(
     private val download: suspend (url: String, maxBytes: Long) -> OriginalImage,
     private val decode: suspend (ByteArray) -> ImageBitmap? = AppProductImages::decodeSampled,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    /** 下载到的内容不是能用的图：不留在缓存里，重试时重新下载。 */
+    private val discard: suspend (url: String) -> Unit = {},
 ) {
     /** 本机能不能存。为 false 时分享页不显示【保存图片】，桥不声明 media.saveImage。 */
     val supported: Boolean get() = album != null
@@ -112,12 +114,12 @@ class GallerySaver(
             }
         if (bytes.size > MAX_BYTES) return GallerySave.Failed(GalleryFailure.TOO_LARGE)
         val mime = mimeOf(bytes)
-        if (mime == null) {
+        if (mime == null || decode(bytes) == null) {
+            if (image.bytes == null) discard(image.url)
             // 文件头认得出是图片、系统却读不出来，是坏图；否则根本不是支持的类型
-            val broken = ShareFiles.mime(bytes) != ShareFiles.IMAGE_ANY
-            return GallerySave.Failed(if (broken) GalleryFailure.DECODE_FAILED else GalleryFailure.UNSUPPORTED_TYPE)
+            val foreign = mime == null && ShareFiles.mime(bytes) == ShareFiles.IMAGE_ANY
+            return GallerySave.Failed(if (foreign) GalleryFailure.UNSUPPORTED_TYPE else GalleryFailure.DECODE_FAILED)
         }
-        if (decode(bytes) == null) return GallerySave.Failed(GalleryFailure.DECODE_FAILED)
         return if (target.write(bytes, mime, active, onSaved)) GallerySave.Saved else GallerySave.Failed(null)
     }
 
