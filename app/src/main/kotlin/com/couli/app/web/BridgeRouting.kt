@@ -7,6 +7,7 @@ import com.couli.core.router.EntryGuard
 import com.couli.core.router.GuardDecision
 import com.couli.core.router.GuardKind
 import com.couli.core.router.GuardState
+import com.couli.core.router.RetiredRoutes
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.Router
@@ -49,7 +50,8 @@ internal object BridgeRouting {
         round: () -> Long = { 0L },
         navigated: (GuardDecision?) -> Unit = {},
     ): BridgeOutcome {
-        val request = RouteRequest(route, params, RouteSource.BRIDGE)
+        // 停用的路由在第一次守卫判定之前换（[RetiredRoutes]），回给 H5 的 opened 才与实际打开的页面一致
+        val request = RetiredRoutes.replace(RouteRequest(route, params, RouteSource.BRIDGE))
         val startRound = round()
         val state = effective(live(), update)
         val decision = EntryGuard.decide(request, state)

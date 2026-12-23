@@ -34,7 +34,7 @@ enum class ErrorEffectKind(
     DISABLE_WITH_TOAST("disable_with_toast"),
     DISABLE_WITHOUT_TOAST("disable_without_toast"),
 
-    /** 跳到 [ErrorEffect.route]，不重放（封禁说明、注销进度、搜索、找回记录、收款账号等）。 */
+    /** 跳到 [ErrorEffect.route]，不重放（封禁说明、注销进度、搜索、收款账号等）。 */
     NAVIGATE("navigate"),
 
     /** 发起页按码自己的界面处理（卡片置灰、无返利购买按钮、并号确认、申诉入口等），文案取 [ErrorEffect.textKey]。 */
@@ -179,13 +179,12 @@ object ErrorActionMapper {
     /** 只引导补办、补办后回到发起页由用户重新提交的码（不重放，目标由导航栈决定）。 */
     private val GUIDE_CODES = mapOf(30304 to REAL_NAME, 30305 to PAYOUT_ACCOUNT, 30307 to PAYOUT_ACCOUNT)
 
-    /** 跳转类码（不重放）。 */
+    /** 跳转类码（不重放）。30205 不在内：不做找回订单（负责人 2026-12-18，规划变更记录 20261218），契约动作列的「跳找回记录」不再执行，只提示。 */
     private val NAVIGATE_CODES =
         mapOf(
             10006 to "RiskNotice",
             10007 to "DeleteAccount",
             30143 to SEARCH,
-            30205 to "FindOrder",
             30308 to PAYOUT_ACCOUNT,
             30502 to SEARCH,
             50302 to SEARCH,

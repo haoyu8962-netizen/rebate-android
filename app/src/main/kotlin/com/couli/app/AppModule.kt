@@ -1202,6 +1202,9 @@ object AppModule {
             trade = trade,
             paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
+            // BR-AI-13 ④：版本只取上一次成功的配置（不是 configData 的生效配置——它会落到包内默认）
+            consentVersion = { config.store.aiConsentVersion },
+            refreshConfig = config.store::refresh,
         ).also { agent ->
             agent.connect()
             agent.customerService = { me.cs.open(AppAgent.AGENT_ROUTE) }
