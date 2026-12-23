@@ -193,7 +193,7 @@ data class HomeFailure(
 }
 
 /**
- * 首页文案草稿表（G28，TODO(N-35)：契约 texts.default.json 没有任何 home.* 键）：逐字照 Main / MainPopup 稿或标「代拟」。已在契约字典里的键（error.*、
+ * 首页文案草稿表（G28，TODO(N-35)：只放契约 texts.default.json 还没有的键，取字先契约后本表）：逐字照 Main / MainPopup 稿或标「代拟」。已在契约字典里的键（error.*、
  * external_page.retry、privacy.basic_mode.*）一律取契约，不在这里重复建。HomePreview 的文字只在调试源码集，不进这里（G24 ⑧）。
  * 整张表都是「待定稿，不得提审」：契约补键后删除本表、改读 DefaultTexts。
  */
@@ -212,13 +212,13 @@ object HomeDraftTexts : HomeTexts {
     const val ACTIVITY_IMAGE = "home.activity.image"
     const val RETRY = "external_page.retry"
 
-    /** 首页（GUEST / MEMBER）的搜索入口占位（G-V09：三端同键；08 未登记，并入 CT-16f 回写）。搜索页输入框、基本模式首页都不用这个键。 */
+    /** 首页（GUEST / MEMBER）的搜索入口占位（G-V09：三端同键，契约文案）。搜索页输入框、基本模式首页都不用这个键。 */
     const val SEARCH_PLACEHOLDER = "search.placeholder"
 
-    /** 基本模式首页的搜索入口占位（G-V09 更正，app-basic-mode.md 顶栏；TODO(CT-16g) 契约补键后改读 DefaultTexts）。 */
+    /** 基本模式首页的搜索入口占位（G-V09 更正，app-basic-mode.md 顶栏，契约文案）。 */
     const val BASIC_SEARCH_PLACEHOLDER = "basic.search.placeholder"
 
-    /** 游客价值卡（BR-TEXT-14 表 C，TODO(CT-16f) 契约补键后改读 DefaultTexts）。 */
+    /** 游客价值卡（BR-TEXT-14 表 C，契约文案）。 */
     const val GUEST_VALUE_DESC = "home.guest_value.desc"
     const val GUEST_VALUE_LOGIN = "home.guest_value.login"
 
@@ -248,16 +248,9 @@ object HomeDraftTexts : HomeTexts {
             ICON_IMAGE to "图标",
             // 代拟（G28，R1-08）：活动入口只有图片、没有标题时，整个入口的读屏名
             ACTIVITY_IMAGE to "活动入口",
-            // 照 Main-v3 / HomeGuest-v3 搜索入口占位（G-V09）
-            SEARCH_PLACEHOLDER to "搜商品名，或粘贴商品链接",
-            // 照 app-basic-mode.md 顶栏（G-V09 更正，FU-AND-0725）；TODO(CT-16g) 契约补键后删除
-            BASIC_SEARCH_PLACEHOLDER to "搜索商品",
-            // 照 HomeGuest-v3 游客价值卡（08 表 C home.guest_value.desc / .login；TODO(CT-16f)）
-            GUEST_VALUE_DESC to "下单前先在凑狸查返利",
-            GUEST_VALUE_LOGIN to "登录领返利",
         )
 
-    override fun text(key: String): String = DRAFTS[key] ?: DefaultTexts.text(key) ?: DefaultTexts.fallback(key).orEmpty()
+    override fun text(key: String): String = DefaultTexts.text(key) ?: DRAFTS[key] ?: DefaultTexts.fallback(key).orEmpty()
 
     /** 带 {变量} 的文案。 */
     fun format(

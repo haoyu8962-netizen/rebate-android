@@ -11,7 +11,7 @@ fun interface AgentTexts {
 /**
  * Agent 页（APP-10）里契约 texts.default.json 还没有的文案键（rule-gaps G12、G16、G25、G29、G30；照 N-26、N-30–N-35 的集中草稿表做法）。
  * 整张表都是「待定稿，不得提审」：TODO(N-36)、TODO(N-38) 契约补键后改为契约优先、本表兜底（现在已是契约优先）。
- * - agent.guide.*、agent.earnings.*：逐字照抄 规划/08 BR-TEXT-22 细则表（G12）。
+ * - agent.guide.*、agent.earnings.* 用契约文案，不在本表。
  * - 输入框、按钮、胶囊、额度页、未开放态：照设计稿 Agent / AgentStreaming / AgentDisconnected / AgentUnavailable / AgentQuota* 的原文。
  * - AgentConsent（G16）：照 AgentConsent 稿的可见文字，「[待定：同意文本其余正文]」待法务定稿（Q-F3），不得提审。
  * - 标「代拟」的：规划与设计稿都没有原文。
@@ -27,27 +27,11 @@ object AgentDraftTexts : AgentTexts {
     /** 一行里多段展示文字的分隔（代拟）。 */
     const val LINE_SEPARATOR = " · "
 
+    private const val EARLIEST_KEY = "wallet.earliest"
+
     /** TODO(N-36) 待定稿，不得提审。键 → 草稿文字。 */
     val DRAFTS: Map<String, String> =
         mapOf(
-            // ---- BR-TEXT-22 细则表（逐字）
-            "agent.guide.Wallet" to "余额和提现入口都在钱包页。",
-            "agent.guide.WithdrawRecords" to "提现进度在提现记录里查看。",
-            "agent.guide.AuthManage" to "淘宝、拼多多的授权状态在授权管理页查看。",
-            "agent.guide.OrderList" to "你的订单和跟单提示都在订单页。",
-            "agent.guide.InviteShare" to "邀请码和邀请海报在邀请好友页。",
-            "agent.guide.Messages" to "通知消息都在消息中心。",
-            "agent.guide.open" to "去看看",
-            "agent.guide.unavailable" to "这个我没法直接帮你打开。",
-            "agent.earnings.summary" to "你的收益情况见下方卡片，以钱包页为准。",
-            "agent.earnings.unavailable" to "暂时查不到收益信息，可以稍后再试，或到钱包页查看。",
-            "agent.earnings.history" to "这是之前查的收益，最新情况以钱包页为准。",
-            "agent.earnings.fallback" to "请到钱包页查看收益与提现进度。",
-            "agent.earnings.applied_amount" to "申请金额",
-            "agent.earnings.open_wallet" to "去钱包",
-            "agent.earnings.open_records" to "看提现记录",
-            "agent.earnings.need_login" to "登录后才能查你的收益，点下方按钮登录。",
-            "agent.earnings.need_phone" to "绑定手机号后才能查你的收益，点下方按钮去绑定。",
             // ---- 收益卡字段标签（复用钱包草稿表同义词；「我的收益」「更新于」「最近一笔提现」代拟，G12）
             "agent.draft.earnings.title" to "我的收益",
             "agent.draft.earnings.withdrawable" to WalletDraftTexts.text("wallet.withdrawable"),
@@ -184,7 +168,8 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.incomplete" to "这条回复不完整，正在重新获取",
         )
 
-    private val WALLET_EARLIEST: String get() = WalletDraftTexts.DRAFTS["wallet.earliest"].orEmpty()
+    /** 带 {month} 的原文，留给 [format] 填；先取契约，再取钱包草稿（[WalletDraftTexts.text] 会去掉没填的占位）。 */
+    private val WALLET_EARLIEST: String get() = DefaultTexts.text(EARLIEST_KEY) ?: WalletDraftTexts.DRAFTS[EARLIEST_KEY].orEmpty()
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
 
