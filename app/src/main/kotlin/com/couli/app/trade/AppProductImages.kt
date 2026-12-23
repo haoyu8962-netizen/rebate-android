@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.couli.core.designsystem.ProductImageLoader
 import java.io.File
+import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,7 @@ import okio.IOException
  * 开没开」，Release 恒定）。它一变（例如在 test 用假服务加载过图片后切到 prod），先清空内存缓存，旧的位图不再交出；加载开始时记下它，取回字节后、
  * 解码之后、写缓存之前各核对一次，已变的结果丢弃（不交、不缓存）。磁盘条目的键也带着它；假服务的来源不碰磁盘。
  */
+@Suppress("TooManyFunctions") // 取图、存图、磁盘三类入口共用同一套来源核对
 class AppProductImages(
     base: OkHttpClient,
     /** 「环境 + 替身许可」的现值（[variantImageSource]；单测注入）。 */
@@ -144,6 +146,21 @@ class AppProductImages(
         return bytes.takeIf { sourceNow() == started }
     }
 
+    /**
+     * 存相册用的原图（com.couli.app.gallery.GallerySaver）：同一套「只取 https、不带凭据、不跟随跳转」与「环境 + 替身许可」核对，已在磁盘缓存里的
+     * 不重新下载。与 [loadBytes] 的不同：上限由调用方给，取不到时带原因；不与别的等待者合并，也不套客户端的整次超时——由调用方限时，
+     * 协程取消即断开请求。
+     */
+    suspend fun loadOriginal(
+        url: String,
+        maxBytes: Long,
+    ): OriginalImage {
+        val started = sourceNow()
+        if (!url.startsWith(HTTPS) || started == UNKNOWN_SOURCE) return OriginalImage.Failed(OriginalImage.Reason.UNAVAILABLE)
+        val image = exchange(Key(started, url), limited = false, failed = ::originalFailure) { it.original(maxBytes) }
+        return image?.takeIf { sourceNow() == started } ?: OriginalImage.Failed(OriginalImage.Reason.UNAVAILABLE)
+    }
+
     /** 只有真实来源用磁盘：认得出是真实的才用，其余（假服务）不读不写。 */
     private fun diskFor(key: Key): ProductImageDisk? =
         disk?.takeIf { key.source == RELEASE_SOURCE || key.source.endsWith(REAL_SOURCE_SUFFIX) }
@@ -154,12 +171,22 @@ class AppProductImages(
         url: HttpUrl,
     ): HttpUrl = url.newBuilder().addQueryParameter(SOURCE_PARAMETER, key.source).build()
 
-    private suspend fun fetch(key: Key): ByteArray? {
+    private suspend fun fetch(key: Key): ByteArray? =
+        exchange(key, limited = true, failed = { null }) { if (it.isProductImage()) it.body.bytesWithinLimit() else null }
+
+    /** 发一次请求，[read] 在应答所在的线程读内容；断网、超时、读到一半出错都交给 [failed]。[limited] 为 false 时不套客户端的整次超时。 */
+    private suspend fun <T> exchange(
+        key: Key,
+        limited: Boolean,
+        failed: (Throwable) -> T?,
+        read: (Response) -> T?,
+    ): T? {
         val url = key.url.toHttpUrlOrNull() ?: return null
         val store = diskFor(key)
         val request = Request.Builder().url(url).get()
         if (store != null) request.cacheUrlOverride(diskKey(key, url))
         val call = (store?.client ?: client).newCall(request.build())
+        if (!limited) call.timeout().clearTimeout()
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(
@@ -168,7 +195,7 @@ class AppProductImages(
                         call: Call,
                         e: IOException,
                     ) {
-                        if (continuation.isActive) continuation.resume(null)
+                        if (continuation.isActive) continuation.resume(failed(e))
                     }
 
                     override fun onResponse(
@@ -176,11 +203,12 @@ class AppProductImages(
                         response: Response,
                     ) {
                         val image = response.isProductImage()
-                        val bytes = response.use { if (image) runCatching { it.body.bytesWithinLimit() }.getOrNull() else null }
+                        val content = response.use { runCatching { read(it) } }
                         if (!continuation.isActive) return
                         // 是图片却没读全或超大：已经写进磁盘的那份也不能留
-                        if (image && bytes == null) store?.drop(diskKey(key, url))
-                        continuation.resume(bytes)
+                        val unusable = content.getOrNull().let { it == null || it is OriginalImage.Failed }
+                        if (image && unusable) store?.drop(diskKey(key, url))
+                        continuation.resume(content.getOrElse(failed))
                     }
                 },
             )
@@ -208,7 +236,7 @@ class AppProductImages(
         private fun ImageBitmap.bytes(): Int = asAndroidBitmap().allocationByteCount
 
         /** 按显示需要降采样解码（在 Default 上）。 */
-        private suspend fun decodeSampled(bytes: ByteArray): ImageBitmap? =
+        internal suspend fun decodeSampled(bytes: ByteArray): ImageBitmap? =
             withContext(Dispatchers.Default) {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -232,4 +260,41 @@ private const val MAX_BYTES = 5L * 1024 * 1024
 internal fun Response.isProductImage(): Boolean = isSuccessful && body.contentType()?.type == IMAGE && body.contentLength() <= MAX_BYTES
 
 /** 读出全部字节；没声明长度的读过上限就停，返回 null。 */
-private fun ResponseBody.bytesWithinLimit(): ByteArray? = if (source().request(MAX_BYTES + 1)) null else bytes()
+private fun ResponseBody.bytesWithinLimit(limit: Long = MAX_BYTES): ByteArray? = if (source().request(limit + 1)) null else bytes()
+
+/** 取原图的结果（[AppProductImages.loadOriginal]）。 */
+sealed interface OriginalImage {
+    class Ready(
+        val bytes: ByteArray,
+    ) : OriginalImage
+
+    data class Failed(
+        val reason: Reason,
+    ) : OriginalImage
+
+    enum class Reason {
+        /** 不是 https、断网、服务端拒绝、读到一半出错，或等待期间切了环境。 */
+        UNAVAILABLE,
+
+        /** 连接或读取太久没有动静。 */
+        TIMEOUT,
+
+        /** 声明的长度或实际内容超过上限。 */
+        TOO_LARGE,
+
+        /** 应答不是图片。 */
+        NOT_IMAGE,
+    }
+}
+
+private fun Response.original(limit: Long): OriginalImage =
+    when {
+        !isSuccessful -> OriginalImage.Failed(OriginalImage.Reason.UNAVAILABLE)
+        body.contentType()?.type != IMAGE -> OriginalImage.Failed(OriginalImage.Reason.NOT_IMAGE)
+        body.contentLength() > limit -> OriginalImage.Failed(OriginalImage.Reason.TOO_LARGE)
+        else -> body.bytesWithinLimit(limit)?.let(OriginalImage::Ready) ?: OriginalImage.Failed(OriginalImage.Reason.TOO_LARGE)
+    }
+
+/** OkHttp 的连接 / 读取超时都是 InterruptedIOException。 */
+private fun originalFailure(error: Throwable): OriginalImage =
+    OriginalImage.Failed(if (error is InterruptedIOException) OriginalImage.Reason.TIMEOUT else OriginalImage.Reason.UNAVAILABLE)

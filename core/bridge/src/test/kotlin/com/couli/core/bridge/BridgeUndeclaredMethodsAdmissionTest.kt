@@ -15,7 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 本端没实现、因此不声明的方法（[BridgeHost.NOT_IMPLEMENTED_TASKS]）的原生协议准入：H5 SDK 看不到声明就自己回 90001，请求不再到原生，
+ * 本端没实现（[BridgeHost.NOT_IMPLEMENTED_TASKS]）或这台设备做不了、因此不声明的方法的原生协议准入：H5 SDK 看不到声明就自己回 90001，请求不再到原生，
  * 一致性页（feature:web 的 ConformancePageTest）也就验不到这里。绕开 SDK 直接发消息的页面仍会到原生，判定要照契约：登录 90401 → 手势 90404 →
  * 参数 90002 → 方法自身白名单 90403，全部通过才是「本端没有」90001。用例与参数照锁定的一致性页逐条抄（id 相同），能力实现一个都不得执行。
  */
@@ -59,6 +59,7 @@ class BridgeUndeclaredMethodsAdmissionTest {
                 ui = ui,
                 awaitUpdate = { BridgeUpdateState.SUPPORTED },
                 scope = scope,
+                unavailable = setOf(SAVE_IMAGE),
             )
         assertTrue("${case.id}：前提是没有声明给 H5", case.method !in host.declaredMethods)
         val raw = """{"v":1,"id":"id-1","method":"${case.method}","params":${case.params}}"""
@@ -73,7 +74,8 @@ class BridgeUndeclaredMethodsAdmissionTest {
 
     @Test
     fun undeclaredMethodsAreStillJudgedByTheContractWhenTheyReachNative() {
-        assertEquals("名单里的每个方法都有用例", BridgeHost.NOT_IMPLEMENTED_TASKS.keys, CASES.map { it.method }.toSet())
+        // media.saveImage 本端已实现，这里按「这台设备做不了」（Android 8、9）判：准入照旧，通过后也是 90001
+        assertEquals("名单里的每个方法都有用例", BridgeHost.NOT_IMPLEMENTED_TASKS.keys + SAVE_IMAGE, CASES.map { it.method }.toSet())
         assertEquals("用例 id 不重复", CASES.size, CASES.map { it.id }.toSet().size)
         assertEquals(CASES.associate { it.id to it.code }, CASES.associate { it.id to answer(it) })
         assertEquals("被拒的每一次都记 bridge_call", CASES.map { it.method to it.code }, rejected)
@@ -81,6 +83,7 @@ class BridgeUndeclaredMethodsAdmissionTest {
 
     private companion object {
         const val ORIGIN = "https://h5.example.test"
+        const val SAVE_IMAGE = "media.saveImage"
         const val SHARE_DOMAIN = "s.example.test"
         const val PRODUCT = """{"platform":"taobao","product_key":"conformance-probe"}"""
         const val AUTHORIZE = """{"platform":"taobao"}"""
