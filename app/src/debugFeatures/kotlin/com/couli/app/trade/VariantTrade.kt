@@ -98,5 +98,5 @@ private const val DEBUG_CODE = "debug-web-code"
 internal fun variantImageSource(context: Context): () -> String {
     val app = context.applicationContext
     val gate = DebugMockGate.of(app)
-    return { variantEnvironmentKey(app) + (if (gate()) "|mock" else "|real") }
+    return { variantEnvironmentKey(app) + (if (gate()) "|mock" else AppProductImages.REAL_SOURCE_SUFFIX) }
 }

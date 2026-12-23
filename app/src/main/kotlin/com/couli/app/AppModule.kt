@@ -1386,7 +1386,8 @@ object AppModule {
     fun productImages(
         @ApplicationContext context: Context,
     ): AppProductImages =
-        AppProductImages(variantHttpClient(context), source = variantImageSource(context)).also { productImagesInstance = it }
+        AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
+            .also { productImagesInstance = it }
 
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides
