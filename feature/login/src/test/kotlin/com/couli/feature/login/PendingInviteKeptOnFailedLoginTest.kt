@@ -79,7 +79,7 @@ class PendingInviteKeptOnFailedLoginTest {
     @Test
     fun timeoutDoesNotPutTheInviteBack() =
         runTest {
-            withInvite(backgroundScope, timeoutMillis = 500L) { f ->
+            withInvite(backgroundScope, timeoutMillis = 2_000L) { f ->
                 f.answer = { MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE) }
                 assertEquals("network_error", f.submit().stateRaw)
                 assertEquals(INVITE, f.code(0))
@@ -210,6 +210,33 @@ class PendingInviteKeptOnFailedLoginTest {
                     release.countDown()
                     assertEquals(label, "code_error", login.await().stateRaw)
                     assertEquals(label, kept, f.pending.peek())
+                }
+            }
+        }
+
+    /** 撤回同意、切换环境先由网络层作废在途请求（没写出的会放回），再清容器：清理先到、后到，最终都是空的。 */
+    @Test
+    fun withdrawingConsentOrSwitchingEnvironmentBeforeTheRequestWentOutLeavesNoInvite() =
+        runTest {
+            val invalidations =
+                listOf<Pair<String, (PendingInvite17cFixture) -> Unit>>(
+                    "撤回同意" to { it.api.onPrivacyRevoked() },
+                    "切换环境" to { it.api.onEnvironmentSwitching() },
+                )
+            invalidations.forEach { (label, invalidate) ->
+                listOf(true, false).forEach { clearedFirst ->
+                    withInvite(backgroundScope) { f ->
+                        val (arrived, release) = f.holdBeforeSending()
+                        val login = async { f.submit() }
+                        arrived.await()
+                        invalidate(f)
+                        if (clearedFirst) f.pending.clear()
+                        release.countDown()
+                        assertEquals(label, LoginOutcome.STALE, login.await().stateRaw)
+                        assertEquals(label, 0, f.bodies.size)
+                        if (!clearedFirst) f.pending.clear()
+                        assertNull("$label，清理先到 = $clearedFirst", f.pending.peek())
+                    }
                 }
             }
         }
