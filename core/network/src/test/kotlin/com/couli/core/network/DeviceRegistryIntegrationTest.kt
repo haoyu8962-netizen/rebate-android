@@ -38,6 +38,7 @@ class DeviceRegistryIntegrationTest {
     private val store = MemoryDeviceCredentialStore()
     private val registrations = AtomicInteger()
     private val idReads = AtomicInteger()
+    private val loginDeviceMissing = AtomicInteger()
     private val registerBodies = mutableListOf<JsonObject>()
     private val registerRequests = mutableListOf<RecordedRequest>()
 
@@ -112,7 +113,7 @@ class DeviceRegistryIntegrationTest {
             device = device,
             tokens = MemorySessionTokens("old-access", "refresh-one", SessionScopeRaw.FULL, userId = "account-A"),
             pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { 0L },
-            hooks = NetworkHooks(reRegisterDevice = device::reRegister),
+            hooks = NetworkHooks(reRegisterDevice = device::reRegister, onLoginDeviceMissing = { loginDeviceMissing.incrementAndGet() }),
             clock = { sign.text("timestamp").toLong() * MILLIS },
             sleeper = {},
             nonce = { sign.text("nonce") },
@@ -286,6 +287,39 @@ class DeviceRegistryIntegrationTest {
         // 之后的退避重试仍读到同一个值：不发
         assertFalse(consentStep())
         assertEquals(1, registrations.get())
+    }
+
+    /** BR-ID-11：只有登录类请求因设备没注册发不出去时才通知；注册好之后照常发、不通知。 */
+    @Test
+    fun onlyLoginCallsReportTheMissingDevice() {
+        for (id in listOf("sendSmsCode", "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "createOauthAttempt")) {
+            val before = loginDeviceMissing.get()
+            assertEquals(id, ApiResult.LocalReject(LocalRejectReason.DEVICE_NOT_READY), api.execute(ApiCall(id, body = "{}")))
+            assertEquals(id, before + 1, loginDeviceMissing.get())
+        }
+        val reported = loginDeviceMissing.get()
+        assertEquals(ApiResult.LocalReject(LocalRejectReason.DEVICE_NOT_READY), openLink())
+        assertEquals("其他请求不触发", reported, loginDeviceMissing.get())
+        assertEquals("都没有发出", 0, server.requestCount)
+
+        assertTrue(consentStep())
+        api.execute(ApiCall("sendSmsCode", body = "{}"))
+        assertEquals(reported, loginDeviceMissing.get())
+    }
+
+    /** BR-ID-11：42901 之后不提前补，直到下一次注册有别的结果或凭据被清理。 */
+    @Test
+    fun rateLimitedFollowsTheLatestRegistrationAnswer() {
+        registerReply = { n -> if (n == 1 || n == 3) envelope(42901) else envelope(50001) }
+        assertFalse(registry.rateLimited)
+        assertFalse(consentStep())
+        assertTrue(registry.rateLimited)
+        assertFalse(consentStep())
+        assertFalse(registry.rateLimited)
+        assertFalse(consentStep())
+        assertTrue(registry.rateLimited)
+        registry.clear()
+        assertFalse(registry.rateLimited)
     }
 
     @Test

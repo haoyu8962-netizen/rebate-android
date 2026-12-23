@@ -55,6 +55,12 @@ data class NetworkContext(
     val personalizationOff: Boolean = false,
 )
 
+/** 只由用户点登录、获取验证码发起的操作。 */
+internal object LoginOperations {
+    val IDS: Set<String> =
+        setOf("sendSmsCode", "createOauthAttempt", "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "loginOneTap")
+}
+
 /** 网络层对外的回调。 */
 @Suppress("LongParameterList") // 各回调逐项给，都有缺省
 class NetworkHooks(
@@ -106,6 +112,11 @@ class NetworkHooks(
      * 线程安全）。在网络线程上调用，接收方自己切到主线程、再核对票据与 [stillValid]。缺省不处理。
      */
     val onRiskNotice: ((ticket: Any?, stillValid: () -> Boolean) -> Unit)? = null,
+    /**
+     * 用户点了登录 / 获取验证码（[LoginOperations]），但设备还没注册成功、请求没有发出（device_not_ready）：App 据此提前补一次设备注册
+     * （BR-ID-11）。在网络线程上调用，接收方自己切到主线程。缺省不处理。
+     */
+    val onLoginDeviceMissing: () -> Unit = {},
 )
 
 /**
