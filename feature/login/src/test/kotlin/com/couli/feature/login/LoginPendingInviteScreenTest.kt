@@ -185,6 +185,29 @@ class LoginPendingInviteScreenTest {
         rule.onNodeWithText("已识别好友邀请码 K7M2QX").assertIsDisplayed()
     }
 
+    /** 输错验证码后邀请码放回：这一步不冒出提示（进来之前已提示过），再输一次照常带上，回手机号步看得到（BR-INV-04 细则）。 */
+    @Test
+    fun aWrongCodeKeepsTheInviteForTheNextLogin() {
+        show()
+        setInvite("K7M2QX")
+        enterCode()
+        rule.onNodeWithTag(LoginTags.CODE).performTextReplacement("123456")
+        fixture.until("登录请求") { fixture.logins.isNotEmpty() }
+        fixture.respond(20002)
+        fixture.until("验证码错误") { fixture.model.state.value.codeError != null }
+        rule.waitForIdle()
+        assertEquals("K7M2QX", fixture.service.pendingInvite.peek())
+        rule.onNodeWithTag(LoginTags.PENDING_INVITE).assertDoesNotExist()
+        rule.onNodeWithTag(LoginTags.CODE).performTextReplacement("654321")
+        fixture.until("第二次登录请求") { fixture.logins.size == 2 }
+        assertEquals(JsonPrimitive("K7M2QX"), fixture.logins.last().body["invite_code"])
+        fixture.respond(20002)
+        fixture.until("再次验证码错误") { fixture.model.state.value.codeError != null }
+        rule.waitForIdle()
+        rule.onNodeWithTag(LoginTags.BACK).performClick()
+        rule.onNodeWithText("已识别好友邀请码 K7M2QX").assertIsDisplayed()
+    }
+
     /** 停在验证码步时点了新的邀请链接：输满 6 位就会带着它登录，要当场看得到、能移除。 */
     @Test
     fun aNewCodeArrivingOnTheCodeStepIsShownAndCanBeRemoved() {

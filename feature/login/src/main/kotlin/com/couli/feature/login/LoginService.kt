@@ -13,6 +13,7 @@ import com.couli.core.network.SessionEnd
 import com.couli.core.network.SessionScopeRaw
 import com.couli.core.network.SessionTokens
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -214,7 +215,7 @@ class LoginService(
     private val sessionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
     /**
      * 待绑定邀请码（APP-17c，G21）：App 由 Hilt 单例提供，与剪贴板、登录页小字行是同一个实例；必填、没有缺省值（不得另建第二份）。
-     * 短信登录在发出前取走（[login]）；第三方登录、绑手机、受限登录都不读不清。
+     * 短信登录在发出前取走、确定没建号的失败再放回（[login]）；第三方登录、绑手机、受限登录都不读不清。
      */
     val pendingInvite: PendingInviteCode,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -519,9 +520,10 @@ class LoginService(
      * 上次登录方式（G05、G29）：尝试开始时捕获 [lastLoginMethod] 的修订号，会话真实保存、尝试仍有效、登录后计划执行完（LOGGED_IN）才带着
      * 捕获值写 sms（受限登录也写）；失败、保存失败、保存后被作废都不写。
      *
-     * 待绑定码（G07、G18）：号码、验证码、同意时刻、BUSY 全部本地判定通过之后，在交给 ApiClient 之前的同一同步段里 [PendingInviteCode.consumeForRequest]
-     * 取走本次那一份（之后到 ApiClient 的第一步之间没有挂起点），带码前仍过 [InviteField.wireValue] 的长度兜底；结算后不论结果都不再清理或放回
-     * （请求在途时新写入的码留给下一次；ApiClient 发送前本地拒绝也不放回，Q4 / F-IOS-33 待三端统一）。受限登录不读也不清。
+     * 待绑定码（G07、G18）：号码、验证码、同意时刻、BUSY 全部本地判定通过之后，在交给 ApiClient 之前的同一同步段里 [PendingInviteCode.takeForRequest]
+     * 取走本次那一份（之后到 ApiClient 的第一步之间没有挂起点），带码前仍过 [InviteField.wireValue] 的长度兜底；结算时不清理容器（请求在途时
+     * 新写入的码留给下一次）。确定没有建号的两种失败把取走的码放回（BR-INV-04 细则，负责人 2026-12-23）：整次调用从没写出过
+     * （[neverSent]）、验证码错误或过期（[codeRefused]）；其余失败与结果未知的都不放回。受限登录不读也不清。
      */
     @Suppress("ReturnCount")
     suspend fun login(
@@ -551,21 +553,9 @@ class LoginService(
                 "consent_at" to JsonPrimitive(Instant.ofEpochMilli(consentAtMillis).toString()),
             )
         // 取走与发出之间不得有挂起点（ownerFor、client.send 的第一步都是同步的）
-        if (!restricted) {
-            pendingInvite.consumeForRequest()?.let { InviteField.wireValue(it, restricted = false) }?.let {
-                fields["invite_code"] = JsonPrimitive(it)
-            }
-        }
-        // 共性第 1 条：归属。作废后 ApiClient 在保存令牌之前就结束这次调用（call_cancelled），旧响应不保存会话
-        val owner = ownerFor(issued)
-        loggingIn = true
-        val result =
-            try {
-                client.send(ApiCall(LoginErrorMapper.LOGIN_BY_SMS, body = JsonObject(fields).toString(), ownership = owner))
-            } finally {
-                loggingIn = false
-                release(owner)
-            }
+        val invite = if (restricted) null else pendingInvite.takeForRequest()
+        invite?.let { InviteField.wireValue(it.code, restricted = false) }?.let { fields["invite_code"] = JsonPrimitive(it) }
+        val result = sendLogin(JsonObject(fields).toString(), issued, invite)
         if (result is ApiResult.Success) {
             // 码已用掉：手机号页不再提供「继续输入」
             issuedCodes.remove(phone)
@@ -579,6 +569,37 @@ class LoginService(
         }
         return transportFailure(result)
     }
+
+    /** 发出登录请求；确定没有建号的失败把 [invite] 放回（见 [login]）。 */
+    private suspend fun sendLogin(
+        body: String,
+        issued: Long,
+        invite: PendingInviteCode.Taken?,
+    ): ApiResult {
+        // 整次调用有没有写出过：校时重签、重新注册设备后的重放被本机拦下时，前面那次服务端可能已经受理
+        val everWritten = AtomicBoolean()
+        // 共性第 1 条：归属。作废后 ApiClient 在保存令牌之前就结束这次调用（call_cancelled），旧响应不保存会话
+        val owner = ownerFor(issued) { everWritten.set(true) }
+        loggingIn = true
+        // 协程被取消（离开页面）时 send 抛出，没有结果
+        var result: ApiResult? = null
+        try {
+            return client.send(ApiCall(LoginErrorMapper.LOGIN_BY_SMS, body = body, ownership = owner)).also { result = it }
+        } finally {
+            loggingIn = false
+            release(owner)
+            if (invite != null && (neverSent(result, everWritten.get()) || codeRefused(result))) pendingInvite.putBack(invite)
+        }
+    }
+
+    /** 请求在本机就结束、从头到尾没写出过：服务端没收到。[result] 为 null = 没有结果（协程被取消）。连不上网、超时按结果未知，不算。 */
+    private fun neverSent(
+        result: ApiResult?,
+        everWritten: Boolean,
+    ): Boolean = !everWritten && (result == null || result is ApiResult.LocalReject)
+
+    /** 验证码错误或过期：服务端先验验证码、再建号，这两种没有建号也没有绑定。其余错误码不能这样断定。 */
+    private fun codeRefused(result: ApiResult?): Boolean = result is ApiResult.Failure && result.code in CODE_REFUSED
 
     /**
      * 登出（settings.logout；规划/01 F-ACC-05）：返回 true = 本机已回到游客。logout 请求失败（断网等）照样清本机会话
@@ -594,6 +615,8 @@ class LoginService(
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // logout 请求的任何失败（含作用域被取消）都照常收尾
     private suspend fun performLogout(): Boolean {
+        // 先于作废尝试：正被登录请求取走的待绑定码不因登出时的取消而放回（BR-INV-04 细则）
+        pendingInvite.forfeitTaken()
         invalidateAttempt()
         val epoch = tokens.loginEpoch
         loggingOut = true
@@ -775,7 +798,10 @@ class LoginService(
         }
     }
 
-    private fun ownerFor(issued: Long): CallOwnership =
+    private fun ownerFor(
+        issued: Long,
+        onWritten: ((Boolean) -> Unit)? = null,
+    ): CallOwnership =
         CallOwnership(
             client.inFlight.epochs(),
             commitLock = attemptLock,
@@ -783,6 +809,7 @@ class LoginService(
                 savedEpoch = epoch
                 smsSessionSaved?.invoke(epoch)
             },
+            onWritten = onWritten,
         ) {
             serial == issued
         }.also { synchronized(owners) { owners += it } }
@@ -877,6 +904,9 @@ class LoginService(
 
         /** 发码结果不确定的业务码（短信可能已送达，共性第 16 条）：50401 依赖超时、50001 服务端错误。 */
         private val UNCERTAIN_CODES = setOf(50401, 50001)
+
+        /** 短信登录的验证码错误、过期（[codeRefused]）。 */
+        private val CODE_REFUSED = setOf(20002, 20003)
 
         private fun ceilSec(millis: Long): Int = if (millis <= 0) 0 else ((millis + MILLIS - 1) / MILLIS).toInt()
 

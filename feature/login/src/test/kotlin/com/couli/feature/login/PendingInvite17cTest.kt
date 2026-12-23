@@ -86,8 +86,8 @@ class PendingInvite17cTest {
         assertNull(pending.peek())
         assertTrue(pending.set("K7M2QX"))
         assertTrue(pending.set("P8N3RY"))
-        assertEquals("P8N3RY", pending.consumeForRequest())
-        assertNull(pending.consumeForRequest())
+        assertEquals("P8N3RY", pending.takeForRequest()?.code)
+        assertNull(pending.takeForRequest())
         pending.set("K7M2QX")
         pending.remove()
         assertNull(pending.peek())
@@ -122,7 +122,7 @@ class PendingInvite17cTest {
             expect("P8N3RY") { pending.set("P8N3RY") }
             expect(null) { pending.remove() }
             expect("K7M2QX") { pending.set("K7M2QX") }
-            expect(null) { pending.consumeForRequest() }
+            expect(null) { pending.takeForRequest() }
             expect("K7M2QX") { pending.set("K7M2QX") }
             expect(null) { pending.clear() }
             collector.cancel()
