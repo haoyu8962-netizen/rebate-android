@@ -56,7 +56,7 @@ python3 tools/legal/bundle.py export --env prod
 它从生产接口匿名读取四份当前生效的正文，逐份核对版本与哈希，写成 `app/src/release/assets/legal_pages_v1.json`；把这份文件提交，再在这个提交上打包。
 缺一份、版本与 `tools/codegen/legal-versions.json` 登记的不同、正文里有图片等包内显示不了的内容，都会失败并说明原因，旧文件不动。
 打测试包时用 `--env staging`，写到 `app/src/staging/assets/`，不提交。没有导出过的包没有这份正文，协议照旧打开线上页。
-App 目前还没有接上这份正文：带了正文的包，断网时仍然打不开协议。
+带了正文的包，协议先显示包内这一份，断网也能看；线上版本更高、或要看的不是包内这一版时打开线上页，这时断网仍然打不开。
 
 **3. 构建**（在自己的终端里执行；口令用 `read -rs` 输入，不会显示，也不会留在命令历史里）
 
