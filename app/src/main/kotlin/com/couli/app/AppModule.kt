@@ -977,6 +977,7 @@ object AppModule {
                     account = { client.activeUserId() },
                     sessionEpoch = { tokens.loginEpoch },
                     images = productImages::loadBytes,
+                    dropImage = productImages::dropBroken,
                     copy = { text -> clipboard.writer.write(text) },
                     gallery = gallery,
                     track = { event -> tracker.get().track(event) },
@@ -1414,7 +1415,7 @@ object AppModule {
     fun gallerySaver(
         @ApplicationContext context: Context,
         images: AppProductImages,
-    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropOriginal)
+    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropBroken)
 
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides

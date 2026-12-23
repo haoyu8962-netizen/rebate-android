@@ -161,8 +161,8 @@ class AppProductImages(
         return image?.takeIf { sourceNow() == started } ?: OriginalImage.Failed(OriginalImage.Reason.UNAVAILABLE)
     }
 
-    /** [loadOriginal] 取到的内容不是能用的图：磁盘上那份也不能留，否则过期前每次重试都拿到同一份坏数据。 */
-    suspend fun dropOriginal(url: String) {
+    /** [loadBytes]、[loadOriginal] 取到的内容不是能用的图：磁盘上那份也不能留，否则过期前每次重试都拿到同一份坏数据。 */
+    suspend fun dropBroken(url: String) {
         val key = Key(sourceNow(), url)
         withContext(Dispatchers.IO) { url.toHttpUrlOrNull()?.let { diskFor(key)?.drop(diskKey(key, it)) } }
     }

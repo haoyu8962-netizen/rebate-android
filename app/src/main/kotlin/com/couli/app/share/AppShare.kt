@@ -58,7 +58,16 @@ class AppShare(
     private val gallery: GallerySaver? = null,
     /** 埋点队列（没有同意隐私时由它丢弃）。 */
     private val track: (ClientEvent) -> Unit = {},
+    /** [images] 取回的字节解不出图：丢掉缓存里的那份。 */
+    private val dropImage: suspend (String) -> Unit = {},
 ) {
+    private val imageFetcher =
+        object : ShareImageFetcher {
+            override suspend fun fetch(url: String): ByteArray? = images(url)
+
+            override suspend fun discard(url: String) = dropImage(url)
+        }
+
     /** 进程内种子：product_key → 详情那一刻的卡（含 item_ref）。打开分享页时登记，分享页第一次组合时认领。 */
     private data class SeedKey(
         val platform: String,
@@ -140,7 +149,7 @@ class AppShare(
                 ),
             product = seed,
             account = account,
-            images = ShareImageFetcher { url -> images(url) },
+            images = imageFetcher,
             copy = { current() && copy(it) },
             handoff = ShareHandoff { current() && handoff.handOff(it) },
             actions =

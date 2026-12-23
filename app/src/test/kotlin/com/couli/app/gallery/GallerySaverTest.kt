@@ -69,7 +69,7 @@ class GallerySaverTest {
     ) = GallerySaver(album, download, decode, clock)
 
     /** 真实下载与真实解码。 */
-    private fun saver(loader: AppProductImages) = GallerySaver(album, loader::loadOriginal, discard = loader::dropOriginal)
+    private fun saver(loader: AppProductImages) = GallerySaver(album, loader::loadOriginal, discard = loader::dropBroken)
 
     private suspend fun GallerySaver.results(images: List<GalleryImage>): Map<Int, GallerySave> =
         linkedMapOf<Int, GallerySave>().also { all -> save(images) { index, result -> check(all.put(index, result) == null) } }

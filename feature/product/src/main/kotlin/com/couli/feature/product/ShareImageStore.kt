@@ -10,6 +10,9 @@ import kotlinx.coroutines.launch
 /** 取一张分享素材的原始字节（App 给：经 App 的图片客户端取 https 图片；失败为 null）。 */
 fun interface ShareImageFetcher {
     suspend fun fetch(url: String): ByteArray?
+
+    /** 取回的字节解不出图：不留在缓存里，重试时重新下载。 */
+    suspend fun discard(url: String) = Unit
 }
 
 /** 一张素材在本页的状态：[bytes] 是取回的原始字节（显示与交给系统分享的是同一份），[image] 是解码后的显示图。 */
@@ -80,6 +83,7 @@ class ShareImageStore<T>(
         scope.launch {
             val bytes = runCatching { fetcher.fetch(url) }.getOrNull()
             val image = bytes?.let { runCatching { decode(it) }.getOrNull() }
+            if (bytes != null && image == null) runCatching { fetcher.discard(url) }
             if (!closed) {
                 val entry = if (bytes != null && image != null) ShareImageEntry.Ready(bytes, image) else ShareImageEntry.Failed
                 mutableEntries.value = mutableEntries.value + (url to entry)

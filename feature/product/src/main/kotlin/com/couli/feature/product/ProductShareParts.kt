@@ -493,6 +493,8 @@ internal fun ShareBottomBar(
                 enabled = it.enabled && idle && !copy.editing,
                 tag = ShareTags.SAVE_IMAGES,
                 onClick = it.onClick,
+                // 两种文字里宽的那个决定排法，点下去、存完都不跳行
+                sizing = listOf(texts.text(ShareKeys.SAVING), texts.text(ShareKeys.SAVE_IMAGES)),
             )
         }
     BottomBarFrame { inner ->
@@ -519,6 +521,8 @@ private class QuickAction(
     val enabled: Boolean,
     val tag: String,
     val onClick: () -> Unit,
+    /** 这个按钮会显示的各种文字，按最宽的留位置。 */
+    val sizing: List<String> = listOf(text),
 )
 
 @Composable
@@ -566,7 +570,7 @@ private fun QuickActions(
     BoxWithConstraints {
         val widths =
             actions.map { action ->
-                val text = measurer.measure(action.text, CouliTextStyles.footnoteMedium, maxLines = 1).size.width
+                val text = action.sizing.maxOf { measurer.measure(it, CouliTextStyles.footnoteMedium, maxLines = 1).size.width }
                 with(density) { text.toDp() } + CouliSizes.iconSmall + CouliSpacing.space1 + CouliSpacing.space2 * 2 + CouliSizes.hairline
             }
         if (widths.fold(CouliSpacing.space2 * (actions.size - 1)) { sum, width -> sum + width } <= maxWidth) {

@@ -207,6 +207,30 @@ class ProductShareSaveTest {
         rule.onNodeWithTag(ShareTags.NOTICE).assertDoesNotExist()
     }
 
+    /** 「保存中」比「保存图片」短一个字：不能因此改排法，点下去按钮跳位置。 */
+    @Test
+    @Config(qualifiers = "w412dp-h1600dp-xhdpi")
+    fun theBottomBarKeepsItsLayoutWhileSaving() {
+        val gate = CompletableDeferred<Unit>()
+        var started = 0
+        album.before = {
+            started += 1
+            gate.await()
+        }
+        open(fontScale = 1.3f)
+        val tags = listOf(ShareTags.COPY_ONLY, ShareTags.COPY_TEXT, ShareTags.SAVE_IMAGES, ShareTags.SHARE)
+
+        fun bounds() = tags.map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        val before = bounds()
+        save().performClick()
+        settle { started == 1 }
+        save().assertTextEquals("保存中")
+        assertEquals(before, bounds())
+        gate.complete(Unit)
+        settle { named(SAVE_EVENT).size == 1 }
+        assertEquals(before, bounds())
+    }
+
     @Test
     fun noImageSelectedOrEditingDisablesIt() {
         open()
