@@ -2,6 +2,7 @@ package com.couli.app.product
 
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -116,16 +117,23 @@ class ProductGalleryFeedbackTest {
         hero.performClick()
         viewer.assertIsDisplayed()
         rule.mainClock.autoAdvance = false
-        viewer.performTouchInput { swipeLeft() }
-        rule.mainClock.advanceTimeBy(SETTLING_MS)
+        // 只滑四成：松手后要靠吸附动画走完剩下的，滑满一屏的话一帧就停稳了
+        viewer.performTouchInput { swipeLeft(startX = width * 0.7f, endX = width * 0.3f) }
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals("先正：关闭时两张都露着", 2, pictures("product_image_viewer").size)
         rule.onNodeWithTag("product_image_close").performClick()
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         viewer.assertDoesNotExist()
-        val pictures = hasContentDescription("全脂纯牛奶", substring = true) and hasAnyAncestor(hasTestTag("product_hero"))
-        val bounds = rule.onAllNodes(pictures, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
-        assertEquals("头图只露出一张、铺满", listOf(hero.fetchSemanticsNode().boundsInRoot), bounds)
+        assertEquals("头图只露出一张、铺满", listOf(hero.fetchSemanticsNode().boundsInRoot), pictures("product_hero"))
     }
+
+    /** [tag] 里此刻露出来的商品图。 */
+    private fun pictures(tag: String): List<Rect> =
+        rule
+            .onAllNodes(hasContentDescription("全脂纯牛奶", substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .map { it.boundsInRoot }
 
     @Test fun guestSubmitsOnceAndSeesConfirmation() {
         host.loggedIn = false
@@ -272,9 +280,4 @@ class ProductGalleryFeedbackTest {
     }
 
     private fun image(index: Int) = "https://img.example.test/product-v/$index.png"
-
-    private companion object {
-        /** 松手后吸附动画还没停稳的时刻。 */
-        const val SETTLING_MS = 48L
-    }
 }
