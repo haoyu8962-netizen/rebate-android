@@ -55,6 +55,12 @@ data class NetworkContext(
     val personalizationOff: Boolean = false,
 )
 
+/** 登录与获取验证码用到的操作。 */
+internal object LoginOperations {
+    val IDS: Set<String> =
+        setOf("sendSmsCode", "createOauthAttempt", "loginBySms", "loginByWechat", "loginByApple", "loginByHuawei", "loginOneTap")
+}
+
 /** 网络层对外的回调。 */
 @Suppress("LongParameterList") // 各回调逐项给，都有缺省
 class NetworkHooks(
@@ -85,6 +91,11 @@ class NetworkHooks(
      * 由设备注册启动唯一的退避注册链（APP-03b 共性第 25 条的补全，Android APP-04 第 1 轮评审 R1-02）。
      */
     val recoverDevice: (usedDeviceId: String?) -> Unit = {},
+    /**
+     * 用户点了登录 / 获取验证码（[LoginOperations]），但设备还没注册成功、请求没有发出（device_not_ready）：App 据此提前补一次设备注册
+     * （BR-ID-11）。在网络线程上调用，接收方自己切到主线程。缺省不处理。
+     */
+    val onLoginDeviceMissing: () -> Unit = {},
     /**
      * 会话已保存、刷新或清理（APP-05a 共性第 14 条）：登录保存、令牌刷新（含受限会话异步刷新成 full）、按世代清除之后各调一次，参数是
      * 这一刻的会话世代（[SessionTokens.generation]，单调递增，接收方据此丢弃乱序的旧通知）。在网络线程上调用，接收方自己切到主线程。
