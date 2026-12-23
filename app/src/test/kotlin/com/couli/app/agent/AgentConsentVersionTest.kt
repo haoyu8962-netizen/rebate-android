@@ -124,6 +124,41 @@ class AgentConsentVersionTest {
         assertEquals(listOf(consent("2", accepted = true)), sent())
     }
 
+    /** 用着的时候服务端升了版：刚提交过的那一版又被要求重新同意，先拉一次最新配置，按新版本提交，不再重复提交旧的。 */
+    @Test
+    fun askedAgainAfterSubmittingTheSameVersionRefetchesFirst() {
+        launch(ok("1"))
+        agreeOnce(1)
+        lapseAgain()
+        agree()
+        CallSiteIdentityPin.settle()
+        assertEquals("先拉一次", 1, fetches.size)
+        assertEquals("拉回来之前不提交", listOf(consent("1", accepted = true)), sent())
+
+        answer(ok("2"))
+        CallSiteIdentityPin.idleUntil { controller().currentPhase == AgentPhase.READY }
+        assertEquals(listOf(consent("1", accepted = true), consent("2", accepted = true)), sent())
+    }
+
+    /** 拉不到就提示加载失败、不重复提交旧版本；拉到了但版本没变（例如在别的设备上撤回过）照常提交。 */
+    @Test
+    fun askedAgainWithTheSameVersionNeedsASuccessfulRefetch() {
+        launch(ok("1"))
+        agreeOnce(1)
+        lapseAgain()
+        agree()
+        answer(ConfigReply(ConfigReply.FAILURE, null, null))
+        CallSiteIdentityPin.settle()
+        assertEquals("旧版本不再提交", 1, sent().size)
+        assertEquals(loadFailed, agent.toast.value?.text)
+        assertEquals(AgentPhase.CONSENT_DECLINED, controller().currentPhase)
+
+        agree()
+        answer(ok("1"))
+        CallSiteIdentityPin.idleUntil { controller().currentPhase == AgentPhase.READY }
+        assertEquals(List(2) { consent("1", accepted = true) }, sent())
+    }
+
     @Test
     fun leavingThePageWhileRefetchingSubmitsNothing() {
         val ways =
@@ -251,6 +286,21 @@ class AgentConsentVersionTest {
         }
 
     private fun agree() = controller().consentAgree(askAgain())
+
+    private fun agreeOnce(version: Int) {
+        agree()
+        CallSiteIdentityPin.idleUntil { controller().currentPhase == AgentPhase.READY }
+        assertEquals(listOf(consent("$version", accepted = true)), sent())
+        assertEquals(0, fetches.size)
+    }
+
+    /** 服务端又回 AI 10004：同一归属的控制器同步停下，等【重新同意】。 */
+    private fun lapseAgain() {
+        val owner = agent.identity().ownerKey
+        assertTrue(agent.consentLapse.lapse(owner, owner, controller()))
+        CallSiteIdentityPin.settle()
+        assertEquals(AgentPhase.CONSENT_DECLINED, controller().currentPhase)
+    }
 
     /** 点了【同意并使用】、配置还在拉。 */
     private fun start(label: String) {

@@ -120,8 +120,8 @@ class AppAgent(
     private val consentRecorded: (Boolean) -> Unit = {},
     /** AI 同意的当前版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值，没有或不合法为 null；不含包内默认配置。 */
     private val consentVersion: () -> Int? = { null },
-    /** 重新拉取一次 /v1/config，结算（成功或失败）后返回。 */
-    private val refreshConfig: suspend () -> Unit = {},
+    /** 重新拉取一次 /v1/config，结算后返回有没有拉到。 */
+    private val refreshConfig: suspend () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     private val timer: AgentTimer = MainAgentTimer(),
     private val log: (String) -> Unit = {},
@@ -731,6 +731,7 @@ class AppAgent(
         val r = client.send(ApiCall(RECORD_CONSENT, body = body.toString(), ownership = owner, expectedAccount = fixed.account))
         if (r is ApiResult.Success) {
             consentRecorded(accepted)
+            agreedVersion = if (accepted && stillFixed()) fixed.ownerKey to version else null
             // 同一归属重新同意记录成功：解除应用级「AI 同意失效」（鸿蒙 R2-02）
             if (accepted && stillFixed()) consentLapse.agreed(fixed.ownerKey)
         }
@@ -739,17 +740,25 @@ class AppAgent(
 
     /**
      * 同意要提交的版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值；没有或不合法先重新拉取一次，仍没有就提示加载失败、不提交（null）。
+     * 同一归属刚用这一版同意过、又被要求重新同意（用着的时候服务端升了版，本机还是旧值）：也先重新拉取，拉到了按最新的提交，拉不到同样提示、不重复提交旧的。
      * 拉取期间换过账号、离开过页面（回来也算）、撤回了隐私、页面重建或 Agent 被关闭：不提交、不提示。
      */
     @Suppress("ReturnCount") // 本来就有、期间已不是原页面两个提前出口
     private suspend fun agreeVersion(fixed: AgentIdentity): Int? {
-        consentVersion()?.let { return it }
+        val known = consentVersion()
+        val outdated = known != null && agreedVersion == fixed.ownerKey to known
+        if (known != null && !outdated) return known
         val seq = visibilitySeq
-        refreshConfig()
+        val fetched = refreshConfig()
         val samePage = visibleNow() && visibilitySeq == seq && available() && runCatching { identity() == fixed }.getOrDefault(false)
         if (!samePage) return null
-        return consentVersion().also { if (it == null) toast(DefaultTexts.text(CONFIG_LOAD_FAILED_KEY).orEmpty()) }
+        val latest = if (fetched || !outdated) consentVersion() else null
+        if (latest == null) toast(DefaultTexts.text(CONFIG_LOAD_FAILED_KEY).orEmpty())
+        return latest
     }
+
+    /** 本进程最近一次记录成功的同意：归属与版本；撤回、【暂不使用】后清掉。 */
+    private var agreedVersion: Pair<Any, Int>? = null
 
     /** 此刻的导航票据（设置页撤回的导航许可用，APP-12 G09）。 */
     fun navTicket(): Any? = routing.navTickets.ticket()

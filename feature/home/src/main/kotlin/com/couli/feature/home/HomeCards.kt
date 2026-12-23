@@ -442,6 +442,8 @@ private fun ActivityCard(
     controller: HomeController,
 ) {
     // Main-v3：两列等宽白卡、列距 12；服务端只给一张时占整行（游客，G-V10）。装饰（步骤点、圆底图标）无字段，不做（G-V04）
+    // 并排时顶对齐：其中一张没有副标题（订单帮助），两个标题仍在同一行；独占一行时居中
+    val align = if (card.cells.size > 1) Alignment.Top else Alignment.CenterVertically
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
         card.cells.forEach { cell ->
             val tap = cell.tap
@@ -457,7 +459,7 @@ private fun ActivityCard(
                             if (cell.title == null) contentDescription = HomeDraftTexts.text(HomeDraftTexts.ACTIVITY_IMAGE)
                         }.padding(CouliSpacing.space3)
                         .testTag(HomeTags.tap(tap.sectionId, tap.slot)),
-                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1, Alignment.CenterVertically),
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1, align),
             ) {
                 cell.adLabel?.let { AdLabel(it) }
                 cell.image?.let { url ->

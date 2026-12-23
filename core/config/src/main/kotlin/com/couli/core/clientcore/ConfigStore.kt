@@ -188,13 +188,15 @@ class ConfigStore(
 
     /**
      * 重新拉取一次，结算（成功、304、失败，或被环境切换作废）后返回；调用方自己再看取值。已有在途拉取时等它，不另发。在哪个线程恢复由
-     * 调用方的调度器决定。
+     * 调用方的调度器决定。返回这次有没有拉到（200 或有效的 304）。
      */
-    suspend fun refresh() {
+    suspend fun refresh(): Boolean {
+        val before = appliedFetchId
         suspendCancellableCoroutine { waiter ->
             synchronized(lock) { settleWaiters += { waiter.resume(Unit) } }
             startFetch()
         }
+        return appliedFetchId > before
     }
 
     /**
