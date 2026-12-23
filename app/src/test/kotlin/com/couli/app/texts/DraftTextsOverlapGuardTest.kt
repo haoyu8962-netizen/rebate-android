@@ -1,6 +1,7 @@
 package com.couli.app.texts
 
 import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.app.discovery.DiscoveryDraftTexts
 import com.couli.app.login.LoginDraftTexts
 import com.couli.app.me.AppMeTexts
 import com.couli.app.search.SearchDraftTexts
@@ -23,12 +24,14 @@ class DraftTextsOverlapGuardTest {
         val file: String,
         val drafts: Map<String, String>,
         val text: (String) -> String,
-        val format: (String, Map<String, String>) -> String,
+        /** 没有变量文案的表不提供。 */
+        val format: ((String, Map<String, String>) -> String)?,
     )
 
     private val tables =
         listOf(
             Table("ClipboardDraftTexts.kt", ClipboardDraftTexts.DRAFTS, ClipboardDraftTexts::text, ClipboardDraftTexts::format),
+            Table("DiscoveryDraftTexts.kt", DiscoveryDraftTexts.DRAFTS, DiscoveryDraftTexts::text, null),
             Table("LoginDraftTexts.kt", LoginDraftTexts.DRAFTS, LoginDraftTexts::text, LoginDraftTexts::format),
             Table("SearchDraftTexts.kt", SearchDraftTexts.DRAFTS, SearchDraftTexts::text, SearchDraftTexts::format),
             Table("ShareDraftTexts.kt", ShareDraftTexts.DRAFTS, ShareDraftTexts::text, ShareDraftTexts::format),
@@ -72,6 +75,7 @@ class DraftTextsOverlapGuardTest {
                 val contract = checkNotNull(DefaultTexts.text(key))
                 val names = PLACEHOLDER.findAll(contract).map { it.groupValues[1] }.toList()
                 if (names.isEmpty()) assertEquals("$file text $key", contract, text(key))
+                if (format == null) return@forEach
                 val filled = names.fold(contract) { acc, name -> acc.replace("{$name}", "7") }
                 assertEquals("$file format $key", filled, format(key, names.associateWith { "7" }))
             }
@@ -90,7 +94,7 @@ class DraftTextsOverlapGuardTest {
                 "wallet.help.pending_paused",
                 "withdraw.risk_blocked.desc",
             )
-        val DRAFT_TABLE = Regex("""\bval \w*DRAFTS\s*(?::\s*Map<String, String>)?\s*=""")
+        val DRAFT_TABLE = Regex("""\bval \w*DRAFTS\s*(?::\s*Map<String, String>|=\s*(?:mapOf|buildMap)\b)""", RegexOption.IGNORE_CASE)
         val PLACEHOLDER = Regex("\\{([a-z0-9_]+)\\}")
     }
 }
