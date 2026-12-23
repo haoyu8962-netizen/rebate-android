@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -442,15 +445,19 @@ private fun ActivityCard(
     controller: HomeController,
 ) {
     // Main-v3：两列等宽白卡、列距 12；服务端只给一张时占整行（游客，G-V10）。装饰（步骤点、圆底图标）无字段，不做（G-V04）
-    // 并排时顶对齐：其中一张没有副标题（订单帮助），两个标题仍在同一行；独占一行时居中
+    // 并排时等高、顶对齐：其中一张没有副标题（订单帮助），两个标题仍在同一行、大字号下底边也齐；独占一行时居中
     val align = if (card.cells.size > 1) Alignment.Top else Alignment.CenterVertically
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
         card.cells.forEach { cell ->
             val tap = cell.tap
             Column(
                 modifier =
                     Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .heightIn(min = ACTIVITY_MIN_HEIGHT.dp)
                         .couliCard()
                         .clickable(role = Role.Button) { controller.open(tap) }
