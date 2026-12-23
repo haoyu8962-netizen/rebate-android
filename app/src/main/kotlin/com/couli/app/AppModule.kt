@@ -14,6 +14,7 @@ import com.couli.app.agent.variantLocalExchange
 import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
+import com.couli.app.clientcore.NetworkRecoveryMonitor
 import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
@@ -123,6 +124,7 @@ import com.couli.core.orders.OrderStaleCache
 import com.couli.core.privacy.AndroidPermissionRequester
 import com.couli.core.privacy.AndroidPermissionSystem
 import com.couli.core.privacy.CredentialCleanerRegistry
+import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.MainThreadRetryScheduler
 import com.couli.core.privacy.PermissionPrompts
 import com.couli.core.privacy.PrivacyDecision
@@ -361,6 +363,8 @@ object AppModule {
                     quarantineDevice = device::quarantine,
                     // 重放里再次 10402、预算用完：按清理世代登记一次恢复，启动唯一的退避注册链（R1-02）
                     recoverDevice = device::recoverAfterRejection,
+                    // 点登录 / 获取验证码时设备还没注册成功：不等退避到点，提前补一次（BR-ID-11）
+                    onLoginDeviceMissing = { main.post { privacy.onLoginDeviceMissing() } },
                     // 会话保存、刷新、清理完成（APP-05a 共性第 14 条）：带世代切到主线程，同步 Router（受限转 full 时经守卫恢复待办）
                     // F-X-25（I1）：先在保存 / 刷新 / 清除的同步区里把新身份交给切号协调器——账号变化或登出时可信页面在这里就被隔离，
                     // 不等切到主线程（旧文档不会在这段时间里按新会话调桥）
@@ -540,7 +544,16 @@ object AppModule {
             retryScheduler = MainThreadRetryScheduler()
             // F-X-03（第 1 轮评审 R1-01）：撤回同意记下「待清理」（对外可见）之前，屏障先关内部闸、等已准入的读取结束、作废并取消在途请求
             credentialBarrier = withdrawalBarrier(readBarrier, inFlight::onPrivacyRevoked)
-            withdrawalCleanup = { credentialCleaners.cleanAll() }
+            // 网络恢复时提前补一次设备注册（BR-ID-11）：第一次注册失败、开始等退避时才监听，撤回同意时停止
+            val mainQueue = Handler(Looper.getMainLooper())
+            val retryOnRecovery = Runnable { retryDeviceRegistrationEarly(DeviceRetryTrigger.NETWORK_RECOVERED) }
+            val network = NetworkRecoveryMonitor(context) { mainQueue.post(retryOnRecovery) }
+            deviceRetryHeld = { device.get().rateLimited }
+            onDeviceRetryWait = { mainQueue.post { if (state().fullyConsented) network.start() } }
+            withdrawalCleanup = {
+                network.stop()
+                credentialCleaners.cleanAll()
+            }
             // 设备注册（APP-03b）在后台执行，失败按已有退避重试
             registerProductionInitSteps(
                 union = { trade.get().initializeUnionSdk() },
