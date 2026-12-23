@@ -271,7 +271,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
-      "h": "ebe5365598a9a742bcb0b316ea51d561ba4872e211c6d8057725ee3e763ad216"
+      "h": "17e5be4d4b103e318c3a3455b861f0fae785892af1fbd91f6604fe279b65c71e"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLists.kt",
@@ -464,6 +464,10 @@
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
       "h": "69eabd87dd483df7072b949bc6a0cd4f0803395862a5f8f336fe1be6c0f9ecf9"
+    },
+    {
+      "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
+      "h": "3e6a8bfb06cd1cf987b7c92ad3ac05e78d05cd404c806eb222cf605b0eb809cd"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchApiClientIntegrationTest.kt",
