@@ -2,13 +2,16 @@ package com.couli.app.product
 
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -86,28 +89,51 @@ class ProductGalleryFeedbackTest {
         entry.assertDoesNotExist()
     }
 
-    @Test fun onlyNeighborsLoadAndReturningRetriesTheFailedPicture() {
+    @Test fun onlyNeighborsLoadAndTheFailedPictureIsRetriedWhenShown() {
         val loaded = mutableListOf<String>()
         host.imageLoader =
             ProductImageLoader { url ->
                 loaded += url
-                if (url == image(2) && loaded.count { it == url } == 1) null else ProductVisualFixtures.images.load(url)
+                if (url == image(2) && loaded.count { it == url } <= 2) null else ProductVisualFixtures.images.load(url)
             }
         launch()
         assertEquals(listOf(image(1), image(2)), loaded.sorted())
         hero.performTouchInput { swipeLeft() }
         position(2)
         rule.onNode(hasTestTag("product_hero") and hasClickAction()).assertDoesNotExist()
-        assertEquals(listOf(image(1), image(2), image(3)), loaded.sorted())
+        assertEquals("预取失败的图第一次滑到就重取", listOf(image(1), image(2), image(2), image(3)), loaded.sorted())
         hero.performTouchInput { swipeLeft() }
         position(3)
         rule.onNode(hasTestTag("product_hero") and hasClickAction()).assertExists()
         hero.performTouchInput { swipeRight() }
         position(2)
-        assertEquals(2, loaded.count { it == image(2) })
+        assertEquals("又失败：滑走再回来还会重取", 3, loaded.count { it == image(2) })
         hero.performClick()
         viewer.assertIsDisplayed()
     }
+
+    @Test fun closingTheViewerInTheMiddleOfASwipeLeavesOnePictureOnThePage() {
+        launch()
+        hero.performClick()
+        viewer.assertIsDisplayed()
+        rule.mainClock.autoAdvance = false
+        // 只滑四成：松手后要靠吸附动画走完剩下的，滑满一屏的话一帧就停稳了
+        viewer.performTouchInput { swipeLeft(startX = width * 0.7f, endX = width * 0.3f) }
+        rule.mainClock.advanceTimeByFrame()
+        assertEquals("先正：关闭时两张都露着", 2, pictures("product_image_viewer").size)
+        rule.onNodeWithTag("product_image_close").performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        viewer.assertDoesNotExist()
+        assertEquals("头图只露出一张、铺满", listOf(hero.fetchSemanticsNode().boundsInRoot), pictures("product_hero"))
+    }
+
+    /** [tag] 里此刻露出来的商品图。 */
+    private fun pictures(tag: String): List<Rect> =
+        rule
+            .onAllNodes(hasContentDescription("全脂纯牛奶", substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .map { it.boundsInRoot }
 
     @Test fun guestSubmitsOnceAndSeesConfirmation() {
         host.loggedIn = false

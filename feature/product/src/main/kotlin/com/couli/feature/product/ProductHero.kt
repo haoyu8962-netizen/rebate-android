@@ -113,7 +113,12 @@ internal fun ProductHero(
         }
     }
     if (showing) {
-        ProductImageDialog(texts, onClose = { showing = false }) {
+        val close = {
+            // 翻页动画没停稳就关闭时，偏移会留在共用的 Pager 里，详情的头图会停在两张之间
+            pager.requestScrollToPage(pager.currentPage)
+            showing = false
+        }
+        ProductImageDialog(texts, onClose = close) {
             ProductGallery(pager, texts, Modifier.fillMaxSize()) { index, onZoom ->
                 val picture = pictures[index]
                 if (picture == null) {
