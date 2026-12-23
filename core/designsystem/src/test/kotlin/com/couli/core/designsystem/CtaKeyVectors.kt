@@ -25,16 +25,18 @@ internal object CtaKeyVectors {
      *
      * modify_existing：锁换 d47f660e5（FU-AND-STEPUP-SUMMARY，三端同步换向量 contractCommit），ruling D10-1664
      * modify_existing：锁换 6c97062570（FU-AND-CONTRACT-LOCK-6c97062，安卓起头换向量 contractCommit，其余内容不变），ruling D10-2897 ②
+     * 锁换 f0fd67dd6（第七批升锁，安卓先换向量 contractCommit，其余内容不变；iOS / 鸿蒙升锁时照同一份字节跟）
      */
-    const val LOCK_COMMIT = "6c97062570dadce304821b905e5a31a5c40acbe2"
+    const val LOCK_COMMIT = "f0fd67dd68c6a174daf5f6b1b00cd4bf084c4b93"
 
     /**
      * iOS 原件 worktrees/native/FU-X-CTA-KEY-DRIFT-ios/specs/cta-key-vectors.json 的 sha256（tests-ios-v1.sha256 末行）。
      *
      * modify_existing：向量 contractCommit 换 d47f660e5 后的新字节（旧 15d59b80…e7ff），iOS / 鸿蒙照同一份字节跟，ruling D10-1664
      * modify_existing：向量 contractCommit 换 6c97062570 后的新字节（旧 84b2897e…3ffa），iOS / 鸿蒙在各自升锁单照同一份字节跟，ruling D10-2897 ②
+     * 向量 contractCommit 换 f0fd67dd6 后的新字节（旧 f73c28e5…0f72）
      */
-    const val SHARED_SHA256 = "f73c28e5dd03656062ea7e2d8d2a70652428f3cda579c7d64e63f1999bd50f72"
+    const val SHARED_SHA256 = "62e246ec9595d21a6c4cf84afe0ba4d1a8ce4d5500caf068bff9f9e8e7de633c"
 
     val root: File =
         generateSequence(File(System.getProperty("user.dir") ?: ".").canonicalFile) { it.parentFile }
