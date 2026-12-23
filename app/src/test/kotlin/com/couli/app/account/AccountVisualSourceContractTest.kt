@@ -159,10 +159,10 @@ class AccountVisualSourceContractTest {
 
     @Test fun gd07DraftValuesUseTheFinalWording() {
         AccountVisualFixtures.drafts().forEach { (key, value) ->
-            assertEquals("G-D07 / G-D12 草稿值（键名不变）：$key", value, AccountDraftTexts.DRAFTS[key])
+            assertEquals("G-D07 / G-D12 文案（键名不变）：$key", value, AccountDraftTexts.textOrNull(key))
         }
         AccountVisualFixtures.kept().forEach { (key, value) ->
-            assertEquals("其余草稿值不改：$key", value, AccountDraftTexts.DRAFTS[key])
+            assertEquals("其余文案不改：$key", value, AccountDraftTexts.textOrNull(key))
         }
         assertEquals("G-D08 倒计时措辞维持（三份冻结测试依赖）", "{n} 秒后重新获取", AccountDraftTexts.DRAFTS["phone_change.resend_in"])
     }

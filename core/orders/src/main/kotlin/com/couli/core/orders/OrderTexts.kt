@@ -137,7 +137,6 @@ object OrderDraftTexts : OrderTexts {
             "order_detail.appeal_progress" to "查看申诉进度",
             // G-O08：未知状态卡内【刷新】（字典无，三端同名草稿键，TODO(N-31)）
             "order_detail.refresh" to "刷新",
-            "order_detail.copy.done" to "已复制订单号",
             // 代拟：记 hash 失败不写剪贴板时的提示（APP-07 共性第 23 条；设计稿与规划都没有）
             "order_detail.copy.failed" to "复制失败，请重试",
             // ---- 详情按钮（BR-TEXT-02 状态固有按钮、BR-TEXT-05 action）
