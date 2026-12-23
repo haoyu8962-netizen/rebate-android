@@ -142,7 +142,7 @@
   {"h": "674f507f2df06ff001dc0f21f0d33cb4cc9c273a7df993c13b0c9208d91d2c68", "p": "app/src/test/kotlin/com/couli/app/RootScreenEnvironmentGateTest.kt"},
   {"h": "3607f6cf6a0ab819dc06f3cf48f823244f52e450991d246809c34640a354a062", "p": "app/src/test/kotlin/com/couli/app/account/AccountControllerIdentityWindowTest.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
-  {"h": "9a3a53b8ec420f0825e67b4f641bf878365cdd4847d4d67e413c73a9e982d6cb", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0715Test.kt"},
+  {"h": "344680922065bb9853b999e81f90dcc1ff3e2feab70c3998a5ad20a066767c28", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0715Test.kt"},
   {"h": "d8ffbaeeeb838a4925cbc26465697247b3abc2bb37780f1e915044288c7b5d9b", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716R1Test.kt"},
   {"h": "3c80971d39769296091238a89cbdaf9b0041d72128120cc2f028470d1b000664", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716Test.kt"},
   {"h": "88a7d1775cfee48ff3957955a8a45f076f1735d9114a8dff9280df34477c39b5", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0717ScopeGateTest.kt"},
@@ -2972,7 +2972,7 @@
  "mergedAm": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "82148704464d898f77497f3bc9a8ac691525bce5cc7609342a640c0165956e38",
+   "h": "d7e3b6a1f002e0593604e30083f3bb5ad8817a16ce0f19e939d84ccfba743892",
    "swaps": 1
   },
   {
@@ -2987,12 +2987,12 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "d24aae389b3e5a0ffa77f13fdbd0c05b959f2906afc14c40b32203d857f1ce87",
+   "h": "c1222ed559a4161d8549eca40477095d7bf63a9bcb90a19e9bdbf4a0d008218d",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "98b2b7df1a4f0db091d6197f945d0065b4fea2a63e562f8b7a157f1b2d5ed23b",
+   "h": "c64d2706383e945e76cca8d076ccc40feb5ea25b5a578e68340f5344344e54d5",
    "swaps": 1
   }
  ],

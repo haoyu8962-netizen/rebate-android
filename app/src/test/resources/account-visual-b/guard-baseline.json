@@ -141,7 +141,7 @@
   {"h": "674f507f2df06ff001dc0f21f0d33cb4cc9c273a7df993c13b0c9208d91d2c68", "p": "app/src/test/kotlin/com/couli/app/RootScreenEnvironmentGateTest.kt"},
   {"h": "3607f6cf6a0ab819dc06f3cf48f823244f52e450991d246809c34640a354a062", "p": "app/src/test/kotlin/com/couli/app/account/AccountControllerIdentityWindowTest.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
-  {"h": "9a3a53b8ec420f0825e67b4f641bf878365cdd4847d4d67e413c73a9e982d6cb", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0715Test.kt"},
+  {"h": "344680922065bb9853b999e81f90dcc1ff3e2feab70c3998a5ad20a066767c28", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0715Test.kt"},
   {"h": "d8ffbaeeeb838a4925cbc26465697247b3abc2bb37780f1e915044288c7b5d9b", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716R1Test.kt"},
   {"h": "3c80971d39769296091238a89cbdaf9b0041d72128120cc2f028470d1b000664", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716Test.kt"},
   {"h": "88a7d1775cfee48ff3957955a8a45f076f1735d9114a8dff9280df34477c39b5", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0717ScopeGateTest.kt"},
@@ -3585,7 +3585,7 @@
  "mergedB": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "7bef485d8216d51217fdd1844a4750b6b8de3bb4069e6da80397feff120fe890"
+   "h": "46dd9a5e4d5b18bdc78799b7956d35853b1e88b743ec2c65c0466fd9be72c67c"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
@@ -3597,7 +3597,7 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "c313596fcff395b52cc233f161b12030b2235e9d7db96be5cf21b9d576578ed4"
+   "h": "1c7975d8008448be4d1858d8d731d65876331f975b316e2218b209b5665b08c4"
   }
  ],
  "hostSheetCrops": [
