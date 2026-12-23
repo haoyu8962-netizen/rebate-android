@@ -7,7 +7,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
-      "h": "2aa5b1ef791a66378b05afff8efde3c84e6c82b806d7e185ac15771ccf50a8fc"
+      "h": "778e1e37c9289b0bd19fbe8e9b93d453e5418277631a2d995eeee4843775b1e3"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardScreens.kt",
@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "bad2d3751deb42582dc2c2f1281e4b187e055c2d3feb803633f30b6e8a1d46c8"
+      "h": "4f26f2f50076c9dc1f04b7c8564e9fc35cb637e9b4b0802c20f9ae27763f6728"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -271,7 +271,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
-      "h": "17e5be4d4b103e318c3a3455b861f0fae785892af1fbd91f6604fe279b65c71e"
+      "h": "3840d7b6b4071c2595fb83d587289e012caf5cb2d1443a00d2c443fcde3dbf6e"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLists.kt",
@@ -862,7 +862,6 @@
     "search.layout.list.short",
     "search.load_more",
     "search.loading",
-    "search.placeholder",
     "search.sort.final_price_asc",
     "search.sort.rebate_desc",
     "search.sort.relevance",
