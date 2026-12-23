@@ -1539,11 +1539,11 @@ class AppOrdersIntegrationTest {
             }
         }
         openOrders()
-        // 标题右上「未跟单？去找回」→ FindOrder（H5，无参数）
-        landsOn(OrderTags.FIND_ENTRY, "FindOrder", emptyMap())
-        // 待跟单卡内「未跟单？去找回」→ FindOrder
+        // 标题右上「未跟单？去找回」→ Help（H5，无参数；FindOrder 已停用，Router 改开 Help，规划变更记录 20261218）
+        landsOn(OrderTags.FIND_ENTRY, "Help", emptyMap())
+        // 待跟单卡内「未跟单？去找回」→ Help
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CLAIM, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        landsOn(PendingTrackTags.CLAIM, "FindOrder", emptyMap())
+        landsOn(PendingTrackTags.CLAIM, "Help", emptyMap())
         // 整卡 → OrderDetail {order_id}
         landsOn(OrderTags.CARD_PREFIX + "ord-self-1", "OrderDetail", mapOf("order_id" to "ord-self-1"), back = false)
         composeRule.runOnUiThread { navController.popBackStack() }
@@ -2090,10 +2090,10 @@ class AppOrdersIntegrationTest {
         launch(config = CONFIG_H5, withWeb = true)
         synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
         openOrders()
-        // 标题右上「未跟单？去找回」、待跟单卡内「未跟单？去找回」→ FindOrder（h5 /find-order，无参数）
-        opensH5(OrderTags.FIND_ENTRY, "FindOrder", emptyMap(), "https://h5.example.test/find-order")
+        // 标题右上「未跟单？去找回」、待跟单卡内「未跟单？去找回」→ Help（h5 /help，无参数；FindOrder 已停用）
+        opensH5(OrderTags.FIND_ENTRY, "Help", emptyMap(), "https://h5.example.test/help")
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CLAIM, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        opensH5(PendingTrackTags.CLAIM, "FindOrder", emptyMap(), "https://h5.example.test/find-order")
+        opensH5(PendingTrackTags.CLAIM, "Help", emptyMap(), "https://h5.example.test/help")
         // 详情【查看流水】→ Ledger（h5 /ledger）；【联系客服】→ Help（h5 /help，不带 article_id）
         for ((action, target) in listOf("ledger" to ("Ledger" to "/ledger"), "contact_cs" to ("Help" to "/help"))) {
             open("OrderDetail", mapOf("order_id" to "ord-clawed-punish"))
@@ -2294,7 +2294,7 @@ class AppOrdersIntegrationTest {
             .boundsInRoot
 
     /**
-     * R3-03（共性第 29 条）：没有 LKG、冷启动配置请求慢 → 先点「未跟单？去找回」进 FindOrder，地址拼不出、可信源为空，显示加载失败 → 配置随后
+     * R3-03（共性第 29 条）：没有 LKG、冷启动配置请求慢 → 先点「未跟单？去找回」进 Help，地址拼不出、可信源为空，显示加载失败 → 配置随后
      * 返回合法的 h5_base_url 与 bridge_origins → 在原页面点【重试】：按生效配置重新生成地址并加载成功（不必出栈重进）。
      */
     @Test
@@ -2302,7 +2302,7 @@ class AppOrdersIntegrationTest {
         var deliver: ((ConfigReply) -> Unit)? = null
         launch(config = CONFIG, withWeb = true, configFetcher = { _, done -> deliver = done })
         openOrders()
-        landsOn(OrderTags.FIND_ENTRY, "FindOrder", emptyMap(), back = false)
+        landsOn(OrderTags.FIND_ENTRY, "Help", emptyMap(), back = false)
         val failedText = DefaultTexts.text("h5.load_failed").orEmpty()
         idleUntil { texts(failedText) > 0 }
         assertFalse("配置未到时不加载任何地址", loadedUrls().any { !it.isNullOrEmpty() })
@@ -2315,8 +2315,8 @@ class AppOrdersIntegrationTest {
             .onNode(hasText(DefaultTexts.text("external_page.retry").orEmpty()) and hasClickAction())
             .performClick()
         settle()
-        idleUntil { loadedUrls().contains("https://h5.example.test/find-order") }
-        assertEquals("仍是原页面", "FindOrder", top()?.name)
+        idleUntil { loadedUrls().contains("https://h5.example.test/help") }
+        assertEquals("仍是原页面", "Help", top()?.name)
         assertEquals("加载失败页已消失", 0, texts(failedText))
     }
 
