@@ -115,6 +115,7 @@ data class HomeTap(
     val sectionId: String,
     val slot: Int,
     val target: RouteTarget,
+    val titleOverride: String? = null,
 )
 
 /** 公告关闭：section id + item_id + content_version（设备级记录），另带渲染时的隐私 / 环境世代与是否允许落盘（基本模式、预览只在内存）。 */
@@ -258,7 +259,7 @@ sealed interface HomeCardUi {
 data class HomePopupUi(
     val ticket: HomePopupTicket,
     val image: ImageBitmap,
-    val tappable: Boolean,
+    val tap: HomeTap?,
     /** 卡片级推广标识（R1-03：非 null 原样显示在图片角上并读出）。 */
     val adLabel: String? = null,
 )

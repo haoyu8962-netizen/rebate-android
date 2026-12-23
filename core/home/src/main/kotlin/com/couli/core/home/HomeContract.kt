@@ -198,6 +198,7 @@ data class HomeFailure(
  * 整张表都是「待定稿，不得提审」：契约补键后删除本表、改读 DefaultTexts。
  */
 object HomeDraftTexts : HomeTexts {
+    const val ORDER_HELP = "order_list.help_entry"
     const val NOTICE_CLOSE = "home.notice.close"
     const val NOTICE_ICON = "home.notice.icon"
     const val POPUP_CLOSE = "home.popup.close"
@@ -227,6 +228,7 @@ object HomeDraftTexts : HomeTexts {
     val DRAFTS: Map<String, String> =
         mapOf(
             // 照 Main 稿（公告条关闭按钮读屏「关闭公告」）
+            ORDER_HELP to "订单帮助",
             NOTICE_CLOSE to "关闭公告",
             // 代拟：公告图标的读屏（装饰，读屏跳过时不用）
             NOTICE_ICON to "公告",

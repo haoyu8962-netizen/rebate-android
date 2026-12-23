@@ -462,6 +462,11 @@ class OrderDetailController(
         return true
     }
 
+    /** 页尾订单帮助与比价说明独立，不带订单或文章参数。 */
+    fun openOrderHelp(version: Long) {
+        if (current(version) != null) env.open(OrderRoutes.HELP, JsonObject(emptyMap()))
+    }
+
     /** 「查看说明」：配置的帮助文章（help_links.price_compare，按 routes.json 校验）。 */
     @Suppress("ReturnCount") // 版本不符、没有配置逐项
     fun openHelp(version: Long): Boolean {

@@ -118,11 +118,23 @@ class OrderVectorTest {
 
     @Test
     fun orderVectors() {
+        var retired = 0
         for (group in groups) {
             for (row in vectors.rows(group)) {
                 val label = "$group.${row.text("name")}"
                 try {
-                    match(run(group, row, label), row.getValue("expect"), label)
+                    val expected = row.getValue("expect").jsonObject
+                    val current =
+                        if (label == "detailActions.claim_action_route") {
+                            // 共用向量保留原按钮，只从这一例的期望中去掉它。
+                            val old = Json.parseToJsonElement("""[{"actionRaw":"claim","route":"FindOrder","primary":true}]""")
+                            assertEquals(old, expected["buttons"])
+                            retired++
+                            JsonObject(expected + ("buttons" to JsonArray(emptyList())))
+                        } else {
+                            expected
+                        }
+                    match(run(group, row, label), current, label)
                 } catch (failure: AssertionError) {
                     throw AssertionError("$label: ${failure.message}", failure)
                 } catch (failure: Exception) {
@@ -130,6 +142,7 @@ class OrderVectorTest {
                 }
             }
         }
+        assertEquals(1, retired)
     }
 
     private fun run(group: String, row: JsonObject, label: String): JsonObject =

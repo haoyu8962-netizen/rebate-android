@@ -58,17 +58,17 @@ import com.couli.core.orders.OrderQuery
 import com.couli.core.orders.OrderTexts
 
 /*
- * 订单列表头部（APP-08v-a O1–O8，Orders-v2 / OrdersClaimPinned / OrdersStale-v2）：标题行、置顶找回行、断网提示条、子 Tab、搜索框、分组胶囊、
+ * 订单列表头部（APP-08v-a O1–O8，Orders-v2 / OrdersClaimPinned / OrdersStale-v2）：标题行、置顶帮助行、断网提示条、子 Tab、搜索框、分组胶囊、
  * 平台 / 月份筛选与眼睛。视觉尺寸按画板（Tab 44、搜索 44、胶囊 32），≥48 命中区由最小触控区扩展给出（不参与测量、不撑高视觉行，§9 风险 1）；
  * 胶囊行与筛选行之间留 16，两侧各扩 8 不重叠。
  */
 
-/** 标题「订单」22/600（heading）+ 右上「未跟单？去找回」（置顶时不显示，G-O04）。标题行视觉高 44，入口命中 48 向行外溢出。 */
+/** 标题「订单」22/600（heading）+ 右上「订单帮助」（置顶或同步卡有入口时不显示，G-O04）。标题行视觉高 44，入口命中 48 向行外溢出。 */
 @Composable
 internal fun TitleRow(
     texts: OrderTexts,
     showEntry: Boolean,
-    onFind: () -> Unit,
+    onHelp: () -> Unit,
 ) {
     Row(
         modifier =
@@ -87,8 +87,8 @@ internal fun TitleRow(
         )
         if (showEntry) {
             CouliButton(
-                text = texts.text("order_list.find_entry"),
-                onClick = onFind,
+                text = texts.text("order_list.help_entry"),
+                onClick = onHelp,
                 variant = CouliButtonVariant.TEXT,
                 size = CouliButtonSize.COMPACT,
                 modifier = Modifier.hitBeyondTitleRow().testTag(OrderTags.FIND_ENTRY),
@@ -111,13 +111,13 @@ private fun Modifier.hitBeyondTitleRow(): Modifier =
     }
 
 /**
- * 置顶找回行（OrdersClaimPinned，G-O04）：`brand.subtle` 浅底圆角整行，找回图标 20 +「未跟单？去找回」17/600 强调色 + 尾部 ›；整行一个目标
- * （Role.Button，≥48），去向与右上入口相同（FindOrder，不带参数）。只在 LazyColumn 外画，不改列表项下标（§9 风险 10）。
+ * 置顶帮助行（OrdersClaimPinned，G-O04）：`brand.subtle` 浅底圆角整行，帮助图标 20 +「订单帮助」17/600 强调色 + 尾部 ›；整行一个目标
+ * （Role.Button，≥48），去向与右上入口相同（Help，不带参数）。只在 LazyColumn 外画，不改列表项下标（§9 风险 10）。
  */
 @Composable
-internal fun PinnedFindRow(
+internal fun PinnedHelpRow(
     texts: OrderTexts,
-    onFind: () -> Unit,
+    onHelp: () -> Unit,
 ) {
     val shape = RoundedCornerShape(CouliRadius.card)
     Row(
@@ -127,20 +127,20 @@ internal fun PinnedFindRow(
                 .heightIn(min = CouliSizes.touchTarget)
                 .clip(shape)
                 .background(CouliColors.brandSubtle)
-                .clickable(role = Role.Button, onClick = onFind)
+                .clickable(role = Role.Button, onClick = onHelp)
                 .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
                 .testTag(OrderTags.FIND_PINNED),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
         Icon(
-            CouliIcons.claim,
+            CouliIcons.help,
             contentDescription = null,
             tint = CouliColors.brandEmphasis,
             modifier = Modifier.size(CouliSizes.iconMedium),
         )
         Text(
-            text = texts.text("order_list.find_entry"),
+            text = texts.text("order_list.help_entry"),
             style = CouliTextStyles.bodySemibold,
             color = CouliColors.brandEmphasis,
             modifier = Modifier.weight(1f),

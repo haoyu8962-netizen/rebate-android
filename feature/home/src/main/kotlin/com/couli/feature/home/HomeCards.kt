@@ -659,7 +659,7 @@ internal fun SectionTitle(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = HomeDraftTexts.text(HomeDraftTexts.SCROLL_MORE),
+                    text = more.titleOverride ?: HomeDraftTexts.text(HomeDraftTexts.SCROLL_MORE),
                     style = CouliTypography.footnote,
                     color = CouliColors.brandEmphasis,
                 )

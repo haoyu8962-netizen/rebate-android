@@ -37,11 +37,12 @@ class MeVisualFixtureTest {
      * 服务端说本人不能邀请（30413）时不显示本人邀请码；复制邀请码多核对一项「没有被 30413 限制」；点推广入口时按最新资格再判一次。
      * 其中「未成年本人不显示【邀请好友】和本人邀请码」在正式包里也生效（BR-INV-19、BR-INV-18）。
      * 刷新、身份隔离、【提现】和其余入口的去处没有变。旧值 be1d2daa…e38e。
+     * 第 5 批只改第 119 行的宫格顺序注释，冻结范围不变。
      */
     @Test fun gm18ExecutorFirst215LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
         val prefix = source.lineSequence().take(215).joinToString("\n") + "\n"
-        assertEquals("f186c1ca7cb89560c33a23a7dc739ace6f5075902b5e3b03eaf6152291ce8b2a", sha(prefix.toByteArray()))
+        assertEquals("33f4ff328ef02186ff3a21f8cb63ae84cfff8315f28e13915951b6dd0c0b5fbb", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -52,8 +53,9 @@ class MeVisualFixtureTest {
                 // 旧值 c2c17ef3…6d8d
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
                     "9038515f846cbfd6d5792893d1ca9cb07016e818dfc8b29f4431f737f4b644ef",
+                // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "cfb7978effd7b6ecb3ec80b870eaa18115e586dcd4f5eb9309a5d93eac0e15f9",
+                    "14eba263c89bc2e0b657bb54c3d4943464181fc0fe2fed72cd9e2422bb96dc6e",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.product.assertNoTextOverflow
 import com.couli.app.product.commonLayout
 import com.couli.app.product.outerBounds
 import com.couli.app.product.textLayout
@@ -63,6 +64,21 @@ class OrderListVisualHeaderTest {
         entry.assertTouch48()
     }
 
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-xhdpi")
+    fun movingHelpOutOfTitleAtDoubleFontDoesNotShiftHeading() {
+        host.launch(OrderListVisualFixtures.one(), fontScale = 2f)
+        val heading = rule.onNodeWithText("订单", useUnmergedTree = true)
+        val before = heading.fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertNoTextOverflow()
+        host.refresh(OrderListVisualFixtures.pinned(OrderListVisualFixtures.one(), true))
+        rule.onNodeWithTag(OrderTags.FIND_ENTRY).assertDoesNotExist()
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertNoTextOverflow()
+        val after = heading.fetchSemanticsNode().boundsInRoot
+        assertEquals(before.top, after.top, 1f)
+        assertEquals(before.bottom, after.bottom, 1f)
+    }
+
     @Test fun findTargetHas48HitWithoutOverlapAndBothVerticalEdgesNavigate() {
         // 留出真实顶部外壳空隙，不能让根节点裁掉向上扩展的命中区。
         host.launch(OrderListVisualFixtures.one(), shell = true)
@@ -82,7 +98,7 @@ class OrderListVisualHeaderTest {
             rule.onRoot().performTouchInput { click(Offset(touch.center.x, y) - origin) }
         }
         rule.waitForIdle()
-        assertEquals(List(2) { "FindOrder" to JsonObject(emptyMap()) }, host.opened)
+        assertEquals(List(2) { "Help" to JsonObject(emptyMap()) }, host.opened)
         assertEquals("标题入口不能新增请求", 1, host.api.calls.size)
     }
 

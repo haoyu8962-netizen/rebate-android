@@ -56,11 +56,27 @@ class HomeVisualStaticCardsTest {
     }
 
     @Test
-    fun activitiesKeepBothSubtitlesAnd72DpMinimumHeight() {
+    fun activitiesKeepGuideSubtitleAnd72DpMinimumHeight() {
         driver.show("activities")
-        listOf("三步看懂", "填订单号找回").forEachIndexed { index, subtitle ->
+        val activity =
+            driver.controller.state.value.cards
+                .single() as HomeCardUi.Activity
+        assertEquals(listOf("三步看懂", null), activity.cells.map { it.subtitle })
+        assertEquals(
+            "Help",
+            activity.cells
+                .last()
+                .tap.target.route,
+        )
+        assertTrue(
+            activity.cells
+                .last()
+                .tap.target.routeParams
+                .isEmpty(),
+        )
+        listOf("三步看懂", "订单帮助").forEachIndexed { index, label ->
             val tag = HomeTags.tap("activities", index + 1)
-            rule.onAllNodes(hasText(subtitle) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertCountEquals(1)
+            rule.onAllNodes(hasText(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertCountEquals(1)
             assertTrue(
                 rule
                     .onNodeWithTag(tag)

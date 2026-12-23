@@ -85,6 +85,7 @@ import com.couli.core.orders.OrderErrorAction
 import com.couli.core.orders.OrderQuery
 import com.couli.core.orders.OrderTexts
 import com.couli.core.orders.PendingTrackCards
+import com.couli.core.orders.PendingTrackState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -92,7 +93,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 /**
  * 订单列表（OrderList 路由，订单 Tab 根；设计稿 Orders / OrdersShare / OrdersEmpty / OrdersShareEmpty / OrdersSearch / OrdersSearchEmpty /
  * OrdersFilterPlatform / OrdersFilterMonth / OrdersStale；适配 AdaptNarrowOrders、A11yHitOrders、AdaptBackRestore）：
- * 标题「订单」+ 右上常驻「未跟单？去找回」（G06）；子 Tab「自购 / 分享」；搜索框（自购「搜订单号或商品名」、分享「搜商品名」，最多 40 字，按键盘
+ * 标题「订单」+ 右上「订单帮助」（G06）；子 Tab「自购 / 分享」；搜索框（自购「搜订单号或商品名」、分享「搜商品名」，最多 40 字，按键盘
  * 「搜索」或清空才发请求）；状态分组胶囊（横滑、选中项滚入可见区）；【平台】【月份】半屏单选；眼睛按钮（金额隐藏）；列表卡（整卡打开详情，卡内
  * 【复制】是独立目标）；下拉刷新、上拉加载更多；自购子 Tab 顶部是待跟单卡。大屏内容限宽 600 居中。
  */
@@ -127,9 +128,15 @@ fun OrderListScreen(config: OrderListConfig) {
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(modifier = Modifier.widthIn(max = OrderUi.MAX_WIDTH.dp).fillMaxSize().statusBarsPadding()) {
-            // 置顶（G-O04）时右上入口不画，改在标题下整行；两处去向相同（FindOrder，不带参数），不发额外请求
-            val onFind = { config.env.open(OrderRoutes.FIND_ORDER, EMPTY) }
-            TitleRow(texts, showEntry = !state.claimPinned, onFind = onFind)
+            // 标题和列表使用同一帧可见卡片，滚出视口不改变入口位置。
+            val pendingState =
+                model.pending
+                    ?.state
+                    ?.collectAsStateWithLifecycle()
+                    ?.value
+            val placement = orderHelpPlacement(state.scope, state.claimPinned, pendingState)
+            val onHelp = { config.env.open(OrderRoutes.HELP, EMPTY) }
+            TitleRow(texts, showEntry = placement == OrderHelpPlacement.TITLE, onHelp = onHelp)
             // 头部各行按画板视觉高排（Tab 44、搜索 44、胶囊 32，行距 12）；胶囊行上下各留 16：上下两行的 48 命中区各扩 8 不重叠；筛选行下留 8
             // 给它与眼睛的命中扩展（在头部之内，不伸进列表），列表上内边距 8 补足卡片前的 16
             Column(
@@ -139,7 +146,7 @@ fun OrderListScreen(config: OrderListConfig) {
                         .padding(top = CouliSpacing.space2, bottom = CouliSpacing.space2),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
-                if (state.claimPinned) PinnedFindRow(texts, onFind)
+                if (placement == OrderHelpPlacement.PINNED) PinnedHelpRow(texts, onHelp)
                 state.staleAt?.let { StaleBanner(texts, it, config.clock(), outer = PaddingValues()) }
                 ScopeTabs(texts, state.scope, actions.onScope)
                 SearchField(
@@ -165,7 +172,7 @@ fun OrderListScreen(config: OrderListConfig) {
                     onMask = { config.mask?.toggle() },
                 )
             }
-            OrderListBody(model, actions, config, state, masked, Modifier.weight(1f))
+            OrderListBody(model, actions, config, state, pendingState, masked, Modifier.weight(1f))
         }
         state.toast?.let { toast ->
             // 错误提示经统一的错误消息生成（带 trace6；APP-08 共性第 8 条）
@@ -195,6 +202,20 @@ fun OrderListScreen(config: OrderListConfig) {
         }
     }
 }
+
+internal enum class OrderHelpPlacement { TITLE, PINNED, CARD }
+
+internal fun orderHelpPlacement(
+    scope: String,
+    claimPinned: Boolean,
+    pending: PendingTrackState?,
+): OrderHelpPlacement =
+    when {
+        scope != OrderQuery.SELF -> OrderHelpPlacement.TITLE
+        pending?.cards?.any { it.claimEntry } == true -> OrderHelpPlacement.CARD
+        claimPinned -> OrderHelpPlacement.PINNED
+        else -> OrderHelpPlacement.TITLE
+    }
 
 /** 搜索框（G11）：视觉高 44、1 控件边、圆角 12；最多 40 个 Unicode 字符；键盘「搜索」或清空才发请求，不边输边搜。 */
 @Composable
@@ -272,6 +293,7 @@ private fun OrderListBody(
     actions: OrderListActions,
     config: OrderListConfig,
     state: OrderListSnapshot,
+    pendingState: PendingTrackState?,
     masked: Boolean,
     modifier: Modifier,
 ) {
@@ -330,12 +352,13 @@ private fun OrderListBody(
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
             val pending = model.pending
-            if (state.scope == OrderQuery.SELF && pending != null) {
+            if (state.scope == OrderQuery.SELF && pending != null && pendingState != null) {
                 item(key = PENDING_KEY) {
                     PendingTrackCards(
                         pending,
                         texts,
-                        onClaim = { config.env.open(OrderRoutes.FIND_ORDER, EMPTY) },
+                        onOrderHelp = { config.env.open(OrderRoutes.HELP, EMPTY) },
+                        state = pendingState,
                         readonly = config.readonly,
                     )
                 }

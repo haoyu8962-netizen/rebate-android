@@ -38,7 +38,7 @@ class OrderListVisualWiringTest {
     @Test fun staleActuallyDraws20DpWifiOffInsteadOfAlertDark() = wifi(true)
 
     @Test fun statusFindEntryAndMonthNoteUseDictionaryInsteadOfInlineChinese() {
-        val keys = setOf("order_status.PAID.label", "order_list.find_entry", "order_list.filter.month_note")
+        val keys = setOf("order_status.PAID.label", "order_list.help_entry", "order_list.filter.month_note")
         host.texts =
             object : OrderTexts {
                 override fun text(key: String) = if (key in keys) "KEY[$key]" else OrderDraftTexts.text(key)
@@ -55,7 +55,7 @@ class OrderListVisualWiringTest {
                 }
             }
         host.launch(OrderListVisualFixtures.one())
-        rule.onNodeWithText("KEY[order_list.find_entry]", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("KEY[order_list.help_entry]", useUnmergedTree = true).assertIsDisplayed()
         rule.cardText("KEY[order_status.PAID.label]").assertIsDisplayed()
         rule.cardText("已付款，返利待确认").assertDoesNotExist()
         rule.onNodeWithTag(OrderTags.FILTER_MONTH).performClick()

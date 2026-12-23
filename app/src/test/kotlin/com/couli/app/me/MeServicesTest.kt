@@ -28,6 +28,7 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLevel
+import com.couli.core.me.MeView
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
@@ -115,7 +116,11 @@ class MeServicesTest {
         rule.onNode(hasText("提现记录") and hasClickAction()).performScrollTo().performClick()
         assertEquals(listOf("Wallet", "WithdrawRecords"), base.opened.map { it.first })
         rule.onNode(wallet and hasAnyAncestor(hasTestTag(MeTags.ME_BALANCE))).assertExists()
-        listOf("我的订单", "余额流水", "找回订单", "邀请好友", "帮助中心", "联系客服", "授权管理").forEach {
+        val group = hasAnyAncestor(hasTestTag(MeTags.ME_GRID_PREFIX + MeView.GROUP_ORDERS))
+        rule.onAllNodes(group and hasClickAction()).assertCountEquals(3)
+        listOf("我的订单", "提现记录", "余额流水").forEach { rule.onNode(group and hasText(it) and hasClickAction()).assertExists() }
+        rule.onNode(hasText("找回订单")).assertDoesNotExist()
+        listOf("我的订单", "余额流水", "邀请好友", "帮助中心", "联系客服", "授权管理").forEach {
             rule.onNode(hasText(it) and hasClickAction()).performScrollTo().assertIsDisplayed()
         }
         rule.onNodeWithTag("me.settings").assertIsDisplayed()
@@ -127,6 +132,7 @@ class MeServicesTest {
         launch()
         rule.onNodeWithTag(MeTags.ME_BALANCE).assertDoesNotExist()
         rule.onNode(hasText("¥0.00")).assertDoesNotExist()
+        rule.onNode(hasText("钱包") and hasClickAction()).performScrollTo().assertIsDisplayed()
         assertEquals(0, pages())
     }
 
