@@ -154,6 +154,21 @@ class WebScreensComposeTest {
         assertEquals("title bar restored", 1, count(TITLE_BAR_TAG))
     }
 
+    /** 第三方页的整屏高度（vh）同样等于可见高度（自家页面见 TrustedWebLoadStateDeviceTest）。 */
+    @Test
+    fun externalPageFullHeightUnitsMatchTheVisibleHeight() {
+        assumeTrue(ExternalWebViewController.cookieIsolationSupported())
+        externalScreen("about:blank")
+        compose.waitForIdle()
+        val webView = compose.runOnUiThreadValue { findWebView(compose.activity.window.decorView) }
+        compose.runOnUiThread { webView.loadDataWithBaseURL("$THIRD_PARTY/full", FULL_HEIGHT_PAGE, "text/html", "utf-8", null) }
+        PageProbe(webView) { block -> compose.runOnUiThread { block() } }.await(
+            "100vh 等于可见高度",
+            "(function(){var v=document.getElementById('full');" +
+                "return !!v&&innerHeight>0&&Math.abs(v.getBoundingClientRect().height-innerHeight)<=1;})()",
+        ) { it == "true" }
+    }
+
     /** 真实触摸（系统派发的 MotionEvent）点到页面左上角的元素，onclick 里 requestFullscreen。 */
     private fun tap(webView: WebView) {
         compose.runOnUiThread {
@@ -211,6 +226,9 @@ class WebScreensComposeTest {
         const val TAP_PX = 10f
         const val TRUSTED = "https://h5.example.test"
         const val THIRD_PARTY = "https://page.example.test"
+
+        const val FULL_HEIGHT_PAGE =
+            "<!doctype html><html><body style=\"margin:0\"><div id=\"full\" style=\"height:100vh\"></div></body></html>"
 
         val FULLSCREEN_PAGE: String =
             """

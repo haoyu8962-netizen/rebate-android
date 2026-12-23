@@ -269,7 +269,7 @@ fun TrustedWebScreen(
                             holder.obtainPage(context) { wrapped ->
                                 createTrustedPage(wrapped, holder, target, hostFactory, factory, authSync)
                             }
-                            holder.currentView(context)
+                            holder.currentView(context).fillParent()
                         },
                     )
                 }
@@ -555,10 +555,11 @@ fun ExternalWebScreen(
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { context ->
-                            holder.obtain(context) { wrapped ->
-                                val deps = ExternalDeps(policy, linkPatterns, flags, track, appVersion)
-                                createExternalWebView(wrapped, holder, url, deps, factory)
-                            }
+                            holder
+                                .obtain(context) { wrapped ->
+                                    val deps = ExternalDeps(policy, linkPatterns, flags, track, appVersion)
+                                    createExternalWebView(wrapped, holder, url, deps, factory)
+                                }.fillParent()
                         },
                     )
                 }

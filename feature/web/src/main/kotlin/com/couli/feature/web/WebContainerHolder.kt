@@ -144,6 +144,13 @@ internal open class WebContainerHolder : ViewModel() {
 }
 
 /**
+ * 放进界面前声明撑满父布局。Compose 给没有布局参数的视图按「随内容」处理，系统 WebView 据此把网页的整屏高度（vh、dvh）算成 0，
+ * 用整屏高度排版的页面和弹窗会塌掉；控件本身的大小仍由 Compose 决定。
+ */
+internal fun <T : View> T.fillParent(): T =
+    apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+
+/**
  * 容器实例与所在回退栈条目的对应（R2-03、共性第 47 条）：每个容器实例按它的 ViewModelStore（Navigation 里就是回退栈条目的；
  * Activity 重建后同一条目沿用同一个 ViewModelStore）登记。外壳把导航的回退栈交给 [FollowBackStack]：回退栈一变（popBackStack、
  * 带 popUpTo 的 navigate 返回之前就已更新），不在栈里的条目上的容器实例立即拆除。被盖住、仍在栈中的不动。只在主线程使用。

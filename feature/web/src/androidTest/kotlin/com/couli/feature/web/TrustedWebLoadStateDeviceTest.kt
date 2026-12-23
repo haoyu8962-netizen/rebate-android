@@ -1,5 +1,7 @@
 package com.couli.feature.web
 
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -92,14 +94,13 @@ class TrustedWebLoadStateDeviceTest {
 
     @Test
     fun backArrowAndSystemBackBothGoBackThenClose() {
-        start { Reply(OK, html = HTML) }
+        start { Reply(OK, html = TABS) }
         listOf<() -> Unit>(
             { compose.onNodeWithTag(BACK_TAG).performClick() },
             { onUi { compose.activity.onBackPressedDispatcher.onBackPressed() } },
         ).forEach { back ->
             ready()
-            onUi { webView().evaluateJavascript("history.pushState({}, '', '/tab')", null) }
-            probe().await("页内前进一步", "location.pathname") { it == "\"/tab\"" }
+            tapPageUntilMoved()
             compose.waitUntil(WebWait.CEILING_MS) { onUi { webView().canGoBack() } }
             back()
             probe().await("退回上一步", "location.pathname") { it == "\"$PAGE\"" }
@@ -110,6 +111,14 @@ class TrustedWebLoadStateDeviceTest {
         compose.onNodeWithTag(BACK_TAG).performClick()
         compose.waitForIdle()
         assertEquals(1, closes)
+    }
+
+    /** 网页里的整屏高度（vh / dvh）要等于可见高度：控件没声明撑满时系统按 0 算，弹窗、整屏布局会塌掉。 */
+    @Test
+    fun fullHeightUnitsMatchTheVisibleHeight() {
+        start { Reply(OK, html = TABS) }
+        ready()
+        probe().await("100vh 等于可见高度", FULL_HEIGHT) { it == "true" }
     }
 
     private fun start(handler: (Recorded) -> Reply) {
@@ -126,6 +135,30 @@ class TrustedWebLoadStateDeviceTest {
         }
         compose.waitUntil(WebWait.CEILING_MS) { compose.onAllNodes(hasTestTag(BACK_TAG)).fetchSemanticsNodes().isNotEmpty() }
     }
+
+    /**
+     * 真实触摸点到页面真的前进为止：页面刚画出来时系统可能还不收触摸，丢了就再点（页面脚本只前进一次）。
+     * 不能用脚本直接前进：没有用户点按就加进历史的页面，系统浏览器的后退会跳过（canGoBack 为 false）。
+     */
+    private fun tapPageUntilMoved() {
+        val deadline = SystemClock.uptimeMillis() + WebWait.CEILING_MS
+        do {
+            assertTrue("点按一直没有生效", SystemClock.uptimeMillis() < deadline)
+            tapPage()
+            SystemClock.sleep(TAP_RETRY_MS)
+        } while (probe().read("location.pathname") != "\"/tab\"")
+    }
+
+    private fun tapPage() =
+        onUi {
+            val page = webView()
+            val down = SystemClock.uptimeMillis()
+            listOf(MotionEvent.ACTION_DOWN to down, MotionEvent.ACTION_UP to down + TAP_MS).forEach { (action, at) ->
+                val event = MotionEvent.obtain(down, at, action, page.width / 2f, page.height / 2f, 0)
+                page.dispatchTouchEvent(event)
+                event.recycle()
+            }
+        }
 
     private fun requested(path: String): Boolean = path in checkNotNull(server).requests.toList().map { it.path }
 
@@ -153,9 +186,21 @@ class TrustedWebLoadStateDeviceTest {
     private companion object {
         const val PAGE = "/page"
         const val OK = 200
+        const val TAP_MS = 40L
+        const val TAP_RETRY_MS = 600L
         const val NOT_FOUND = 404
         const val SERVER_ERROR = 500
         const val HTML = "<!doctype html><html><body><p>page</p><script>window.ready = true;</script></body></html>"
+
+        const val FULL_HEIGHT =
+            "innerHeight > 0 && Math.abs(document.querySelector('div').getBoundingClientRect().height - innerHeight) <= 1"
+
+        /** 点页面任意处，页内前进一步。 */
+        const val TABS =
+            "<!doctype html><html><body style=\"margin:0\">" +
+                "<div style=\"height:100vh\" onclick=\"if (location.pathname !== '/tab') history.pushState({}, '', '/tab')\">" +
+                "page</div>" +
+                "<script>window.ready = true;</script></body></html>"
 
         /** 图片与接口都回 500；表单提交到不可信的 localhost（拦截入口回 204，不发出）。 */
         const val SUBRESOURCES =
