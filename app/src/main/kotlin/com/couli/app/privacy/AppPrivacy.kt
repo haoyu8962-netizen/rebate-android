@@ -1,6 +1,7 @@
 package com.couli.app.privacy
 
 import com.couli.core.privacy.CredentialAccessGuard
+import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyGateState
@@ -117,6 +118,9 @@ class AppPrivacy(
     fun initializeIfReady() {
         if (environmentSettled() && state.value.fullyConsented) gate.onConsented(clock())
     }
+
+    /** 登录 / 获取验证码因设备还没注册而发不出去：退避等待期间提前补一次注册（BR-ID-11）。在主线程调用。 */
+    fun onLoginDeviceMissing() = gate.retryDeviceRegistrationEarly(DeviceRetryTrigger.LOGIN_TAP)
 
     private fun update(action: () -> Any?) {
         val before = conclusion

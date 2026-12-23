@@ -902,8 +902,16 @@ class ApiClient(
             val session = sessionFor(call, read)
             val prepared =
                 when (val outcome = prepare(current, operation, state, session, options.stream != null)) {
-                    is Prepared.Rejected -> return ApiResult.LocalReject(outcome.reason)
-                    is Prepared.Ready -> outcome
+                    is Prepared.Rejected -> {
+                        if (outcome.reason == LocalRejectReason.DEVICE_NOT_READY && operation.operationId in LoginOperations.IDS) {
+                            hooks.onLoginDeviceMissing()
+                        }
+                        return ApiResult.LocalReject(outcome.reason)
+                    }
+
+                    is Prepared.Ready -> {
+                        outcome
+                    }
                 }
             carriesReject(operation, options.pendingAccount, prepared)?.let { return ApiResult.LocalReject(it) }
             ownerReject(logical.owner, state)?.let { return ApiResult.LocalReject(it) }

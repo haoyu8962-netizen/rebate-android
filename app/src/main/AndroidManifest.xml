@@ -2,8 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 只申请网络权限；其余系统权限按 specs/system-permissions 在各功能任务里登记（03 §4.9）。 -->
+    <!-- 只申请网络相关权限；其余系统权限按 specs/system-permissions 在各功能任务里登记（03 §4.9）。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 只用来知道网络恢复了、提前补一次设备注册（BR-ID-11）；安装时授予、不弹窗。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- 第三方页容器的【在浏览器打开】（APP-04）：只查有没有浏览器（CATEGORY_APP_BROWSER），没有就不显示这个出口。 -->
     <queries>
