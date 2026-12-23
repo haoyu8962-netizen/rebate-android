@@ -102,6 +102,12 @@ class OrderDetailController(
     private val gate = rateGate ?: OrderRateGate(scope, clock)
     private var toastSerial = 0L
 
+    /** 本页打开过申诉、还没回来：回来时重取一次就清掉，普通回前台不重取。 */
+    private var appealOpened = false
+
+    /** 正显示的内容是何时取到的：重取失败而保留它时，按这个时刻标「以下为 … 的数据」。 */
+    private var loadedAt = 0L
+
     /**
      * 本页固定的会话身份（RC-01，APP-09 共性第 65 条）：构造时一次性取（世代与账号同一次读取）；首次加载、恢复等待结束后的加载都只用这一份。
      * 只有清空旧页面的会话换代出口 [onSessionChanged] 重新绑定（[binding] 随之加 1）。
@@ -206,24 +212,76 @@ class OrderDetailController(
         if (heldBeforeSend(owner)) return
         identityAborted = false
         val request = seq
-        val epoch = owner.epoch
-        val account = owner.account
         update { it.copy(phase = OrderDetailPhase.LOADING, error = null, owner = owner) }
-        // 禁用期是独立的发送前闸门（不进归属）：网络层每次实际写出前（含自动重试、重放）核对，禁用期内不再发包；已发出的照常收结果（共性第 13、27 条）
-        val call = CallOwnership(api.epochs(), sendAllowed = { !gate.active }) { !left && seq == request && env.sessionEpoch() == epoch }
-        owners += call
         scope.launch {
-            val result = api.send(ApiCall(GET_OPERATION, pathParams = mapOf("order_id" to orderId), ownership = call))
-            owners -= call
+            val result = send(request, owner.epoch)
             // 等待之后复核：页面已出栈、又发了新请求，都只丢弃；仍是当前请求而本进程登录世代已变（换代还没确认）：不停在加载中，进可重试的错误态
             if (left || seq != request) return@launch
-            if (env.sessionEpoch() != epoch) {
+            if (env.sessionEpoch() != owner.epoch) {
                 identityHeld(owner)
                 return@launch
             }
             onResult(result, owner)
         }
     }
+
+    private suspend fun send(
+        request: Long,
+        epoch: Long,
+    ): ApiResult {
+        // 禁用期是独立的发送前闸门（不进归属）：网络层每次实际写出前（含自动重试、重放）核对，禁用期内不再发包；已发出的照常收结果（共性第 13、27 条）
+        val call = CallOwnership(api.epochs(), sendAllowed = { !gate.active }) { !left && seq == request && env.sessionEpoch() == epoch }
+        owners += call
+        val result = api.send(ApiCall(GET_OPERATION, pathParams = mapOf("order_id" to orderId), ownership = call))
+        owners -= call
+        return result
+    }
+
+    /** 本页回到最前（页面的 ON_RESUME）：只有从申诉页回来才重取，让「申诉中」与按钮跟上；其余回前台不发请求。 */
+    fun onResumed() {
+        if (!appealOpened) return
+        appealOpened = false
+        refreshKeepingContent()
+    }
+
+    /** 保留着原内容重取一次：在途时内容与按钮照常可用，成功才换；失败留着原内容并标出它的时刻（【重试】走已有的 [retry]）。 */
+    @Suppress("ReturnCount") // 没有内容或已换账号、禁用期两个出口
+    private fun refreshKeepingContent() {
+        val owner = s.owner?.takeIf { !left && s.phase == OrderDetailPhase.CONTENT } ?: return
+        // 换了账号而会话通知还没到：不用旧内容的身份发请求，由会话出口清空重取
+        if (!env.loggedIn() || !isCurrent(owner)) return
+        if (gate.active) {
+            markStale()
+            return
+        }
+        seq += 1
+        cancelAll()
+        val request = seq
+        scope.launch {
+            val result = send(request, owner.epoch)
+            if (left || seq != request || !isCurrent(owner)) return@launch
+            if (!accept(result, owner)) refreshFailed(result, owner)
+        }
+    }
+
+    private fun refreshFailed(
+        result: ApiResult,
+        owner: OrderDetailOwner,
+    ) {
+        val cancelled = result is ApiResult.LocalReject && result.reason == LocalRejectReason.CALL_CANCELLED
+        if (result is ApiResult.SessionEnded || (cancelled && !gate.active)) return
+        val view = errorView(result, hasCache = false)
+        if (view.actionRaw == OrderErrorKind.EMPTY_30701) {
+            // 订单已不存在或不再是本人的：原内容不能留
+            failed(result, owner)
+            return
+        }
+        markStale()
+        if (view.actionRaw == OrderErrorKind.RETRY_AFTER) startBlock(view.disableMs ?: 0L)
+        if (view.actionRaw == OrderErrorKind.FORCE_UPDATE) env.forceUpdate()
+    }
+
+    private fun markStale() = update { it.copy(staleAt = it.staleAt ?: loadedAt) }
 
     /** 发送前拦截（没有登录会话、42901 禁用期内）：不发请求，按情况显示；拦下了返回 true。 */
     @Suppress("ReturnCount", "LongMethod") // 游客、身份没建立、限流三个拦截出口
@@ -280,27 +338,35 @@ class OrderDetailController(
         }
     }
 
+    /** 成功且就是这笔订单：落盘、换内容、回填列表那一行；否则什么都不做，返回 false。 */
+    private fun accept(
+        result: ApiResult,
+        owner: OrderDetailOwner,
+    ): Boolean {
+        val detail = (result as? ApiResult.Success)?.data?.let { it as? JsonObject }?.let(OrderJson::detail)
+        if (detail == null || detail.summary.orderId != orderId) return false
+        loadedAt = clock()
+        cache?.writeDetail(owner.account, detail, loadedAt, owner.loginEpoch)
+        update {
+            it.copy(
+                phase = OrderDetailPhase.CONTENT,
+                detail = detail,
+                version = it.version + 1,
+                staleAt = null,
+                error = null,
+                owner = owner,
+            )
+        }
+        env.onDetailLoaded(detail)
+        return true
+    }
+
     @Suppress("ReturnCount") // 成功、作废两个提前出口
     private fun onResult(
         result: ApiResult,
         owner: OrderDetailOwner,
     ) {
-        val detail = (result as? ApiResult.Success)?.data?.let { it as? JsonObject }?.let(OrderJson::detail)
-        if (detail != null && detail.summary.orderId == orderId) {
-            cache?.writeDetail(owner.account, detail, clock(), owner.loginEpoch)
-            update {
-                it.copy(
-                    phase = OrderDetailPhase.CONTENT,
-                    detail = detail,
-                    version = it.version + 1,
-                    staleAt = null,
-                    error = null,
-                    owner = owner,
-                )
-            }
-            env.onDetailLoaded(detail)
-            return
-        }
+        if (accept(result, owner)) return
         val cancelled = result is ApiResult.LocalReject && result.reason == LocalRejectReason.CALL_CANCELLED
         // 在途期间别的订单请求触发了 42901：网络层按归属不再重发（本地拒绝，或首发已断连而不再重试），显示限流错误态（不停在加载中）
         if (gate.active && (cancelled || result is ApiResult.TransportFailure)) {
@@ -457,8 +523,14 @@ class OrderDetailController(
     ): Boolean {
         val detail = current(version) ?: return false
         if (button !in OrderDetailActions.of(detail).buttons) return false
-        // 联系客服走统一客服出口（APP-12 brief §2.9，替换「联系客服 → Help」占位）
-        if (button.actionRaw == CONTACT_CS) env.contactService() else env.open(button.route, JsonObject(emptyMap()))
+        when (button.actionRaw) {
+            // 联系客服走统一客服出口（APP-12 brief §2.9，替换「联系客服 → Help」占位）
+            CONTACT_CS -> env.contactService()
+
+            APPEAL -> goAppeal(detail)
+
+            else -> env.open(button.route, JsonObject(emptyMap()))
+        }
         return true
     }
 
@@ -476,13 +548,19 @@ class OrderDetailController(
         return true
     }
 
-    /** 「申诉中」块的【查看申诉进度】→ Appeal（不带参数，G08）。 */
+    /** 「申诉中」块的【查看申诉进度】→ 这笔订单的申诉。 */
     @Suppress("ReturnCount") // 版本不符、不在申诉中逐项
     fun openAppeal(version: Long): Boolean {
         val detail = current(version) ?: return false
         if (!detail.appealPending) return false
-        env.open(OrderRoutes.APPEAL, JsonObject(emptyMap()))
+        goAppeal(detail)
         return true
+    }
+
+    /** Appeal 带 order_id：不带就成了账户申诉，处理不到这笔订单。 */
+    private fun goAppeal(detail: OrderDetail) {
+        appealOpened = true
+        env.open(OrderRoutes.APPEAL, params(detail.summary.orderId))
     }
 
     fun consumeToast(id: Long) {
@@ -507,6 +585,7 @@ class OrderDetailController(
      */
     fun onSessionChanged(identity: SessionIdentity) {
         if (left) return
+        appealOpened = false
         seq += 1
         cancelAll()
         update {
@@ -541,9 +620,10 @@ class OrderDetailController(
     companion object {
         const val GET_OPERATION = "getOrder"
         private const val CONTACT_CS = "contact_cs"
+        private const val APPEAL = "appeal"
         private const val GENERIC_SERVER_ERROR = 50_001
 
-        /** 测试用：把路由参数 order_id 包成 JSON。 */
+        /** 路由参数 {order_id}。 */
         fun params(orderId: String): JsonObject = JsonObject(mapOf("order_id" to JsonPrimitive(orderId)))
     }
 }
