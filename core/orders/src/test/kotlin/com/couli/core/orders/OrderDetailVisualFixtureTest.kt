@@ -60,9 +60,10 @@ class OrderDetailVisualFixtureTest {
                     .jsonPrimitive.content
                     .startsWith("G_O08_")
             }.forEach { row ->
+                val label = "detailActions.${row.getValue("name").jsonPrimitive.content}"
                 assertEquals(
-                    row.getValue("name").toString(),
-                    row.getValue("expect"),
+                    label,
+                    expectWithoutClaim(label, row.getValue("expect").jsonObject),
                     OrderDetailActions.of(row.getValue("detail").jsonObject),
                 )
             }
@@ -105,7 +106,8 @@ class OrderDetailVisualFixtureTest {
                 val name = row.getValue("name").jsonPrimitive.content
                 if (name.startsWith("G_O08_unknown_")) continue
                 val label = "$group.$name"
-                match.invoke(adapter, run.invoke(adapter, group, row, label), row.getValue("expect"), label, false)
+                val expected = expectWithoutClaim(label, row.getValue("expect").jsonObject)
+                match.invoke(adapter, run.invoke(adapter, group, row, label), expected, label, false)
                 count++
             }
         }

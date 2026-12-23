@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -85,6 +86,7 @@ import com.couli.core.orders.OrderErrorAction
 import com.couli.core.orders.OrderQuery
 import com.couli.core.orders.OrderTexts
 import com.couli.core.orders.PendingTrackCards
+import com.couli.core.orders.PendingTrackService
 import com.couli.core.orders.PendingTrackState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -286,6 +288,23 @@ private fun SearchField(
     }
 }
 
+private fun LazyListScope.pendingItem(
+    pending: PendingTrackService?,
+    state: PendingTrackState?,
+    config: OrderListConfig,
+) {
+    if (pending == null || state == null) return
+    item(key = PENDING_KEY) {
+        PendingTrackCards(
+            pending,
+            config.texts,
+            onOrderHelp = { config.env.open(OrderRoutes.HELP, EMPTY) },
+            state = state,
+            readonly = config.readonly,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OrderListBody(
@@ -352,17 +371,7 @@ private fun OrderListBody(
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
             val pending = model.pending
-            if (state.scope == OrderQuery.SELF && pending != null && pendingState != null) {
-                item(key = PENDING_KEY) {
-                    PendingTrackCards(
-                        pending,
-                        texts,
-                        onOrderHelp = { config.env.open(OrderRoutes.HELP, EMPTY) },
-                        state = pendingState,
-                        readonly = config.readonly,
-                    )
-                }
-            }
+            if (state.scope == OrderQuery.SELF) pendingItem(pending, pendingState, config)
             when (state.phase) {
                 OrderListPhase.LOADING -> {
                     items(SKELETON_COUNT) { SkeletonOrderCard(texts) }
