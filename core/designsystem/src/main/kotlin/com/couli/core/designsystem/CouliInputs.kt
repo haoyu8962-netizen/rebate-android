@@ -104,13 +104,15 @@ fun CouliTextField(
     val border = fieldBorder(focused, error != null, enabled, readOnly)
     val editable = enabled && !readOnly
     val textColor = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary
+    val editing = rememberTextEditing(value, onValueChange, filter = { next -> if (maxLength != null) next.take(maxLength) else next })
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         BasicTextField(
-            value = value,
-            onValueChange = { next -> onValueChange(if (maxLength != null) next.take(maxLength) else next) },
+            value = editing.content,
+            onValueChange = editing.onEdit,
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .then(editing.focusModifier)
                     .semantics {
                         if (accessibilityLabel != null) contentDescription = accessibilityLabel
                         if (error != null) error(error)
@@ -128,7 +130,7 @@ fun CouliTextField(
             decorationBox = { inner ->
                 FieldFrame(
                     inner = inner,
-                    showPlaceholder = value.isEmpty() && placeholder != null,
+                    showPlaceholder = editing.text.isEmpty() && placeholder != null,
                     placeholder = placeholder.orEmpty(),
                     muted = !editable || mutedSurface,
                     trailing = trailing,
@@ -136,12 +138,12 @@ fun CouliTextField(
                     singleLine = singleLine,
                     leading = leading,
                     clearButton =
-                        clearLabel?.takeIf { value.isNotEmpty() && editable }?.let { label ->
+                        clearLabel?.takeIf { editing.text.isNotEmpty() && editable }?.let { label ->
                             {
                                 CouliIconButton(
                                     icon = CouliIcons.close,
                                     label = label,
-                                    onClick = { onValueChange("") },
+                                    onClick = { editing.replace("") },
                                     modifier = clearButtonModifier,
                                     tint = CouliColors.textSecondary,
                                     iconSize = CouliSizes.iconMedium,
@@ -151,7 +153,7 @@ fun CouliTextField(
                 )
             },
         )
-        FieldFooter(error = error?.takeIf { showErrorText }, counter = maxLength?.let { "${value.length}/$it" })
+        FieldFooter(error = error?.takeIf { showErrorText }, counter = maxLength?.let { "${editing.text.length}/$it" })
     }
 }
 
@@ -286,11 +288,12 @@ fun CodeInput(
     val active = enabled && !submitting
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         if (cells) {
+            val editing = rememberTextEditing(value, onValueChange, filter = { next -> next.filter(Char::isDigit).take(length) })
             BasicTextField(
-                value = value,
-                onValueChange = { next -> onValueChange(next.filter(Char::isDigit).take(length)) },
+                value = editing.content,
+                onValueChange = editing.onEdit,
                 modifier =
-                    Modifier.fillMaxWidth().then(inputModifier).semantics {
+                    Modifier.fillMaxWidth().then(inputModifier).then(editing.focusModifier).semantics {
                         contentDescription = accessibilityLabel
                         contentType = ContentType.SmsOtpCode
                     },
@@ -304,7 +307,7 @@ fun CodeInput(
                     Box {
                         // 真正的输入框藏在格子下面（光标与文字透明），格子只负责显示
                         Box(Modifier.matchParentSize()) { inner() }
-                        CodeCells(value = value, length = length, focused = focused && active, error = error, enabled = active)
+                        CodeCells(value = editing.text, length = length, focused = focused && active, error = error, enabled = active)
                     }
                 },
             )

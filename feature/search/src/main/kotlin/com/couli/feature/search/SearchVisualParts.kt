@@ -18,7 +18,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
@@ -297,7 +297,7 @@ internal fun SearchPriceField(
                     .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
             contentAlignment = Alignment.CenterStart,
         ) {
-            BasicTextField(
+            CouliBasicTextField(
                 value = value,
                 onValueChange = onChange,
                 singleLine = true,
