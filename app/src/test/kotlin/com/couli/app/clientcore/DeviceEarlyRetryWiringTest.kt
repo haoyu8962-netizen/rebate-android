@@ -84,6 +84,7 @@ class DeviceEarlyRetryWiringTest {
         gate.agree()
         gate.onConsented()
         assertEquals("断网：第一次失败", 1, attempts)
+        main.idle()
         val callback = callbacks().single()
 
         callback.onAvailable(network)
@@ -101,7 +102,10 @@ class DeviceEarlyRetryWiringTest {
         gate.retryDeviceRegistrationEarly(DeviceRetryTrigger.LOGIN_TAP)
         assertEquals(4, attempts)
 
+        // 又一次失败刚排上「开始监听」就撤回：不再监听
+        main.idleFor(Duration.ofSeconds(2))
         runCatching { gate.withdraw() }
+        main.idle()
         assertTrue("撤回同意后停止监听", callbacks().isEmpty())
     }
 
