@@ -17,10 +17,10 @@ import com.couli.feature.me.MeEnv
 import com.couli.feature.me.MeIdentity
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.feature.me.NotifySwitches
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 设置一族的出口账本（只计数、不实现产品规则）：路由、系统通知设置、应用设置、开启完整功能、清缓存（图片 / WebView）、退出、下单须知已读世代。
@@ -185,10 +185,11 @@ internal class SettingsVisualNickname : NicknameBackend {
     }
 }
 
-/** 服务类推送开关（Debug 待定 operation 的替身）。 */
+/** 通知设置（契约 getNotificationSettings / updateNotificationSettings 的替身）：[puts] 记服务类开关，[saves] 记整份提交。 */
 internal class SettingsVisualNotify : NotifyBackend {
     val gets = mutableListOf<String>()
     val puts = mutableListOf<Boolean>()
+    val saves = mutableListOf<NotifySwitches>()
     var service: Boolean = SettingsVisualFixtures.notifyService
     var getAnswer: ApiResult? = null
     var putAnswer: ApiResult? = null
@@ -199,17 +200,18 @@ internal class SettingsVisualNotify : NotifyBackend {
     ): ApiResult {
         if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
         gets += account
-        return getAnswer ?: SettingsVisualFixtures.ok(JsonObject(mapOf("service" to JsonPrimitive(service))))
+        return getAnswer ?: SettingsVisualFixtures.ok(NotifySwitches(service, subscription = true, marketing = true).toJson())
     }
 
     override suspend fun put(
         account: String,
-        service: Boolean,
+        switches: NotifySwitches,
         allowed: () -> Boolean,
     ): ApiResult {
         if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
-        puts += service
-        return putAnswer ?: SettingsVisualFixtures.ok(JsonObject(mapOf("service" to JsonPrimitive(service))))
+        puts += switches.service
+        saves += switches
+        return putAnswer ?: SettingsVisualFixtures.ok(switches.toJson())
     }
 }
 

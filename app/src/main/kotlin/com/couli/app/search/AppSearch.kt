@@ -508,7 +508,7 @@ class AppSearch(
         PendingTrackCards(
             service = page.service,
             texts = orders.texts,
-            onClaim = page::openFindOrder,
+            onOrderHelp = page::openOrderHelp,
             modifier = Modifier.padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
         )
     }

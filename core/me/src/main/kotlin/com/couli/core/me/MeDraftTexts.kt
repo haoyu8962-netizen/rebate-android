@@ -54,7 +54,6 @@ object MeDraftTexts : MeTexts {
             "me.grid.orders" to "我的订单",
             "me.grid.wallet" to "钱包",
             "me.grid.ledger" to "余额流水",
-            "me.grid.find_order" to "找回订单",
             "me.grid.withdraw_records" to "提现记录",
             // 余额卡右上角进钱包的入口字（BR-TEXT-14 表 C，D-21）；me.grid.wallet 只在余额卡没出来、钱包格还留在宫格时用
             "me.balance.wallet_entry" to "钱包",
@@ -241,7 +240,6 @@ object MeDraftTexts : MeTexts {
             "我的订单" to "me.grid.orders",
             "钱包" to "me.grid.wallet",
             "余额流水" to "me.grid.ledger",
-            "找回订单" to "me.grid.find_order",
             "提现记录" to "me.grid.withdraw_records",
             "我的收藏" to "me.grid.favorites",
             "分享赚" to "me.grid.share",
@@ -266,7 +264,6 @@ object MeDraftTexts : MeTexts {
             "我的订单" to "me.grid.orders",
             "钱包" to "me.grid.wallet",
             "余额流水" to "me.grid.ledger",
-            "找回订单" to "me.grid.find_order",
             "提现记录" to "me.grid.withdraw_records",
             "我的收藏" to "me.grid.favorites",
             "分享赚" to "me.grid.share",

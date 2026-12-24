@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -35,6 +36,7 @@ import com.couli.core.clipboard.ClipRead
 import com.couli.core.designsystem.DeckSurface
 import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
+import com.couli.feature.home.HomeTags
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -245,8 +247,7 @@ class RebateHomeTest {
             ).fetchSemanticsNodes()
             .size
 
-    /** 「找回订单」入口的去留属于归属规则（BR-ATTR-17），本批不改：运营配置的入口仍然显示。 */
-    @Test fun theFindOrderEntryFromOperationsStays() {
+    @Test fun legacyIconFromOperationsOpensOrderHelp() {
         val main = HomeVisualFixtures.page("main_v3")
         val sections = main.getValue("sections").jsonArray.toMutableList()
         val icons = sections.first().jsonObject
@@ -262,7 +263,14 @@ class RebateHomeTest {
         sections[0] = JsonObject(icons + ("data_source" to JsonObject(source + ("items" to JsonArray(listOf(entry))))))
         host.port.page = JsonObject(main + ("sections" to JsonArray(sections)))
         host.launch()
-        rule.onNodeWithText("找回订单").assertExists()
+        val tag = HomeTags.tap("icons", 1)
+        rule.onNodeWithText("找回订单", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNode(hasText("订单帮助") and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag(tag).assertContentDescriptionEquals("订单帮助").performClick()
+        host.idle()
+        val request = checkNotNull(host.routing.router.lastOutcome.value).request
+        assertEquals("Help", request.route)
+        assertTrue(request.params.isNullOrEmpty())
     }
 
     @Test fun basicModeKeepsTheReadOnlyHome() {

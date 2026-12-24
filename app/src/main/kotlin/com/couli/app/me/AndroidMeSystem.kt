@@ -38,6 +38,9 @@ class AndroidMeSystem(
 
     override fun pushDeniedAt(): Long? = variantPushDeniedAt(app) ?: permissions?.lastDeniedAt(PermissionTypeRaw.PUSH)
 
+    // debug / staging 用状态文件造「被拒」截图时一并按已声明处理，否则引导条、提示条出不来
+    override fun pushUndeclared(): Boolean = variantPushDeniedAt(app) == null && permissions?.undeclared(PermissionTypeRaw.PUSH) == true
+
     override fun openNotificationSettings() {
         val intent =
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

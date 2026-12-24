@@ -36,6 +36,7 @@ import com.couli.core.network.ApiResult
 import com.couli.core.update.UpdateCheckOutcome
 import com.couli.feature.login.ThirdPartyAuthKind
 import com.couli.feature.login.UnavailableWechatAdapter
+import com.couli.feature.me.NotifySwitches
 import com.couli.feature.trade.AuthStepResult
 import com.couli.feature.trade.JumpPorts
 import java.io.File
@@ -197,7 +198,7 @@ class FollowupAnd0714DebugGateTest {
             assertTrue(labor.sign("v", "sha") is ApiResult.TransportFailure)
             assertTrue(nickname.save("account-A", "新昵称", { true }) is ApiResult.TransportFailure)
             assertTrue(notify.get("account-A") { true } is ApiResult.TransportFailure)
-            assertTrue(notify.put("account-A", false) { true } is ApiResult.TransportFailure)
+            assertTrue(notify.put("account-A", NotifySwitches(false, true, true)) { true } is ApiResult.TransportFailure)
         }
         assertNull("推送令牌同 Release（没有）", push.current())
         // modify_existing（#24）rule_change BR-ID-08 ruling D10-1658 ①：prod 下也能发码（B1-02zzz：step_up 不带 phone，服务端发往绑定手机）；

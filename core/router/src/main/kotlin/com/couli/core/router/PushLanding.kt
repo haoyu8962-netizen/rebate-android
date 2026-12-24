@@ -41,7 +41,7 @@ sealed interface PushLandingResult {
  * - 未登录（游客；受限会话也不发回查）→ [PushLandingResult.LoginThenMessages]；
  * - 已登录 → 用注入的 [lookup] 回查；失败、超过 [timeoutMillis]、30701、route 为空 → 打开 Messages；
  *   超时在 [timeoutMillis] 到点即兜底，不等不响应取消的回查结束；迟到的结果丢弃；
- * - 回查到的 route 一律以 push 入口交给守卫（未知路由、since 过高由守卫给升级提示）。
+ * - 回查到的 route 一律以 push 入口交给守卫（未知路由、since 过高由守卫给升级提示）；停用的路由先换成新落点（[RetiredRoutes]）。
  * 回查前的闸门（环境、隐私、强更）与会话代次由 [Router.openPush] 保证，不直接调用本类。
  *
  * TODO(N-14): 回查失败的其余兜底细节（重试、提示）未规定，rule-gaps G12。
@@ -61,7 +61,7 @@ class PushLanding(
             if (route == null) {
                 messagesRequest()
             } else {
-                RouteRequest(route = route, params = found.params, source = RouteSource.PUSH)
+                RetiredRoutes.replace(RouteRequest(route = route, params = found.params, source = RouteSource.PUSH))
             }
         return PushLandingResult.Open(request)
     }

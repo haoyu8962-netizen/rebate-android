@@ -227,7 +227,20 @@ private fun h5RoutePages(
         .filter { it.kind == com.couli.generated.RouteKind.H5 }
         .associate { spec ->
             spec.name to { page: RouteDestination ->
-                web?.let { H5RoutePage(page, spec, it, routing, onClose) } ?: PlaceholderRoutePage(page)
+                when {
+                    web == null -> {
+                        PlaceholderRoutePage(page)
+                    }
+
+                    // 协议有包内副本时先看包内（BR-ID-11 细则「包内协议副本」），其余情形还是同一个 H5 页
+                    spec.name == AGREEMENT_ROUTE -> {
+                        AgreementRoutePage(page, web, onClose) { H5RoutePage(page, spec, web, routing, onClose) }
+                    }
+
+                    else -> {
+                        H5RoutePage(page, spec, web, routing, onClose)
+                    }
+                }
             }
         }
 

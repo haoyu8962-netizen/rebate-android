@@ -116,7 +116,7 @@ class MeTabController(
         if (!identity.member) return view
         val records = listOf(MeRecordsCell.cell).filter { it.route in routes }
         val saved = listOf(MePromotionCells.favorites).filter { it.route in routes }
-        // 钱包入口在余额卡上（app-me D-21），宫格里把提现记录排在订单之后；找回订单等原有入口都保留
+        // 余额卡显示时，宫格依次保留我的订单、提现记录和余额流水；否则保留钱包格
         val (first, others) = view.grid.partition { it.route == "OrderList" || it.route == MeView.WALLET }
         val (promo, rest) = others.partition { it.group == MeView.GROUP_PROMO }
         val (orders, more) = rest.partition { it.group == MeView.GROUP_ORDERS }
@@ -745,7 +745,6 @@ private fun gridIcon(key: String) =
         "me.grid.orders" -> MePersonalIcons.receipt
         "me.grid.wallet" -> CouliIcons.wallet
         "me.grid.ledger" -> MePersonalIcons.ledger
-        "me.grid.find_order" -> CouliIcons.claim
         "me.grid.withdraw_records" -> MePersonalIcons.bank
         "me.grid.share" -> CouliIcons.share
         "me.grid.invite" -> CouliIcons.gift

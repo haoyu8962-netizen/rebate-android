@@ -77,21 +77,26 @@ class OrderDetailVisualAdaptationTest {
         assertTrue("短屏必须确实产生滚动", range.maxValue() > 0f)
         assertEquals("必须滚到内容末尾", range.maxValue(), range.value(), 1f)
         val page = rule.onNodeWithTag(OrderTags.DETAIL_PAGE).fetchSemanticsNode()
-        val last = rule.onNodeWithTag(if (agent) OrderTags.ASK_AI else OrderTags.DETAIL_TIMELINE)
+        val last = rule.onNodeWithTag(OrderTags.ORDER_HELP)
+        val previous = rule.onNodeWithTag(if (agent) OrderTags.ASK_AI else OrderTags.DETAIL_TIMELINE)
+        assertTrue(previous.getUnclippedBoundsInRoot().bottom <= last.getUnclippedBoundsInRoot().top)
         val d = page.layoutInfo.density.density
         assertEquals("真实三键导航 inset", 48f, host.observedNavigationBottom / d, .5f)
         // T-r1-2：两者都取同一语义修饰符的根坐标（dp），不用 LayoutNode 内层坐标与语义边界混比。
-        val unclipped = last.getUnclippedBoundsInRoot()
-        val visible = last.getBoundsInRoot()
-        // 时间线的语义 tag 位于 space4 内边距之后，整卡上下边缘还需计入该内边距；AI tag 已覆盖整卡。
-        val cardPadding = if (agent) 0f else CouliSpacing.space4.value
-        val bottom = unclipped.bottom.value + cardPadding
         val safeBottom = (page.boundsInRoot.bottom - host.observedNavigationBottom) / d
         val tolerance = 1f / d
-        assertTrue("最后一张卡不能藏在导航栏：bottom=$bottom safeBottom=$safeBottom", bottom <= safeBottom + tolerance)
-        assertTrue("最后一张卡顶部也应可见", unclipped.top.value - cardPadding >= scroll.getBoundsInRoot().top.value - tolerance)
-        assertEquals("不能靠底部裁切伪装整卡避开导航栏", unclipped.bottom.value, visible.bottom.value, tolerance)
-        assertEquals("不能靠顶部裁切伪装整卡可见", unclipped.top.value, visible.top.value, tolerance)
+        // 保留对原末卡的检查。时间线的标记在内边距之后，两个入口的标记均覆盖整卡。
+        for (node in listOf(last, previous)) {
+            if (node === previous) node.performScrollTo()
+            val unclipped = node.getUnclippedBoundsInRoot()
+            val visible = node.getBoundsInRoot()
+            val cardPadding = if (node === previous && !agent) CouliSpacing.space4.value else 0f
+            val bottom = unclipped.bottom.value + cardPadding
+            assertTrue("整卡不能藏在导航栏：bottom=$bottom safeBottom=$safeBottom", bottom <= safeBottom + tolerance)
+            assertTrue("整卡顶部也应可见", unclipped.top.value - cardPadding >= scroll.getBoundsInRoot().top.value - tolerance)
+            assertEquals("不能靠底部裁切伪装整卡避开导航栏", unclipped.bottom.value, visible.bottom.value, tolerance)
+            assertEquals("不能靠顶部裁切伪装整卡可见", unclipped.top.value, visible.top.value, tolerance)
+        }
         assertEquals(1, host.api.calls.size)
     }
 
@@ -158,7 +163,7 @@ class OrderDetailVisualAdaptationTest {
         host.launch(OrderDetailVisualFixtures.detail("detail_settled"))
         val root = rule.onNodeWithTag(OrderTags.DETAIL_PAGE).fetchSemanticsNode()
         val d = root.layoutInfo.density.density
-        for (tag in listOf(OrderTags.DETAIL_STATUS, OrderTags.DETAIL_TIMELINE, OrderTags.ASK_AI)) {
+        for (tag in listOf(OrderTags.DETAIL_STATUS, OrderTags.DETAIL_TIMELINE, OrderTags.ASK_AI, OrderTags.ORDER_HELP)) {
             val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
             // DETAIL_STATUS 的 tag 在16dp内边距之后；外卡最大568，内容最大536。
             assertTrue(node.boundsInRoot.width <= 568 * d + 1)

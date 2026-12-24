@@ -252,9 +252,8 @@ class ComponentSnapshotTest {
                 items =
                     listOf(
                         EntryItem(CouliIcons.orders, "我的订单") {},
-                        EntryItem(CouliIcons.wallet, "钱包") {},
+                        EntryItem(CouliIcons.document, "提现记录") {},
                         EntryItem(CouliIcons.ledger, "余额流水") {},
-                        EntryItem(CouliIcons.claim, "找回订单") {},
                     ),
             )
         }

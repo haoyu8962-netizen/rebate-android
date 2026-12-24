@@ -16,7 +16,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,30 +53,32 @@ object PendingTrackTags {
 
 /**
  * 待跟单卡区（设计稿 ProductPendingTrack / ProductPendingTrackDecided）：每张卡白底圆角 16，钟表图标 +「订单同步中」17/600 + 说明（{platform_name}
- * 取平台名）；右上关闭（读屏「关闭订单同步提示」，命中区 48）；show_claim_entry 时出「未跟单？去找回」；通知行（分隔线 + 铃铛 + perm.push.card_hint
+ * 取平台名）；右上关闭（读屏「关闭订单同步提示」，命中区 48）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint
  * +【开启通知】）只在 [PendingTrackCardView.notificationRow] 时出现。卡片是一个区域（paneTitle 为标题）。42901 禁用、在途、只读时关闭按钮不可点。
- * [onClaim] 经 Router 打开 FindOrder（App 给）。
+ * [onOrderHelp] 经 Router 打开 Help（App 给）。
  */
 @Composable
 fun PendingTrackCards(
     service: PendingTrackService,
     texts: OrderTexts,
-    onClaim: () -> Unit,
+    onOrderHelp: () -> Unit,
     modifier: Modifier = Modifier,
     readonly: Boolean = false,
+    state: PendingTrackState = service.state.collectAsStateWithLifecycle().value,
 ) {
-    val state by service.state.collectAsStateWithLifecycle()
     val toast = state.toastKey
     // 渲染时取出普通值（APP-09 共性第 63 条）：回调只用这份票据，执行时不读最新状态
     val ticket = state.ticket
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+        // 多个平台同时给入口时只在第一张符合条件的卡上显示，关闭后顺延。
+        val helpCard = state.cards.firstOrNull { it.claimEntry }
         state.cards.forEach { card ->
             PendingTrackCard(
                 card = card,
                 texts = texts,
                 closeEnabled = !state.blocked && !readonly && card.key !in state.busy,
                 onClose = { service.dismiss(card, ticket) },
-                onClaim = onClaim,
+                onOrderHelp = onOrderHelp.takeIf { card === helpCard },
                 onNotify = { service.requestNotification(card, ticket) },
             )
         }
@@ -104,7 +105,7 @@ private fun PendingTrackCard(
     texts: OrderTexts,
     closeEnabled: Boolean,
     onClose: () -> Unit,
-    onClaim: () -> Unit,
+    onOrderHelp: (() -> Unit)?,
     onNotify: () -> Unit,
 ) {
     val title = texts.text(PendingTrackService.TITLE_KEY)
@@ -149,7 +150,7 @@ private fun PendingTrackCard(
                     )
                 }
             }
-            if (card.claimEntry) ClaimLink(texts.text(PendingTrackService.CLAIM_KEY), onClaim)
+            if (onOrderHelp != null) OrderHelpLink(texts.text(PendingTrackService.HELP_KEY), onOrderHelp)
             if (card.notificationRow) NotificationRow(texts, onNotify)
         }
         CouliIconButton(
@@ -165,11 +166,11 @@ private fun PendingTrackCard(
 }
 
 /**
- * 「未跟单？去找回 ›」（ProductPendingTrackClaim）：强调色文字 + 尾部箭头，整块一个按钮（Role.Button），视觉贴合文字、命中区 ≥ 48。
+ * 「订单帮助 ›」（ProductPendingTrackClaim）：强调色文字 + 尾部箭头，整块一个按钮（Role.Button），视觉贴合文字、命中区 ≥ 48。
  * 与说明左对齐（左侧不留按钮内边距）。
  */
 @Composable
-private fun ClaimLink(
+private fun OrderHelpLink(
     text: String,
     onClick: () -> Unit,
 ) {
@@ -184,7 +185,12 @@ private fun ClaimLink(
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = text, style = CouliTextStyles.footnoteSemibold, color = CouliColors.textLink)
+        Text(
+            text = text,
+            style = CouliTextStyles.footnoteSemibold,
+            color = CouliColors.textLink,
+            modifier = Modifier.weight(1f, fill = false),
+        )
         Icon(CouliIcons.chevron, contentDescription = null, tint = CouliColors.textLink, modifier = Modifier.size(CouliSizes.iconSmall))
     }
 }

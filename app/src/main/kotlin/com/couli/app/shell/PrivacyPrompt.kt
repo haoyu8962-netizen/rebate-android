@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -32,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -176,20 +173,20 @@ private fun ScrimDim(view: View) {
 @Composable
 private fun FirstLaunchContent(actions: PrivacyPromptActions) {
     PromptCard(
-        title = ShellDraftTexts.LAUNCH_TITLE,
+        title = DefaultTexts.text("privacy.first_launch.title").orEmpty(),
         tag = LAUNCH_PRIVACY_TAG,
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-                PrivacyBodyText(ShellDraftTexts.LAUNCH_INTRO)
-                ShellDraftTexts.LAUNCH_POINTS.forEach { point -> Bullet(point) }
+                val summary = DefaultTexts.text("privacy.first_launch.summary").orEmpty()
+                summary.lines().forEach { PrivacyBodyText(it) }
             }
             AgreementLinks(
                 links =
                     listOf(
                         ShellDraftTexts.LINK_PRIVACY_POLICY to AgreementLink.PRIVACY,
                         ShellDraftTexts.LINK_USER_AGREEMENT to AgreementLink.AGREEMENT,
-                        ShellDraftTexts.LINK_COLLECT_LIST to AgreementLink.COLLECT_LIST,
-                        ShellDraftTexts.LINK_SDK_LIST to AgreementLink.SDK_LIST,
+                        "《${DefaultTexts.text("privacy.list.collect").orEmpty()}》" to AgreementLink.COLLECT_LIST,
+                        "《${DefaultTexts.text("privacy.list.share").orEmpty()}》" to AgreementLink.SDK_LIST,
                     ),
                 onOpen = actions.onOpenAgreement,
             )
@@ -210,10 +207,10 @@ private fun FirstLaunchContent(actions: PrivacyPromptActions) {
 @Composable
 private fun SecondNoticeContent(actions: PrivacyPromptActions) {
     PromptCard(
-        title = ShellDraftTexts.SECOND_TITLE,
+        title = DefaultTexts.text("privacy.second_notice.title").orEmpty(),
         tag = SECOND_NOTICE_TAG,
         body = {
-            PrivacyBodyText(ShellDraftTexts.SECOND_BODY)
+            PrivacyBodyText(DefaultTexts.text("privacy.second_notice.body").orEmpty())
             AgreementLinks(
                 links =
                     listOf(
@@ -353,22 +350,6 @@ internal fun PrivacyBodyText(text: String) {
     Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary)
 }
 
-@Composable
-private fun Bullet(text: String) {
-    // 圆点与首行文字垂直居中：随字号缩放（200% 时行高变大）
-    val bulletTop = with(LocalDensity.current) { (CouliTypography.footnote.lineHeight.toDp() - BULLET_SIZE) / 2 }
-    Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-        Box(
-            modifier =
-                Modifier
-                    .padding(top = bulletTop)
-                    .size(BULLET_SIZE)
-                    .background(CouliColors.textSecondary, CircleShape),
-        )
-        PrivacyBodyText(text)
-    }
-}
-
 /** 书名号链接：每条不拆行，放不下时整条换到下一行（adaptation-a11y-spec §1 第 4 条）；经 Router 打开 Agreement。 */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -457,7 +438,6 @@ internal fun PromptButtons(
 
 private val BRAND_TILE_SIZE = 88.dp
 private val BRAND_TILE_RADIUS = 20.dp
-private val BULLET_SIZE = 4.dp
 
 /** 弹窗最大宽：手机上即屏宽 − 2 × 24（设计稿 left/right 24）；大屏不再变宽。 */
 private val DIALOG_MAX_WIDTH = 342.dp

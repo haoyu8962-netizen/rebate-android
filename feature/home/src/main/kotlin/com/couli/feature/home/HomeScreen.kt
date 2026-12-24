@@ -292,7 +292,7 @@ private fun HomePopupContent(
     PopupScrim()
     // 对话框内容已组合：真正显示，这时才计数（G14 ⑤）
     LaunchedEffect(ticket) { controller.popupShown(ticket) }
-    val name = HomeDraftTexts.text(HomeDraftTexts.POPUP_NAME)
+    val name = popup.tap?.titleOverride ?: HomeDraftTexts.text(HomeDraftTexts.POPUP_NAME)
     val ratio = popup.image.width.toFloat() / popup.image.height.coerceAtLeast(1)
     BoxWithConstraints(modifier = Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
         // 宽 = 窗口宽 − 左右各 32（最宽 POPUP_MAX_WIDTH）；高按图比例，超出窗口高 − 上下各 24 时按高度收、宽随之收
@@ -330,7 +330,7 @@ private fun HomePopupContent(
                         Modifier
                             .fillMaxSize()
                             .then(
-                                if (popup.tappable) {
+                                if (popup.tap != null) {
                                     Modifier.clickable(role = Role.Button) { controller.tapPopup(ticket) }
                                 } else {
                                     Modifier

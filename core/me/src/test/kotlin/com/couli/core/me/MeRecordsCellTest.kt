@@ -8,13 +8,15 @@ class MeRecordsCellTest {
     @Test fun recordsFollowOrdersAndNothingElseMoves() {
         val grid = MeRecordsCell.withRecords(MeView.MEMBER_GRID)
         assertEquals(MeView.MEMBER_GRID, grid - MeRecordsCell.cell)
-        assertEquals(listOf("我的订单", "钱包", "提现记录", "余额流水", "找回订单"), grid.filter { it.group == MeView.GROUP_ORDERS }.map { it.item })
+        assertEquals(0, grid.count { it.route == "FindOrder" })
+        assertEquals(listOf("我的订单", "钱包", "提现记录", "余额流水"), grid.filter { it.group == MeView.GROUP_ORDERS }.map { it.item })
     }
 
-    /** 余额卡出来以后钱包格由页面收起，四格就是规格写的：我的订单、提现记录、余额流水、找回订单。 */
-    @Test fun withoutTheWalletCellTheGroupIsTheFourInTheSpec() {
+    /** 余额卡出来以后钱包格由页面收起，留下我的订单、提现记录、余额流水三格。 */
+    @Test fun withoutTheWalletCellTheGroupIsTheThreeInTheSpec() {
         val grid = MeRecordsCell.withRecords(MeView.MEMBER_GRID).filter { it.group == MeView.GROUP_ORDERS && it.route != MeView.WALLET }
-        assertEquals(listOf("我的订单", "提现记录", "余额流水", "找回订单"), grid.map { it.item })
+        assertEquals(listOf("我的订单", "提现记录", "余额流水"), grid.map { it.item })
+        assertEquals(listOf("OrderList", "WithdrawRecords", "Ledger"), grid.map { it.route })
     }
 
     @Test fun theCellUsesTheRegisteredWording() {

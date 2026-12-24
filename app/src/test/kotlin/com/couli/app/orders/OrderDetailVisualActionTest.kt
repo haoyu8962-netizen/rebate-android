@@ -43,7 +43,49 @@ class OrderDetailVisualActionTest {
 
     @Test fun contactUsesDedicatedPortExactlyOnce() = action("detail_reason_07", "contact_cs", "Help")
 
-    @Test fun claimActionStillUsesFindOrder() = supplied("CLAIM", "claim", "FindOrder")
+    @Test fun claimIsIgnoredAndFooterOpensHelpOnce() {
+        host.launch(
+            OrderDetailVisualFixtures.change(
+                OrderDetailVisualFixtures.detail("detail_price_compare_risk"),
+                "reason_action" to JsonArray(listOf(JsonPrimitive("CLAIM"))),
+            ),
+        )
+        rule.onNodeWithTag(OrderTags.DETAIL_ACTION_PREFIX + "claim").assertDoesNotExist()
+        rule.onNodeWithText("去找回", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag(DETAIL_BOTTOM).assertDoesNotExist()
+        checkFooter()
+    }
+
+    @Test fun shareHasHelpEvenWithoutAgent() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_share"), agent = false)
+        checkFooter()
+    }
+
+    @Test fun unknownStatusHasHelp() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_unknown"))
+        checkFooter()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun helpFitsAboveWithdrawAtDoubleFontSize() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_settled"), dark = true, fontScale = 2f)
+        checkFooter()
+        val bar = rule.onNodeWithTag(DETAIL_BOTTOM).fetchSemanticsNode()
+        val help = rule.onNodeWithTag(OrderTags.ORDER_HELP).fetchSemanticsNode()
+        assertTrue(help.touchBoundsInRoot.bottom <= bar.boundsInRoot.top)
+    }
+
+    private fun checkFooter() {
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertExists()
+        val row = rule.onNodeWithTag(OrderTags.ORDER_HELP).performScrollTo().fetchSemanticsNode()
+        row.assertTouch48()
+        rule.clickDetail(OrderTags.ORDER_HELP)
+        assertEquals(listOf("Help" to JsonObject(emptyMap())), host.opened)
+        assertEquals(0, host.contactCount)
+        assertEquals(1, host.api.calls.size)
+        assertEquals(1, host.loadedCount)
+    }
 
     @Test fun reauthActionStillUsesAuthManage() = supplied("REAUTH", "reauth", "AuthManage")
 

@@ -93,6 +93,7 @@ import com.couli.feature.login.PendingInviteCode
 import com.couli.feature.me.MeTags
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.feature.me.NotifySwitches
 import java.net.URLDecoder
 import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
@@ -223,6 +224,7 @@ class AppMeIntegrationTest {
     private inner class FakeSystem : MeSystemPorts {
         var status = "not_asked"
         var deniedAt: Long? = null
+        var undeclared = false
         var wechat = "unknown"
         var openOk = true
         val opened = mutableListOf<String>()
@@ -233,6 +235,8 @@ class AppMeIntegrationTest {
         override fun pushStatus(): String = status
 
         override fun pushDeniedAt(): Long? = deniedAt
+
+        override fun pushUndeclared(): Boolean = undeclared
 
         override fun openNotificationSettings() {
             settingsOpened += 1
@@ -356,11 +360,11 @@ class AppMeIntegrationTest {
             override suspend fun get(
                 account: String,
                 allowed: () -> Boolean,
-            ): ApiResult = ApiResult.Success(JsonObject(mapOf("service" to JsonPrimitive(service))), null, null)
+            ): ApiResult = ApiResult.Success(NotifySwitches(service, subscription = true, marketing = true).toJson(), null, null)
 
             override suspend fun put(
                 account: String,
-                service: Boolean,
+                switches: NotifySwitches,
                 allowed: () -> Boolean,
             ): ApiResult {
                 if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
@@ -1554,6 +1558,38 @@ class AppMeIntegrationTest {
                 .config
                 .getOrNull(SemanticsProperties.ToggleableState)
         assertEquals("失败回到切换前的值", androidx.compose.ui.state.ToggleableState.On, checked)
+    }
+
+    /**
+     * 清单没声明通知权限（Android 13 起系统里开不了）：通知设置页不出「去设置」提示条、「我的」不出引导条，点了都没用；开关照常可以改（只保存偏好）。
+     * 声明之后再进来即按真实状态显示（F-MSG-04、BR-ID-13 细则「通知权限的申请时机」）。
+     */
+    @Test
+    fun undeclaredNotificationPermissionShowsNoDeadEndEntrances() {
+        ports.status = "unavailable"
+        ports.undeclared = true
+        ports.deniedAt = now - 72 * HOUR_MS
+        launch()
+        val before = meJobs()
+        open("Me")
+        idleUntil { has(MeTags.ME_NICKNAME) }
+        meWorkSince(before)
+        assertFalse("引导条点了只会跳到开不了通知的系统页", has(MeTags.ME_GUIDE_BAR))
+        open("Settings")
+        idleUntil { has(MeTags.SETTINGS_ROW_PREFIX + "settings.notify") }
+        click(MeTags.SETTINGS_ROW_PREFIX + "settings.notify")
+        idleUntil { has(MeTags.NOTIFY_SWITCH) }
+        assertFalse(has(MeTags.NOTIFY_BAR))
+        assertFalse(has(MeTags.NOTIFY_GO_SETTINGS))
+        // 清单声明之后：不改代码、重新进入即按真实状态显示
+        ports.undeclared = false
+        ports.status = "denied"
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        open("Settings")
+        idleUntil { has(MeTags.SETTINGS_ROW_PREFIX + "settings.notify") }
+        click(MeTags.SETTINGS_ROW_PREFIX + "settings.notify")
+        idleUntil { has(MeTags.NOTIFY_BAR) }
     }
 
     // ---------------------------------------------------------------- AC-S1-88 ④ / 134 ④：客服

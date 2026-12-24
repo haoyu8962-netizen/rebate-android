@@ -383,7 +383,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/DeepLinkParser.kt",
-      "h": "86b63fc127c8aa54ce9345374ebc9beb049a0df4d60087d1956cb6dfc48c0318"
+      "h": "c48ff29bc447bfb8683bbeaf085b39d97bc28edecfc49b36abba1cff2d6c8116"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/EntryGuard.kt",
@@ -403,7 +403,11 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PushLanding.kt",
-      "h": "ba15980c2bbfa4f68d6ed03a59390daa1a38dacf7c16607a30542d59ef72ffb6"
+      "h": "9baf029ba28908a10d74dae64e109a2bbdfe0a4f77f693d55f9ce151611000a2"
+    },
+    {
+      "p": "core/router/src/main/kotlin/com/couli/core/router/RetiredRoutes.kt",
+      "h": "026b0e2f6c4044213cdb228ef8043574b9cc577e7eb3e5286ef5c5bdca449e6c"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/RouteAvailability.kt",
@@ -427,7 +431,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/Router.kt",
-      "h": "11441ae6ea7e5a43d21e984fc61da0816c4ef42a1aa9ba23c14dc0e2d7ef50ff"
+      "h": "3fcccbe4509f7f3434d376adb592fba2a531d3a41efc937057e014de40e0a8a7"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/SharedPreferencesPendingBackend.kt",
@@ -798,7 +802,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "c40a2cabf43ec4032921fb388e0ade217c2d77a66b582e1a89b163c6a5429206",
+  "appSearchQ11Normalized": "b325cb6088c4d803262a95ec4a879090b0c3650b8979a8b38ac0c5f195c72b24",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",

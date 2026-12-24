@@ -42,6 +42,7 @@ import org.junit.Test
  */
 class BridgeNavOpenRoutingTest {
     private val opened = mutableListOf<Pair<String, Boolean>>()
+    private val openedParams = mutableListOf<JsonObject>()
     private val consents = mutableListOf<String>()
     private val blocked = mutableListOf<GuardDecision>()
     private val replies = mutableListOf<String>()
@@ -58,6 +59,7 @@ class BridgeNavOpenRoutingTest {
                 readonly: Boolean,
             ) {
                 opened += route to readonly
+                openedParams += params
             }
 
             override fun showUpgradePrompt(request: RouteRequest) = Unit
@@ -99,8 +101,12 @@ class BridgeNavOpenRoutingTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
 
-    private fun navOpen(route: String): Int {
-        host.handle("""{"v":1,"id":"id-${replies.size}","method":"nav.open","params":{"route":"$route"}}""", ORIGIN, true, false) {
+    private fun navOpen(
+        route: String,
+        params: String = "{}",
+    ): Int {
+        val body = """{"route":"$route","params":$params}"""
+        host.handle("""{"v":1,"id":"id-${replies.size}","method":"nav.open","params":$body}""", ORIGIN, true, false) {
             replies += it
         }
         return Json
@@ -170,10 +176,39 @@ class BridgeNavOpenRoutingTest {
         assertEquals(true, openedFlag())
     }
 
+    /**
+     * 负责人 2026-12-18 不做找回订单（规划变更记录 20261218 §1）：旧 H5 页面 nav.open FindOrder（带不带旧参数）都打开无参数的 Help；第一次守卫判定
+     * 之前就换，所以游客、基本模式、强更未知时回给 H5 的 opened 也是 true，与实际打开的一致。
+     */
+    @Test
+    fun retiredFindOrderOpensHelpAndRepliesOpened() {
+        val cases =
+            listOf(
+                guard(PrivacyState.CONSENTED, UpdateState.OK, SessionState.PHONE_BOUND) to false,
+                guard(PrivacyState.CONSENTED, UpdateState.OK, SessionState.GUEST) to false,
+                guard(PrivacyState.BASIC_MODE, UpdateState.OK, SessionState.GUEST) to true,
+                guard(PrivacyState.CONSENTED, UpdateState.UNKNOWN, SessionState.GUEST) to true,
+            )
+        for ((state, readonly) in cases) {
+            live = state
+            bridgeUpdate = if (state.update == UpdateState.UNKNOWN.raw) BridgeUpdateState.UNKNOWN else BridgeUpdateState.SUPPORTED
+            for (params in listOf("{}", """{"order_no":"3712345678901234567"}""")) {
+                opened.clear()
+                openedParams.clear()
+                assertEquals("$state", 0, navOpen("FindOrder", params))
+                assertEquals("$state：回给 H5 的结果", true, openedFlag())
+                assertEquals("$state", listOf("Help" to readonly), opened)
+                assertEquals("$state：参数丢弃", listOf(JsonObject(emptyMap())), openedParams)
+            }
+        }
+        assertTrue(consents.isEmpty() && blocked.isEmpty())
+    }
+
     private fun guard(
         privacy: PrivacyState,
         update: UpdateState,
-    ) = GuardState(privacy, update, SessionState.PHONE_BOUND, environmentSettled = true, appVersion = "9.9.9", isDebugBuild = false)
+        session: SessionState = SessionState.PHONE_BOUND,
+    ) = GuardState(privacy, update, session, environmentSettled = true, appVersion = "9.9.9", isDebugBuild = false)
 
     private object NoUi : BridgeUi {
         override fun toast(
