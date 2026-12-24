@@ -501,7 +501,7 @@ class AppAgent(
 
     @Volatile private var entryConfirmation: AgentEntryConfirmation? = null
 
-    private val mutableEntryVisible = MutableStateFlow(false)
+    private val mutableEntryVisible = MutableStateFlow(true)
 
     /** ConfigStore 还会通知内容相同的 200 与生效的 304，StateFlow 会合并掉这两种确认。 */
     private fun observeEntry(
