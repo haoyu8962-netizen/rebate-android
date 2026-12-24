@@ -1,9 +1,11 @@
 package com.couli.core.clientcore
 
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -121,6 +123,9 @@ class ConfigStore(
     /** [requestFresh] 时有拉取在途：在途的这次结算后再发一次（保证有一次拉取在请求之后才发出）。 */
     private var pendingFresh = false
 
+    /** 等下一次拉取结算的调用方（[refresh]）；结算或环境切换作废时各通知一次并移除。 */
+    private val settleWaiters = mutableListOf<() -> Unit>()
+
     /** 配置被确认或换内容时的监听（搜索页订阅，APP-06a）。 */
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
@@ -146,6 +151,12 @@ class ConfigStore(
 
     /** 冷启动：同步读 LKG，再开始后台拉取（不带 If-None-Match）。 */
     fun onColdStart() {
+        loadLocal()
+        startFetch()
+    }
+
+    /** 冷启动的前一半：只同步读 LKG，不联网。 */
+    fun loadLocal() {
         synchronized(lock) {
             val stored = runCatching { readFile() }.getOrNull()?.let(::decode)
             lkg = stored?.data
@@ -156,7 +167,6 @@ class ConfigStore(
             publishLocked()
         }
         notifyListeners()
-        startFetch()
     }
 
     /** 回前台：带本进程最近一次成功响应的 ETag 拉取。 */
@@ -175,6 +185,25 @@ class ConfigStore(
         }
         startFetch()
     }
+
+    /**
+     * 重新拉取一次，结算（成功、304、失败，或被环境切换作废）后返回；调用方自己再看取值。已有在途拉取时等它，不另发。在哪个线程恢复由
+     * 调用方的调度器决定。返回这次有没有拉到（200 或有效的 304）。
+     */
+    suspend fun refresh(): Boolean {
+        val before = appliedFetchId
+        suspendCancellableCoroutine { waiter ->
+            synchronized(lock) { settleWaiters += { waiter.resume(Unit) } }
+            startFetch()
+        }
+        return appliedFetchId > before
+    }
+
+    /**
+     * AI 同意的当前版本（BR-AI-13 细则「当前版本的取值」④）：只看上一次成功的配置（本进程的，没有时是 LKG 文件里的），没有这一项或不合法为
+     * null。包内默认配置不是成功拉取的配置，不算；也不沿用更早一次成功里的值。
+     */
+    val aiConsentVersion: Int? get() = synchronized(lock) { (current ?: lkg)?.let(ConfigResolver::aiConsentVersionIn) }
 
     /** 已发出的拉取的最大编号（单调递增）：编号大于它的拉取一定在此刻之后才发出。 */
     val issuedFetchId: Long get() = synchronized(lock) { sequence }
@@ -252,25 +281,34 @@ class ConfigStore(
      * 清理入口（环境闸门保持阻断、下次重试）。
      */
     fun clearForEnvironmentSwitch() {
-        synchronized(lock) {
-            generation += 1
-            inFlight = null
-            pendingFresh = false
-            appliedId = 0L
-            try {
-                writeFile(null)
-            } finally {
-                current = null
-                etag = null
-                lkg = null
-                lastPatterns = null
-                lastSearch = emptyMap()
-                lastGoodOrigins = null
-                publishLocked()
+        var waiting = emptyList<() -> Unit>()
+        try {
+            synchronized(lock) {
+                waiting = takeWaitersLocked()
+                generation += 1
+                inFlight = null
+                pendingFresh = false
+                appliedId = 0L
+                try {
+                    writeFile(null)
+                } finally {
+                    current = null
+                    etag = null
+                    lkg = null
+                    lastPatterns = null
+                    lastSearch = emptyMap()
+                    lastGoodOrigins = null
+                    publishLocked()
+                }
             }
+        } finally {
+            waiting.forEach { it() }
         }
         notifyListeners()
     }
+
+    /** 取走等这次结算的调用方（[refresh]）；在锁外逐个恢复，不让它们的后续代码占着锁。 */
+    private fun takeWaitersLocked(): List<() -> Unit> = settleWaiters.toList().also { settleWaiters.clear() }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // 监听方出错不影响配置本身与其他监听方
     private fun notifyListeners() {
@@ -310,14 +348,17 @@ class ConfigStore(
     ) {
         val changed: Boolean
         val again: Boolean
+        val waiting: List<() -> Unit>
         synchronized(lock) {
             if (inFlight != id || generation != gen) return
             inFlight = null
+            waiting = takeWaitersLocked()
             changed = applyLocked(id, reply)
             again = pendingFresh
             pendingFresh = false
         }
         if (changed) notifyListeners()
+        waiting.forEach { it() }
         if (again) startFetch()
     }
 

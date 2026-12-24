@@ -19,7 +19,7 @@ internal fun currentApiBaseUrl(
     cleaners: EnvironmentSwitchCleanerRegistry,
 ): String = ProdEndpoints.endpoints.apiBaseUrl
 
-/** 流式（Agent）入口基址：prod 不设单独入口（null），ApiClient 全部按 api 基址发，与原行为一致（FU-X-STAGING-HOSTS）。 */
+/** 流式（Agent）入口基址：prod 的 stream 子域（规划/02 §3.4），ApiClient 只把 Agent 接口发往它。 */
 @Suppress("UnusedParameter") // 与 debug / staging 源码集同一签名
 internal fun currentStreamBaseUrl(
     context: Context,

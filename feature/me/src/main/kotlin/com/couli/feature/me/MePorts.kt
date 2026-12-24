@@ -14,6 +14,7 @@ import com.couli.core.wallet.WalletRateGate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -71,7 +72,10 @@ interface MeEnv {
     /** 统一客服出口（brief §2.9）。 */
     fun customerService(fromRoute: String)
 
-    /** 系统通知状态（只查不申请）：granted / denied / not_determined（Android 13+ 与 areNotificationsEnabled；从未被拒过为 not_determined，H09）。 */
+    /**
+     * 系统通知状态（只查不申请）：granted / denied / not_determined（Android 13+ 与 areNotificationsEnabled；从未被拒过为 not_determined，H09）；
+     * unavailable = 安装包没声明通知权限、系统里也开不了，页面不给去系统设置的入口（BR-ID-13）。
+     */
     fun notificationStatus(): String
 
     /** 本机记下的通知权限最近被拒时刻（PermissionRequester 只读；G28）。 */
@@ -187,8 +191,8 @@ object MeResultInput {
 }
 
 /**
- * 修改昵称（G01）：契约缺 PATCH /v1/me，手写的待定 operation updateNickname 只由 Debug 假服务实现；Release 为 null（昵称行不可点、不发请求）。
- * TODO(N-33) 契约补上后改为真实接口。[allowed] 是执行层的发送前闸门（42901 禁用期、身份核对），实现方在「发送」前调用，为 false 返回本地拒绝。
+ * 修改昵称（G01）：契约 updateMe（PATCH /v1/me），App 给真实实现；debug / staging 的假数据闸门打开时换成本机假数据。没接时（单测）为 null：昵称行不可点、不发请求。
+ * [allowed] 是执行层的发送前闸门（42901 禁用期、身份核对），实现方在「发送」前调用，为 false 返回本地拒绝。
  */
 interface NicknameBackend {
     suspend fun save(
@@ -199,8 +203,48 @@ interface NicknameBackend {
 }
 
 /**
- * 服务类推送开关（G02）：契约缺 GET/PUT /v1/me/notification-settings，手写的待定 operation 只由 Debug 假服务实现；Release 为 null（不显示开关行）。
- * data：{service: boolean}（字段名按 04 代拟）。TODO(N-33)。
+ * 通知设置的三类推送开关（契约 NotificationSettings；BR-WATCH-19 ③、F-MSG-04）。界面只有服务类 [service] 一个开关，订阅 [subscription]、营销
+ * [marketing] 是预留项、不显示。更新接口是整体替换，三项必须都带，所以没有界面的两项要拿刚读到的值原样带回，不能自己补默认值。
+ */
+data class NotifySwitches(
+    val service: Boolean,
+    val subscription: Boolean,
+    val marketing: Boolean,
+) {
+    /** 恰好是契约的三个字段（多带、少带都是 20001）。 */
+    fun toJson(): JsonObject =
+        JsonObject(
+            mapOf(
+                SERVICE to JsonPrimitive(service),
+                SUBSCRIPTION to JsonPrimitive(subscription),
+                MARKETING to JsonPrimitive(marketing),
+            ),
+        )
+
+    companion object {
+        private const val SERVICE = "service_push"
+        private const val SUBSCRIPTION = "subscription_push"
+        private const val MARKETING = "marketing_push"
+
+        /** 三项都读得出才算读到，缺一项或类型不对为 null；契约之外的字段不认。 */
+        @Suppress("ReturnCount") // 三项逐项核对
+        fun of(data: JsonElement?): NotifySwitches? {
+            val body = data as? JsonObject ?: return null
+            return NotifySwitches(
+                service = body.switch(SERVICE) ?: return null,
+                subscription = body.switch(SUBSCRIPTION) ?: return null,
+                marketing = body.switch(MARKETING) ?: return null,
+            )
+        }
+
+        private fun JsonObject.switch(name: String): Boolean? =
+            (get(name) as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
+    }
+}
+
+/**
+ * 通知设置（契约 getNotificationSettings / updateNotificationSettings），App 给真实实现；debug / staging 的假数据闸门打开时换成本机假数据。没接时
+ * （单测）为 null：不显示开关行。成功的 data 都是 [NotifySwitches] 的三个字段；[put] 整体替换。[allowed] 同 [NicknameBackend]。
  */
 interface NotifyBackend {
     suspend fun get(
@@ -210,7 +254,7 @@ interface NotifyBackend {
 
     suspend fun put(
         account: String,
-        service: Boolean,
+        switches: NotifySwitches,
         allowed: () -> Boolean,
     ): ApiResult
 }

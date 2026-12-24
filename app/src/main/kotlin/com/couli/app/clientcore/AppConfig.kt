@@ -8,7 +8,6 @@ import com.couli.core.bridge.ConfigSignKeys
 import com.couli.core.clientcore.BridgeOriginsLastGood
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.PrivacyStateRaw
-import com.couli.core.clientcore.UploadTicket
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.UpdateCheck
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,6 +23,11 @@ class AppConfig(
     private val environmentSettled: () -> Boolean,
 ) {
     private val started = AtomicBoolean(false)
+
+    /** 只读回上次成功的配置、不联网（Application.onCreate，隐私冷启动之前）：协议版本先比完，拉取再出发。 */
+    fun loadLocalIfReady() {
+        if (environmentSettled() && !started.get()) store.loadLocal()
+    }
 
     /** 冷启动（Application.onCreate、闸门【重试】成功后各调一次；只生效一次）。 */
     fun startIfReady() {
@@ -123,13 +127,3 @@ fun clientPrivacyRaw(
 
 /** 强更检查有了结果才上报埋点（检查中、未知只入队，03 §4.7）；低于最低版本时不上报（上报接口同样受版本闸门约束）。 */
 fun trackerCanUpload(update: UpdateCheck): Boolean = update == UpdateCheck.OK || update == UpdateCheck.BELOW_RECOMMENDED
-
-/**
- * 生产的埋点上报 sink。TODO(N-20): openapi 还没有 /v1/events（needs.md N-20），先接空实现：不发任何请求、不确认，事件留在本地队列
- * （上限 500，TrackerQueue）。契约补上后改为经 ApiClient 批量上报。
- */
-@Suppress("UnusedParameter", "FunctionOnlyReturningConstant") // 空实现：接口补上前不上报
-fun pendingEventsSink(
-    events: List<String>,
-    ticket: UploadTicket,
-): Boolean = false

@@ -20,6 +20,7 @@ import com.couli.app.login.AppLogin
 import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRenewalCoordinator
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.LaunchIntentSanitizer
 import com.couli.app.search.AppSearch
@@ -54,6 +55,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var privacy: AppPrivacy
+
+    @Inject
+    lateinit var consentRenewal: ConsentRenewalCoordinator
 
     @Inject
     lateinit var update: AppUpdate
@@ -149,6 +153,7 @@ class MainActivity : ComponentActivity() {
                                 me = me,
                                 home = home,
                                 agent = agent,
+                                consentRenewal = consentRenewal,
                                 // 首页 SDUI（APP-11）：debug / staging 在列表底部多一个开发入口（调试首屏）
                                 homeContent = { VariantHomeContent(home, trace) },
                             )

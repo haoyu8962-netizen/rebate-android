@@ -410,6 +410,8 @@ class AgentTransportIntegrationTest {
                     track = {},
                     serverForced = {},
                     trade = null,
+                    // BR-AI-13 ④：同意要有上一次成功的配置里的版本才提交
+                    consentVersion = { 1 },
                     clock = { clock },
                     timer = timer,
                 ).also {

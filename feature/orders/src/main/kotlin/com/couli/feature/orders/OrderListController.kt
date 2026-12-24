@@ -81,7 +81,7 @@ data class OrderListSnapshot(
     /** 已显示的数据的固定身份（没有数据时为 null）。 */
     val identity: OrderListIdentity? = null,
     /**
-     * 「未跟单？去找回」置顶（G-O04）：只取自本轮第一页的联网结果（`claim_entry_pinned`）且只在自购子 Tab；断网显示缓存、出错、换条件时为假。
+     * 「订单帮助」置顶（G-O04）：只取自本轮第一页的联网结果（`claim_entry_pinned`）且只在自购子 Tab；断网显示缓存、出错、换条件时为假。
      * 不用本机时钟推算、不发额外请求。
      */
     val claimPinned: Boolean = false,

@@ -20,6 +20,7 @@ import com.couli.feature.product.ProductTags
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +28,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** D2 / D3 / D6：真实宽位图像素，不能用标签字符串假装已经 contain / 去色。 */
+/** D2 / D3 / D6：真实宽位图像素，不能用标签字符串假装已经 contain / 下架后不画图。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -137,18 +138,18 @@ class ProductVisualImageTest {
         rule.onNodeWithContentDescription(description).assertExists()
     }
 
-    @Test fun offShelfUsesMutedCapsuleAndSecondaryTitle() {
+    /** 下架后标题用次要色，状态是标题下面的一句字，不再是灰胶囊（BR-PRICE-08 细则「搜相似商品」的「按钮」）。 */
+    @Test fun offShelfUsesPlainStatusLineAndSecondaryTitle() {
         host.launch("tb_off_shelf")
         val status = rule.onNodeWithText("商品已下架", useUnmergedTree = true).fetchSemanticsNode()
-        val capsule = outerBounds(checkNotNull(status.layoutInfo.parentInfo))
         val density = status.layoutInfo.density.density
         val pixels = rule.productPixels()
         try {
-            assertEquals(
-                "下架灰胶囊",
-                host.muted.toArgb(),
-                pixels.getPixel((capsule.left + 4 * density).toInt(), capsule.center.y.toInt()),
-            )
+            val text = status.boundsInRoot
+            val x = (text.left - 4 * density).toInt()
+            val beside = pixels.getPixel(x, text.center.y.toInt())
+            assertEquals("状态左侧就是页面底色", pixels.getPixel(x, (text.bottom + 40 * density).toInt()), beside)
+            assertNotEquals("没有灰胶囊底", host.muted.toArgb(), beside)
         } finally {
             pixels.recycle()
         }
@@ -167,18 +168,26 @@ class ProductVisualImageTest {
         )
     }
 
-    @Test fun offShelfImageReallyLosesSaturation() = assertGrayscale(false)
+    @Test fun offShelfReallyRemovesTheImage() = assertImageRemoved(false)
 
-    @Test fun darkOffShelfImageReallyLosesSaturation() = assertGrayscale(true)
+    @Test fun darkOffShelfReallyRemovesTheImage() = assertImageRemoved(true)
 
-    private fun assertGrayscale(dark: Boolean) {
-        host.launch("tb_off_shelf", dark = dark)
-        val bounds = rule.onNode(hasContentDescription(description, substring = true)).fetchSemanticsNode().boundsInRoot
+    /** 不显示图（BR-PRICE-08 细则「搜相似商品」的「按钮」）；先量到样例图的绿色，再量它消失，免得空白图也算通过。 */
+    private fun assertImageRemoved(dark: Boolean) {
+        host.launch(dark = dark)
+        assertTrue("先正：下架前画着样例图", greenPixels() > 0)
+        host.updateTo("tb_off_shelf")
+        assertEquals("下架后没有样例图的像素", 0, greenPixels())
+        rule.onAllNodes(hasContentDescription("商品图片", substring = true), useUnmergedTree = true).assertCountEquals(0)
+        rule.onNodeWithTag("product_hero").assertDoesNotExist()
+    }
+
+    private fun greenPixels(): Int {
         val bitmap = rule.productPixels()
         try {
-            val c = bitmap.getPixel(bounds.center.x.toInt(), bounds.center.y.toInt())
-            assertEquals("绿色 fixture 必须去色", Color.red(c).toFloat(), Color.green(c).toFloat(), 1f)
-            assertEquals(Color.green(c).toFloat(), Color.blue(c).toFloat(), 1f)
+            val all = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(all, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return all.count { it == Color.GREEN }
         } finally {
             bitmap.recycle()
         }

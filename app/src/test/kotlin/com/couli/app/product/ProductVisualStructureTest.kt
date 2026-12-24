@@ -1,8 +1,6 @@
 package com.couli.app.product
 
 import android.app.Application
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -10,11 +8,13 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -85,25 +85,41 @@ class ProductVisualStructureTest {
         assertEquals(0, host.buys.size)
     }
 
-    @Test fun offShelfAfterUpdateHidesAllAmountsBenefitsAndDisclaimerAndDisablesBuy() {
+    /** 点购买时下架（BR-PRICE-14；排法见 BR-PRICE-08 细则「搜相似商品」的「按钮」）：只留标题与一句状态，原购买按钮的位置换成【搜相似商品】。 */
+    @Test fun offShelfAfterUpdateHidesAllAmountsBenefitsAndDisclaimerAndReplacesBuyWithSimilar() {
         host.launch()
         rule.onNodeWithText("有券", useUnmergedTree = true).assertIsDisplayed()
         rule.runOnIdle { host.controller.updateProduct { JsonObject(it + ("availability" to JsonPrimitive("off_shelf"))) } }
         rule.waitForIdle()
-        rule.onNodeWithTag(ProductTags.BUY).assertIsNotEnabled().performClick()
-        assertTrue(host.buys.isEmpty())
+        rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
         rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
-        listOf("¥", "预估返后", "有券", "以结算为准").forEach { text ->
+        listOf("¥", "预估返", "有券", "以结算为准", "购买", "乳品生活旗舰店").forEach { text ->
             rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertDoesNotExist()
         }
-        rule.onNodeWithText("商品已下架", useUnmergedTree = true).assertExists()
+        rule.onAllNodesWithText("商品已下架", useUnmergedTree = true).assertCountEquals(1)
         val title =
             ProductVisualFixtures
                 .card()
                 .getValue("title")
                 .jsonPrimitive.content
-        rule.onNodeWithContentDescription("商品已下架，淘宝 $title").assertExists()
-        rule.onNodeWithText("搜相似商品").assertDoesNotExist()
+        rule
+            .onNodeWithContentDescription("淘宝 $title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        val status = rule.onNodeWithText("商品已下架").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "状态单独一句，在标题下面",
+            status.top >=
+                rule
+                    .onNodeWithTag(DETAIL_TITLE_TAG)
+                    .fetchSemanticsNode()
+                    .boundsInRoot.bottom,
+        )
+        val ai = rule.onNodeWithTag(ProductTags.ASK_AI).fetchSemanticsNode().boundsInRoot
+        val similar = rule.onNodeWithTag(ProductTags.SEARCH_SIMILAR).fetchSemanticsNode().boundsInRoot
+        assertTrue("在底栏、【问问 AI】右边（原购买按钮的位置）", ai.right <= similar.left && ai.top < similar.bottom && similar.top < ai.bottom)
+        rule.onNodeWithTag(ProductTags.SEARCH_SIMILAR).assertIsEnabled().performClick()
+        assertEquals(1, host.similar.size)
+        assertTrue(host.buys.isEmpty())
     }
 
     @Test fun loadingUsesLiveRegionWithoutVisibleLoadingTextOrAmounts() {
@@ -118,14 +134,16 @@ class ProductVisualStructureTest {
         rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
     }
 
-    @Test fun entryOffShelfIsAnnouncedOnceWithNoActionOrInventedCard() {
+    /** 进页就已下架且取不到标题（BR-PRICE-08）：只有一句提示与【用商品名搜索】。 */
+    @Test fun entryOffShelfIsAnnouncedOnceWithOnlySimilarSearchAndNoInventedCard() {
         host.api.fail(30141)
         host.launch()
         assertEquals(listOf("商品已下架（000123）"), host.spoken)
         rule
             .onNodeWithText("商品已下架（000123）")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        rule.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag(ProductTags.ERROR))).assertCountEquals(0)
+        rule.onNode(hasClickAction() and hasAnyAncestor(hasTestTag(ProductTags.ERROR))).assert(hasText("用商品名搜索"))
+        rule.onNodeWithTag(ProductTags.ASK_AI).assertDoesNotExist()
         rule.onNodeWithTag(DETAIL_TITLE_TAG).assertDoesNotExist()
         rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
     }
@@ -153,31 +171,12 @@ class ProductVisualStructureTest {
         assertEquals(2, host.api.calls.size)
     }
 
-    @Test fun noRebateStillHasFullPriceDisclaimerAndInfoIconRowIsNot48DpTall() {
-        host.launch("tb_rebate_gone")
-        val panel = rule.onNodeWithTag(ProductTags.DISCLAIMER)
-        panel.performScrollTo()
-        val line = rule.onNodeWithText("券后价按单件计算", substring = true, useUnmergedTree = true).fetchSemanticsNode()
-        val row = checkNotNull(line.layoutInfo.parentInfo)
-        val density = line.layoutInfo.density.density
-        val pixels = rule.productPixels()
-        try {
-            val bounds = outerBounds(row)
-            val ink =
-                pixels.inkPixels(
-                    Rect(
-                        bounds.left,
-                        bounds.top,
-                        bounds.left + 16 * density,
-                        bounds.top + 16 * density,
-                    ),
-                    host.muted.toArgb(),
-                )
-            assertTrue("无返利仍有静态口径 i 图标", ink > 16 * density)
-        } finally {
-            pixels.recycle()
-        }
-        assertTrue("48 命中区不能撑高静态说明行", outerBounds(row).height < 48 * density)
+    @Test fun priceCardIsTheLastBlockWithoutDisclaimerPanel() {
+        host.launch()
+        host.updateTo("tb_rebate_gone")
+        rule.onNodeWithTag(DETAIL_TITLE_TAG).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
+        rule.onNodeWithText("按单件计算", substring = true, useUnmergedTree = true).assertDoesNotExist()
         assertFalse(host.controller.state.value.product == null)
     }
 

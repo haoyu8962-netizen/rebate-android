@@ -170,7 +170,7 @@ object AdminPermissionSerializer : KSerializer<AdminPermission> {
 
 /**
  * 契约枚举 `admin_step_up_tier`（contracts/enums/admin.yaml）。
- * 后台 step-up 的档位；step_up_token 记档位，动态码档的 token 不能用于短信档操作；10003 的 data.tier 取本枚举
+ * 后台二次验证的档位（none 不验证、不列入本枚举）；验证方式（动态码或短信）不由档位决定；10003 的 data.tier 取本枚举；totp、sms 为过渡期旧值
  *
  * 未知取值解码为 [AdminStepUpTier.UNKNOWN]，不抛错。
  */
@@ -180,6 +180,8 @@ enum class AdminStepUpTier(
 ) {
     TOTP("totp"),
     SMS("sms"),
+    SUDO("sudo"),
+    STRICT("strict"),
     UNKNOWN("__unknown__"),
     ;
 
@@ -189,6 +191,8 @@ enum class AdminStepUpTier(
             listOf(
                 TOTP,
                 SMS,
+                SUDO,
+                STRICT,
             )
 
         private val byRaw: kotlin.collections.Map<kotlin.String, AdminStepUpTier> = known.associateBy { it.raw }
@@ -208,6 +212,51 @@ object AdminStepUpTierSerializer : KSerializer<AdminStepUpTier> {
     override fun serialize(
         encoder: Encoder,
         value: AdminStepUpTier,
+    ) {
+        encoder.encodeString(value.raw)
+    }
+}
+
+/**
+ * 契约枚举 `admin_step_up_method`（contracts/enums/admin.yaml）。
+ * 后台二次验证（step-up）所用的第二因子方式；签发的 step_up_token 不分档，本会话任一未用过的令牌都可用于 sudo 或 strict 操作
+ *
+ * 未知取值解码为 [AdminStepUpMethod.UNKNOWN]，不抛错。
+ */
+@Serializable(with = AdminStepUpMethodSerializer::class)
+enum class AdminStepUpMethod(
+    val raw: kotlin.String,
+) {
+    TOTP("totp"),
+    SMS("sms"),
+    UNKNOWN("__unknown__"),
+    ;
+
+    companion object {
+        /** 契约顺序的全部已知取值，不含 [UNKNOWN]。 */
+        val known: kotlin.collections.List<AdminStepUpMethod> =
+            listOf(
+                TOTP,
+                SMS,
+            )
+
+        private val byRaw: kotlin.collections.Map<kotlin.String, AdminStepUpMethod> = known.associateBy { it.raw }
+
+        /** 未知取值返回 [UNKNOWN]。 */
+        fun fromRaw(raw: kotlin.String): AdminStepUpMethod = byRaw[raw] ?: UNKNOWN
+    }
+}
+
+/** [AdminStepUpMethod] 的序列化器：未知字符串得 [AdminStepUpMethod.UNKNOWN]；序列化写 raw。 */
+object AdminStepUpMethodSerializer : KSerializer<AdminStepUpMethod> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("com.couli.generated.AdminStepUpMethod", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): AdminStepUpMethod = AdminStepUpMethod.fromRaw(decoder.decodeString())
+
+    override fun serialize(
+        encoder: Encoder,
+        value: AdminStepUpMethod,
     ) {
         encoder.encodeString(value.raw)
     }
@@ -620,6 +669,7 @@ enum class AuditSystemActor(
     SYSTEM_LEDGER("system:ledger"),
     SYSTEM_SETTLEMENT("system:settlement"),
     SYSTEM_SELF_SERVICE("system:self_service"),
+    SYSTEM_OPS_COMMAND("system:ops_command"),
     UNKNOWN("__unknown__"),
     ;
 
@@ -632,6 +682,7 @@ enum class AuditSystemActor(
                 SYSTEM_LEDGER,
                 SYSTEM_SETTLEMENT,
                 SYSTEM_SELF_SERVICE,
+                SYSTEM_OPS_COMMAND,
             )
 
         private val byRaw: kotlin.collections.Map<kotlin.String, AuditSystemActor> = known.associateBy { it.raw }

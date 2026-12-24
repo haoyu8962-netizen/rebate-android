@@ -67,14 +67,14 @@ internal class DebugFakeLoginServer(
     /** 购买、外跳与授权（APP-06b，[DebugFakeTrade]）；状态开关文件与开关文件同目录。 */
     private val trade = DebugFakeTrade(File(stateDir, FAKE_TRADE_STATE_FILE))
 
-    /** 订单（APP-08，[DebugFakeOrders]）；状态开关文件与开关文件同目录。 */
-    private val orders = DebugFakeOrders(File(stateDir, FAKE_ORDERS_STATE_FILE))
-
     /** 钱包、提现、收款账号、二次验证与作废（APP-09，[DebugFakeWallet]，进程内唯一）；状态开关文件与开关文件同目录。 */
     private val wallet = DebugFakeWallet.of(File(stateDir, FAKE_WALLET_STATE_FILE)).also { it.switchOn = gate }
 
     /** 「我的」、申诉、配置与推送上报（APP-12，[DebugFakeMe]，进程内唯一）；状态开关文件与开关文件同目录。 */
     private val me = DebugFakeMe.of(File(stateDir, FAKE_ME_STATE_FILE)).also { it.switchOn = gate }
+
+    /** 订单（APP-08，[DebugFakeOrders]）；状态开关文件与开关文件同目录。订单申诉提交后，详情的「申诉中」跟着假「我的」服务走。 */
+    private val orders = DebugFakeOrders(File(stateDir, FAKE_ORDERS_STATE_FILE), me::orderAppealing)
 
     /** 分享商品页的 createShare（APP-13s，[DebugFakeShare]）；状态开关文件与记录文件与开关文件同目录。 */
     private val share = DebugFakeShare(File(stateDir, FAKE_SHARE_STATE_FILE), File(stateDir, FAKE_SHARE_LOG_FILE))
@@ -150,6 +150,7 @@ internal class DebugFakeLoginServer(
                     request.headers.toMap(),
                     loggedIn,
                 ) { chain.call().isCanceled() }
+                ?: DebugFakeSearch.feedback(request.method, path)
                 ?: DebugFakeSearch.answer(
                     request.url.encodedPath,
                     request.url.encodedQuery,

@@ -232,7 +232,7 @@ class AppShellUpdateTest {
         assertEquals(UpdateCheck.BELOW_MIN, routing.update.value)
         composeRule.onNodeWithTag(LAUNCH_PRIVACY_TAG).assertIsDisplayed()
 
-        val decision = composeRule.runOnIdle { openAgreement(routing, AgreementLink.PRIVACY) }
+        val decision = composeRule.runOnIdle { openAgreement(routing, AgreementLink.PRIVACY) { null } }
         composeRule.waitForIdle()
 
         assertEquals(GuardKind.OPEN_READONLY, decision.kind)

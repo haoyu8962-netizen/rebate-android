@@ -29,6 +29,7 @@
 #   8. tools/ci/release-scan.sh <release apk>、--self-test（debug / staging 命中、release 不命中；含组件目录页标记）
 #      与 --self-test-tools（非 ZIP、注入返回 127 的假 unzip / strings / aapt2 / python3 / grep 时必须以 2 退出）；
 #      tools/ci/tests/test_release_scan_staging_hosts.py（五个 staging 主机的扫描规则，R5 合成制品必须真跑，FU-X-STAGING-HOSTS）
+#      tools/ci/tests/test_release_gate.py（正式包发布闸 release-gate.py 的自测；闸本身只对要发出去的包跑，不在这里跑）
 # 兼容 macOS 自带 bash 3.2；路径加引号（仓库路径含中文）。
 set -uo pipefail
 
@@ -307,5 +308,17 @@ release_scan_staging_hosts() {
   fi
 }
 step "Release 制品扫描 staging 主机规则测试（test_release_scan_staging_hosts.py，含 R5 合成制品）" release_scan_staging_hosts
+# 正式包发布闸的自测（以 release 制品为底合成）：同样不许跳过
+release_gate_self_test() {
+  local out status=0
+  out="$(python3 tools/ci/tests/test_release_gate.py -v 2>&1)" || status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return "$status"
+  if printf '%s\n' "$out" | grep -q 'skipped'; then
+    echo "有用例被跳过（需要 release 制品），按失败处理" >&2
+    return 1
+  fi
+}
+step "正式包发布闸自测（test_release_gate.py：缺任一项都拦，工具失败退出 2）" release_gate_self_test
 
 finish

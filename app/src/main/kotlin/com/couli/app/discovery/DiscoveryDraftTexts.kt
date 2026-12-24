@@ -4,7 +4,7 @@ import com.couli.app.search.SearchDraftTexts
 
 /** TODO(N-27) 缺失键集中在这里，契约补齐后删除草稿。 */
 internal object DiscoveryDraftTexts {
-    private val drafts =
+    val DRAFTS =
         mapOf(
             "discovery.hot" to "平台热销榜",
             "discovery.all" to "全部",
@@ -19,7 +19,7 @@ internal object DiscoveryDraftTexts {
             "discovery.end" to "已经到底了",
         )
 
-    fun text(key: String): String = SearchDraftTexts.text(key).ifBlank { drafts[key].orEmpty() }
+    fun text(key: String): String = SearchDraftTexts.text(key).ifBlank { DRAFTS[key].orEmpty() }
 
     fun sales(
         platform: String,

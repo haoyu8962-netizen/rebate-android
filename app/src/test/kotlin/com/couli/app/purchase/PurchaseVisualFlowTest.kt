@@ -5,15 +5,18 @@ import android.os.Looper
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.product.ProductVisualFixtures
 import com.couli.feature.product.ProductTags
 import com.couli.feature.trade.TradeOperations
 import com.couli.feature.trade.TradeTags
 import java.time.Duration
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -118,14 +121,15 @@ class PurchaseVisualFlowTest {
         host.counts(open = 2, jumps = 1)
     }
 
-    @Test fun offShelfErrorDoesNotJumpAndDisablesBuy() = offShelf(false, false)
+    @Test fun offShelfErrorDoesNotJumpAndReplacesBuyWithSimilar() = offShelf(false, false)
 
-    @Test fun offShelfSuccessDoesNotJumpAndDisablesBuy() = offShelf(true, false)
+    @Test fun offShelfSuccessDoesNotJumpAndReplacesBuyWithSimilar() = offShelf(true, false)
 
     @Test fun offShelfErrorUsesPoliteStateAnnouncementInsteadOfToast() = offShelf(false, true)
 
     @Test fun offShelfSuccessUsesPoliteStateAnnouncementInsteadOfToast() = offShelf(true, true)
 
+    /** BR-PRICE-14、BR-PRICE-08 细则「搜相似商品」第 3 种：不外跳；购买按钮换成【搜相似商品】，点了只开同平台同标题的搜索，不再 open。 */
     private fun offShelf(
         success: Boolean,
         announcement: Boolean,
@@ -135,9 +139,13 @@ class PurchaseVisualFlowTest {
         if (success) host.answer("off_shelf") else host.fail(30141)
         host.counts(open = 1)
         assertEquals(0, host.reports.size)
-        rule.onNodeWithTag(ProductTags.BUY).assertIsNotEnabled().performClick()
+        rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
+        rule.onNodeWithTag(ProductTags.SEARCH_SIMILAR).assertIsEnabled().performClick()
         rule.waitForIdle()
-        host.counts(open = 1)
+        host.counts(open = 1, callbacks = 0 to 1)
+        PurchaseVisualCallbacks.assertCalls(host.controller, "similar")
+        val query = JsonObject(mapOf("q" to ProductVisualFixtures.card().getValue("title"), "platform" to JsonPrimitive("taobao")))
+        assertEquals("Search" to query, host.routes.single())
         assertEquals(1, host.buyClicks)
         assertNull(host.controller.state.value.dialog)
         if (announcement) {

@@ -34,6 +34,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.couli.core.clientcore.ClientEvent
+import com.couli.core.clientcore.ClientEvents
+import com.couli.core.clientcore.ShareCopyKind
+import com.couli.core.clientcore.ShareHandoffHandoffChannel
+import com.couli.core.clientcore.ShareHandoffResult
 import com.couli.core.designsystem.CouliAlertDialog
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliSpacing
@@ -86,13 +91,49 @@ class ProductShareConfig(
     val clock: () -> Long = System::currentTimeMillis,
     /** 进程被回收后自动恢复本页：先等本轮版本检查结果再生成（同详情页）；没有给时不等。 */
     val restoreGate: (suspend () -> Unit)? = null,
+    /** 存图到系统相册；本机存不了（Android 8、9）为 null，不显示【保存图片】。 */
+    val saver: ShareImageSaver? = null,
+    /** 分步埋点（03 §4.7 RA-06）；是否同意隐私由 App 的埋点队列把关。 */
+    val track: (ClientEvent) -> Unit = {},
 )
 
 /** 页面提示（轻提示）。[id] 递增：同一句再次提示也重新播报。 */
 data class ShareNotice(
     val key: String,
     val id: Long,
+    val vars: Map<String, String> = emptyMap(),
 )
+
+/** 分享页的分步埋点（03 §4.7 RA-06；events.json share_*）：只记动作与结果，不带链接、口令与文案。 */
+internal object ShareEvents {
+    private const val PAGE = "ProductShare"
+    const val STAGE_GENERATE = "generate"
+    const val STAGE_SAVE = "save_images"
+    const val STAGE_HANDOFF = "handoff"
+
+    fun generated(ok: Boolean): ClientEvent = ClientEvents.shareGenerate(PAGE, if (ok) "success" else "failed")
+
+    fun copied(kind: ShareCopyKind): ClientEvent = ClientEvents.shareCopy(PAGE, kind)
+
+    fun saved(count: ShareSaveCount): ClientEvent =
+        ClientEvents.shareSaveImages(
+            PAGE,
+            total = count.total.toLong(),
+            succeeded = count.succeeded.toLong(),
+            failed = count.failed.toLong(),
+            cancelled = count.cancelled.toLong(),
+        )
+
+    /** 系统分享面板：拉起即已交出；用户在面板里取消系统不回传，记不到。没有发起交接的（编辑中、重复点击）不记。 */
+    fun handedOff(outcome: ShareHandoffOutcome): ClientEvent? =
+        when (outcome) {
+            ShareHandoffOutcome.HANDED_OFF -> ShareHandoffResult.HANDED_OFF
+            ShareHandoffOutcome.UNAVAILABLE, ShareHandoffOutcome.IMAGES_NOT_READY -> ShareHandoffResult.FAILED
+            ShareHandoffOutcome.NOT_READY, ShareHandoffOutcome.BUSY -> null
+        }?.let { ClientEvents.shareHandoff(PAGE, ShareHandoffHandoffChannel.SYSTEM, it) }
+
+    fun cancelled(stage: String): ClientEvent = ClientEvents.shareCancel(PAGE, stage)
+}
 
 /** 分享页 ViewModel：执行器、素材缓存随回退栈条目；出栈的同步出口由 App 经 [ProductShareConfig.bindLeave] 先调，清理只是兜底。 */
 class ProductShareViewModel(
@@ -110,10 +151,22 @@ class ProductShareViewModel(
             account = initial.account,
             restoredKey = saved[K_KEY],
             onKey = { saved[K_KEY] = it },
+            onGenerated = { config.track(ShareEvents.generated(it)) },
             clock = initial.clock,
         )
     val images = ShareImageStore(initial.images, { bytes -> decodeForDisplay(bytes) }, viewModelScope)
     private val runner = ShareHandoffRunner(controller, images) { config.handoff }
+    private val saves =
+        ShareSaveRunner(
+            scope = viewModelScope,
+            saver = { config.saver },
+            bytes = images::bytes,
+            notify = ::notify,
+            onFinished = { config.track(ShareEvents.saved(it)) },
+        )
+
+    /** 正在保存图片（按钮显示「保存中」）。 */
+    val saving: StateFlow<Boolean> = saves.saving
     private val mutableNotice = MutableStateFlow<ShareNotice?>(null)
     val notice: StateFlow<ShareNotice?> = mutableNotice.asStateFlow()
     private var noticeSeq = 0L
@@ -146,16 +199,35 @@ class ProductShareViewModel(
     }
 
     /** 复制（完整文案 / 只复制口令 / 只复制链接）：经 App 写剪贴板的唯一入口，成功提示「已复制」。 */
-    fun copy(text: String?) {
+    fun copy(
+        text: String?,
+        kind: ShareCopyKind,
+    ) {
         if (gone || text.isNullOrEmpty()) return
-        notify(if (config.copy(text)) ShareKeys.COPIED else ShareKeys.COPY_FAILED)
+        val copied = config.copy(text)
+        if (copied) config.track(ShareEvents.copied(kind))
+        notify(if (copied) ShareKeys.COPIED else ShareKeys.COPY_FAILED)
+    }
+
+    /** 【只复制淘口令 / 只复制链接】与口令行的【复制】。 */
+    fun copyToken(materials: ShareMaterialsModel) {
+        val tpwd = materials.tpwd
+        copy(tpwd ?: materials.shareUrl, if (tpwd != null) ShareCopyKind.TPWD_ONLY else ShareCopyKind.LINK_ONLY)
+    }
+
+    /** 【保存图片】：把勾选的图存进系统相册；只有这里写相册，【分享】只用临时文件。 */
+    fun saveImages() {
+        if (!gone) saves.save(controller.selectedUrls())
     }
 
     /** 【分享】：只在用户点它时交给系统分享（F6）；不自动复制文案。 */
     fun share(basis: String) {
         if (gone) return
         viewModelScope.launch {
-            when (runner.run(basis)) {
+            val outcome = runner.run(basis)
+            // 准备途中已经离开的记过 share_cancel，不再记交接结果
+            if (!gone) ShareEvents.handedOff(outcome)?.let(config.track)
+            when (outcome) {
                 ShareHandoffOutcome.IMAGES_NOT_READY -> notify(ShareKeys.IMAGES_NOT_READY)
                 ShareHandoffOutcome.UNAVAILABLE -> notify(ShareKeys.SHARE_UNAVAILABLE)
                 else -> Unit
@@ -167,15 +239,27 @@ class ProductShareViewModel(
         if (mutableNotice.value?.id == id) mutableNotice.value = null
     }
 
-    private fun notify(key: String) {
+    private fun notify(
+        key: String,
+        vars: Map<String, String> = emptyMap(),
+    ) {
         noticeSeq += 1
-        mutableNotice.value = ShareNotice(key, noticeSeq)
+        mutableNotice.value = ShareNotice(key, noticeSeq, vars)
     }
 
     private fun leave() {
+        if (!gone) trackCancelled()
         gone = true
+        saves.cancel()
         controller.leave()
         images.close()
+    }
+
+    /** 离开时还在进行的那一步记为中途取消。 */
+    private fun trackCancelled() {
+        if (controller.state.value.phase == SharePhase.GENERATING) config.track(ShareEvents.cancelled(ShareEvents.STAGE_GENERATE))
+        if (saving.value) config.track(ShareEvents.cancelled(ShareEvents.STAGE_SAVE))
+        if (runner.busy) config.track(ShareEvents.cancelled(ShareEvents.STAGE_HANDOFF))
     }
 
     override fun onCleared() {
@@ -220,6 +304,7 @@ object ShareTags {
     const val TOKEN_COPY = "share_token_copy"
     const val COPY_ONLY = "share_copy_only"
     const val COPY_TEXT = "share_copy_text"
+    const val SAVE_IMAGES = "share_save_images"
     const val SHARE = "share_system_share"
     const val NOTICE = "share_notice"
 
@@ -229,7 +314,8 @@ object ShareTags {
 /**
  * 分享商品页（设计稿 ProductShare-v2、ProductShareConverting-v2、ProductShareUnavailable-v2、ProductShareEdit / Edited / EditOverwriteConfirm-v2、
  * ProductShareNoImage-v2；APP-13s）。生成中用本页整页加载（居中加载卡 +【取消】，画板 Converting 的同款卡片放在分享页自身，不压在详情上）；
- * 失败为系统确认框【知道了】【重试】（授权类为【去授权】，回来后【重试】）。本切片不显示微信直达、保存图片、查看分享订单（未接入，不放空按钮）。
+ * 失败为系统确认框【知道了】【重试】（授权类为【去授权】，回来后【重试】）。本切片不显示微信直达、查看分享订单（未接入，不放空按钮）；
+ * 【保存图片】只在本机不用申请权限就能写相册时出现（Android 10 起）。
  */
 @Composable
 fun ProductShareScreen(config: ProductShareConfig) {
@@ -341,7 +427,9 @@ private fun ColumnScope.ReadyContent(
     val copy = state.copyState ?: return
     val basis = texts.text(if (materials.hasCoupon) ShareKeys.PRICE_BASIS else ShareKeys.PRICE_BASIS_GENERAL)
     val entries by model.images.entries.collectAsStateWithLifecycle()
+    val saving by model.saving.collectAsStateWithLifecycle()
     val tiles = shareTiles(materials, entries, texts)
+    val canSave = model.config.saver != null
     Column(
         modifier =
             Modifier
@@ -366,17 +454,23 @@ private fun ColumnScope.ReadyContent(
                 EstPromoBanner(materials.estPromo, texts, model.config.actions.onRules)
             }
             ShareCopyCard(materials, copy, model.controller, texts, basis)
-            ShareImagesCard(tiles, state.selection, model.controller, texts)
-            ShareTokenCard(materials, texts) { model.copy(it) }
+            ShareImagesCard(tiles, state.selection, model.controller, texts, canSave)
+            ShareTokenCard(materials, texts) { model.copyToken(materials) }
             model.controller.fullText(basis)?.let { body ->
                 RecipientPreview(tiles, state.selection, body, texts, model.controller::moveImage)
             }
             ShareRuleNote(texts)
         }
     }
-    ShareBottomBar(materials, copy, texts, onCopyOnly = model::copy, onCopyText = { model.copy(model.controller.fullText(basis)) }) {
-        model.share(basis)
-    }
+    ShareBottomBar(
+        materials = materials,
+        copy = copy,
+        texts = texts,
+        save = ShareSaveAction(saving, enabled = state.selection.isNotEmpty(), onClick = model::saveImages).takeIf { canSave },
+        onCopyOnly = { model.copyToken(materials) },
+        onCopyText = { model.copy(model.controller.fullText(basis), ShareCopyKind.FULL_TEXT) },
+        onShare = { model.share(basis) },
+    )
     copy.pendingToggle?.let {
         CouliAlertDialog(
             title = texts.text(ShareKeys.REGEN_CONFIRM),
@@ -399,7 +493,7 @@ private fun ColumnScope.ReadyContent(
     }
 }
 
-/** 轻提示（已复制、复制失败、图片没取到、拉不起系统分享）：页顶，约 2 秒后收起。 */
+/** 轻提示（已复制、复制失败、已保存几张、图片没取到、拉不起系统分享）：页顶，约 2 秒后收起。 */
 @Composable
 private fun NoticeHost(
     model: ProductShareViewModel,
@@ -413,7 +507,7 @@ private fun NoticeHost(
     }
     Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         CouliToast(
-            message = texts.text(current.key),
+            message = texts.format(current.key, current.vars),
             announcementId = current.id,
             modifier = Modifier.padding(top = CouliSpacing.space12).testTag(ShareTags.NOTICE),
         )

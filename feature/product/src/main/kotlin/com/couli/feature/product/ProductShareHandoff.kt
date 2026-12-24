@@ -44,7 +44,9 @@ class ShareHandoffRunner(
     private val store: ShareImageStore<*>,
     private val handoff: () -> ShareHandoff,
 ) {
-    private var busy = false
+    /** 正在准备交接（取图、写临时文件）。 */
+    var busy = false
+        private set
 
     @Suppress("ReturnCount") // 合并、未就绪、交接结果三个出口
     suspend fun run(basis: String): ShareHandoffOutcome {

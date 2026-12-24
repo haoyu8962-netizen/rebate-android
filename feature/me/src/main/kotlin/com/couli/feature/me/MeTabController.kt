@@ -83,6 +83,7 @@ class MeTabController(
     val identity: MeIdentity,
 ) : MeReader {
     internal val moreServices = MoreServicesFeed(deps, identity)
+    internal val messageBadge = MessageBadgeFeed(deps, identity)
     private var left = false
     private var toastIds = 0L
     private val mutableToast = MutableStateFlow<MeNotice?>(null)
@@ -97,13 +98,23 @@ class MeTabController(
     override fun reading(): Boolean = alive()
 
     /** 进入 Tab、下拉、回前台、从子页返回（G36）：读取许可绑定本执行器（这一次进入）。 */
-    fun refresh(pull: Boolean = false): Boolean = alive() && deps.repo.refresh(identity, this, pull)
+    fun refresh(pull: Boolean = false): Boolean {
+        if (!alive()) return false
+        val sent = deps.repo.refresh(identity, this, pull)
+        if (pull) messageBadge.load()
+        return sent
+    }
 
     /**
      * 自动同步（进入 Tab、回前台、从子页返回、身份变了重建执行器后的那一次读取；F-X-14，FU-AND-0717，鸿蒙 FU-HM-0721 R1-01 同法）：会话是受限登录
      * （deletion_only）时不读——不发 getMe、不动快照；其余照常 [refresh]。下拉与【重试】是页面主动读取，仍走 [refresh]。
      */
-    fun autoRefresh(): Boolean = deps.env.sessionScope() != DELETION_ONLY && refresh()
+    fun autoRefresh(): Boolean {
+        if (!alive()) return false
+        val sent = deps.env.sessionScope() != DELETION_ONLY && refresh()
+        messageBadge.load()
+        return sent
+    }
 
     /** 页面显示的规则（MeView）。 */
     fun view(
@@ -116,7 +127,7 @@ class MeTabController(
         if (!identity.member) return view
         val records = listOf(MeRecordsCell.cell).filter { it.route in routes }
         val saved = listOf(MePromotionCells.favorites).filter { it.route in routes }
-        // 钱包入口在余额卡上（app-me D-21），宫格里把提现记录排在订单之后；找回订单等原有入口都保留
+        // 余额卡显示时，宫格依次保留我的订单、提现记录和余额流水；否则保留钱包格
         val (first, others) = view.grid.partition { it.route == "OrderList" || it.route == MeView.WALLET }
         val (promo, rest) = others.partition { it.group == MeView.GROUP_PROMO }
         val (orders, more) = rest.partition { it.group == MeView.GROUP_ORDERS }
@@ -189,7 +200,7 @@ class MeTabController(
         deps.env.open(WalletRoutes.WITHDRAW)
     }
 
-    /** 铃铛 → Messages（G04，h5；无红点）。 */
+    /** 点开消息中心不代表已经读完，回来后按服务端的未读数更新。 */
     fun bell() {
         if (alive() && identity.member) deps.env.open(MeView.MESSAGES)
     }
@@ -219,6 +230,7 @@ class MeTabController(
     fun leave() {
         if (left) return
         left = true
+        messageBadge.cancel()
         moreServices.close()
         deps.repo.release(this)
     }
@@ -311,14 +323,7 @@ fun MeTabScreen(
                     title = texts.text("me.title"),
                     trailing = {
                         Row {
-                            if (view.bell) {
-                                CouliIconButton(
-                                    icon = CouliIcons.bell,
-                                    label = texts.text("me.bell"),
-                                    onClick = controller::bell,
-                                    modifier = Modifier.testTag(MeTags.ME_BELL),
-                                )
-                            }
+                            if (view.bell) MessageBell(deps, controller)
                             if (settings != null) {
                                 CouliIconButton(
                                     CouliIcons.settings,
@@ -360,6 +365,33 @@ fun MeTabScreen(
         MeNotices(texts, controller, error, deps.repo::consumeError)
         // 眼睛切换播报节点在滚动容器外、页面最上层（评审 r2 S2）：卡顶滚出视口时也在可见语义树里
         MeEyeLiveRegion(eye)
+    }
+}
+
+@Composable
+private fun MessageBell(
+    deps: MeDeps,
+    controller: MeTabController,
+) {
+    val unreadFor by deps.repo.unreadFor.collectAsStateWithLifecycle()
+    val unread = unreadFor == controller.identity
+    val name = deps.texts.text("me.bell")
+    Box {
+        CouliIconButton(
+            icon = CouliIcons.bell,
+            label = if (unread) name + " " + deps.texts.text("messages.unread") else name,
+            onClick = controller::bell,
+            modifier = Modifier.testTag(MeTags.ME_BELL),
+        )
+        if (unread) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = CouliSpacing.space3, end = CouliSpacing.space3)
+                    .size(CouliSpacing.space2)
+                    .background(CouliColors.statusErrorText, CircleShape),
+            )
+        }
     }
 }
 
@@ -745,7 +777,6 @@ private fun gridIcon(key: String) =
         "me.grid.orders" -> MePersonalIcons.receipt
         "me.grid.wallet" -> CouliIcons.wallet
         "me.grid.ledger" -> MePersonalIcons.ledger
-        "me.grid.find_order" -> CouliIcons.claim
         "me.grid.withdraw_records" -> MePersonalIcons.bank
         "me.grid.share" -> CouliIcons.share
         "me.grid.invite" -> CouliIcons.gift

@@ -12,57 +12,74 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * FU-X-STAGING-HOSTS-android 测试 v3（D10-598 ①）：PROD 的流式基址取自 ProdEndpoints / 环境表，恒为 null；按 App 接线的同一口径
- * （streamBaseUrl = PROD 的值）构造 ApiClient，含 `/v1/agent/` 在内的全部请求都发 api 基址，与底版一致。
+ * PROD 的流式基址取自 ProdEndpoints / 环境表，是正式的 stream 子域（规划/02 §3.4）；按 App 接线的同一口径（streamBaseUrl 非空即分流）
+ * 构造 ApiClient，`/v1/agent/` 下的请求全部且只发 stream 入口，其余发 api 入口。两个入口各用一台 MockWebServer 代替真实主机。
  */
 class ProdStreamRoutingTest {
     private lateinit var api: MockWebServer
-    private val requests = CopyOnWriteArrayList<String>()
+    private lateinit var stream: MockWebServer
+    private val apiRequests = CopyOnWriteArrayList<String>()
+    private val streamRequests = CopyOnWriteArrayList<String>()
 
     @Before
     fun start() {
         api = MockWebServer().apply { start() }
-        api.dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    requests += request.method + " " + request.path
-                    val sse = request.method == "POST" && request.path!!.endsWith("/messages")
-                    return if (sse) {
-                        MockResponse().setHeader("Content-Type", "text/event-stream").setBody(": ping\n\n")
-                    } else {
-                        MockResponse()
-                            .setHeader("Content-Type", "application/json")
-                            .setBody("""{"code":0,"msg":"","data":{},"trace_id":"trace-0123456789"}""")
-                    }
-                }
-            }
+        stream = MockWebServer().apply { start() }
+        api.dispatcher = recorder(apiRequests)
+        stream.dispatcher = recorder(streamRequests)
     }
 
+    private fun recorder(requests: MutableList<String>) =
+        object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                requests += request.method + " " + request.path
+                val sse = request.method == "POST" && request.path!!.endsWith("/messages")
+                return if (sse) {
+                    MockResponse().setHeader("Content-Type", "text/event-stream").setBody(": ping\n\n")
+                } else {
+                    MockResponse()
+                        .setHeader("Content-Type", "application/json")
+                        .setBody("""{"code":0,"msg":"","data":{},"trace_id":"trace-0123456789"}""")
+                }
+            }
+        }
+
     @After
-    fun stop() = api.shutdown()
+    fun stop() {
+        api.shutdown()
+        stream.shutdown()
+    }
+
+    /** 把 PROD 的正式主机换成本机的替身；取值不是正式主机时给 null，让用例失败而不是连出去。 */
+    private fun local(url: String?): String? =
+        when (url) {
+            "https://api.couliapp.com" -> api.url("/").toString()
+            "https://stream.couliapp.com" -> stream.url("/").toString()
+            else -> null
+        }
 
     private class FixedDevice : DeviceCredentials {
         override val deviceId: String = "device-fixture"
         override val installSecret: String = "test-only.install.device-a"
     }
 
-    @Test fun prodStreamBaseIsNullEverywhere() {
-        assertNull(ProdEndpoints.endpoints.streamBaseUrl)
-        assertNull(EnvironmentEndpointsCatalog.endpoints(AppEnvironment.PROD).streamBaseUrl)
+    @Test fun prodStreamBaseIsTheOfficialHostEverywhere() {
+        assertEquals("https://stream.couliapp.com", ProdEndpoints.endpoints.streamBaseUrl)
+        assertEquals("https://stream.couliapp.com", EnvironmentEndpointsCatalog.endpoints(AppEnvironment.PROD).streamBaseUrl)
     }
 
-    @Test fun withTheProdStreamBaseEveryRequestGoesToTheApiBase() {
+    @Test fun withTheProdBasesAgentRequestsGoToStreamAndTheRestToApi() {
+        val prod = EnvironmentEndpointsCatalog.endpoints(AppEnvironment.PROD)
         val client =
             ApiClient(
                 identity = ClientIdentity(appId = "couli", platform = "android", appVersion = "1.2.0", build = "1", channel = "official"),
-                baseUrl = { api.url("/").toString() },
-                streamBaseUrl = { EnvironmentEndpointsCatalog.endpoints(AppEnvironment.PROD).streamBaseUrl },
+                baseUrl = { local(prod.apiBaseUrl) },
+                streamBaseUrl = { local(prod.streamBaseUrl) },
                 context = {
                     NetworkContext(
                         PrivacyRaw.FULL,
@@ -114,10 +131,10 @@ class ProdStreamRoutingTest {
                 "POST /v1/agent/runs/r-1/cancel",
                 "POST /v1/agent/messages/m-1/feedback",
                 "POST /v1/agent/messages/m-1/report",
-                "GET /v1/config",
                 "POST /v1/agent/sessions/s-1/messages",
             ),
-            requests.toList(),
+            streamRequests.toList(),
         )
+        assertEquals(listOf("GET /v1/config"), apiRequests.toList())
     }
 }

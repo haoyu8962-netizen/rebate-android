@@ -1,5 +1,6 @@
 package com.couli.feature.login
 
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -35,14 +35,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -63,7 +68,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliButton
+import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialog
@@ -77,6 +84,7 @@ import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.SendCodeButton
 import com.couli.core.designsystem.WholeNumberText
+import com.couli.core.designsystem.couliFocusTarget
 import com.couli.core.designsystem.sendCodeAsButton
 import kotlinx.coroutines.delay
 
@@ -86,6 +94,8 @@ object LoginTags {
     const val CONTENT = "login_content"
     const val RESTRICTED = "login_restricted"
     const val PHONE = "login_phone"
+    const val PENDING_INVITE = "login_pending_invite"
+    const val REMOVE_PENDING_INVITE = "login_remove_pending_invite"
     const val PHONE_CLEAR = "login_phone_clear"
     const val AGREE = "login_agree"
     const val LINK_AGREEMENT = "login_link_agreement"
@@ -256,8 +266,28 @@ private fun PhoneStep(
             modifier = Modifier.semantics { heading() },
         )
     }
+    val pendingCode by model.pendingInviteChanges.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val phoneFocus = remember { FocusRequester() }
+    var focusAfterRemoval by remember { mutableStateOf(false) }
+    LaunchedEffect(pendingCode, focusAfterRemoval) {
+        // 码的变化可能晚一帧到：没清掉之前保留标记，等清掉再移焦。
+        if (!focusAfterRemoval || pendingCode != null) return@LaunchedEffect
+        focusAfterRemoval = false
+        // 跟随消失的按钮移焦，同一帧收住输入框自动唤起的键盘。
+        if (runCatching { phoneFocus.requestFocus() }.getOrDefault(false)) keyboard?.hide()
+    }
+    if (pendingCode != null) {
+        model.pendingInviteRow?.let { row ->
+            PendingInviteNotice(row, texts) {
+                focusAfterRemoval = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+                model.removePendingInvite()
+            }
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-        PhoneField(model, state, texts)
+        PhoneField(model, state, texts, phoneFocus)
         AgreementRow(model, state, texts)
     }
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
@@ -287,6 +317,32 @@ private fun PhoneStep(
     if (!config.restricted) HelpEntry(model, texts.text("login.help_entry"))
 }
 
+/** 待绑定码提示，受限登录由 ViewModel 隐藏。 */
+@Composable
+private fun PendingInviteNotice(
+    row: PendingInviteRow,
+    texts: LoginTexts,
+    onRemove: () -> Unit,
+) {
+    val message = texts.format(row.textKey, mapOf("code" to row.code))
+    val remove = texts.text(row.removeKey)
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag(LoginTags.PENDING_INVITE),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        WholeNumberText(text = message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        CouliButton(
+            text = remove,
+            onClick = onRemove,
+            variant = CouliButtonVariant.TEXT,
+            size = CouliButtonSize.COMPACT,
+            modifier = Modifier.testTag(LoginTags.REMOVE_PENDING_INVITE),
+            accessibilityLabel = "$remove $message",
+        )
+    }
+}
+
 @Composable
 private fun CodeStep(
     model: LoginViewModel,
@@ -306,6 +362,12 @@ private fun CodeStep(
             style = CouliTypography.footnote,
             color = CouliColors.textSecondary,
         )
+    }
+    // 停在这一步时又从邀请链接收到新码：满 6 位就会带着它登录，先让人看到、能移除。进这一步之前就有的码在手机号步已经提示过
+    val pendingCode by model.pendingInviteChanges.collectAsStateWithLifecycle()
+    val known = rememberSaveable { pendingCode.orEmpty() }
+    if (pendingCode != null && pendingCode != known) {
+        model.pendingInviteRow?.let { row -> PendingInviteNotice(row, texts, model::removePendingInvite) }
     }
     // 满 6 位自动提交（没有【登录】按钮、没有勾选行）；失败清格时输入框不卸载，焦点与键盘留在格子上（坑 23）
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
@@ -346,6 +408,7 @@ private fun PhoneField(
     model: LoginViewModel,
     state: LoginUiState,
     texts: LoginTexts,
+    focus: FocusRequester,
 ) {
     val label = texts.text("login.phone.label")
     val prefix = texts.text("login.phone.prefix")
@@ -375,7 +438,7 @@ private fun PhoneField(
                         modifier = Modifier.clearAndSetSemantics {},
                     )
                 }
-                BasicTextField(
+                CouliBasicTextField(
                     value = state.phone,
                     onValueChange = model::onPhoneChange,
                     singleLine = true,
@@ -385,6 +448,7 @@ private fun PhoneField(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .couliFocusTarget(focus)
                             .testTag(LoginTags.PHONE)
                             .semantics {
                                 contentDescription = "$label $prefix"
@@ -618,7 +682,7 @@ private fun CodeCells(
                 }
             }
         }
-        BasicTextField(
+        CouliBasicTextField(
             value = state.code,
             onValueChange = model::onCodeChange,
             singleLine = true,

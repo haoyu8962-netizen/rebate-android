@@ -1,0 +1,10 @@
+{
+  "note": "隐私政策与用户协议版本的唯一登记处：gen.py 用它写包内 default_config.json 的 legal，首启同意与登录都取包内这份。现填 1 / 1 / 1：后台第一次发布就是版本 1，待线上发布后核对（发布闸 tools/ci/release-gate.py 的 --legal-versions）。改完运行 python3 tools/codegen/gen.py。",
+  "privacy": {
+    "version": 1,
+    "min_version": 1
+  },
+  "agreement": {
+    "version": 1
+  }
+}

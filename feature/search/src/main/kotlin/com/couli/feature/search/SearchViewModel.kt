@@ -133,6 +133,8 @@ class SearchPageConfig(
     val linkSubmit: SearchLinkPort? = null,
     val showSuggestions: Boolean = false,
     val resultHeader: (() -> SearchResultHeader?)? = null,
+    /** 从搜相似打开时要从结果里去掉的原商品（BR-PRICE-08）。 */
+    val excluded: SearchExclusion? = null,
 )
 
 /** 结果页可选的独立顶部内容。随搜索页作废，列表滚动和切换布局不重建。 */
@@ -191,7 +193,15 @@ class SearchViewModel(
 ) : ViewModel() {
     var config: SearchPageConfig = initial
         private set
-    val controller = SearchController(initial.api, initial.config, viewModelScope, links = initial.linkSubmit, clock = initial.clock)
+    val controller =
+        SearchController(
+            initial.api,
+            initial.config,
+            viewModelScope,
+            links = initial.linkSubmit,
+            excluded = initial.excluded,
+            clock = initial.clock,
+        )
     val state: StateFlow<SearchSnapshot> = controller.state
     internal val suggestions = hotWords(initial.api, viewModelScope)
     internal val header = initial.resultHeader?.invoke()

@@ -241,8 +241,14 @@ class AppUpdate
             publish()
         }
 
-        /** 【去更新】：选店并打开；没有可去的商店时置 unavailable（强更页显示提示与【重试】）。 */
-        fun goToStore() {
+        /** 此刻选得出能打开的商店（升级提示页据此决定给不给【去更新】；选店口径与 [goToStore] 相同，不打开任何东西）。 */
+        fun canGoToStore(): Boolean {
+            val result = store.load().result ?: return false
+            return gate.pickStore(result, clock(), stores::canOpen).storeKey != null
+        }
+
+        /** 【去更新】：选店并打开；没有可去的商店时置 unavailable（强更页显示提示与【重试】）。返回是否真的打开了。 */
+        fun goToStore(): Boolean {
             val result = store.load().result
             val status = gate.state(clock()).status
             val opened = result != null && openFirstStore(result)
@@ -251,6 +257,7 @@ class AppUpdate
                     forceUnavailable = status == UpdateStatus.BELOW_MIN && !opened,
                     promptUnavailable = status == UpdateStatus.BELOW_RECOMMENDED && !opened,
                 )
+            return opened
         }
 
         /** 按 Gate 的顺序逐家试；能力检查通过但真正打开失败的，排除后再选下一家（rule-gaps G08）。 */

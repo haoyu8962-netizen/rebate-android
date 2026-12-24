@@ -8,9 +8,14 @@ import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.EventDiagnostics
 import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clipboard.AppClipboard
+import com.couli.app.gallery.GallerySaver
+import com.couli.app.gallery.saveForBridge
 import com.couli.app.login.AppLogin
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.LegalCopies
+import com.couli.app.privacy.LegalCopy
 import com.couli.app.routing.AppRouting
+import com.couli.app.shell.parseConsentArticle
 import com.couli.app.update.AppUpdate
 import com.couli.core.bridge.BridgeCallValidity
 import com.couli.core.bridge.BridgeCallerState
@@ -33,6 +38,7 @@ import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.clientcore.TrackerQueue
+import com.couli.core.me.CustomerServiceEntry
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiResult
@@ -41,22 +47,27 @@ import com.couli.core.network.InFlightCalls
 import com.couli.core.network.SessionTokens
 import com.couli.core.privacy.AndroidPermissionRequester
 import com.couli.core.router.UpdateCheck
+import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.MeReadLimit
 import com.couli.feature.web.ExternalNavFlags
 import com.couli.feature.web.TrustedWebConfig
 import com.couli.generated.ClientPlatform
 import com.couli.generated.InstallChannel
+import java.io.InputStream
 import java.util.Collections
 import java.util.WeakHashMap
 import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.put
 
 /**
@@ -68,8 +79,6 @@ import kotlinx.serialization.json.put
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各能力的来源逐项注入
 class AppWeb(
-    // 构造签名保留（AppModule 与各集成测试按位置传入）；FU-CLIP 起 clipboard.read 经 AppClipboard 读，不再直接取系统服务
-    @Suppress("UnusedPrivateProperty")
     private val context: Context,
     private val config: AppConfig,
     private val client: Provider<ApiClient>,
@@ -87,7 +96,16 @@ class AppWeb(
     private val clipboard: Provider<AppClipboard>,
     /** 切号入口（F-X-25）：每个可信容器登记进同一份协调器。缺省只给不建可信容器的单元测试。 */
     private val webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
+    /** 统一客服出口（APP-12，桥 cs.open 用）；没接「我的」的单元测试为 null。 */
+    private val customerService: () -> CustomerServiceEntry? = { null },
+    /** 按文件名打开包内资源（包内协议副本，BR-ID-11）；测试换成夹具。 */
+    private val openAsset: (String) -> InputStream = { context.assets.open(it) },
+    /** 存图到系统相册（桥 media.saveImage 用）；没给或本机存不了（Android 8、9）时不向 H5 声明这个方法。 */
+    private val gallery: GallerySaver? = null,
 ) {
+    /** 这台设备做不了的桥方法。 */
+    private val unavailable = if (gallery?.supported == true) emptySet() else setOf(SAVE_IMAGE)
+
     private val bridgeLogin = BridgeLogin({ login.get() }, routing) { update.checkRound }
 
     val appVersion: String = BuildConfig.VERSION_NAME.substringBefore('-')
@@ -134,6 +152,39 @@ class AppWeb(
         val base = (data()["h5_base_url"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val params = runCatching { Json.parseToJsonElement(paramsJson) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         return H5RouteUrl.of(base, spec.h5Path, params)
+    }
+
+    /**
+     * 包内协议副本（BR-ID-11 细则「包内协议副本」），进程内只读一次。正文解析不出内容的那一份当作没有，其余照用；整份文件缺失或损坏时为空表。
+     */
+    private val legalCopies: Map<String, LegalCopy> by lazy {
+        LegalCopies.load(openAsset).orEmpty().filterValues { parseConsentArticle(it.body) != null }
+    }
+
+    /** [type] 的包内副本；没有为 null。读文件与算哈希都在后台线程。 */
+    internal suspend fun legalCopy(type: String): LegalCopy? = withContext(Dispatchers.IO) { legalCopies[type] }
+
+    /**
+     * 生效配置里 [type]（privacy / agreement）的线上版本；没有、不是正整数或是别的类型为 null。只读现值：不经 AppPrivacy.fixShownVersions——弹窗
+     * 显示期间调它会把【同意】要记的版本固定住（BR-ID-12）。
+     */
+    fun legalVersion(type: String): Int? {
+        val online = NO_LEGAL.raisedBy(data())
+        return when (type) {
+            "privacy" -> online.privacy
+            "agreement" -> online.agreement
+            else -> 0
+        }.takeIf { it > 0 }
+    }
+
+    /** [type] 的线上现行版本（getAgreementVersion，公开文本，匿名可读）；发不出、失败、没有发布过（30701）或回答不合形状都为 null。 */
+    suspend fun currentAgreementVersion(type: String): Int? {
+        val result = client.get().send(ApiCall(GET_AGREEMENT_VERSION, pathParams = mapOf("type" to type)))
+        val data = (result as? ApiResult.Success)?.data as? JsonObject
+        return (data?.get("version") as? JsonPrimitive)
+            ?.takeIf { !it.isString && data.text("type") == type }
+            ?.intOrNull
+            ?.takeIf { it > 0 }
     }
 
     /** 第三方页容器的判定（包内快照来自 BundledConfig；TODO(N-21) 包内规则目前为空）。 */
@@ -185,7 +236,8 @@ class AppWeb(
         val override = callerOverride?.takeIf { BuildConfig.DEBUG_FEATURES }
         val caller = override?.let { adjust -> { adjust(callerState()) } } ?: ::callerState
         // 生效配置一变（含远程禁用名单），传输层把新的方法列表推进已打开的页面（F-X-24 三端口径 A）
-        return BridgeHost(protocol, caller, Services(entryId), ui, ::awaitUpdate, scope, config.store.snapshots).also(hosts::add)
+        val host = BridgeHost(protocol, caller, Services(entryId), ui, ::awaitUpdate, scope, config.store.snapshots, unavailable)
+        return host.also(hosts::add)
     }
 
     /** 上次记过 warn 的那份生效配置：协议每次调用都重建，同一份坏配置只记一条（换了配置再判）。 */
@@ -358,6 +410,25 @@ class AppWeb(
             return BridgeOutcome.Ok(JsonObject(mapOf("granted" to JsonPrimitive(result.granted))))
         }
 
+        /** 统一客服出口（APP-12）：能直接打开就打开；打不开、没装微信、没有链接时由它出对应半屏并返回 false。链接原样 kf.url，不带发起页与账号。 */
+        override suspend fun openCustomerService(): BridgeOutcome {
+            val entry = customerService() ?: return fail(BridgeCode.NOT_SUPPORTED)
+            return BridgeOutcome.Ok(JsonObject(mapOf("opened" to JsonPrimitive(entry.openForBridge(PAGE)))))
+        }
+
+        /** 只交给系统浏览器（与外部页【在浏览器打开】同一套解析）；没有浏览器或拉不起按 90500，不当作已打开。 */
+        override fun openBrowser(url: String): BridgeOutcome =
+            if (openInBrowser(context, url)) BridgeOutcome.Ok() else fail(BridgeCode.NATIVE_ERROR)
+
+        /** 换号、撤回同意、页面换文档或关闭后停止，已写的半成品删掉；这时的结果由 BridgeHost 按归属失效结束，不交回页面。 */
+        override suspend fun saveImages(
+            urls: List<String>,
+            validity: BridgeCallValidity,
+        ): BridgeOutcome {
+            val saver = gallery ?: return fail(BridgeCode.NOT_SUPPORTED)
+            return BridgeOutcome.Ok(saver.saveForBridge(urls, validity::stillValid))
+        }
+
         override fun track(
             name: String,
             props: JsonObject,
@@ -389,8 +460,13 @@ class AppWeb(
 
     companion object {
         private const val PAGE = "WebPage"
+        private const val SAVE_IMAGE = "media.saveImage"
         private const val TAG = "AppWeb"
         private const val ISSUE_H5_TOKEN = "issueH5Token"
+        private const val GET_AGREEMENT_VERSION = "getAgreementVersion"
+
+        /** 借 [LegalVersions.raisedBy] 读配置里的协议版本：读不到的那一项是 0。 */
+        private val NO_LEGAL = LegalVersions(0, 0)
         private const val SCOPE_READ_ONLY = "read_only"
         private const val SCOPE_STANDARD = "standard"
         private const val PRODUCT_INTERCEPT = "external_page.product_intercept"

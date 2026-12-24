@@ -117,6 +117,11 @@ class NetworkHooks(
      * 线程安全）。在网络线程上调用，接收方自己切到主线程、再核对票据与 [stillValid]。缺省不处理。
      */
     val onRiskNotice: ((ticket: Any?, stillValid: () -> Boolean) -> Unit)? = null,
+    /**
+     * 10004（consent_type=privacy）的补同意（BR-ID-11 细则 ②）：每次用时现取；null 或没有启用时照旧只交回错误。[ApiClient.send] 的普通操作等它
+     * 结束、同意后沿用原键原请求体重放 1 次；四个敏感操作与其前置步骤、作废请求与流式发送只提示、不重放。同步的 [ApiClient.execute] 不接。
+     */
+    val consentRenewal: () -> ConsentRenewalGate? = { null },
 )
 
 /**
@@ -166,6 +171,12 @@ data class ApiCall(
      * （recordConsent，type=privacy 且 accepted=false）；其余（含 step_up 发码）都不置。有令牌照旧带上发、确认游客照旧不带令牌发，与它无关。
      */
     val sendsWhenIdentityUnknown: Boolean = false,
+    /**
+     * 这一次按没有会话发：已经登录也不带令牌，拿不到设备标识时本地拒绝 device_not_ready。x-auth=optional 的接口带令牌就记到此刻登录的账号名下，
+     * 所以首启同意的补报（recordConsent，BR-ID-12）与游客时采集的事件（ingestEvents，03 §4.7）要用它。身份未知照旧按 [sendsWhenIdentityUnknown]。
+     * 缺省 false；需要登录的接口不置。
+     */
+    val withoutSession: Boolean = false,
 )
 
 /**

@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import com.couli.generated.DefaultTexts
@@ -100,7 +101,7 @@ data class ProductCardData(
      * （主价、副行、返利、取价），只显示这句；价格保持未知，不补 0。购买按钮由调用方置为「稍后再试」。
      */
     val priceUnavailableText: String? = null,
-    /** 取价处的价格变化提示（BR-PRICE-11：stale=true 或 age_sec > 300；APP-06a 共性第 3 条），接在取价时间后；没有为 null。 */
+    /** 列表卡的价格变化提示（APP-06a 共性第 3 条）；没有为 null。 */
     val staleNote: String? = null,
     /** 商品图地址（契约 image，https；没有为 null → 占位，APP-06a 共性第 22 条）。 */
     val imageUrl: String? = null,
@@ -116,6 +117,8 @@ data class ProductCardData(
      * 其余为 null。按钮据此不再拼「 · 预估返」后缀、读屏不再追加金额（显式带出，不从文字推断，iOS 评审 S2-2）。
      */
     val buyVerbAmount: BuyVerbAmount? = null,
+    /** 详情报价降级时的取价提示（BR-PRICE-11）。 */
+    val staleQuoteNotice: String? = null,
 ) {
     /** 价格不可用：不显示任何金额（[priceUnavailableText]）。 */
     val priceUnavailable: Boolean get() = priceUnavailableText != null
@@ -785,7 +788,7 @@ fun GridRebateBlock(
 
 /**
  * 详情页头部大卡（Product 画板）：价格大数字（34/700 墨棕）→ 券前副行 → 大号返利标签（+ 比价「以结算为准」）
- * → 取价时间 → 优惠标签 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
+ * → 优惠标签 →（报价降级时）取价时间与价格变化提示 → 分隔线 → 来源 + 标题（17/600 两行）→ 店铺。
  * 金额未知（[ProductCardData.price] 为 null）时不显示价格区与取价，只显示返利文案。
  * [rebateOverride]：给了就替代返利标签那一行（详情比价无返利的原因行 +【看看相似商品】，ProductPriceCompareCancelled-v2）。
  * [offShelfLabel]：给了就是原位置灰（ProductOffShelf-v3）：卡顶灰胶囊写这句，只留标题（次要色）与店铺，不显示任何金额、返利、
@@ -815,6 +818,9 @@ fun ProductCardLarge(
                 LargePriceBlock(data, rebateOverride)
             }
             BenefitTagRow(tags = data.benefitTags)
+            if (data.price != null && !data.priceUnavailable) {
+                StaleQuoteNotice(data)
+            }
             Box(modifier = Modifier.fillMaxWidth().height(CouliSizes.hairline).background(CouliColors.borderSubtle))
         }
         val muted = offShelfLabel != null
@@ -864,7 +870,7 @@ fun StatusCapsule(
     }
 }
 
-/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）→ 取价时间与价格变化提示。 */
+/** 详情大卡的价格与返利区：价格（金额未知时没有）→ 大号返利标签（或 [rebateOverride]）。 */
 @Composable
 private fun LargePriceBlock(
     data: ProductCardData,
@@ -891,13 +897,23 @@ private fun LargePriceBlock(
                 }
             }
         }
-        if (data.price != null && data.quotedAt != null) {
-            WholeNumberText(text = data.quotedAt, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary)
-        }
-        if (data.price != null && data.staleNote != null) {
-            Text(text = data.staleNote, style = CouliTypography.caption, color = CouliColors.statusWarningText)
-        }
     }
+}
+
+/** BR-PRICE-11：降级提示是一整句，取价时间保留次要色，数字整体换行。 */
+@Composable
+private fun StaleQuoteNotice(data: ProductCardData) {
+    val notice = data.staleQuoteNotice ?: data.staleNote?.let { listOfNotNull(data.quotedAt, it).joinToString(" · ") } ?: return
+    val time = data.quotedAt
+    val timeStyle = CouliTextStyles.captionAmount.toSpanStyle().copy(color = CouliColors.textSecondary)
+    val styled =
+        buildAnnotatedString {
+            append(notice)
+            if (time != null && notice.startsWith(time)) {
+                addStyle(timeStyle, 0, time.length)
+            }
+        }
+    WholeNumberText(text = styled, style = CouliTypography.caption, color = CouliColors.statusWarningText)
 }
 
 /** 网格卡图片宽高比（ProductCardStress 网格卡 157 × 132 的近似；GUIDE §6 未给令牌）。 */

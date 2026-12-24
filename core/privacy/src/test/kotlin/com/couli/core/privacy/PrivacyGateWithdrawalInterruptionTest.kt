@@ -221,12 +221,13 @@ class PrivacyGateWithdrawalInterruptionTest {
         gate.withdraw()
         assertEquals("清理前只有一次 commit", 1, commitsBeforeCleanup)
         assertEquals(
-            "那一次 commit 带齐五个键",
+            "那一次 commit 带齐六个键",
             setOf(
                 SharedPreferencesPrivacyStore.KEY_WITHDRAWAL_CLEANUP_PENDING,
                 SharedPreferencesPrivacyStore.KEY_DECISION,
                 SharedPreferencesPrivacyStore.KEY_BASIC_MODE,
                 SharedPreferencesPrivacyStore.KEY_CONSENTED_VERSION,
+                SharedPreferencesPrivacyStore.KEY_CONSENTED_AGREEMENT,
                 SharedPreferencesPrivacyStore.KEY_CONSENTED_AT,
             ),
             commits.first(),

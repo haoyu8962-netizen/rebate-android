@@ -50,10 +50,12 @@ import org.junit.runner.RunWith
  * BridgeTransport、GestureClock）+ 真实 BridgeHost / BridgeProtocol，加载 rebate-platform 9cd1e6f 构建出的一致性入口
  * （`apps/h5/dist/web/conformance/`，原样拷在 androidTest assets 的 `conformance/` 下，测试里经 https 可信源在本机给出，不连网络），
  * 读取 `window.__RESULT__` 逐项断言，任何一项不符都让测试失败：
- * 1. 缺省加载（已登录、能力成功）：自动用例跑完后，用系统派发的真实触摸逐个点按钮用例；任务外的方法（[NOT_IMPLEMENTED]）的 normal
- *    断言 90001，其余每一项 pass 都必须为 true；harness 用例此时应为待定（下两步专门跑）；
- * 2. `?cases=` 点名未登录类 harness 用例，宿主以游客身份：每一项 pass 为 true（协议先判登录，90401）；
- * 3. `?cases=` 点名超时类 harness 用例，能力一直不回：本端实现的方法 pass 为 true（90003），任务外的方法断言 90001。
+ * 1. 缺省加载（已登录、能力成功）：自动用例跑完后，用系统派发的真实触摸逐个点按钮用例；除没声明的方法外每一项 pass 都必须为 true；
+ *    harness 用例此时应为待定（下两步专门跑）；
+ * 2. `?cases=` 点名未登录类 harness 用例，宿主以游客身份：本端实现的方法 pass 为 true（协议先判登录，90401）；
+ * 3. `?cases=` 点名超时类 harness 用例，能力一直不回：本端实现的方法 pass 为 true（90003）。
+ * 本端没实现的方法（[NOT_IMPLEMENTED]）不声明给 H5：页面里的 SDK 先用 has() 判断，三步里它们的每一类用例都由 SDK 直接回 90001，请求不到原生。
+ * 它们到了原生时的准入判定（90401、90404、90002、90403）由 core:bridge 的 BridgeUndeclaredMethodsAdmissionTest 逐条覆盖。
  * 能力实现（ApiClient、Router、PermissionRequester 等）在这里用替身（成功或一直不回）；它们各自有单测，真实 App 接线的一致性页结果见
  * NATIVE/APP-04/conformance-android/README.md。受环境限制、本测试无法覆盖的用例登记在 [ENVIRONMENT_LIMITED]（目前为空）。
  */
@@ -214,15 +216,6 @@ class ConformancePageTest {
         assertTrue("conformance rows not as expected:\n" + problems.joinToString("\n"), problems.isEmpty())
     }
 
-    private fun expectNotSupported(row: JsonObject): String? =
-        if (row.code() ==
-            NOT_SUPPORTED
-        ) {
-            null
-        } else {
-            "task-external method must answer 90001"
-        }
-
     /**
      * 按用例自己的预期判（共性第 55 条）：pass 必须为 true，且结果与 expect 逐项一致（expect.code → outcome.code；expect.ok →
      * outcome.ok）。不只看页面算出的 pass。
@@ -235,6 +228,14 @@ class ConformancePageTest {
         val mismatched = expect.keys.filter { key -> outcome[key]?.toString() != expect[key]?.toString() }
         return if (mismatched.isEmpty()) null else "outcome differs from expect on $mismatched"
     }
+
+    /** 没声明给 H5 的方法不论哪一类用例都是 90001（SDK 的 has() 为假，不看用例自己的预期）；其余按用例预期判（[expectAsDeclared]）。 */
+    private fun expectByDeclaration(row: JsonObject): String? =
+        when {
+            method(row) !in NOT_IMPLEMENTED -> expectAsDeclared(row)
+            row.code() == NOT_SUPPORTED -> null
+            else -> "a method that is not declared must answer 90001"
+        }
 
     /** 点名跑的一组用例：结果集必须正好是点名的那些（不为空、不缺、不多）。 */
     private fun assertNamed(
@@ -255,23 +256,20 @@ class ConformancePageTest {
         tapAll(page, buttons(page), TAP_TIMEOUT_MS)
         val all = rows(checkNotNull(result(page)))
         assertTrue("the page has rows", all.size > MIN_ROWS)
-        // 必测用例都在（共性第 55 条）：本端实现的每个方法都有 normal 用例，任务外的方法都有用例；参数、手势、未知方法类用例都在
+        // 必测用例都在（共性第 55 条）：本端实现的每个方法都有 normal 用例，没实现的方法都有用例；参数、手势、未知方法类用例都在，
+        // 且不能只剩没声明的方法（那些由 SDK 拦下，验不到原生）
         val methods = all.values.map(::method).toSet()
+        val judged = all.values.filterNot { method(it) in NOT_IMPLEMENTED }
         val missing =
             (BridgeHost.IMPLEMENTED + NOT_IMPLEMENTED).filterNot { it in methods } +
                 BridgeHost.IMPLEMENTED.filterNot { "$it/$NORMAL" in all.keys }.map { "$it/$NORMAL" } +
-                REQUIRED_CATEGORIES.filterNot { category -> all.values.any { it.getValue("category").jsonPrimitive.content == category } }
+                REQUIRED_CATEGORIES.filterNot { category -> judged.any { it.getValue("category").jsonPrimitive.content == category } }
         assertTrue("required conformance cases missing: $missing", missing.isEmpty())
         assertRows(all) { id, row ->
             when {
                 id in ENVIRONMENT_LIMITED -> null
-
                 trigger(row) == HARNESS -> if (row.passValue() == null) null else "harness row must wait to be named"
-
-                // 任务外的方法只有 normal 用例按规定错误码判；它们的 bad_params、no_gesture、negative 等照常按用例预期判，失败即失败
-                method(row) in NOT_IMPLEMENTED && row.getValue("category").jsonPrimitive.content == NORMAL -> expectNotSupported(row)
-
-                else -> expectAsDeclared(row)
+                else -> expectByDeclaration(row)
             }
         }
         val harness = all.filterValues { trigger(it) == HARNESS }.keys - ENVIRONMENT_LIMITED.keys
@@ -286,12 +284,12 @@ class ConformancePageTest {
         assertEquals("every harness row is a logged-out or timeout probe", harness, (loggedOut + timeouts).toSet())
         onMain { it.root.removeAllViews() }
 
-        // 2. 未登录类 harness 用例：游客身份，协议先判登录
+        // 2. 未登录类 harness 用例：游客身份，协议先判登录（没声明的方法到不了原生）
         val guest = open(query = "?cases=" + loggedOut.joinToString(","), loggedIn = false, services = Capabilities(hang = false))
         tapAll(guest, buttons(guest), TAP_TIMEOUT_MS)
         val guestRows = rows(checkNotNull(result(guest)))
         assertNamed(loggedOut, guestRows)
-        assertRows(guestRows) { _, row -> expectAsDeclared(row)?.let { "$it (90401)" } }
+        assertRows(guestRows) { _, row -> expectByDeclaration(row)?.let { "$it (logged out)" } }
         onMain { it.root.removeAllViews() }
 
         // 3. 超时类 harness 用例：能力一直不回，原生按契约 timeout_ms 回 90003
@@ -299,13 +297,7 @@ class ConformancePageTest {
         tapAll(slow, buttons(slow), TIMEOUT_TAP_MS)
         val slowRows = rows(checkNotNull(result(slow)))
         assertNamed(timeouts, slowRows)
-        assertRows(slowRows) { id, row ->
-            when {
-                id in PROTOCOL_FIRST -> if (row.code() == PROTOCOL_FIRST[id]) null else "must answer ${PROTOCOL_FIRST[id]} (protocol first)"
-                method(row) in NOT_IMPLEMENTED -> expectNotSupported(row)
-                else -> expectAsDeclared(row)?.let { "$it (90003)" }
-            }
-        }
+        assertRows(slowRows) { _, row -> expectByDeclaration(row)?.let { "$it (timeout)" } }
     }
 
     /** 可信源上的本机内容：一致性页与它的静态资源来自 androidTest assets（容器先判定，放行的才由这里给内容）。 */
@@ -411,6 +403,15 @@ class ConformancePageTest {
             validity: BridgeCallValidity,
         ) = answer()
 
+        override suspend fun openCustomerService() = answer(BridgeOutcome.Ok(buildJsonObject { put("opened", true) }))
+
+        override fun openBrowser(url: String) = BridgeOutcome.Ok()
+
+        override suspend fun saveImages(
+            urls: List<String>,
+            validity: BridgeCallValidity,
+        ) = answer()
+
         override fun track(
             name: String,
             props: JsonObject,
@@ -463,17 +464,10 @@ class ConformancePageTest {
         const val TIMEOUT = "timeout"
         const val LOGGED_OUT_SUFFIX = "/negative/logged_out"
 
-        /**
-         * 任务外方法的超时用例里，协议层先于「本端不提供」（90001）给出结论的：ext.openApp 的超时用例用的是页面能取到的第一个目标，
-         * 契约 apps.json 里的目标全是 trade_only（所以页面也没有 ext.openApp 的 normal 用例），按 03 §5.3 与契约 ext.openApp 的 note，
-         * trade_only 目标不论实现与否一律 90403、什么都不打开。逐条写明，其余任务外方法的超时用例照常断言 90001。
-         */
-        val PROTOCOL_FIRST: Map<String, Int> = mapOf("ext.openApp/timeout" to 90403)
-
         /** 必须出现的用例类别（参数、手势、未知方法、负向）。 */
         val REQUIRED_CATEGORIES = listOf("bad_params", "no_gesture", "unsupported", "negative")
 
-        /** 本任务不实现、规定返回 90001 的方法（BridgeHost.NOT_IMPLEMENTED_TASKS）。 */
+        /** 本端没实现、不声明给 H5 的方法（BridgeHost.NOT_IMPLEMENTED_TASKS）。 */
         val NOT_IMPLEMENTED: Set<String> = BridgeHost.NOT_IMPLEMENTED_TASKS.keys
 
         /** 受环境限制、本测试无法覆盖的用例 → 原因（作为未完成登记）。目前整张表都在这里跑。 */

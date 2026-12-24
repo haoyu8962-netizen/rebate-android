@@ -9,10 +9,12 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,10 +33,15 @@ class BridgeHostTest {
     private val navOpens = mutableListOf<String>()
     private val tokenScopes = mutableListOf<Boolean>()
     private val logins = mutableListOf<Unit>()
+    private var customerServiceOpens = 0
+    private val browserOpens = mutableListOf<String>()
     private var updateGate: CompletableDeferred<String>? = null
     private var permissionValidity: BridgeCallValidity? = null
     private var userValidity: BridgeCallValidity? = null
     private val permissionGate = CompletableDeferred<BridgeOutcome>()
+    private val imageSaves = mutableListOf<List<String>>()
+    private var imageValidity: BridgeCallValidity? = null
+    private val imageGate = CompletableDeferred<BridgeOutcome>()
 
     private val services =
         object : BridgeServices {
@@ -92,6 +99,25 @@ class BridgeHostTest {
                 return permissionGate.await()
             }
 
+            override suspend fun openCustomerService(): BridgeOutcome {
+                customerServiceOpens += 1
+                return BridgeOutcome.Ok()
+            }
+
+            override fun openBrowser(url: String): BridgeOutcome {
+                browserOpens += url
+                return BridgeOutcome.Ok()
+            }
+
+            override suspend fun saveImages(
+                urls: List<String>,
+                validity: BridgeCallValidity,
+            ): BridgeOutcome {
+                imageSaves += urls
+                imageValidity = validity
+                return imageGate.await()
+            }
+
             override fun track(
                 name: String,
                 props: JsonObject,
@@ -123,7 +149,7 @@ class BridgeHostTest {
 
     private val host =
         BridgeHost(
-            protocol = { BridgeProtocol(setOf(ORIGIN), JsonObject(emptyMap()), emptySet()) },
+            protocol = { BridgeProtocol(setOf(ORIGIN), LINK_PATTERNS, emptySet()) },
             caller = { state },
             services = services,
             ui = ui,
@@ -374,15 +400,136 @@ class BridgeHostTest {
         assertEquals(90002, lastCode())
     }
 
+    /** H5 用 has() 判断能不能用某个方法：声明了却回 90001，页面上就是点了没反应的按钮。只声明本端真的实现了的。 */
     @Test
-    fun declaredMethodsAreTheContractMethodsWithAndroidSince() {
-        assertTrue("app.getEnv" in host.declaredMethods)
-        assertTrue("trade.openProduct" in host.declaredMethods)
+    fun declaredMethodsAreExactlyTheImplementedOnes() {
+        assertEquals(BridgeHost.IMPLEMENTED, host.declaredMethods.toSet())
+        assertTrue("已实现的都在契约里、安卓已放行", BridgeHost.IMPLEMENTED.all { BridgeContract.methods[it]?.sinceAndroid != null })
+        assertTrue("本端没实现的不声明", host.declaredMethods.none { it in BridgeHost.NOT_IMPLEMENTED_TASKS })
         assertTrue("P1 不声明", "media.scan" !in host.declaredMethods)
+        val since =
+            BridgeContract.methods.values
+                .filter { it.sinceAndroid != null }
+                .map { it.name }
+                .toSet()
+        assertEquals("安卓已放行的每个方法要么实现、要么登记了负责的任务", since, BridgeHost.IMPLEMENTED + BridgeHost.NOT_IMPLEMENTED_TASKS.keys)
+        assertTrue("两份名单不重叠", BridgeHost.IMPLEMENTED.none { it in BridgeHost.NOT_IMPLEMENTED_TASKS })
+    }
+
+    @Test
+    fun customerServiceAndBrowserAreImplementedAndDeclared() {
+        assertTrue("cs.open" in host.declaredMethods)
+        assertTrue("ext.openBrowser" in host.declaredMethods)
+        call("cs.open", """{"entry":"Help"}""")
+        assertEquals(0, lastCode())
+        assertEquals(1, customerServiceOpens)
+        call("ext.openBrowser", """{"url":"https://example.com/"}""", id = "id-2", gesture = true)
+        assertEquals(0, lastCode())
+        assertEquals(listOf("https://example.com/"), browserOpens)
+    }
+
+    /** 契约没给 ext.openBrowser 标 gesture_required：不带手势照常打开，本端不另加限制；平台链接与非 https 仍一律拒绝。 */
+    @Test
+    fun openBrowserFollowsTheContractWithoutAGestureAndNeverOpensPlatformLinks() {
+        call("ext.openBrowser", """{"url":"https://example.com/"}""")
+        assertEquals(0, lastCode())
+        assertEquals(listOf("https://example.com/"), browserOpens)
+        browserOpens.clear()
+        call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-2")
+        assertEquals(90403, lastCode())
+        call("ext.openBrowser", """{"url":"https://taobao.example.test/"}""", id = "id-3", gesture = true)
+        assertEquals(90403, lastCode())
+        call("ext.openBrowser", """{"url":"http://example.com/"}""", id = "id-4", gesture = true)
+        assertEquals(90002, lastCode())
+        assertTrue(browserOpens.isEmpty())
+    }
+
+    /** 强更未知时二者属第三类（03 §4.4）：90500，不打开也不补执行。 */
+    @Test
+    fun customerServiceAndBrowserAreRefusedWhileTheUpdateCheckIsUnknown() {
+        state = state.copy(update = BridgeUpdateState.UNKNOWN)
+        call("cs.open", """{"entry":"Help"}""")
+        assertEquals(90500, lastCode())
+        call("ext.openBrowser", """{"url":"https://example.com/"}""", id = "id-2", gesture = true)
+        assertEquals(90500, lastCode())
+        assertEquals(0, customerServiceOpens)
+        assertTrue(browserOpens.isEmpty())
+    }
+
+    /** 契约 media.saveImage：L1、不要手势、没有超时；全部有结果才回一次。 */
+    @Test
+    fun saveImageIsDeclaredAndAnswersOnceWhenEveryImageHasAResult() {
+        assertTrue(SAVE_IMAGE in host.declaredMethods)
+        call(SAVE_IMAGE, IMAGES)
+        scope.testScheduler.advanceTimeBy(USER_TIMEOUT_MS * 100)
+        scope.runCurrent()
+        assertTrue("还没存完，不回也不超时", replies.isEmpty())
+        assertEquals(listOf(listOf("https://img.example.test/1.png", "https://img.example.test/2.png")), imageSaves)
+        imageGate.complete(BridgeOutcome.Ok(JsonObject(mapOf("total" to JsonPrimitive(2)))))
+        scope.runCurrent()
+        assertEquals(0, lastCode())
+        assertEquals(1, replies.size)
+    }
+
+    /** 不可信来源、子框架、未登录、非 https、强更未知都不得开始存图；存图途中换号即失效。 */
+    @Test
+    fun saveImageNeverStartsForUntrustedPagesOrBadCalls() {
+        call(SAVE_IMAGE, IMAGES, origin = "https://foreign.example.test")
+        assertEquals(90403, lastCode())
+        call(SAVE_IMAGE, IMAGES, id = "id-2", mainFrame = false)
+        assertEquals(90403, lastCode())
+        call(SAVE_IMAGE, """{"urls":["http://img.example.test/1.png"]}""", id = "id-3")
+        assertEquals(90002, lastCode())
+        call(SAVE_IMAGE, """{"urls":[]}""", id = "id-4")
+        assertEquals(90002, lastCode())
+        val signedIn = state
+        state = state.copy(accountKey = null)
+        call(SAVE_IMAGE, IMAGES, id = "id-5")
+        assertEquals(90401, lastCode())
+        state = signedIn.copy(update = BridgeUpdateState.UNKNOWN)
+        call(SAVE_IMAGE, IMAGES, id = "id-6")
+        assertEquals(90500, lastCode())
+        assertTrue(imageSaves.isEmpty())
+
+        state = signedIn
+        call(SAVE_IMAGE, IMAGES, id = "id-7")
+        assertTrue(checkNotNull(imageValidity).stillValid())
+        state = state.copy(accountKey = "account-B")
+        assertFalse(checkNotNull(imageValidity).stillValid())
+    }
+
+    /** Android 8、9 存不了：不声明，直接发消息的页面得到 90001，不是「没有权限」。 */
+    @Test
+    fun aMethodThisDeviceCannotDoIsNotDeclaredAndAnswers90001() {
+        val old =
+            BridgeHost(
+                protocol = { BridgeProtocol(setOf(ORIGIN), LINK_PATTERNS, emptySet()) },
+                caller = { state },
+                services = services,
+                ui = ui,
+                awaitUpdate = { BridgeUpdateState.UNKNOWN },
+                scope = scope,
+                unavailable = setOf(SAVE_IMAGE),
+            )
+        assertEquals(BridgeHost.IMPLEMENTED - SAVE_IMAGE, old.declaredMethods.toSet())
+        old.handle("""{"v":1,"id":"id-1","method":"$SAVE_IMAGE","params":$IMAGES}""", ORIGIN, true, false) { replies += it }
+        scope.runCurrent()
+        assertEquals(90001, lastCode())
+        assertTrue(imageSaves.isEmpty())
     }
 
     private companion object {
+        const val SAVE_IMAGE = "media.saveImage"
+        const val IMAGES = """{"urls":["https://img.example.test/1.png","https://img.example.test/2.png"]}"""
         const val ORIGIN = "https://h5.example.test"
         const val USER_TIMEOUT_MS = 10_000L
+
+        /** 平台链接形态表（ext.openBrowser 的白名单拒绝要有一张有效的表；没有时一律 90403）。 */
+        val LINK_PATTERNS =
+            Json
+                .parseToJsonElement(
+                    """{"version":"t","rules":[{"platform":"taobao","category":"union_host",""" +
+                        """"hosts":["taobao.example.test"],"path_patterns":[]}]}""",
+                ).jsonObject
     }
 }

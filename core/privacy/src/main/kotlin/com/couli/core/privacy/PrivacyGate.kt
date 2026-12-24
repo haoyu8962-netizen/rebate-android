@@ -46,6 +46,15 @@ data class PrivacyGateState(
 }
 
 /**
+ * 首启弹窗展示、点【同意】时记下的协议版本（BR-ID-12）。
+ * @property agreement 用户协议版本；null = 不看用户协议（只管隐私政策的单测）。
+ */
+data class ShownPolicyVersions(
+    val privacy: Int,
+    val agreement: Int?,
+)
+
+/**
  * 「本机隐私决定」的持久化（Android 实现见 [SharedPreferencesPrivacyStore]）。
  * 字段是测试接线约定（PrivacyGateVectorTest 文件头），三端同名。
  */
@@ -53,8 +62,15 @@ interface PrivacyStore {
     /** [PrivacyDecision.raw]。 */
     var decisionRaw: String
 
-    /** 同意时实际展示的包内隐私政策版本（十进制整数串，BR-ID-12）；未同意过为 null。 */
+    /** 同意时实际展示的隐私政策版本（十进制整数串，BR-ID-12）；未同意过为 null。 */
     var consentedVersion: String?
+
+    /** 同意时实际展示的用户协议版本；未同意过、没存过为 null。缺省实现不存（只给不看用户协议的测试替身用），生产落盘。 */
+    var consentedAgreementVersion: Int?
+        get() = null
+        set(
+            @Suppress("UNUSED_PARAMETER") value,
+        ) = Unit
 
     /** 同意时的点击时间（毫秒），设备注册成功后作为 client_at 上报（BR-ID-12）；不是重试时间。 */
     var consentedAtMillis: Long?
@@ -86,6 +102,7 @@ interface PrivacyStore {
         decisionRaw = PrivacyDecision.BASIC_MODE.raw
         basicMode = true
         consentedVersion = null
+        consentedAgreementVersion = null
         consentedAtMillis = null
     }
 }
@@ -136,28 +153,37 @@ class MainThreadRetryScheduler : RetryScheduler {
  * 隐私闸门（03 §4.1、BR-ID-11、BR-ID-12、BR-ID-13）：首启弹窗 → 二次说明 → 基本模式的状态迁移与持久化，
  * 以及**第三方 SDK 初始化的唯一入口** [onConsented]。自定义规则 sdk-init-only-in-privacy-gate 只放行本文件里的 SDK 初始化调用。
  *
- * - 冷启动（[coldStart]）：未决定 → 首启弹窗；已同意但同意的版本低于包内版本（整数比较，9 < 10）→ 本次冷启动重新首启弹窗
- *   （当次运行中不再重新判断，「当次运行不打断」）；基本模式 → 不弹（版本升级也不自动弹）。
- * - [agree]：先在本地记录同意（版本 = 包内版本，时间 = 点击时间），再由调用方调 [onConsented] 初始化。
+ * - 冷启动（[coldStart]）：未决定 → 首启弹窗；已同意但隐私政策或用户协议任一项同意的版本低于当前版本（整数比较，9 < 10）→ 本次冷启动
+ *   重新首启弹窗；基本模式 → 不弹（版本升级也不自动弹）。只在冷启动时比较，当次运行里线上再升级不打断。
+ * - 弹窗展示的版本第一次点开协议或点【同意】时才取定（[fixShownVersions]）：新装机弹窗先出来、线上配置后到，记下的也是新版本。
+ * - [agree]：先在本地记录同意（版本 = [fixShownVersions]，时间 = 点击时间），再由调用方调 [onConsented] 初始化。
  *   agree 不内部转调 [onConsented]（rule-gaps 最后一条：未规定，两步分开，调用方按 03 §4.4 顺序在环境就绪后调）。
  * - [disagree]：首启弹窗 → 二次说明；[stillDisagree]：二次说明 → 基本模式（持久化）。
  * - [requestFullFunction]：基本模式点【开启完整功能】或需同意的功能 → 重新首启弹窗。
+ * - [declineRenewal]：运行中补同意被拒 → 基本模式（持久化），不是撤回。
  * - [withdraw]：撤回同意（BR-ID-13）：调 [withdrawalCleanup] 清本地令牌、device_id、install_secret → 基本模式（持久化）。
  *
  * 不是当前弹窗对应的操作（如没有弹窗时 [stillDisagree]）忽略不处理（rule-gaps 第 5 条：未规定，保守地不改状态）。
  * 非线程安全，在主线程使用。
  *
- * @param bundledPolicyVersion 包内隐私政策版本（十进制整数串）。TODO(N-16): 协议线上版本、实际展示版本与用户协议版本
- *   （BR-ID-12）的输入在 §2.1 API 之外，接入 /v1/config.legal 后补。
+ * @param bundledPolicyVersion 包内隐私政策版本（十进制整数串）；第一次 [coldStart] 之前按它判断。
+ * @param currentVersions 当前版本（App 按包内与线上逐项取高），用到时现取；缺省只有包内隐私政策。
  */
 @Suppress("TooManyFunctions") // 状态迁移逐项一个入口；APP-03b 加了异步设备注册步骤与重新开始注册
 class PrivacyGate(
     private val store: PrivacyStore,
     private val clock: () -> Long,
-    private val bundledPolicyVersion: String,
+    bundledPolicyVersion: String,
+    private val currentVersions: (() -> ShownPolicyVersions)? = null,
 ) {
-    private val bundledVersionNumber: Long =
-        requireNotNull(bundledPolicyVersion.toLongOrNull()) { "包内隐私政策版本必须是整数：$bundledPolicyVersion" }
+    private val bundledVersions =
+        ShownPolicyVersions(
+            privacy = requireNotNull(bundledPolicyVersion.toIntOrNull()) { "包内隐私政策版本必须是整数：$bundledPolicyVersion" },
+            agreement = null,
+        )
+
+    /** 这次弹窗已取定的版本；还没点开过协议、没点【同意】为 null。 */
+    private var shownVersions: ShownPolicyVersions? = null
 
     /** 撤回同意时的本地清理入口（生产接 [CredentialCleanerRegistry]）。没接线就撤回 = 漏删，直接失败。 */
     var withdrawalCleanup: () -> Unit = { error("PrivacyGate.withdrawalCleanup 未接线：撤回同意必须清本地令牌、device_id、install_secret") }
@@ -166,13 +192,13 @@ class PrivacyGate(
     var retryScheduler: RetryScheduler = MainThreadRetryScheduler()
 
     /**
-     * 凭据读取屏障（F-X-03，FU-AND-0714）：撤回同意记下「待清理」（凭据从此不可读、对外可见）这一步经它执行。生产接 AppModule 的
+     * 凭据读取屏障（F-X-03，FU-AND-0714）：撤回同意记下「待清理」（凭据从此不可读、对外可见）、运行中补同意被拒进基本模式这两步经它执行。生产接 AppModule 的
      * withdrawalBarrier（第 1 轮评审 R1-01）：先关屏障内部闸、等已准入的令牌 / 设备凭据读取结束、作废并取消在途请求，**最后**才执行这一步——
      * 标记发布之后不再有凭据读取。缺省直接执行（单测）。
      */
     var credentialBarrier: (() -> Unit) -> Unit = { it() }
 
-    private var stage: PromptStage = store.recoverInterruptedWithdrawal().coldStartStage(bundledVersionNumber)
+    private var stage: PromptStage = store.recoverInterruptedWithdrawal().coldStartStage(bundledVersions)
 
     /** 撤回清理的「待清理」记录与凭据读取闸（R1-01）：会话层读凭据前调 [CredentialAccessGuard.readable]。 */
     val credentialAccess: CredentialAccessGuard = CredentialAccessGuard(store) { withdrawalCleanup() }
@@ -184,10 +210,10 @@ class PrivacyGate(
      */
     private var deviceStep: ((onResult: (Boolean) -> Unit) -> Unit)? = null
 
-    /** 本同意周期内是否已经初始化过（同一实例只初始化一次；撤回后重置）。 */
+    /** 本同意周期内是否已经初始化过（同一实例只初始化一次；撤回、运行中拒绝补同意后重置）。 */
     private var initialized = false
 
-    /** 设备注册代次：撤回同意、重新开始注册（[restartDeviceRegistration]）时加一，之前排着的设备注册重试作废。 */
+    /** 设备注册代次：撤回同意、运行中拒绝补同意、重新开始注册（[restartDeviceRegistration]）时加一，之前排着的设备注册重试作废。 */
     private var consentGeneration = 0
 
     /** 当前这段退避等待；没有在等为 null。注册结果可能在后台线程回来，与 [consentGeneration] 的改动都在 [deviceRetryLock] 下。 */
@@ -208,21 +234,33 @@ class PrivacyGate(
     /** 本机已同意的隐私政策版本（十进制整数串；撤回记录的 version，APP-12 G24 / H12）；没有同意记录为 null。只读。 */
     fun consentedVersion(): String? = store.consentedVersion
 
-    /** 冷启动：按本地记录与包内版本决定是否弹首启弹窗。 */
+    /** 冷启动：取一次当前版本，与本地记录比较，决定是否弹首启弹窗。 */
     @Suppress("UnusedParameter")
     fun coldStart(now: Long = clock()) {
         // 盘上有「待清理」标记 = 上次撤回没做完（清理失败、进程被杀）：不论其他字段，先强制补写基本模式、清同意记录（R2-01），
         // 再重试清理（R1-01）；清理成功只删标记、不改基本模式，仍失败就留着标记，读凭据前再试
         store.recoverInterruptedWithdrawal()
         credentialAccess.readable()
-        stage = store.coldStartStage(bundledVersionNumber)
+        shownVersions = null
+        stage = store.coldStartStage(latestVersions())
     }
 
-    /** 首启弹窗或二次说明里点【同意】：记录同意（版本 = 包内版本，时间 = [now]）。 */
+    private fun latestVersions(): ShownPolicyVersions = currentVersions?.invoke() ?: bundledVersions
+
+    /** 弹窗里点开协议或点【同意】时取展示的版本：第一次取当前值并固定，这次弹窗结束前不再变。 */
+    fun fixShownVersions(): ShownPolicyVersions {
+        val shown = shownVersions ?: latestVersions()
+        if (stage != PromptStage.NONE) shownVersions = shown
+        return shown
+    }
+
+    /** 首启弹窗或二次说明里点【同意】：记录同意（版本 = [fixShownVersions]，时间 = [now]）。 */
     fun agree(now: Long = clock()) {
         if (stage == PromptStage.NONE) return
         // 先写版本与时间，最后写决定：中途进程被杀时留下的仍是「未同意」，不会误初始化。
-        store.consentedVersion = bundledPolicyVersion
+        val shown = fixShownVersions()
+        store.consentedVersion = shown.privacy.toString()
+        shown.agreement?.let { store.consentedAgreementVersion = it }
         store.consentedAtMillis = now
         store.basicMode = false
         store.decisionRaw = PrivacyDecision.CONSENTED.raw
@@ -246,9 +284,36 @@ class PrivacyGate(
         stage = PromptStage.NONE
     }
 
+    /**
+     * 运行中补同意被两次拒绝（10004，BR-ID-11 细则「包内协议副本」②）：已同意 → 基本模式（持久化）。只在已同意且没有弹窗时有效。
+     * 不是撤回：不调 [withdrawalCleanup]，令牌、device_id、同意版本都留着，只是不再使用。
+     *
+     * 冷启动时拒绝没有在途请求，这里有，所以经 [credentialBarrier]。[publish] 在屏障里、落盘之后立即调（落盘抛错也调）：调用方在里面更新网络层看的
+     * 隐私结论——留到屏障打开之后再更新，后台线程会在中间仍按「已同意」读令牌发请求。
+     */
+    @Suppress("UnusedParameter")
+    fun declineRenewal(
+        now: Long = clock(),
+        publish: () -> Unit = {},
+    ) {
+        if (!state(now).fullyConsented) return
+        // 新的同意周期：再同意时重新走 onConsented（设备注册步骤会带出首启同意的上报）；排着的设备注册重试作废
+        consentGeneration += 1
+        initialized = false
+        credentialBarrier {
+            try {
+                store.persistBasicMode()
+            } finally {
+                publish()
+            }
+        }
+    }
+
     /** 基本模式点【开启完整功能】或需同意的功能：重新弹首启弹窗。已同意当前版本时不弹。 */
     fun requestFullFunction(now: Long = clock()) {
         if (state(now).fullyConsented) return
+        // 新开一次弹窗就重新取版本；弹窗本来就开着的，看过的那一版不变
+        if (stage == PromptStage.NONE) shownVersions = null
         stage = PromptStage.FIRST
     }
 
@@ -477,8 +542,8 @@ class CredentialAccessGuard internal constructor(
 private fun PrivacyStore.effectiveDecision(): PrivacyDecision =
     if (basicMode) PrivacyDecision.BASIC_MODE else PrivacyDecision.fromRaw(decisionRaw)
 
-/** 冷启动时该弹哪个弹窗。缺版本或版本不是整数：按「低于包内版本」重新同意（保守）。 */
-private fun PrivacyStore.coldStartStage(bundledVersion: Long): PromptStage =
+/** 冷启动时该弹哪个弹窗。缺版本或版本不是整数：按「低于当前版本」重新同意（保守）。 */
+private fun PrivacyStore.coldStartStage(shown: ShownPolicyVersions): PromptStage =
     when (effectiveDecision()) {
         PrivacyDecision.NOT_DECIDED -> {
             PromptStage.FIRST
@@ -489,8 +554,10 @@ private fun PrivacyStore.coldStartStage(bundledVersion: Long): PromptStage =
         }
 
         PrivacyDecision.CONSENTED -> {
-            val consented = consentedVersion?.toLongOrNull()
-            if (consented != null && consented >= bundledVersion) PromptStage.NONE else PromptStage.FIRST
+            val privacy = consentedVersion?.toLongOrNull()
+            val privacyCurrent = privacy != null && privacy >= shown.privacy
+            val agreementCurrent = shown.agreement == null || (consentedAgreementVersion ?: 0) >= shown.agreement
+            if (privacyCurrent && agreementCurrent) PromptStage.NONE else PromptStage.FIRST
         }
     }
 

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """契约快照 → Kotlin 生成物（core:generated）。
 
-只读 contracts/snapshot/，输出：
+只读 contracts/snapshot/ 与 tools/codegen/legal-versions.json（隐私政策、用户协议版本的登记文件），输出：
   core/generated/src/main/kotlin/com/couli/generated/*.kt
   core/generated/src/debugFeatures/kotlin/com/couli/generated/DebugRoutes.kt   （只被 debug、staging 加入）
   core/generated/src/debugFeatures/kotlin/com/couli/generated/AppVersionCheckExample.kt （同上；APP-02c 调试假数据）
   core/generated/src/main/resources/texts.default.json                         （快照原样复制）
   core/generated/src/main/resources/bridge.schema.json                         （快照原样复制；APP-04 BridgeProtocol 按它校验参数）
+  core/generated/src/main/AndroidManifest.xml                                  （apps.json 的入站声明与已核实平台的 <queries>，合并进 App）
 
 用法：
   python3 tools/codegen/gen.py           生成（覆盖上述文件，删除输出目录里多余的旧文件）
@@ -21,7 +22,8 @@ APP-03b 加（包 com.couli.core.clientcore，三端测试接线约定）：
     FORBIDDEN_EVENT_FIELD 即失败（03 §4.7：不为完整推广 URL、口令、推广位、relation_id、令牌等设字段）；
   - specs/device-hash.vectors.json 的 invalid_hash_seeds → DeviceHashSeeds（BR-ID-09 无效设备哈希清单的种子）；
   - openapi GET /v1/config 的 200 响应示例 data → 资源 default_config.json 与读取它的 BundledConfig（包内默认配置；
-    去掉示例里的非生产地址，TODO(N-21)：发布构建改为取生产配置当时的值生成）。
+    去掉示例里的非生产地址，TODO(N-21)：发布构建改为取生产配置当时的值生成）；其中 legal 的隐私政策、用户协议版本不取示例，
+    取登记文件 tools/codegen/legal-versions.json，缺、不是正整数、最低版本大于当前版本即失败。
 APP-11 加：specs/home-sdui-vectors.json 的 goldenPages.default_home → 资源 default_home.json 与读取它的 BundledHome（包内默认首页，
 三端逐字一致；--check 保证与向量一致）。
 APP-04 加：contracts/bridge.schema.json 原样复制为资源 bridge.schema.json（BridgeProtocol 按方法的 params schema 校验、
@@ -29,6 +31,10 @@ APP-04 加：contracts/bridge.schema.json 原样复制为资源 bridge.schema.js
 FU-AND-TB-WEBCODE-A 加（D10-2717 批准生成 apps.json 入站声明，CSB-11「入站声明只来自生成物」）：contracts/apps.json 的 inbound 里 platforms 含
 android 的 custom_scheme → core/generated/src/main/AndroidManifest.xml（入站中转 InboundSchemeActivity 的 VIEW / DEFAULT / BROWSABLE filter，
 作为库清单合并进 App）与 InboundCallbacks.kt（ANDROID_CUSTOM_SCHEMES）。--check 同样覆盖这份清单。
+FU-APP-PDD-INSTALLED 加（CT-05 的 Android 部分）：contracts/apps.json apps.<平台>.android.packages → AndroidAppPackages（已装检测的包名表，
+AndroidJumpPorts 读它）与上面同一份库清单里的 <queries><package/>（Android 11+ 包可见性）。只收 status 为 verified 的平台，candidate 的平台
+包名表为空、不进 <queries>；status 只认 candidate / verified，包名不合 Android 包名规则即失败。sdk_queries 的 android_package 还没接进来，
+出现非 null 值即失败（不静默漏声明）。
 只用 Python 3 标准库；输出不含时间戳，可重复。
 
 命名规则（防止契约里的名字遮蔽 Kotlin 标准类型或生成器自用名；tools/codegen/test_gen.py 用探针输入覆盖）：
@@ -63,6 +69,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SNAPSHOT = os.path.join(ROOT, "contracts", "snapshot")
+# 协议版本的唯一登记处（首启同意、登录上报都取它生成的包内值；发布闸核对它与包内、线上一致）
+LEGAL_VERSIONS = os.path.join(ROOT, "tools", "codegen", "legal-versions.json")
 
 PACKAGE = "com.couli.generated"
 PACKAGE_PATH = PACKAGE.replace(".", "/")
@@ -76,7 +84,7 @@ API_KOTLIN = "core/generated/src/main/kotlin/" + API_PACKAGE.replace(".", "/")
 CLIENT_CORE_PACKAGE = "com.couli.core.clientcore"
 CLIENT_CORE_KOTLIN = "core/generated/src/main/kotlin/" + CLIENT_CORE_PACKAGE.replace(".", "/")
 OWNED_DIRS = [MAIN_KOTLIN, DEBUG_KOTLIN, RESOURCES, API_KOTLIN, CLIENT_CORE_KOTLIN]
-# FU-AND-TB-WEBCODE-A：生成的入站清单（单文件归属：所在目录 src/main 里还有不归生成器管的子目录）。
+# FU-AND-TB-WEBCODE-A：生成的库清单，入站声明与 <queries>（单文件归属：所在目录 src/main 里还有不归生成器管的子目录）。
 INBOUND_MANIFEST = "core/generated/src/main/AndroidManifest.xml"
 OWNED_FILES = [INBOUND_MANIFEST]
 
@@ -99,6 +107,7 @@ GENERATOR_TYPE_NAMES = {
     "BridgeMethods",
     "BridgeErrors",
     "BridgeAppTargets",
+    "AndroidAppPackages",
     "DefaultTexts",
     "DesignTokens",
     "AppStoreSpec",
@@ -811,6 +820,70 @@ def gen_bridge(out_root: str):
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     shutil.copyfile(src, dest)
     return [write(out_root, f"{MAIN_KOTLIN}/Bridge.kt", kotlin_file("\n".join(lines) + "\n")), f"{RESOURCES}/bridge.schema.json"]
+
+
+# ---------------------------------------------------------------- apps.json → Android 包名与 <queries>（FU-APP-PDD-INSTALLED）
+
+# apps.json 的 status 取值（rebate-platform contracts/README.md：取值都是 09 的候选 candidate，对应 CAP 实测后改 verified）。
+APP_STATUS_VERIFIED = "verified"
+APP_STATUSES = {"candidate", APP_STATUS_VERIFIED}
+# Android 包名：至少两段，每段字母开头、只含字母数字下划线（也保证写进 XML 属性不需要转义）。
+ANDROID_PACKAGE_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+")
+
+
+def android_app_packages(data: dict) -> dict:
+    """apps.<平台>.android.packages → {平台: [包名]}（保持 apps 的顺序）；非 verified 的平台给空表。"""
+    apps = data.get("apps")
+    if not isinstance(apps, dict) or not apps:
+        raise GenError("apps.json 没有 apps")
+    result = {}
+    for key, app in apps.items():
+        where = f"apps.json apps.{key}"
+        if not isinstance(app, dict):
+            raise GenError(f"{where} 不是对象")
+        status = app.get("status")
+        if status not in APP_STATUSES:
+            raise GenError(f"{where} 的 status 不是 {sorted(APP_STATUSES)} 之一：{status!r}")
+        android = app.get("android")
+        packages = android.get("packages") if isinstance(android, dict) else None
+        if not isinstance(packages, list) or not all(isinstance(p, str) for p in packages):
+            raise GenError(f"{where} 缺 android.packages 字符串列表")
+        for name in packages:
+            if not ANDROID_PACKAGE_RE.fullmatch(name):
+                raise GenError(f"{where} 的 android.packages 里 {name!r} 不是合法的 Android 包名")
+        if len(set(packages)) != len(packages):
+            raise GenError(f"{where} 的 android.packages 有重复")
+        result[key] = list(packages) if status == APP_STATUS_VERIFIED else []
+    sdk_queries = data.get("sdk_queries")
+    if not isinstance(sdk_queries, list):
+        raise GenError("apps.json 的 sdk_queries 不是列表")
+    for index, item in enumerate(sdk_queries):
+        if not isinstance(item, dict) or item.get("android_package") is not None:
+            raise GenError(f"apps.json sdk_queries[{index}] 带 android_package：生成器还没接 sdk_queries 的 <queries>，先改 gen.py")
+    return result
+
+
+def gen_android_app_packages(out_root: str):
+    packages = android_app_packages(load("contracts/apps.json"))
+    lines = [
+        "/**",
+        " * 外跳目标 App 的 Android 包名（contracts/apps.json apps.<平台>.android.packages；BR-ATTR-27 ① 已装检测只认这张表）。",
+        " * 只收 status 为 verified 的平台；candidate 的平台为空表（已装状态报 unknown，不臆造包名）。",
+        " * 同一批包名写在 core:generated 的 AndroidManifest.xml `<queries>` 里（Android 11+ 包可见性），由 manifest merger 并入 App 清单。",
+        " */",
+        "object AndroidAppPackages {",
+        "    val byPlatform: kotlin.collections.Map<kotlin.String, kotlin.collections.List<kotlin.String>> =",
+        "        linkedMapOf(",
+    ]
+    for key, names in packages.items():
+        lines.append(f"            {kstr(key)} to listOf<kotlin.String>(" + ", ".join(kstr(n) for n in names) + "),")
+    lines += ["        )", "}"]
+    return [write(out_root, f"{MAIN_KOTLIN}/AndroidAppPackages.kt", kotlin_file("\n".join(lines) + "\n"))]
+
+
+def android_queried_packages() -> list:
+    """库清单 <queries> 要声明的包名：各平台包名表按顺序拼起来、去重（只有 verified 的平台有值）。"""
+    return list(dict.fromkeys(name for names in android_app_packages(load("contracts/apps.json")).values() for name in names))
 
 
 # ---------------------------------------------------------------- 文案
@@ -1689,6 +1762,28 @@ def string_leaves(node, path="$"):
         yield path, node
 
 
+def registered_legal_versions() -> dict:
+    """登记文件里的 legal.privacy 与 legal.agreement；写坏了就失败，不退回示例值。"""
+    name = "tools/codegen/legal-versions.json"
+    try:
+        with open(LEGAL_VERSIONS, encoding="utf-8") as f:
+            registered = json.load(f)
+    except (OSError, ValueError) as error:
+        raise GenError(f"读不了协议版本登记 {name}：{error}") from error
+
+    def version(section: str, key: str) -> int:
+        node = registered.get(section) if isinstance(registered, dict) else None
+        value = node.get(key) if isinstance(node, dict) else None
+        if type(value) is not int or value < 1:
+            raise GenError(f"协议版本登记 {name} 的 {section}.{key} 要填正整数，现在是 {value!r}")
+        return value
+
+    privacy = {"version": version("privacy", "version"), "min_version": version("privacy", "min_version")}
+    if privacy["min_version"] > privacy["version"]:
+        raise GenError(f"协议版本登记 {name} 的 privacy.min_version 大于 privacy.version：{privacy}")
+    return {"privacy": privacy, "agreement": {"version": version("agreement", "version")}}
+
+
 def gen_bundled_config(out_root: str):
     data = load("contracts/openapi.json")
     try:
@@ -1707,6 +1802,9 @@ def gen_bundled_config(out_root: str):
         raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 link_patterns.version")
     # 示例规则里的主机是示例域名：包内快照只留版本，规则为空（TODO(N-21)：发布构建取生产链接形态表）
     config["link_patterns"] = {"version": patterns["version"], "rules": []}
+    if not isinstance(config.get("legal"), dict):
+        raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 legal")
+    config["legal"] = {**config["legal"], **registered_legal_versions()}
     for path, text in string_leaves(config):
         if NON_PROD_ADDRESS.search(text):
             raise GenError(f"包内默认配置 {path} 含非生产地址：{text!r}")
@@ -1717,7 +1815,8 @@ def gen_bundled_config(out_root: str):
         f.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     body_kt = """/**
  * 包内默认配置（03 §4.3）：没有当前配置与 LKG 时使用。读取 Java 资源 default_config.json（由 openapi GET /v1/config 的
- * 200 响应示例的 data 生成，去掉示例里的地址类字段，link_patterns 只留版本、规则为空）。
+ * 200 响应示例的 data 生成，去掉示例里的地址类字段，link_patterns 只留版本、规则为空；隐私政策、用户协议版本取登记文件
+ * tools/codegen/legal-versions.json）。
  * TODO(N-21): 发布构建时按生产配置当时的值生成（features.search_status、link_patterns 等，03 §4.3），不用契约示例。
  */
 object BundledConfig {
@@ -1855,10 +1954,22 @@ def android_custom_schemes() -> list:
 def gen_android_inbound(out_root: str) -> list:
     """FU-AND-TB-WEBCODE-A（设计稿 §5.2；D10-2717）：apps.json inbound 里 platforms 含 android 的 custom_scheme →
     core/generated/src/main/AndroidManifest.xml（InboundSchemeActivity 的 VIEW / BROWSABLE filter，每个 scheme 一个、只写 scheme）与
-    core/generated/src/main/kotlin/com/couli/generated/InboundCallbacks.kt（ANDROID_CUSTOM_SCHEMES）。没有 android 条目不产出清单
-    （InboundCallbacks 照常生成，列表为空）；scheme 非法、在 forbidden_schemes 里、与外跳目标重名时报 GenError。"""
+    core/generated/src/main/kotlin/com/couli/generated/InboundCallbacks.kt（ANDROID_CUSTOM_SCHEMES）。没有 android 条目不写 <application>
+    （InboundCallbacks 照常生成，列表为空）；scheme 非法、在 forbidden_schemes 里、与外跳目标重名时报 GenError。
+    一个模块只有一份库清单，所以已核实平台的 <queries>（FU-APP-PDD-INSTALLED，android_queried_packages）也写在这里；两部分都没有才不产出清单。"""
     schemes = android_custom_schemes()
+    packages = android_queried_packages()
     written = []
+    sections = []
+    if packages:
+        entries = "\n".join(f'        <package android:name="{name}" />' for name in packages)
+        sections.append(
+            f"""    <!-- 外跳目标 App 的已装检测（apps.json apps.*.android.packages，只收 status=verified；BR-ATTR-27 ①） -->
+    <queries>
+{entries}
+    </queries>
+"""
+        )
     if schemes:
         filters = []
         for scheme in schemes:
@@ -1873,12 +1984,8 @@ def gen_android_inbound(out_root: str) -> list:
                 <data android:scheme="{scheme}" />
             </intent-filter>"""
             )
-        manifest = f"""<?xml version="1.0" encoding="utf-8"?>
-<!-- 生成物，禁止手改；来源 contracts/apps.json inbound（tools/codegen/gen.py 由 contracts/snapshot/ 生成） -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <application>
+        sections.append(
+            f"""    <application>
         <!--
             入站中转（设计稿 §5.2、§5.3）：只读 data，当场交给进程内收件箱或转给 MainActivity，然后 finish。不留历史、不进最近任务、
             不持久化启动 Intent（回跳里的授权码不留在最近任务里）、无界面。类在 app 模块，靠清单合并生效。
@@ -1895,7 +2002,15 @@ def gen_android_inbound(out_root: str) -> list:
 {chr(10).join(filters)}
         </activity>
     </application>
-</manifest>
+"""
+        )
+    if sections:
+        manifest = f"""<?xml version="1.0" encoding="utf-8"?>
+<!-- 生成物，禁止手改；来源 contracts/apps.json 的 apps、inbound（tools/codegen/gen.py 由 contracts/snapshot/ 生成） -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+{chr(10).join(sections)}</manifest>
 """
         written.append(write(out_root, INBOUND_MANIFEST, manifest))
     listed = ", ".join(kstr(s) for s in schemes)
@@ -1920,6 +2035,7 @@ def generate(out_root: str) -> list:
     written += gen_error_codes(out_root)
     written += gen_routes(out_root, enums)
     written += gen_bridge(out_root)
+    written += gen_android_app_packages(out_root)
     written += gen_texts(out_root)
     written += gen_tokens(out_root)
     written += gen_app_stores(out_root)

@@ -76,6 +76,9 @@ interface MeSystemPorts {
     /** PermissionRequester 记下的 push 最近被拒时刻。 */
     fun pushDeniedAt(): Long?
 
+    /** 安装包没声明通知权限（Android 13 起系统里也开不了，运行时读清单）：不给去系统设置的入口。 */
+    fun pushUndeclared(): Boolean = false
+
     fun openNotificationSettings()
 
     fun openAppSettings()
@@ -314,6 +317,8 @@ class AppMe(
             }
             if (next.epochs != previous.epochs) deps.repo.reset(next)
             mutableIdentity.value = next
+        } else if (next.member) {
+            deps.repo.syncMessageBadge()
         }
         pushTracker.sync()
         account?.sync()
@@ -459,6 +464,8 @@ class AppMe(
     fun withdrawConsent(identity: MeIdentity) {
         if (mutableWithdrawing.value || !identity.current(env) || identity.level == MeLevel.BASIC) return
         mutableWithdrawing.value = true
+        // 埋点与首启同意的补报以这一刻为准停下
+        privacy.withdrawConfirmed()
         // 确认生效的同步入口立即停报推送（共性第 2 条）；撤回停报闸门与会话无关，撤回完成前登录新会话也不恢复上报（Android R1-01，共性第 19 条）
         push.beginWithdraw()
         pushTracker.cancelColdStart()
@@ -532,6 +539,14 @@ class AppMe(
         deps.repo.reset()
         deps.tabScroll.reset()
         account?.reset()
+    }
+
+    /**
+     * 运行中拒绝补同意进了基本模式：只停下隐私结论通知（[syncIdentity]）停不到的——推送令牌来源（再同意时由推送初始化步骤重新启动）与客服半屏。什么都不清。
+     */
+    fun stopAfterRenewalDeclined() {
+        push.consentWithdrawn()
+        cs.invalidate()
     }
 
     /** 切换环境（清理名单的一项）：会话级数据清空（设备级偏好不清，G29）。 */
@@ -628,6 +643,7 @@ class AppMe(
 
         override fun notificationStatus(): String =
             when {
+                system.pushUndeclared() -> UNAVAILABLE
                 system.pushStatus() == GRANTED -> GRANTED
                 system.pushDeniedAt() != null -> DENIED
                 else -> NOT_DETERMINED
@@ -750,6 +766,7 @@ class AppMe(
         private const val GRANTED = "granted"
         private const val DENIED = "denied"
         private const val NOT_DETERMINED = "not_determined"
+        private const val UNAVAILABLE = "unavailable"
         private const val NOT_ASKED = "not_asked"
         private const val BELOW = "below"
         private const val SUPPORTED = "supported"

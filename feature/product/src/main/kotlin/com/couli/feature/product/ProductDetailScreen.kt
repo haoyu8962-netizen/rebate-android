@@ -19,14 +19,22 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -34,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.BuyButton
 import com.couli.core.designsystem.BuyButtonModel
 import com.couli.core.designsystem.BuyButtonOverride
@@ -44,12 +53,13 @@ import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.DisclaimerFooter
-import com.couli.core.designsystem.DisclaimerLine
-import com.couli.core.designsystem.DisclaimerStyle
+import com.couli.core.designsystem.CouliTextStyles
+import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.DETAIL_TITLE_TAG
 import com.couli.core.designsystem.EmptyState
 import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.ErrorState
+import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.NavBar
 import com.couli.core.designsystem.ProductCardKeys
@@ -61,6 +71,7 @@ import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliFocusTarget
 import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -82,7 +93,7 @@ class ProductPageActions(
     val onBack: () -> Unit = {},
     /** 【购买】：交给 App 层的购买流程（APP-06b：feature:trade 的 OpenPurchaseController，open、外跳、授权）。 */
     val onBuyIntent: (product: JsonObject, publicMode: Boolean) -> Unit = { _, _ -> },
-    /** 比价无返利原因行的【看看相似商品】（BR-PRICE-08：同平台、原样标题，经 Router 打开 Search）。 */
+    /** 搜相似商品（BR-PRICE-08）：经 Router 打开同平台搜索，有标题时用标题预填。 */
     val onSimilar: (product: JsonObject) -> Unit = {},
     /** 30143 商品信息已失效：【重新搜索】经 Router 打开 Search。 */
     val onResearch: () -> Unit = {},
@@ -116,9 +127,11 @@ class ProductPageConfig(
     val actions: ProductPageActions = ProductPageActions(),
     val bindLeave: (leave: () -> Unit) -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
+    /** 只给取价时间判断「是不是当天」用（BR-PRICE-11）：App 给服务端校准后的时钟。42901 禁用期、分享连点等计时仍用 [clock]。 */
+    val displayClock: () -> Long = clock,
     /**
      * 平台的入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04）：true 开、false 关、null 拿不到（锁定契约的 /v1/config 还没有
-     * 下发这个开关，TODO(N-27)）。只有明确关闭时隐藏入账说明。
+     * 下发这个开关，TODO(N-27)）。详情页已不展示口径与入账说明（BR-PRICE-03 细则），这个开关与 [CreditNote] 目前没有界面在用，待单独清理。
      */
     val creditEnabled: (platform: String) -> Boolean? = { null },
     /** 购买流程的界面（App 给，APP-06b）：浮层、底栏上方提示条与购买按钮覆盖。缺省没有。 */
@@ -134,6 +147,7 @@ class ProductPageConfig(
      * （entry_source=parse）。之后的【重试】、重新加载照常取详情；进程被回收后恢复本页没有种子，按路由参数取详情。
      */
     val seed: JsonObject? = null,
+    val feedbackEnabled: () -> Boolean = { true },
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */
@@ -147,7 +161,8 @@ class ProductPurchaseSlots(
 )
 
 /**
- * 详情页的入账说明「确认收货后随联盟月度结算入账」（BR-TEXT-04、F-PROD-05，A-R1-08）：有返利的商品显示（normal、price_compare_risk、
+ * 入账说明「确认收货后随联盟月度结算入账」的显示判定（BR-TEXT-04、F-PROD-05，A-R1-08）；商品详情页不再展示它（BR-PRICE-03 细则、app-product-detail 规格），
+ * 目前没有界面在用，待单独清理。判定：有返利的商品显示（normal、price_compare_risk、
  * 金额未知的 amount_unknown，以及返利从无到有、口径待补的临时展示状态；返利确定为 0 的不显示），入账开关明确关闭（credit.enabled.<platform>=off）时不显示；不写天数与日期。
  */
 object CreditNote {
@@ -176,6 +191,8 @@ class ProductDetailViewModel(
         private set
     val controller = ProductDetailController(initial.api, initial.context, viewModelScope, initial.clock)
 
+    internal val feedback = ProductFeedbackController(controller, viewModelScope) { config }
+
     /** 本 ViewModel 是进程被回收后按保存状态重建的（同一回退栈条目第二次建 ViewModel）。 */
     val restored: Boolean = saved.contains(K_CREATED)
     private var gone = false
@@ -184,9 +201,11 @@ class ProductDetailViewModel(
         saved[K_CREATED] = true
         initial.bindLeave {
             gone = true
+            feedback.leave()
             controller.leave()
         }
         initial.bindController(controller)
+        viewModelScope.launch { controller.state.collect { feedback.syncAccess() } }
         val gate = initial.restoreGate
         if (restored && gate != null) {
             viewModelScope.launch {
@@ -206,6 +225,7 @@ class ProductDetailViewModel(
 
     override fun onCleared() {
         gone = true
+        feedback.leave()
         controller.leave()
         super.onCleared()
     }
@@ -219,7 +239,9 @@ class ProductDetailViewModel(
 object ProductTags {
     const val PAGE = "product_page"
     const val BUY = "product_buy"
+    const val SEARCH_SIMILAR = "product_search_similar"
     const val ERROR = "product_error"
+    const val NO_REBATE = "product_no_rebate"
     const val RETRY = "product_retry"
     const val RESEARCH = "product_research"
     const val LOADING = "product_loading"
@@ -230,6 +252,10 @@ object ProductTags {
 }
 
 private object ProductKeys {
+    const val NO_REBATE = "no_rebate.notice"
+    const val SEARCH_SIMILAR = "btn.search_similar"
+    const val SEARCH_BY_NAME = "btn.search_by_name"
+    const val SPEC_NOTE = "spec_min_price_note"
     const val TITLE = "product.title"
     const val BACK = "product.back"
     const val ASK_AI = "product.ask_ai"
@@ -244,11 +270,11 @@ private object ProductKeys {
     const val COMPARE_REASON = "no_rebate.price_compare"
     const val COMPARE_SIMILAR = "no_rebate.price_compare.similar"
 
-    /** 原位置灰的状态胶囊「商品已下架」（契约字典 error.30141，D6）。 */
+    /** 下架状态提示（契约字典 error.30141）。 */
     const val OFF_SHELF = "error.30141"
 }
 
-/** 商品详情（设计稿 Product-v2、ProductJd、ProductDark、ProductOffShelf-v3、ProductPublic-v2 底栏、A11yFocusProduct；APP-06v-a）。 */
+/** 商品详情（Product-v2、ProductJd、ProductDark、ProductPublic-v2 底栏、A11yFocusProduct；下架见 BR-PRICE-08）。 */
 @Composable
 fun ProductDetailScreen(
     config: ProductPageConfig,
@@ -261,10 +287,31 @@ fun ProductDetailScreen(
     BackHandler { config.actions.onBack() }
     // 配置变化（platform_status）时重新判定按钮（APP-06a 共性第 27 条）
     DisposableEffect(model) {
-        val unsubscribe = config.subscribeConfig { model.controller.refreshView() }
+        model.feedback.syncAccess()
+        val unsubscribe =
+            config.subscribeConfig {
+                model.controller.refreshView()
+                model.feedback.syncAccess()
+            }
         onDispose(unsubscribe)
     }
     val buyFocus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize()) {
+        DetailPage(state, model, config, buyFocus, canShare)
+        if (state.phase == ProductPhase.CONTENT) ProductFeedbackOverlay(model.feedback, texts)
+    }
+    if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
+}
+
+@Composable
+private fun DetailPage(
+    state: ProductSnapshot,
+    model: ProductDetailViewModel,
+    config: ProductPageConfig,
+    buyFocus: FocusRequester,
+    canShare: () -> Boolean,
+) {
+    val texts = config.texts
     // 顶部安全区整页让出；底部由底栏按 max(导航栏, 16) 处理（D9），左右由内容列与底栏内层各自让出（底栏白底铺满整宽，D14）
     Column(
         modifier =
@@ -286,14 +333,14 @@ fun ProductDetailScreen(
         when (state.phase) {
             ProductPhase.LOADING -> LoadingSkeleton(texts.text(ProductKeys.LOADING), Modifier.weight(1f))
             ProductPhase.ERROR -> ErrorContent(state, model, texts)
+            ProductPhase.NO_REBATE -> NoRebateContent(state, model, texts)
             else -> Content(state, model, texts, buyFocus, canShare)
         }
     }
-    if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
 }
 
 /**
- * 错误态（D11，GUIDE 空态 / 错误态版式）：30141 进页即下架用空态（警示图标 + 「商品已下架」，无按钮，只播报，BR-PRICE-21，G-D05）；
+ * 错误态（D11，GUIDE 空态 / 错误态版式）：30141 进页即下架只显示提示与【用商品名搜索】（BR-PRICE-08）；
  * 30143 商品信息已失效 +【重新搜索】；其余通用错误态（文案带 trace6，共性第 6 条）+【重试】（42901 限时禁用期间置灰，共性第 4 条）。
  */
 @Composable
@@ -324,11 +371,29 @@ private fun ColumnScope.ErrorContent(
         contentAlignment = Alignment.TopCenter,
     ) {
         val stateModifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).padding(top = CouliSpacing.space16).testTag(ProductTags.ERROR)
-        // 加载失败：立即播报，读完后焦点到【重试】/【重新搜索】（ErrorState 自带）；下架没有动作，只播报（adaptation-a11y-spec §10，A-R1-09）
+        // ErrorState 播报后移焦；下架与无返利的空态各播报一次。
         when (state.errorCode) {
             ProductDetailController.OFF_SHELF -> {
                 ErrorAnnouncement(message, null)
-                EmptyState(title = message, icon = CouliIcons.alert, modifier = stateModifier)
+                EmptyState(
+                    title = message,
+                    icon = CouliIcons.alert,
+                    action =
+                        StateAction(texts.text(ProductKeys.SEARCH_BY_NAME)) {
+                            val config = model.config
+                            // 搜索按商品键过滤原商品，路由仍只带平台。
+                            val origin =
+                                buildMap {
+                                    put("platform", JsonPrimitive(config.platform))
+                                    if (config.productKey.isNotBlank()) {
+                                        put("product_key", JsonPrimitive(config.productKey))
+                                        put("availability", JsonPrimitive(OFF_SHELF))
+                                    }
+                                }
+                            config.actions.onSimilar(JsonObject(origin))
+                        },
+                    modifier = stateModifier,
+                )
             }
 
             ProductDetailController.REF_EXPIRED -> {
@@ -352,6 +417,35 @@ private fun ColumnScope.ErrorContent(
     }
 }
 
+/** 进页就没有返利（BR-PRICE-08）：只显示提示和搜索按钮。提示出现时读屏念一次。 */
+@Composable
+private fun ColumnScope.NoRebateContent(
+    state: ProductSnapshot,
+    model: ProductDetailViewModel,
+    texts: ProductTexts,
+) {
+    val product = state.product ?: return
+    val notice = texts.text(ProductKeys.NO_REBATE)
+    val actionKey = if (product.textOf("title").isNullOrBlank()) ProductKeys.SEARCH_BY_NAME else ProductKeys.SEARCH_SIMILAR
+    ErrorAnnouncement(notice, null)
+    Box(
+        modifier =
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        EmptyState(
+            title = notice,
+            icon = CouliIcons.info,
+            action = StateAction(texts.text(actionKey)) { model.config.actions.onSimilar(product) },
+            modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).padding(top = CouliSpacing.space16).testTag(ProductTags.NO_REBATE),
+        )
+    }
+}
+
 @Composable
 private fun ColumnScope.Content(
     state: ProductSnapshot,
@@ -366,12 +460,22 @@ private fun ColumnScope.Content(
         ProductCardMapper.map(
             product,
             texts,
-            model.config.clock(),
+            model.config.displayClock(),
             buyEnabled = view.buyEnabled,
             purchaseStatus = view.purchaseStatus,
         )
-    // 原位置灰（availability=off_shelf，D6）：判定口径不变（按钮仍由映射置灰），这里只换展示
+    // BR-PRICE-08：已下架的详情只保留标题与状态提示。
     val offShelfLabel = if (product.textOf("availability") == OFF_SHELF) texts.text(ProductKeys.OFF_SHELF) else null
+    var wasBuyable by remember { mutableStateOf(false) }
+    LaunchedEffect(offShelfLabel, view.buyEnabled) {
+        val previousBuyable = wasBuyable
+        wasBuyable = offShelfLabel == null && view.buyEnabled
+        if (previousBuyable && offShelfLabel != null) {
+            // 沿用错误态的播报等待时间，给下架提示留出读完的时间。
+            delay(ErrorStateFocus.focusDelayMillis(offShelfLabel))
+            runCatching { buyFocus.requestFocus() }
+        }
+    }
     // 比价无返利（open 复核后卡片的 no_rebate_cause=price_compare）：原因行 +【看看相似商品】在价格卡内（ProductPriceCompareCancelled-v2，BR-PRICE-08，D5）
     val compareReason: (@Composable () -> Unit)? =
         if (product.textOf("no_rebate_cause") == PRICE_COMPARE) {
@@ -396,19 +500,46 @@ private fun ColumnScope.Content(
                     .windowInsetsPadding(horizontalSafeArea),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
-            ProductHero(
-                data = card.data,
-                description = texts.format(ProductKeys.IMAGE, mapOf("title" to card.data.title)),
-                grayscale = offShelfLabel != null,
-                texts = texts,
-            )
+            if (offShelfLabel == null) {
+                ProductHero(
+                    data = card.data,
+                    urls = galleryUrls(product, card.data.imageUrl),
+                    description = texts.format(ProductKeys.IMAGE, mapOf("title" to card.data.title)),
+                    grayscale = false,
+                    texts = texts,
+                )
+            }
             Column(
-                modifier = Modifier.fillMaxWidth().detailContentPadding(),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .detailContentPadding()
+                        .padding(top = if (offShelfLabel != null) CouliSpacing.space4 else 0.dp),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
-                ProductCardLarge(data = card.data, rebateOverride = compareReason, offShelfLabel = offShelfLabel)
-                // 口径说明常驻全文（BR-PRICE-03）与入账说明（BR-TEXT-04）仅在架时展示。
-                if (offShelfLabel == null) DetailDisclaimer(product, card, model, texts)
+                if (offShelfLabel != null) {
+                    BadgedTitle(
+                        platformName = card.data.platformName,
+                        title = card.data.title,
+                        style = CouliTextStyles.bodySemibold,
+                        maxLines = Int.MAX_VALUE,
+                        platformCode = card.data.platformCode,
+                        color = CouliColors.textSecondary,
+                        modifier = Modifier.semantics(mergeDescendants = true) { heading() }.testTag(DETAIL_TITLE_TAG),
+                    )
+                    Text(
+                        text = offShelfLabel,
+                        style = CouliTypography.footnote,
+                        color = CouliColors.textSecondary,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                } else {
+                    ProductCardLarge(
+                        data = card.data.copy(specNote = specNote(product, texts)),
+                        rebateOverride = compareReason,
+                    )
+                    ProductFeedbackEntry(model.feedback, texts)
+                }
             }
         }
     }
@@ -418,30 +549,23 @@ private fun ColumnScope.Content(
     BottomBar(card, view, model, texts, buyFocus, product, canShare)
 }
 
-@Composable
-private fun DetailDisclaimer(
+internal fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+/**
+ * 价格对应的规格无法确定（price_spec_hint=spec_uncertain）时价格旁的「规格以下单页为准」（BR-PROD-04）；其余取值与缺字段不显示。
+ * price_from 要写成「¥x 起」，契约字典还没有「起」的键，暂按原价格显示。
+ */
+private fun specNote(
     product: JsonObject,
-    card: MappedProductCard,
-    model: ProductDetailViewModel,
     texts: ProductTexts,
-) {
-    val credit =
-        texts
-            .text(CreditNote.TEXT_KEY)
-            .takeIf { it.isNotEmpty() && CreditNote.visible(product, model.config.creditEnabled(model.controller.platformRaw)) }
-    val lines = card.data.disclaimer.map { DisclaimerLine(it) } + listOfNotNull(credit?.let { DisclaimerLine(it, icon = CouliIcons.clock) })
-    if (lines.isNotEmpty()) {
-        DisclaimerFooter(lines = lines, style = DisclaimerStyle.DETAIL_PANEL, modifier = Modifier.testTag(ProductTags.DISCLAIMER))
-    }
-}
+): String? = if (product.textOf("price_spec_hint") == SPEC_UNCERTAIN) texts.text(ProductKeys.SPEC_NOTE).takeIf(String::isNotEmpty) else null
 
-private fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-
+private const val SPEC_UNCERTAIN = "spec_uncertain"
 private const val PRICE_COMPARE = "price_compare"
 private const val OFF_SHELF = "off_shelf"
 
 /**
- * 底栏（D9）：【问问 AI】图标入口 +【购买】（价格不可用为「稍后再试」禁用，下架 / 没有按钮键时禁用）。读屏按可见文字 + 返利区间
+ * 底栏（D9）：【问问 AI】图标入口 +【购买】（价格不可用为「稍后再试」禁用，没有按钮键时禁用；下架换成【搜相似商品】）。读屏按可见文字 + 返利区间
  * （A11yFocusProduct）。收藏位不绘制（G-D01，APP-16 插入）。
  */
 @Composable
@@ -486,28 +610,36 @@ private fun BottomBar(
                     null
                 },
         ) {
-            // 组合胶囊（商品详情 v3）：左段【分享赚】只在 App 给了 onShare 时绘制（Router 能打开 ProductShare）；下架的商品不给分享
-            ShareAndBuy(
-                shareLabel = texts.text(ProductKeys.SHARE),
-                onShare = shareClick(product, model, shareGuard, canShare).takeIf { shareAllowed(cardState, override) },
-            ) { buyModifier ->
-                BuyButton(
-                    base = base,
-                    rebate = card.data.displayedRebate,
-                    onClick = {
-                        model.controller.state.value.product
-                            ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
-                    },
-                    modifier = buyModifier.couliFocusTarget(buyFocus).testTag(ProductTags.BUY),
-                    context = BuyButtonModel.CONTEXT_DETAIL,
-                    state = buyState,
-                    // 覆盖文字（如「安装X后下单才有返利」）时不拼返利金额
-                    amountHidden = override?.text != null,
-                    retryLaterText = retryLater,
-                    size = CouliButtonSize.STANDARD,
-                    // 动词已含同卡返利金额（btn.buy.rebate）：不再拼后缀、读屏不再追加；购买流程换了文字时不算
-                    amountVerbSpoken = card.data.amountVerbSpoken(base),
+            if (product.textOf("availability") == OFF_SHELF) {
+                CouliButton(
+                    text = texts.text(ProductKeys.SEARCH_SIMILAR),
+                    onClick = { model.config.actions.onSimilar(product) },
+                    modifier = Modifier.fillMaxWidth().couliFocusTarget(buyFocus).testTag(ProductTags.SEARCH_SIMILAR),
                 )
+            } else {
+                // 组合胶囊（商品详情 v3）：左段【分享赚】只在 App 给了 onShare 时绘制（Router 能打开 ProductShare）；下架的商品不给分享
+                ShareAndBuy(
+                    shareLabel = texts.text(ProductKeys.SHARE),
+                    onShare = shareClick(product, model, shareGuard, canShare).takeIf { shareAllowed(cardState, override) },
+                ) { buyModifier ->
+                    BuyButton(
+                        base = base,
+                        rebate = card.data.displayedRebate,
+                        onClick = {
+                            model.controller.state.value.product
+                                ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
+                        },
+                        modifier = buyModifier.couliFocusTarget(buyFocus).testTag(ProductTags.BUY),
+                        context = BuyButtonModel.CONTEXT_DETAIL,
+                        state = buyState,
+                        // 覆盖文字（如「安装X后下单才有返利」）时不拼返利金额
+                        amountHidden = override?.text != null,
+                        retryLaterText = retryLater,
+                        size = CouliButtonSize.STANDARD,
+                        // 动词已含同卡返利金额（btn.buy.rebate）：不再拼后缀、读屏不再追加；购买流程换了文字时不算
+                        amountVerbSpoken = card.data.amountVerbSpoken(base),
+                    )
+                }
             }
         }
     }

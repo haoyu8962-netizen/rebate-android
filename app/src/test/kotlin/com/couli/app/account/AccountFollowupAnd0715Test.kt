@@ -170,7 +170,7 @@ class AccountFollowupAnd0715Test : AccountHarness() {
         launch(scope = "deletion_only", forced = true)
         idleUntil { top() == FORCE_UPDATE && has(FORCE_UPDATE_DELETE_TAG) }
         idleUntil("冷启动的屏障刷新已结束") { all("POST", REFRESH).isNotEmpty() }
-        // 注销页的资金读取（会话刷新之后页面会再读一次：两次都是非强更的 10405）
+        // 注销页的资金读取：预置两份非强更的 10405。会话刷新后页面还会不会自己再读一次，取决于刷新与首次读取谁先到，两种都对
         repeat(2) { enqueueCode("GET", WALLET, 10405, """{"min_supported_version":"0.0.1"}""", trace = "trace-fx0905") }
         val forced = accountForcedCalls
         val refreshes = all("POST", REFRESH).size
@@ -184,9 +184,18 @@ class AccountFollowupAnd0715Test : AccountHarness() {
         assertTrue("统一错误文案：$shown", shown.contains(t("error.50001").substringBefore("（")))
         assertTrue("带 trace 末 6 位：$shown", shown.contains("fx0905"))
         assertFalse("不说成断网：$shown", shown.contains(t(com.couli.core.me.MeDraftTexts.NETWORK_KEY)))
+        idleUntil("【重试】可用") { enabled(AccountTags.DELETE_FUNDS_RETRY) }
+        settle()
         assertTrue("【重试】可用", enabled(AccountTags.DELETE_FUNDS_RETRY))
+        val reads = all("GET", WALLET).size
         tap(AccountTags.DELETE_FUNDS_RETRY)
-        idleUntil("重试成功显示资金") { has(AccountTags.DELETE_FUNDS) && !has(AccountTags.DELETE_FUNDS_ERROR) }
+        // 页面只自己读过一次时，这次重试拿到的是剩下那份 10405：照样显示错误、还能再点，再点就成功
+        idleUntil("重试成功显示资金") {
+            val shown = has(AccountTags.DELETE_FUNDS) && !has(AccountTags.DELETE_FUNDS_ERROR)
+            if (!shown && enabled(AccountTags.DELETE_FUNDS_RETRY)) tap(AccountTags.DELETE_FUNDS_RETRY)
+            shown
+        }
+        assertTrue("【重试】发出了新的读取", all("GET", WALLET).size > reads)
         assertEquals(forced, accountForcedCalls)
     }
 

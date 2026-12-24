@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -61,7 +63,7 @@ import kotlinx.coroutines.flow.StateFlow
  * 订单详情（OrderDetail 路由；设计稿 OrderDetailEstimated / Presale / Settled / PartClawed / ClawedBack / NoRebate / PriceCompareNoRebate /
  * PriceCompareRisk / Reviewing / RightsPending / Blacklist / AppealPending / Share / Unknown / Dark、ReasonStates；AdaptLargeTextOrderDetail；
  * APP-08v O20–O33）：状态卡（状态图标 + 标题 + 眼睛、左返利右实付、提示；分隔线下原因区「为什么没返利？」、差额 / 比价行、「申诉中」块、卡内按钮、
- * 未知状态的【刷新】与「查看流水」）、商品卡（平台 +「查看商品 ›」、商品图 + 标题 + 件数 + 订单号【复制】）、时间线、【问问 AI】整行卡；底部固定栏
+ * 未知状态的【刷新】与「查看流水」）、商品卡（平台 +「查看商品 ›」、商品图 + 标题 + 件数 + 订单号【复制】）、时间线、【问问 AI】和【订单帮助】整行卡；底部固定栏
  * 只放【去提现】（整宽白底、内容限宽）。30701 显示空态不重试；「问问 AI」只在 Agent 可用的构建与环境里显示（APP-10 G27，带 {order_id}，不自动发送）。
  * 大屏内容限宽 600 居中。
  */
@@ -69,6 +71,7 @@ import kotlinx.coroutines.flow.StateFlow
 fun OrderDetailScreen(config: OrderDetailConfig) {
     val model: OrderDetailViewModel = viewModel { OrderDetailViewModel(config, createSavedStateHandle()) }
     model.update(config)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.controller.onResumed() }
     val state by model.controller.state.collectAsStateWithLifecycle()
     val noMask = remember { MutableStateFlow(false) }
     val masked by (config.mask?.hidden ?: noMask).collectAsStateWithLifecycle()
@@ -208,7 +211,12 @@ private fun DetailContent(
         TimelineCard(texts, detail, config.clock())
         // 【问问 AI】（APP-10 G27；APP-08v O31：时间线之后的整行卡）；入口关闭（agent.entry.visible=false、Agent 不可用）时不绘制（R1-04、G56）
         val askShown by (config.askAiVisible ?: ASK_AI_ALWAYS).collectAsStateWithLifecycle()
-        config.askAi?.takeIf { askShown }?.let { ask -> AskAiRow(texts, ask) }
+        config.askAi?.takeIf { askShown }?.let { ask ->
+            DetailEntryRow(texts.text("order_detail.ask_ai"), CouliIcons.chat, OrderTags.ASK_AI, ask)
+        }
+        DetailEntryRow(texts.text("order_list.find_entry"), CouliIcons.help, OrderTags.ORDER_HELP) {
+            controller.openOrderHelp(version)
+        }
     }
 }
 

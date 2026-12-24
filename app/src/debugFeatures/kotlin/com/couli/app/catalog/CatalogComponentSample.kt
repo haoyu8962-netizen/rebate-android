@@ -146,6 +146,7 @@ import com.couli.core.designsystem.TopTabs
 import com.couli.core.designsystem.WalletHeroCard
 import com.couli.core.designsystem.WalletHeroTexts
 import com.couli.core.designsystem.couliCard
+import com.couli.core.me.MeDraftTexts
 
 /**
  * 一个组件的一个「变体 × 状态」样例：真实目录页与 DS-02 快照 / 令牌 / 大字号测试共用这一入口，样例组装真实组件库组件。
@@ -543,9 +544,9 @@ private fun Sample(
                 items =
                     listOfNotNull(
                         EntryItem(CouliIcons.orders, "我的订单") {},
-                        EntryItem(CouliIcons.wallet, "钱包") {},
+                        if (s == "hidden-entry") null else EntryItem(CouliIcons.wallet, "钱包") {},
+                        EntryItem(CouliIcons.document, MeDraftTexts.text("me.grid.withdraw_records")) {},
                         EntryItem(CouliIcons.ledger, "余额流水") {},
-                        if (s == "hidden-entry") null else EntryItem(CouliIcons.claim, "找回订单") {},
                     ),
             )
         }

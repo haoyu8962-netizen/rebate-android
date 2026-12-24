@@ -118,6 +118,33 @@ class AppUpdateInline10405Test {
         assertTrue("不打开不高于本机的商店", stores.opened.isEmpty())
     }
 
+    /** 升级提示页与强更页同一条选店：选得出才给【去更新】，只看不打开；打开的结果如实交回。 */
+    @Test
+    fun canGoToStoreFollowsTheSameChoiceAsGoToStoreWithoutOpeningAnything() {
+        // 低于推荐版本、来源商店已上架推荐版本：选得出店
+        val newer = result("1.0.0", listed = "1.1.0").copy(recommended = "1.1.0")
+        val stores = Stores(setOf("huawei"))
+        val update = build(MemoryUpdateStore(), stores)
+        assertFalse("还没有检查结果：没有可去的商店", update.canGoToStore())
+        update.coldStart()
+        answer(UpdateCheckOutcome.Success(newer))
+        assertEquals(UpdateStatus.BELOW_RECOMMENDED, update.ui.value.status)
+        assertTrue(update.canGoToStore())
+        assertTrue("只是判断，不打开", stores.opened.isEmpty())
+        assertTrue(update.goToStore())
+        assertEquals(listOf("huawei"), stores.opened)
+
+        val closed = build(MemoryUpdateStore(), Stores(emptySet()))
+        closed.coldStart()
+        answer(UpdateCheckOutcome.Success(newer))
+        assertFalse("商店打不开", closed.canGoToStore())
+        assertFalse(closed.goToStore())
+
+        val current = build(MemoryUpdateStore(), Stores(setOf("huawei")))
+        startedOk(current)
+        assertFalse("本机已是最新：没有可更新的版本", current.canGoToStore())
+    }
+
     /** F1-01：商店版本高于本机时【去更新】打开它（选店要求高于本机，不按缓存最低版本）。 */
     @Test
     fun f1_01_goToStoreOpensAStoreWhoseListedVersionIsAboveThisApp() {

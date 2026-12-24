@@ -1,11 +1,13 @@
 package com.couli.app.privacy
 
+import android.util.Log
 import com.couli.core.privacy.CredentialAccessGuard
 import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyGateState
 import com.couli.core.privacy.PromptStage
+import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.router.PrivacyState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +18,7 @@ enum class ConsentEvent {
     /** 点了【同意】且已同意当前版本：完成了一个前置步骤（R1-03）。 */
     AGREED,
 
-    /** 二次说明里点了【仍不同意】（首启或基本模式下补同意）：本次补同意对应的待办不可达（R1-04）。 */
+    /** 二次说明里点了【仍不同意】（首启、基本模式下补同意、运行中收到 10004 的补同意）：本次补同意对应的待办不可达（R1-04）。 */
     DECLINED,
 }
 
@@ -50,6 +52,7 @@ class AppPrivacy(
     private val shellListeners = mutableListOf<(PrivacyState) -> Unit>()
     private val listeners = mutableListOf<(PrivacyState) -> Unit>()
     private val eventListeners = mutableListOf<(ConsentEvent) -> Unit>()
+    private val withdrawListeners = mutableListOf<() -> Unit>()
 
     /**
      * 隐私结论每次变化时回调，返回取消订阅的函数。AppModule 接到 AppRouting.privacy（触发 Router.onPrivacyChanged 与
@@ -68,6 +71,14 @@ class AppPrivacy(
     fun onConsentEvent(listener: (ConsentEvent) -> Unit) {
         eventListeners += listener
     }
+
+    /** 撤回同意已确认、撤回请求还没发出时回调：以这一刻为准停报，不等服务端结果（隐私结论要到本地撤回之后才变）。 */
+    fun onWithdrawConfirmed(listener: () -> Unit) {
+        withdrawListeners += listener
+    }
+
+    /** 撤回协调器在确认的同步入口调（AppMe.withdrawConsent）；某一项出错不影响其余项与撤回本身。 */
+    fun withdrawConfirmed() = withdrawListeners.toList().forEach { runCatching(it) }
 
     /** 冷启动（Application.onCreate，环境闸门对账之后）。 */
     fun coldStart() = update { gate.coldStart(clock()) }
@@ -88,6 +99,18 @@ class AppPrivacy(
             if (wasSecond && !gate.state(clock()).mustPrompt) ConsentEvent.DECLINED else null
         }
 
+    /**
+     * 运行中补同意（10004）被两次拒绝：进基本模式，不是撤回（见 [PrivacyGate.declineRenewal]）。[state] 在凭据屏障里就先变，通知的次序与其他动作一样。
+     * 落盘失败只记日志、不抛给点击：本次运行按内存里的基本模式继续；盘上还是已同意的话，下次启动后再收到 10004 会重新问。
+     */
+    fun declineRenewal() =
+        update {
+            val wasConsented = gate.state(clock()).fullyConsented
+            runCatching { gate.declineRenewal(clock()) { mutableState.value = gate.state(clock()) } }
+                .onFailure { Log.e(TAG, "basic mode not saved after a declined re-consent", it) }
+            if (wasConsented && conclusion == PrivacyState.BASIC_MODE) ConsentEvent.DECLINED else null
+        }
+
     /** 基本模式点【开启完整功能】，或 Router 要求补同意（基本模式下点需同意的功能）。 */
     fun requestFullFunction() = update { gate.requestFullFunction(clock()) }
 
@@ -99,6 +122,9 @@ class AppPrivacy(
 
     /** 本机已同意的隐私政策版本（APP-12 撤回记录的 version）；没有为 null。 */
     fun consentedVersion(): String? = gate.consentedVersion()
+
+    /** 弹窗里点开协议时取展示的版本并固定：打开的就是【同意】记下的那一版。 */
+    fun fixShownVersions(): ShownPolicyVersions = gate.fixShownVersions()
 
     /** 会话层读凭据前调 [CredentialAccessGuard.readable]（R1-01）：撤回清理未完成时先重试，仍未完成返回 false（当作没有凭据）。 */
     val credentialAccess: CredentialAccessGuard get() = gate.credentialAccess
@@ -128,6 +154,10 @@ class AppPrivacy(
             event?.let { happened -> eventListeners.forEach { it(happened) } }
             initializeIfReady()
         }
+    }
+
+    private companion object {
+        const val TAG = "AppPrivacy"
     }
 }
 

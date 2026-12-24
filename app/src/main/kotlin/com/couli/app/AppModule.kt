@@ -11,17 +11,19 @@ import com.couli.app.agent.AppAgent
 import com.couli.app.agent.connectAgentScreenReader
 import com.couli.app.agent.variantAgentConsentRecorded
 import com.couli.app.agent.variantLocalExchange
+import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
 import com.couli.app.clientcore.NetworkRecoveryMonitor
 import com.couli.app.clientcore.clientPrivacyRaw
-import com.couli.app.clientcore.pendingEventsSink
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardPreferences
 import com.couli.app.clipboard.connect
 import com.couli.app.clipboard.connectPurchaseStatus
 import com.couli.app.clipboard.connectRules
+import com.couli.app.gallery.GallerySaver
+import com.couli.app.gallery.galleryAlbum
 import com.couli.app.home.AppHome
 import com.couli.app.home.connectScreenReader
 import com.couli.app.home.homeLkgStore
@@ -36,12 +38,21 @@ import com.couli.app.login.registerCleanup
 import com.couli.app.login.variantWechatAdapter
 import com.couli.app.me.AndroidMeSystem
 import com.couli.app.me.AppMe
+import com.couli.app.me.ContractNicknameBackend
+import com.couli.app.me.ContractNotifyBackend
 import com.couli.app.me.variantNicknameBackend
 import com.couli.app.me.variantNotifyBackend
 import com.couli.app.me.variantPushTokenSource
 import com.couli.app.orders.AppOrders
 import com.couli.app.orders.connectCleanup
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRecordingStore
+import com.couli.app.privacy.ConsentRenewalCoordinator
+import com.couli.app.privacy.ConsentRenewalState
+import com.couli.app.privacy.CurrentLegalVersions
+import com.couli.app.privacy.FirstLaunchConsentReport
+import com.couli.app.privacy.FirstLaunchConsentStore
+import com.couli.app.privacy.raiseConsentedPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.NavTickets
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -80,8 +91,8 @@ import com.couli.core.clientcore.BundledConfig
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.ExecutorPeriodicScheduler
+import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.clientcore.TrackerQueue
-import com.couli.core.clientcore.TrackerSink
 import com.couli.core.clipboard.AndroidSystemClipboard
 import com.couli.core.clipboard.ClipboardSensitive
 import com.couli.core.config.CouliPreferenceNamespaces
@@ -122,8 +133,10 @@ import com.couli.core.privacy.CredentialCleanerRegistry
 import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.MainThreadRetryScheduler
 import com.couli.core.privacy.PermissionPrompts
+import com.couli.core.privacy.PrivacyDecision
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
+import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.privacy.permissionPreferences
 import com.couli.core.privacy.registerPlaceholderCredentialCleaners
 import com.couli.core.privacy.registerProductionInitSteps
@@ -155,6 +168,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.Executors
 import javax.inject.Provider
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -245,6 +259,8 @@ object AppModule {
             // Agent 页（APP-10 G06）：同步作废控制器（关连接、停计时、清消息与金额，不发 cancel）与还没交出的情境；对话只在内存，没有要删的本机数据。
             // 第一步的在途请求作废已经让旧环境的请求不再发出（假服务的每次发包另核对环境）
             register { _, _ -> agentInstance?.onEnvironmentSwitching() }
+            // 补同意弹窗：旧环境的不上报、不重放
+            register { _, _ -> consentRenewalInstance?.close() }
             register { _, _ -> homeLkgStore(context).clearAll() }
             register { _, _ -> homePrefsStore(context).clearAll() }
             // F-X-25（I5）：明确清会话——不读凭据，直接隔离全部可信页面并登记可信 Web 数据待清理（清理成功后重载为新文档）；
@@ -319,7 +335,7 @@ object AppModule {
                     channel = InstallChannel.OFFICIAL.raw,
                 ),
             baseUrl = { if (environmentGate.isSettled) currentApiBaseUrl(context, cleaners) else null },
-            // Agent 接口的流式入口（FU-X-STAGING-HOSTS，D10-598 ①）：与 baseUrl 同一环境闸门；prod 为 null，全部走 api
+            // Agent 接口的流式入口（FU-X-STAGING-HOSTS，D10-598 ①）：与 baseUrl 同一环境闸门；local / test 为 null，全部走 api
             streamBaseUrl = { if (environmentGate.isSettled) currentStreamBaseUrl(context, cleaners) else null },
             context = {
                 NetworkContext(
@@ -376,11 +392,15 @@ object AppModule {
                                 homeInstance?.sync()
                                 // Agent 页（APP-10）：会话换代即作废旧控制器（不发 cancel），按新身份重建（从空对话开始）
                                 agentInstance?.sync()
+                                // 补同意弹窗（BR-ID-11 细则 ②）：不再是弹窗问的那次登录就关掉
+                                consentRenewalInstance?.onSessionChanged()
                             }
                         },
                     // 10006 的统一落点（APP-12 G09）：入口时的导航票据（AppRouting 建好之前没有，落点一律不放行）与切到主线程后的一处判断
                     navigationTicket = { navTickets?.ticket() },
                     onRiskNotice = { ticket, stillValid -> main.post { meInstance?.on10006(ticket, stillValid) } },
+                    // 10004（隐私政策）的当场补同意：建好并启用之前照旧只交回错误（见 [consentRenewal]）
+                    consentRenewal = { consentRenewalInstance },
                 ),
             inFlight = inFlight,
             // debug / staging：Debug 专用的本机假登录服务（打开时整段在本机回答，不连任何地址）；release 是普通 OkHttpClient
@@ -461,12 +481,93 @@ object AppModule {
             register(AppMe.ME_SESSION_CLEANER) { meInstance?.clearForConsentRevoked() }
             // Debug 假账号服务按账号保存的状态（APP-13a §2 第 11 项；Release 为空实现）
             register(FAKE_ACCOUNT_CLEANER) { variantResetFakeAccount(context) }
+            // 首启同意的待上报标记（BR-ID-12）：撤回即作废。补做上次没清干净的撤回时用户可能已经重新同意，那是新的一次，留着
+            register(FirstLaunchConsentReport.CLEANER) {
+                val consentedAgain = SharedPreferencesPrivacyStore(context).decisionRaw == PrivacyDecision.CONSENTED.raw
+                check(consentedAgain || FirstLaunchConsentStore(context).voidUnreported()) { "清除首启同意的待上报标记失败" }
+            }
             // 首页（APP-11，G16 ②、G11）：LKG 全部作用域（含临时文件）与设备级的公告关闭记录、弹窗计数；直接登记在这里，启动时 PrivacyGate 的补清理同样执行，
             // 删除要确认，失败保留待清理（LKG 的标记在目录外）并抛错
             register(AppHome.HOME_LKG_CLEANER) { homeLkgStore(context).clearAll() }
             register(AppHome.HOME_PREFS_CLEANER) { homePrefsStore(context).clearAll() }
             val missing = CredentialCleanerRegistry.REQUIRED - registeredNames().toSet()
             check(missing.isEmpty()) { "撤回同意的清理项没有注册：$missing" }
+        }
+
+    /** 包内的协议版本（BR-ID-04、BR-ID-12），来源是包内默认配置。TODO(N-16): 接入法务定稿的包内协议副本。 */
+    @Provides
+    @Singleton
+    fun legalVersions(): LegalVersions = LegalVersions.parse(BundledConfig.dataJson)
+
+    /** 当前的协议版本：包内与生效配置（本次拉到的、上次成功的）逐项取高；首启同意记录与登录请求都取它。 */
+    @Provides
+    @Singleton
+    fun currentLegalVersions(
+        legal: LegalVersions,
+        config: Provider<AppConfig>,
+    ): CurrentLegalVersions =
+        CurrentLegalVersions(legal) {
+            val store = config.get().store
+            store.snapshots.value.data
+        }
+
+    /** 首启同意的上报（BR-ID-12）：设备注册成功后由隐私闸门的注册步骤触发（见 [privacyGate]）。 */
+    @Provides
+    @Singleton
+    fun firstLaunchConsentReport(
+        @ApplicationContext context: Context,
+        client: Provider<ApiClient>,
+        privacy: Provider<AppPrivacy>,
+    ): FirstLaunchConsentReport =
+        FirstLaunchConsentReport(
+            store = FirstLaunchConsentStore(context),
+            api = { ApiClientPageApi(client.get()) },
+            identity = { client.get().sessionIdentity() },
+            accountTag = ::webCodeAccountTag,
+            consented = { privacy.get().let { it.conclusion == PrivacyState.CONSENTED && !it.credentialAccess.cleanupPending } },
+            withdrawing = { meInstance?.env?.withdrawing?.value == true },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+        )
+
+    /**
+     * 10004（隐私政策最低版本提高）的当场补同意（BR-ID-11 细则 ②）。这里只装配、**不启用**：弹窗界面接上之后由那一步在能显示弹窗时调
+     * [ConsentRenewalCoordinator.enable]、界面销毁时调 disable；在那之前网络层照旧只交回 10004。
+     */
+    @Provides
+    @Singleton
+    fun consentRenewal(
+        @ApplicationContext context: Context,
+        client: ApiClient,
+        privacy: AppPrivacy,
+        consentReport: Provider<FirstLaunchConsentReport>,
+        bridges: BridgeHostRegistry,
+    ): ConsentRenewalCoordinator =
+        ConsentRenewalCoordinator(
+            api = { ApiClientPageApi(client) },
+            identity = client::sessionIdentity,
+            consented = {
+                privacy.conclusion == PrivacyState.CONSENTED &&
+                    !privacy.credentialAccess.cleanupPending &&
+                    meInstance?.env?.withdrawing?.value != true
+            },
+            onAccepted = { account, version ->
+                consentReport.get().supersedePrivacy(account, version)
+                raiseConsentedPrivacy(SharedPreferencesPrivacyStore(context), version)
+            },
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+            onDeclined = {
+                // 不是撤回：撤回清理名单一项都不跑。在途请求由凭据屏障取消，Agent、首页、订单、钱包、埋点、剪贴板由隐私结论与会话的通知停下，
+                // 这里只补它们停不到的。基本模式没能落盘也不抛（见 [AppPrivacy.declineRenewal]），下面两样照样停
+                privacy.declineRenewal()
+                bridges.invalidateAll()
+                meInstance?.stopAfterRenewalDeclined()
+            },
+            pendingFirstLaunch = { consentReport.get().pendingPrivacy(it) },
+        ).also { renewal ->
+            consentReport.get().onPrivacySettled = renewal::onFirstLaunchSettled
+            privacy.onWithdrawConfirmed(renewal::close)
+            privacy.onConclusionChanged { renewal.onSessionChanged() }
+            consentRenewalInstance = renewal
         }
 
     /** 隐私闸门（APP-02b）：本机隐私决定存 couli_privacy（切换环境保留）；初始化步骤见 PrivacyGate.kt。 */
@@ -479,14 +580,20 @@ object AppModule {
         device: Provider<DeviceRegistry>,
         trade: Provider<AppTrade>,
         push: Provider<PushTokenSource>,
+        legal: LegalVersions,
+        consentReport: Provider<FirstLaunchConsentReport>,
         readBarrier: CredentialReadBarrier = CredentialReadBarrier(),
         inFlight: InFlightCalls = InFlightCalls(),
+        currentLegal: CurrentLegalVersions = CurrentLegalVersions(legal),
     ): PrivacyGate =
         PrivacyGate(
-            store = SharedPreferencesPrivacyStore(context),
+            // 点【同意】时把待上报标记与决定一起落盘（BR-ID-12）
+            store = ConsentRecordingStore(SharedPreferencesPrivacyStore(context), FirstLaunchConsentStore(context)),
             clock = System::currentTimeMillis,
-            bundledPolicyVersion = BUNDLED_PRIVACY_POLICY_VERSION,
+            bundledPolicyVersion = legal.privacy.toString(),
+            currentVersions = { currentLegal.read().let { ShownPolicyVersions(it.privacy, it.agreement) } },
         ).apply {
+            val main = Handler(Looper.getMainLooper())
             retryScheduler = MainThreadRetryScheduler()
             // F-X-03（第 1 轮评审 R1-01）：撤回同意记下「待清理」（对外可见）之前，屏障先关内部闸、等已准入的读取结束、作废并取消在途请求
             credentialBarrier = withdrawalBarrier(readBarrier, inFlight::onPrivacyRevoked)
@@ -505,8 +612,15 @@ object AppModule {
                 union = { trade.get().initializeUnionSdk() },
                 // 推送（APP-12 G17）：只启动令牌来源（Release 为空操作，不初始化任何推送 SDK）
                 push = { push.get().start() },
-            ) { onResult -> device.get().registerAsync(onResult) }
-            val main = Handler(Looper.getMainLooper())
+            ) { onResult ->
+                // 点【同意】或冷启动的同一刻、早于任何登录：定下这次同意记在谁名下
+                consentReport.get().bindSubject()
+                device.get().registerAsync { registered ->
+                    onResult(registered)
+                    // 注册成功（冷启动时早已注册也算）：补报首启同意
+                    if (registered) main.post { consentReport.get().onDeviceRegistered() }
+                }
+            }
             // 10402 后重新注册失败（凭据已丢）：回到主线程从第 1 次开始按退避重新注册
             device.get().onCredentialsLost = { main.post { restartDeviceRegistration() } }
         }
@@ -568,8 +682,8 @@ object AppModule {
 
     /**
      * 埋点队列（APP-03b，03 §4.7）：队列存 filesDir；只在已同意时采集（隐私结论变化时通知队列，撤回立即清空）；强更检查有结果才上报；
-     * 上报 sink 暂为空实现（TODO(N-20)：没有 /v1/events）。每 10 秒定时上报（R1-08，后台线程；只在已同意时运行）由 [AppTracker] 在
-     * 真实启动流程里启动（R2-04）。
+     * 上报经 [ApiEventsSink] 发 POST /v1/events，满 10 条与强更有了结果的触发都在后台线程（不在主线程联网）。
+     * 每 10 秒定时上报（R1-08，后台线程；只在已同意时运行）由 [AppTracker] 在真实启动流程里启动（R2-04）。
      * user_id 取自网络核心的有效会话（R1-09：会话隔离中、读不出时为空，游客只带 device_id）；session_id 按进程。
      */
     @Provides
@@ -588,7 +702,7 @@ object AppModule {
         return TrackerQueue(
             readFile = file::read,
             writeFile = file::write,
-            sink = TrackerSink(::pendingEventsSink),
+            sink = ApiEventsSink({ client.get() }, deviceId = { device.deviceId }),
             privacy = current(),
             userId = { client.get().activeUserId() },
             deviceId = { device.deviceId },
@@ -600,9 +714,12 @@ object AppModule {
             channel = { InstallChannel.OFFICIAL.raw },
             // 上报批次的归属（R2-05）：撤回同意、切换环境（InFlightCalls 的隐私 / 环境世代）之后，已取出的批次不再交给 sink
             epochs = inFlight::epochs,
+            flushExecutor = Executors.newSingleThreadExecutor { Thread(it, "couli-tracker-upload").apply { isDaemon = true } },
         ).also { queue ->
             privacy.onConclusionChanged { queue.onPrivacyChanged(current()) }
-            update.onRouterUpdate { if (trackerCanUpload(it)) queue.flush() }
+            // 撤回一确认就停采、清空、取消在途，不等撤回请求返回（隐私结论那时才变）
+            privacy.onWithdrawConfirmed { queue.onPrivacyChanged(PrivacyStateRaw.BASIC_MODE) }
+            update.onRouterUpdate { if (trackerCanUpload(it)) queue.requestFlush() }
         }
     }
 
@@ -772,8 +889,8 @@ object AppModule {
     ): LastLoginMethodStore = LastLoginMethodStore(LastLoginMethodPreferences(context)).also { it.installCleaner(credentialCleaners) }
 
     /**
-     * 登录（APP-05a）：LoginService（ApiClient 保存会话、Router 恢复 pending_action）、守卫的会话状态、登出。协议版本取包内默认配置的
-     * legal.*.version（BR-ID-04）。隐私结论、强更状态变化后重新同步会话状态（撤回清理、受限会话刷新会改变它）。
+     * 登录（APP-05a）：LoginService（ApiClient 保存会话、Router 恢复 pending_action）、守卫的会话状态、登出。协议版本按打开登录页时包内与线上
+     * 取高（BR-ID-04）。隐私结论、强更状态变化后重新同步会话状态（撤回清理、受限会话刷新会改变它）。
      */
     @Provides
     @Singleton
@@ -790,6 +907,8 @@ object AppModule {
         pendingInvite: PendingInviteCode,
         lastLoginMethod: LastLoginMethodStore,
         webAuth: TrustedWebAuth = TrustedWebAuth.NONE,
+        legal: LegalVersions = legalVersions(),
+        currentLegal: CurrentLegalVersions = CurrentLegalVersions(legal),
     ): AppLogin =
         AppLogin(
             client = client,
@@ -797,11 +916,12 @@ object AppModule {
             routing = routing,
             updateCheck = { update.routerUpdate },
             markBelow = { update.onServerForced() },
-            legal = LegalVersions.parse(BundledConfig.dataJson),
+            legal = legal,
             // 第三方登录（APP-05b）：Release 微信适配器恒不可用；Debug / Staging 本机假服务打开时是假适配器
             adapters = listOf(variantWechatAdapter(context, AndroidInstalledAppProbe(context))),
             pendingInvite = pendingInvite,
             lastLoginMethod = lastLoginMethod,
+            currentLegal = currentLegal::read,
         ).also { login ->
             privacy.onConclusionChanged { login.syncSession() }
             update.onRouterUpdate { login.syncSession() }
@@ -837,6 +957,8 @@ object AppModule {
         clipboard: AppClipboard,
         orders: AppOrders,
         productImages: AppProductImages,
+        gallery: GallerySaver,
+        tracker: Provider<TrackerQueue>,
     ): AppSearch =
         AppSearch(
             client,
@@ -855,7 +977,10 @@ object AppModule {
                     account = { client.activeUserId() },
                     sessionEpoch = { tokens.loginEpoch },
                     images = productImages::loadBytes,
+                    dropImage = productImages::dropBroken,
                     copy = { text -> clipboard.writer.write(text) },
+                    gallery = gallery,
+                    track = { event -> tracker.get().track(event) },
                 ),
         )
 
@@ -913,8 +1038,8 @@ object AppModule {
 
     /**
      * 「我的」、设置、隐私中心、关于、封禁说明、申诉、推送上报与统一客服出口（APP-12）：读写经 ApiClient（带页面归属、身份与 expectedAccount）；邀请码、客服链接、
-     * 诊断信息复制经剪贴板唯一写入口（APP-07）；10405 进已有强更分流；本机偏好 couli_me_prefs（撤回清理名单）；改昵称、通知设置的待定 operation 只在 debug /
-     * staging 由进程内假服务实现（G01、G02），release 为空。各处「联系客服」改接统一客服出口。
+     * 诊断信息复制经剪贴板唯一写入口（APP-07）；10405 进已有强更分流；本机偏好 couli_me_prefs（撤回清理名单）；改昵称走契约 updateMe（G01）、
+     * 通知设置走契约 getNotificationSettings / updateNotificationSettings（G02），debug / staging 的假数据闸门打开时两者换成本机假数据。各处「联系客服」改接统一客服出口。
      */
     @Provides
     @Singleton
@@ -952,11 +1077,12 @@ object AppModule {
             mask = mask,
             system = AndroidMeSystem(context, permissions, device, images),
             pushSource = push,
-            nickname = variantNicknameBackend(context),
-            notify = variantNotifyBackend(context),
+            nickname = variantNicknameBackend(context, ContractNicknameBackend(ApiClientPageApi(client))),
+            notify = variantNotifyBackend(context, ContractNotifyBackend(ApiClientPageApi(client))),
             tipsReset = { trade.tips.invalidate() },
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
+            privacy.onWithdrawConfirmed { FirstLaunchConsentStore(context).withdrawConfirmed() }
             // 各处「联系客服」改接统一客服出口（brief §2.9）
             login.customerService = me.cs::open
             trade.customerService = me.cs::open
@@ -984,7 +1110,7 @@ object AppModule {
     /**
      * 首页 SDUI（APP-11）：控制器按身份建立与作废、三级兜底（LKG noBackupFilesDir/couli_home_lkg，待清理标记在目录外）、公告关闭记录与弹窗计数（couli_home_prefs）、
      * 待定 operation 的本机假服务（debug / staging，环境允许 MOCK_DATA 才接管；Release 为 null）、sdui_card_error 进 Tracker 本地队列、
-     * 弹窗的阻挡项（首启隐私弹窗、强更、可选更新提示、剪贴板提示条、半屏 / 对话框）、读屏状态与置灰开关；诊断信息「首页版本」改取它（G31）。
+     * 弹窗的阻挡项（首启隐私弹窗、补同意、强更、可选更新提示、剪贴板提示条、半屏 / 对话框）、读屏状态与置灰开关；诊断信息「首页版本」改取它（G31）。
      */
     @Provides
     @Singleton
@@ -1003,6 +1129,7 @@ object AppModule {
         clipboard: AppClipboard,
         me: AppMe,
         permissions: AndroidPermissionRequester,
+        consentRenewal: ConsentRenewalCoordinator,
     ): AppHome =
         AppHome(
             client = client,
@@ -1029,6 +1156,7 @@ object AppModule {
             }
             // 弹窗的阻挡项（G14 ④）：任一来源变化都通知首页与预览实例复核（共性第 21 条）
             home.addBlocker(BLOCKER_PRIVACY, { privacy.promptShowing }, privacy.state)
+            home.addBlocker(BLOCKER_CONSENT_RENEWAL, { consentRenewal.state.value != ConsentRenewalState.Hidden }, consentRenewal.state)
             home.addBlocker(BLOCKER_FORCE_UPDATE, { update.ui.value.status == UpdateStatus.BELOW_MIN }, update.ui)
             home.addBlocker(BLOCKER_UPDATE_PROMPT, { update.ui.value.state.showPrompt }, update.ui)
             home.addBlocker(BLOCKER_CLIPBOARD, { clipboard.prompt.value != null }, clipboard.prompt)
@@ -1095,6 +1223,9 @@ object AppModule {
             trade = trade,
             paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
+            // BR-AI-13 ④：版本只取上一次成功的配置（不是 configData 的生效配置——它会落到包内默认）
+            consentVersion = { config.store.aiConsentVersion },
+            refreshConfig = config.store::refresh,
         ).also { agent ->
             // KeystoreSessionTokens 每次进程启动从 0 开始。首拉到接线之间发生过登录或清理时也要再确认。
             agent.connect(config.store, login.phoneBinding::generation, configLoginEpoch = 0L)
@@ -1275,7 +1406,16 @@ object AppModule {
     fun productImages(
         @ApplicationContext context: Context,
     ): AppProductImages =
-        AppProductImages(variantHttpClient(context), source = variantImageSource(context)).also { productImagesInstance = it }
+        AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
+            .also { productImagesInstance = it }
+
+    /** 存图到系统相册：分享商品页与桥 media.saveImage 共用；下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun gallerySaver(
+        @ApplicationContext context: Context,
+        images: AppProductImages,
+    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropBroken)
 
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides
@@ -1301,6 +1441,8 @@ object AppModule {
         login: Provider<AppLogin>,
         clipboard: Provider<AppClipboard>,
         webAuth: TrustedWebAuth,
+        me: Provider<AppMe>,
+        gallery: GallerySaver,
     ): AppWeb =
         AppWeb(
             context,
@@ -1317,6 +1459,8 @@ object AppModule {
             login,
             clipboard,
             webAuth,
+            customerService = { me.get().cs },
+            gallery = gallery,
         )
 
     /** 可信 WebView 的切号协调器（F-X-25）：全 App 一份，建好即读持久待清标记（有则补清，冷启动可信页先等补清）。 */
@@ -1402,12 +1546,6 @@ object AppModule {
             board.connectRules(config.store)
         }
 
-    /**
-     * 包内隐私政策版本（整数，BR-ID-12）。TODO(N-16): 法务定稿的包内协议副本与版本号；接入 /v1/config.legal 后
-     * 按「实际展示的版本」记录（rule-gaps：§2.1 API 只有包内版本）。
-     */
-    private const val BUNDLED_PRIVACY_POLICY_VERSION = "1"
-
     /** 已构造的 AppMe（网络层的会话通知、10006 落点、清理入口在它建好之前不取它，避免 Dagger 循环依赖）。 */
     @Volatile
     private var meInstance: AppMe? = null
@@ -1415,6 +1553,10 @@ object AppModule {
     /** 已构造的 AppAgent（会话通知、撤回与环境切换的清理在它建好之前不取它）。 */
     @Volatile
     private var agentInstance: AppAgent? = null
+
+    /** 已构造的补同意协调器（网络层、会话通知与环境切换的清理在它建好之前不取它）。 */
+    @Volatile
+    private var consentRenewalInstance: ConsentRenewalCoordinator? = null
 
     /** 已构造的 AppHome（环境切换的清理与结束通知在它建好之前不取它）。 */
     @Volatile
@@ -1425,6 +1567,7 @@ object AppModule {
     private var productImagesInstance: AppProductImages? = null
 
     private const val BLOCKER_PRIVACY = "privacy_dialog"
+    private const val BLOCKER_CONSENT_RENEWAL = "consent_renewal"
     private const val BLOCKER_FORCE_UPDATE = "force_update"
     private const val BLOCKER_UPDATE_PROMPT = "update_prompt"
     private const val BLOCKER_CLIPBOARD = "clipboard_prompt"

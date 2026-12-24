@@ -110,7 +110,7 @@ import kotlinx.serialization.json.jsonObject
  */
 @Suppress("TooManyFunctions", "LongParameterList") // 两个页面的配置、路由出口与回退栈同步集中在一处
 class AppSearch(
-    client: ApiClient,
+    private val client: ApiClient,
     private val store: ConfigStore,
     private val routing: AppRouting,
     private val privacy: () -> PrivacyState,
@@ -137,6 +137,9 @@ class AppSearch(
         var search: SearchController? = null
         val controller: OpenPurchaseController = trade.purchaseController(this, scope)
         private val owner = trade
+
+        /** 正在为哪张卡打开搜相似（卡上的入口）；没有时是比价弹窗，原商品是本次购买的卡。 */
+        private var similarTo: JsonObject? = null
         private var cardReadyWatch: Job? = null
         private var unsubscribeColdResume: (() -> Unit)? = null
 
@@ -179,6 +182,13 @@ class AppSearch(
             return card != null && controller.claimColdAuthResume(card)
         }
 
+        /** 卡上的【搜相似商品】【看看相似商品】。 */
+        fun similar(card: JsonObject) {
+            similarTo = card
+            controller.similar(card)
+            similarTo = null
+        }
+
         override fun loggedIn(): Boolean = owner.loggedIn()
 
         override fun account(): String? = owner.account()
@@ -205,7 +215,10 @@ class AppSearch(
         override fun open(
             route: String,
             params: JsonObject,
-        ) = owner.open(route, params)
+        ) {
+            if (route == SEARCH_ROUTE) routing.similarOrigins.put(similarTo ?: controller.currentCard, params)
+            owner.open(route, params)
+        }
 
         override fun contactService() = owner.customerService(PRODUCT_ROUTE)
 
@@ -315,6 +328,7 @@ class AppSearch(
         val gone = leaves.keys.filter { it.removePrefix(LEAVE_PURCHASE_PREFIX) !in ids }
         gone.forEach { id -> leaves.remove(id)?.invoke() }
         askSources.keys.retainAll(ids)
+        routing.similarOrigins.retain(ids)
     }
 
     fun searchConfig(
@@ -340,6 +354,7 @@ class AppSearch(
             resultHeader = home?.let { host -> { host.searchTopController()?.let { SearchTopHeader(host, it) } } },
             query = params.text("q"),
             platform = params.text("platform"),
+            excluded = routing.similarOrigins.claim(entryId, params.text("q"), params.text("platform")),
             actions =
                 SearchPageActions(
                     onBack = onBack,
@@ -349,7 +364,7 @@ class AppSearch(
                             ?: buyIntent(card, context().let { ProductDetailState.map(card, it).publicMode })
                     },
                     // 搜索卡比价无返利原因行的【看看相似商品】：用这张卡构造参数（A-R1-16）
-                    onSimilar = { card -> purchase?.controller?.similar(card) ?: openSimilar(card) },
+                    onSimilar = { card -> purchase?.similar(card) ?: openSimilar(card) },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
             purchase = purchase?.let { searchSlots(it, entryId) } ?: SearchPurchaseSlots(),
@@ -493,7 +508,7 @@ class AppSearch(
         PendingTrackCards(
             service = page.service,
             texts = orders.texts,
-            onClaim = page::openFindOrder,
+            onOrderHelp = page::openOrderHelp,
             modifier = Modifier.padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
         )
     }
@@ -531,7 +546,7 @@ class AppSearch(
                         purchase?.controller?.buy(product, PRODUCT_BUY_SPM) ?: buyIntent(product, publicMode)
                     },
                     // 用回调传入的当前商品构造参数：首次进入详情、没点过购买也带 q 与 platform（A-R1-15）
-                    onSimilar = { product -> purchase?.controller?.similar(product) ?: openSimilar(product) },
+                    onSimilar = { product -> purchase?.similar(product) ?: openSimilar(product) },
                     onResearch = { open(SEARCH_ROUTE, JsonObject(emptyMap())) },
                     // G27：带 {product_key}，不自动发送（附在用户发的第一条上）。入口开关 / Agent 不可用时不绘制、也不回退成直接打开 AgentChat（R1-04、G56）
                     onAskAi =
@@ -540,11 +555,22 @@ class AppSearch(
                     onShare = share?.takeIf { it.entryAvailable() }?.let { s -> { product -> s.openFromDetail(platform, key, product) } },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
+            displayClock = client::serverNow,
             creditEnabled = ::creditEnabled,
             purchase = purchase?.let { productSlots(it, entryId) } ?: ProductPurchaseSlots(),
             // 详情卡就绪、票刚登记时试认领冷启动恢复槽（D10-3690；搜索页不接，票到期照 C-4 只提示再点一次）
             bindController = { controller -> purchase?.bindProduct(controller) },
-            subscribeConfig = { listener -> configPort.subscribe(listener) },
+            subscribeConfig = { listener ->
+                val unsubscribe = configPort.subscribe(listener)
+                // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭。
+                val watch = CoroutineScope(Dispatchers.Main.immediate).launch { routing.privacy.collect { listener() } }
+                val dispose: () -> Unit = {
+                    watch.cancel()
+                    unsubscribe()
+                }
+                dispose
+            },
+            feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") != false },
             restoreGate = ::awaitUpdateCheck,
             // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id
             seed = clipboard?.seeds?.claim(entryId, key),
@@ -561,16 +587,20 @@ class AppSearch(
 
     /** 比价无返利【看看相似商品】（没有购买执行器时）：同平台、原样标题（BR-PRICE-08），参数与执行器同一个函数。 */
     private fun openSimilar(product: JsonObject) {
-        open(SEARCH_ROUTE, OpenPurchaseController.similarParams(product))
+        val params = OpenPurchaseController.similarParams(product)
+        routing.similarOrigins.put(product, params)
+        open(SEARCH_ROUTE, params)
     }
 
     /**
      * 平台入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04：off 时详情不显示入账说明）。锁定契约 9cd1e6f 的 /v1/config 没有
      * 下发它（04 §10 是服务端配置）；这里按 features.flags 里同名的布尔键读，没有即 null（详情照常显示）。TODO(N-27)：契约补字段后改读正式位置。
      */
-    fun creditEnabled(platform: String): Boolean? {
+    fun creditEnabled(platform: String): Boolean? = featureFlag("credit.enabled.$platform")
+
+    private fun featureFlag(name: String): Boolean? {
         val flags = (store.snapshots.value.data["features"] as? JsonObject)?.get("flags") as? JsonObject ?: return null
-        return (flags["credit.enabled.$platform"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+        return (flags[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     }
 
     fun consumeNotice() {

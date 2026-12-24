@@ -35,21 +35,21 @@ class ProductVisualSnapshotTest {
 
     @Test fun compare() = capture("ProductPriceCompareCancelled-v2-light", "pdd_price_compare")
 
-    @Test fun rebateGone() = capture("ProductRebateGoneCancelled-v2-light", "tb_rebate_gone")
+    @Test fun rebateGone() = captureUpdated("ProductRebateGoneCancelled-v2-light", "tb_rebate_gone")
 
     @Test fun priceChanged() = capture("ProductPriceChangedCancelled-v2-light", "tb_price_changed")
 
-    @Test fun priceAndRebateChanged() = capture("ProductPriceChangedRebateGoneCancelled-v2-light", "tb_price_changed_rebate_gone")
+    @Test fun priceAndRebateChanged() = captureUpdated("ProductPriceChangedRebateGoneCancelled-v2-light", "tb_price_changed_rebate_gone")
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
-    fun offShelf() = capture("ProductOffShelf-v3-light", "tb_off_shelf")
+    fun offShelf() = capture("ProductOffShelf-v3-light", "tb_off_shelf", stateTag = ProductTags.SEARCH_SIMILAR)
 
     @Test fun dark() = capture("ProductDark-dark", dark = true)
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
-    fun offShelfDark() = capture("ProductOffShelfDark-dark", "tb_off_shelf", dark = true)
+    fun offShelfDark() = capture("ProductOffShelfDark-dark", "tb_off_shelf", dark = true, stateTag = ProductTags.SEARCH_SIMILAR)
 
     @Test fun amountUnknown() = capture("state-amount-unknown-light", "amount_unknown")
 
@@ -83,6 +83,8 @@ class ProductVisualSnapshotTest {
     @Test fun expired() = errorSnapshot(30143, "state-ref-expired-light")
 
     @Test fun entryOffShelf() = errorSnapshot(30141, "state-off-shelf-entry-light")
+
+    @Test fun entryOffShelfDark() = errorSnapshot(30141, "state-off-shelf-entry-dark", dark = true)
 
     @Test fun errorDark() = errorSnapshot(50401, "state-error-dark", dark = true)
 
@@ -124,6 +126,23 @@ class ProductVisualSnapshotTest {
         stateTag: String = ProductTags.BUY,
     ) {
         host.launch(card, dark = dark, fontScale = fontScale, statusBar = true)
+        shoot(name, stateTag)
+    }
+
+    /** 正常进页后由购买复核改成 [card]（点击时才变成无返利的保留原卡）。 */
+    private fun captureUpdated(
+        name: String,
+        card: String,
+    ) {
+        host.launch(statusBar = true)
+        host.updateTo(card)
+        shoot(name, ProductTags.BUY)
+    }
+
+    private fun shoot(
+        name: String,
+        stateTag: String,
+    ) {
         rule.onNodeWithTag(stateTag).assertExists()
         // 固定骨架 shimmer 时刻；不等待永不结束的动画，也不把状态文字当数据就绪的替代品。
         rule.mainClock.autoAdvance = false

@@ -2,8 +2,10 @@ package com.couli.app.purchase
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.ProductVisualFixtures
+import com.couli.feature.product.ProductTags
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
 import org.junit.Rule
@@ -158,6 +160,7 @@ class PurchaseVisualSnapshotTest {
         host.launch(card, dark, fontScale, shell = true)
         host.prepare(scenario, rule)
         host.assertScenarioReady(scenario)
+        if (scenario == "off_shelf") rule.onNodeWithTag(ProductTags.SEARCH_SIMILAR).assertExists()
         host.counts(open = 1, jumps = if (scenario == "cached") 1 else 0, auth = (if (scenario == "failed") 1 else 0) to 0)
         shot(name)
     }

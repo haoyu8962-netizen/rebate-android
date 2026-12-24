@@ -165,6 +165,7 @@ internal class ClipboardReviewLogin0724Graph(
                 Provider { trade },
                 pendingInvite = pendingInvite,
                 lastLoginMethod = lastLoginMethod,
+                currentLegal = AppModule.currentLegalVersions(AppModule.legalVersions(), Provider { config }),
             )
         settle()
     }

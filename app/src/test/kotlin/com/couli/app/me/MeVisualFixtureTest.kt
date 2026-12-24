@@ -37,11 +37,13 @@ class MeVisualFixtureTest {
      * 服务端说本人不能邀请（30413）时不显示本人邀请码；复制邀请码多核对一项「没有被 30413 限制」；点推广入口时按最新资格再判一次。
      * 其中「未成年本人不显示【邀请好友】和本人邀请码」在正式包里也生效（BR-INV-19、BR-INV-18）。
      * 刷新、身份隔离、【提现】和其余入口的去处没有变。旧值 be1d2daa…e38e。
+     * 第 5 批只改第 119 行的宫格顺序注释，冻结范围不变。
+     * 第 6 批加了铃铛的未读请求，进入、回前台和下拉时独立读取。冻结范围仍截止到切换金额显隐的同一行。
      */
-    @Test fun gm18ExecutorFirst215LinesAreExactlyFrozen() {
+    @Test fun gm18ExecutorFirst226LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
-        val prefix = source.lineSequence().take(215).joinToString("\n") + "\n"
-        assertEquals("f186c1ca7cb89560c33a23a7dc739ace6f5075902b5e3b03eaf6152291ce8b2a", sha(prefix.toByteArray()))
+        val prefix = source.lineSequence().take(226).joinToString("\n") + "\n"
+        assertEquals("4f1ee15281941a040fb07316fcf5a49ca3e759a080592681c5dcc57a4d14b49c", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -50,10 +52,12 @@ class MeVisualFixtureTest {
                 // 第 4 批（B4 第四部分）：加了 hidePromotionForSession——分享、邀请或补填接口回 30413 后记下这个身份，缓存里的和之后每次取到的资料都标成「不显示推广入口」（BR-INV-19），
                 // 换号、退出（reset）时清掉；读取、限流、身份隔离没有变。类里的函数数到了 detekt 的上限，类上加了一行 @Suppress 并写了原因。
                 // 旧值 c2c17ef3…6d8d
+                // 第 6 批保留同一身份的上次未读结果，换代时与资料一起清空，避免跨账号显示。
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "9038515f846cbfd6d5792893d1ca9cb07016e818dfc8b29f4431f737f4b644ef",
+                    "93cb7d78a879643ed0edb8ef66c3f5e760616a4552a92a8bfaf0e74272b86eb8",
+                // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "cfb7978effd7b6ecb3ec80b870eaa18115e586dcd4f5eb9309a5d93eac0e15f9",
+                    "14eba263c89bc2e0b657bb54c3d4943464181fc0fe2fed72cd9e2422bb96dc6e",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
@@ -63,7 +67,8 @@ class MeVisualFixtureTest {
                 // modify_existing（#24）re-pin：锁 6c97062（FU-AND-CONTRACT-LOCK-6c97062，D10-2888；旧 0ef8f287…2b75）
                 // modify_existing（#24）re-pin：令牌锁 c404003（FU-ANDROID-TOKENS-V053，D10-3141 / D10-3147；旧 cce3b365…427c）
                 // re-pin：令牌锁 07d8543（v0.5.4，加首页叠卡底色 color.deck.*，负责人 2026-12-18 同意加进令牌；旧 2d3f8c2c…64b2）
-                "contract.lock" to "42cc5f80aef77b1f9d78cf5f5f02b2b523ee2af2a7680ece7644b8d5f8b999cf",
+                // re-pin：契约锁 f0fd67dd6（第七批升锁；旧 42cc5f80…99cf）
+                "contract.lock" to "ee21f191455d697fc454c2ec54254b137a72ef9ce9b14b22be19181f0fec6a70",
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b
@@ -72,10 +77,14 @@ class MeVisualFixtureTest {
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "12dccb413c9599a3ddac5f7752d3326c5912256bf86704220a22113401e1eaca",
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2",
+                // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一次 AppPrivacy.withdrawConfirmed，埋点与待上报标记当场停下；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
+                // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27",
+                // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672",
+                // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
-                    "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d",
+                    "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c",
                 "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt" to "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b",
             )
         frozen.forEach { (path, expected) -> assertEquals(path, expected, sha(File(MeVisualFixtures.root, path).readBytes())) }

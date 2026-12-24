@@ -9,6 +9,7 @@ import com.couli.core.home.HomeCall
 import com.couli.core.home.HomeContractPort
 import com.couli.core.home.HomeLkgScope
 import com.couli.core.home.HomeLkgStore
+import com.couli.core.home.RouteTarget
 import com.couli.core.network.ApiResult
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -222,6 +223,61 @@ class HomeControllerTest {
                 .isEmpty(),
         )
         assertFalse(controller.state.value.refreshing)
+    }
+
+    @Test
+    fun bundledAndCachedActivitiesReplaceOldTitleSubtitleAndRoute() {
+        val lkg = HomeLkgStore(File(context.noBackupFilesDir, "help-${System.nanoTime()}"), InMemoryFlag())
+        val original = HomeTestKit.golden("default_home").toString()
+        assertTrue(lkg.write(lkg.ticket(FakeHost.IDENTITY.scope), original))
+        for ((source, store) in listOf("default" to null, "lkg" to lkg)) {
+            val host = FakeHost()
+            val controller = HomeController(FakeHost.IDENTITY, testDeps(host = host, port = null, lkg = store))
+            controller.start()
+            idle()
+            val state = controller.state.value
+            assertEquals(source, state.showing)
+            val cells =
+                state.cards
+                    .filterIsInstance<HomeCardUi.Activity>()
+                    .single()
+                    .cells
+            val help = cells[1]
+            assertEquals("订单帮助", help.title)
+            assertNull(help.subtitle)
+            controller.open(help.tap)
+            assertEquals(listOf(RouteTarget("Help", null)), host.opened)
+            controller.invalidate()
+        }
+        assertEquals(original, lkg.read(FakeHost.IDENTITY.scope))
+    }
+
+    @Test
+    fun networkNoticeOpensHelpWithoutForwardingOldParams() {
+        val notice =
+            """{"page_key":"home","version":31,"sections":[""" +
+                """{"id":"notice","type":"notice_bar","version":1,"props":{"items":[{"item_id":"n1","content_version":1,""" +
+                """"text":"旧入口","target":{"route":"FindOrder","params":{"order_id":"old"}},"closable":true,""" +
+                """"start_at":"2026-10-01T00:00:00+08:00","end_at":null}]},"data_source":{"kind":"static"}}]}"""
+        val host = FakeHost()
+        val port =
+            FakePort {
+                HomeTestKit.ok(
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(notice),
+                )
+            }
+        val controller = HomeController(FakeHost.IDENTITY, testDeps(host = host, port = port))
+        controller.start()
+        idle()
+        val state = controller.state.value
+        assertEquals("network", state.showing)
+        val line = (state.cards.single() as HomeCardUi.Notice).lines.single()
+        assertEquals("订单帮助", line.text)
+        assertNotNull(line.close)
+        controller.open(checkNotNull(line.tap))
+        assertEquals(listOf(RouteTarget("Help", null)), host.opened)
+        controller.invalidate()
     }
 
     private class InMemoryFlag : HomeLkgStore.PendingFlag {

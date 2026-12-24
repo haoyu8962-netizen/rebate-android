@@ -165,6 +165,24 @@ interface BridgeServices {
         validity: BridgeCallValidity,
     ): BridgeOutcome
 
+    /**
+     * cs.open：打开 App 的统一客服出口；result 的 opened 只在真的交给系统打开时为 true。页面传来的 entry、context 不往下传——客服链接不带
+     * 任何来源、账号或设备标识（BR-ID-33 细则）。没接客服出口的宿主返回 90001。
+     */
+    suspend fun openCustomerService(): BridgeOutcome = BridgeOutcome.Fail(BridgeCode.NOT_SUPPORTED)
+
+    /** ext.openBrowser：[url] 已过协议准入（https、不命中链接形态表，BR-ATTR-29）；交给系统浏览器打开。没接浏览器出口的宿主返回 90001。 */
+    fun openBrowser(url: String): BridgeOutcome = BridgeOutcome.Fail(BridgeCode.NOT_SUPPORTED)
+
+    /**
+     * media.saveImage：[urls] 已过契约参数校验（1–9 个 https 地址）。全部有结果后才返回逐张汇总（04 §9 RA-05），张数由实现数清；
+     * 每张开始前与公开前核对 [validity]，失效后停止并清掉半成品。没接相册的宿主返回 90001。
+     */
+    suspend fun saveImages(
+        urls: List<String>,
+        validity: BridgeCallValidity,
+    ): BridgeOutcome = BridgeOutcome.Fail(BridgeCode.NOT_SUPPORTED)
+
     /** track.event：只接受 Tracker 生成函数白名单里的事件；不在白名单的丢弃（不报错，TODO(N-22)）。 */
     fun track(
         name: String,
@@ -199,8 +217,8 @@ interface BridgeUi {
  * BridgeHost（03 §5.3）：信封 → 协议准入（[BridgeProtocol.decide]）→ 能力是否在本端提供 → 强更守卫 → 分派到能力实现 → 标准响应。
  *
  * - 在途 id：与仍在处理中的调用相同的 id，后到的那次 90002、不执行（03 §5.3「信封 id」）。
- * - 本端提供的方法见 [IMPLEMENTED]；契约里有、since.android 为 null 或本任务不实现的（trade.*、share.open、media.*、ext.*、
- *   cs.open）在准入通过后返回 90001（TODO 见 [NOT_IMPLEMENTED_TASKS]）。
+ * - 本端提供的方法见 [IMPLEMENTED]，[declaredMethods] 只声明它们；契约里有、since.android 为 null 或本端还没实现的（trade.*、share.open、
+ *   media.previewImage、ext.openApp）在准入通过后返回 90001（TODO 见 [NOT_IMPLEMENTED_TASKS]）；这台设备做不了的同样处理。
  * - 强更守卫（03 §4.4「未知状态下的桥调用」）：检查中最多等 5 秒按未知；未知时只读方法照常、nav.open 只开只读页面、其余 90500；
  *   低于最低版本时全部 90500（从强更页进入的页面里只读方法照常）。被拒的调用不排队、不补执行。
  * - 异步方法按契约 timeout_ms 结束（90003）。
@@ -220,6 +238,8 @@ class BridgeHost(
      * [watchDeclaredMethods] 交给传输层推进已打开的页面。缺省没有信号（单测、一致性页之外的替身）。
      */
     private val configChanges: Flow<*> = emptyFlow<Unit>(),
+    /** 本端实现了、但这台设备的系统版本做不了的方法（Android 8、9 的 media.saveImage）：不声明，调到了返回 90001。 */
+    private val unavailable: Set<String> = emptySet(),
 ) {
     private val lock = Any()
     private val inFlight = mutableMapOf<String, Job>()
@@ -227,14 +247,14 @@ class BridgeHost(
     private val calls = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
 
     /**
-     * 本端声明给 H5 的方法（`__REBATE_BRIDGE__.methods`，H5 SDK has() 据此判断）：契约里 since.android 不为 null、且不在当前
-     * 生效配置远程禁用名单里的方法（每次读取都取最新协议配置）。
+     * 本端声明给 H5 的方法（`__REBATE_BRIDGE__.methods`，H5 SDK has() 据此判断）：契约里 since.android 不为 null、本端已实现（[IMPLEMENTED]）、
+     * 且不在当前生效配置远程禁用名单里的方法（每次读取都取最新协议配置）。没实现的不声明：否则 H5 按「能用」显示按钮，点了只得到 90001。
      */
     val declaredMethods: List<String>
         get() {
             val disabled = protocol().disabledMethods
             return BridgeContract.methods.values
-                .filter { it.sinceAndroid != null && it.name !in disabled }
+                .filter { it.sinceAndroid != null && it.name in IMPLEMENTED && it.name !in unavailable && it.name !in disabled }
                 .map { it.name }
         }
 
@@ -283,7 +303,8 @@ class BridgeHost(
         val decision = protocol().decide(ctx)
         if (!decision.allow) return reject(id, method, decision.errorCode ?: BridgeCode.NOT_ALLOWED, reply, decision.data)
         val contract = BridgeContract.methods.getValue(method)
-        if (contract.sinceAndroid == null || method !in IMPLEMENTED) return reject(id, method, BridgeCode.NOT_SUPPORTED, reply)
+        val supported = contract.sinceAndroid != null && method in IMPLEMENTED && method !in unavailable
+        if (!supported) return reject(id, method, BridgeCode.NOT_SUPPORTED, reply)
         start(id, contract, params, state, Reply(reply, deliver))
     }
 
@@ -683,6 +704,18 @@ class BridgeHost(
                 services.requestPermission(params.text("type").orEmpty(), validity)
             }
 
+            "media.saveImage" -> {
+                services.saveImages(params.strings("urls"), validity)
+            }
+
+            "ext.openBrowser" -> {
+                services.openBrowser(params.text("url").orEmpty())
+            }
+
+            "cs.open" -> {
+                services.openCustomerService()
+            }
+
             "track.event" -> {
                 services.track(params.text("name").orEmpty(), params["props"] as? JsonObject ?: JsonObject(emptyMap()))
             }
@@ -702,7 +735,7 @@ class BridgeHost(
         private const val ASYNC = "async"
         private const val AUTH_LOGIN = "auth.login"
 
-        /** 本任务实现的方法（APP-04 任务书 §2.2）。 */
+        /** 本端实现的方法（APP-04 任务书 §2.2；cs.open、ext.openBrowser、media.saveImage 随后补上）。 */
         val IMPLEMENTED: Set<String> =
             setOf(
                 "app.getEnv",
@@ -723,12 +756,15 @@ class BridgeHost(
                 "perm.getPushStatus",
                 "perm.request",
                 "track.event",
+                "ext.openBrowser",
+                "cs.open",
+                "media.saveImage",
             )
 
         /**
-         * 本任务不实现、返回 90001 的方法与负责的任务（不臆造实现）：
+         * 本端还不实现、返回 90001 的方法与负责的任务（不臆造实现）：
          * TODO(APP-07) trade.openProduct、trade.convertAndOpen、trade.authorize、ext.openApp（TradeJump 与授权）；
-         * TODO(APP-13) share.open、media.saveImage、media.previewImage（分享与图片）；TODO(APP-14) ext.openBrowser、cs.open；
+         * TODO(APP-13) share.open、media.previewImage（分享与图片）；
          * P1：trade.openUnionActivity、ext.openMiniProgram、media.scan、media.uploadImage（since 全为 null，不声明）。
          */
         val NOT_IMPLEMENTED_TASKS: Map<String, String> =
@@ -738,10 +774,7 @@ class BridgeHost(
                 "trade.authorize" to "APP-07",
                 "ext.openApp" to "APP-07",
                 "share.open" to "APP-13",
-                "media.saveImage" to "APP-13",
                 "media.previewImage" to "APP-13",
-                "ext.openBrowser" to "APP-14",
-                "cs.open" to "APP-14",
             )
 
         /** 强更未知时照常执行的只读方法（03 §4.4「未知状态下的桥调用」第一类）。 */

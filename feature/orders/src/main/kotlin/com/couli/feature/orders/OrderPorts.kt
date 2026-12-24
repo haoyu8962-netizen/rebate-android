@@ -122,19 +122,20 @@ class OrderDetailConfig(
 /** 页面上的路由名（routes.json；跨功能跳转只经 Router）。 */
 object OrderRoutes {
     const val ORDER_DETAIL = "OrderDetail"
-    const val FIND_ORDER = "FindOrder"
+    const val HELP = "Help"
     const val HOME = "Home"
     const val APPEAL = "Appeal"
 }
 
 /** 测试与冒烟用的标记。 */
 object OrderTags {
+    const val ORDER_HELP = "order_detail_order_help"
     const val ASK_AI = "order_detail_ask_ai"
     const val LIST_PAGE = "orders_page"
     const val DETAIL_PAGE = "order_detail_page"
     const val FIND_ENTRY = "orders_find_entry"
 
-    /** 置顶找回整行（G-O04，claim_entry_pinned）；与 [FIND_ENTRY] 互斥。 */
+    /** 置顶订单帮助整行（G-O04，claim_entry_pinned）；与 [FIND_ENTRY] 互斥。 */
     const val FIND_PINNED = "orders_find_pinned"
     const val TAB_SELF = "orders_tab_self"
     const val TAB_SHARE = "orders_tab_share"

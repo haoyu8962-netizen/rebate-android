@@ -266,12 +266,14 @@ class CtaKeyVectorTest {
         // modify_existing：锁 d47f660e5 的快照实测值（旧 TEXTS 5cdeb62c…776c、openapi b8d2295f…607d；admin、error-codes 未变），ruling D10-1664
         // modify_existing（#24）：锁 6c97062 的快照实测值（旧 TEXTS 9892db31…2a2e、openapi 4815635c…1295、admin b2f84f6c…0db2；error-codes 未变），
         // FU-AND-CONTRACT-LOCK-6c97062 D10-2888
-        const val TEXTS_SHA256 = "78530d1abc70e17b771e4bde9a627f01d5032856c7ed3ad8eee9f94daadb269b"
+        // 第七批升锁 f0fd67dd6 的快照实测值（旧 TEXTS 78530d1a…269b、openapi 7be6e830…1863、
+        // admin 0c77839b…0bd9、error-codes a312384e…98db）
+        const val TEXTS_SHA256 = "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7"
         val SAME_NAME_SHA256 =
             listOf(
-                "contracts/snapshot/contracts/enums/admin.json" to "0c77839beff58843dde1d2b73e152a9daa041ec97d521d9ba550d1ab35cf0bd9",
-                "contracts/snapshot/contracts/error-codes.json" to "a312384e185aefcc1db7f0538ac98b63082b064a3c9fe77f19a0a889b6a398db",
-                "contracts/snapshot/contracts/openapi.json" to "7be6e8303ebd7531fbe70138d9f1f6768321f9e42115a46f24a99e3aefc11863",
+                "contracts/snapshot/contracts/enums/admin.json" to "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675",
+                "contracts/snapshot/contracts/error-codes.json" to "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b",
+                "contracts/snapshot/contracts/openapi.json" to "a528b201b650ab1d8c13833ba1ff0fbfee3ee24f17d949e7ce1e3c463a8650d0",
                 "contracts/snapshot/contracts/texts.default.json" to TEXTS_SHA256,
                 "core/generated/src/main/resources/texts.default.json" to TEXTS_SHA256,
             )

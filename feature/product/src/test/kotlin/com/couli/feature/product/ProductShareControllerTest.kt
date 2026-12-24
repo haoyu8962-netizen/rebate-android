@@ -281,6 +281,23 @@ class ProductShareControllerTest {
         }
 
     @Test
+    fun anImageThatCannotBeDecodedIsDiscardedSoARetryDownloadsItAgain() =
+        runTest {
+            val fetcher = FakeFetcher(failing = setOf(ProductShareLogicTest.IMG2))
+            var good = false
+            val store = ShareImageStore(fetcher, { bytes -> bytes.decodeToString().takeIf { good } }, backgroundScope)
+            store.request(listOf(ProductShareLogicTest.IMG1, ProductShareLogicTest.IMG2))
+            runCurrent()
+            assertEquals("没取到的不用丢", listOf(ProductShareLogicTest.IMG1), fetcher.discarded)
+            assertEquals(ShareImageEntry.Failed, store.entries.value[ProductShareLogicTest.IMG1])
+            good = true
+            store.retry(ProductShareLogicTest.IMG1)
+            runCurrent()
+            assertTrue(store.entries.value[ProductShareLogicTest.IMG1] is ShareImageEntry.Ready)
+            assertEquals("好图留着", 1, fetcher.discarded.size)
+        }
+
+    @Test
     fun handoffIsRefusedWhileEditingOrWhenASelectedImageCannotBeFetched() =
         runTest {
             val c = ready()
@@ -313,6 +330,12 @@ class ProductShareControllerTest {
     private class FakeFetcher(
         private val failing: Set<String> = emptySet(),
     ) : ShareImageFetcher {
+        val discarded = mutableListOf<String>()
+
+        override suspend fun discard(url: String) {
+            discarded += url
+        }
+
         override suspend fun fetch(url: String): ByteArray? =
             when {
                 url in failing -> null

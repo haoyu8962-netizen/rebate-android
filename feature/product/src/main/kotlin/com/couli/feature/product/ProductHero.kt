@@ -21,11 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,90 +55,100 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.ProductCardData
 import com.couli.core.designsystem.ProductThumbnail
-import kotlinx.coroutines.CancellationException
 
 private const val TAP_ZOOM = 1.65f
 private const val MAX_ZOOM = 4f
-private val IMAGE_OVERLAY = CouliColors.all.getValue("overlay.on-image")
+internal val IMAGE_OVERLAY = CouliColors.all.getValue("overlay.on-image")
 private val DESATURATED = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
-/**
- * 头图（D2 / D3 / D6）：通栏方框、整图可见（contain，空白处露出占位底色）；下架去色。推广角标（ad_label 原样，BR-TEXT-17，G-D04）固定左上 8，
- * 读屏把角标读在图片名前（合并为一项，角色是图片，点按说明「查看大图」）。图取到后点开全屏看图，两处用同一份图；换图片源时旧图、窗口和缩放一起丢弃。
- */
+/** 推广标识固定在左上角，读屏先读标识。全屏和详情共用图片，打开大图不重复加载。 */
 @Composable
 internal fun ProductHero(
     data: ProductCardData,
+    urls: List<String>,
     description: String,
     grayscale: Boolean,
     texts: ProductTexts,
 ) {
-    val loader = LocalProductImageLoader.current
-    val url = data.imageUrl
-    key(url, loader) {
-        val bitmap by produceState<ImageBitmap?>(initialValue = null) {
-            if (loader != null && !url.isNullOrBlank()) {
-                value =
-                    runCatching { loader.load(url) }
-                        .onFailure { if (it is CancellationException) throw it }
-                        .getOrNull()
+    val pager = rememberGalleryPager(urls.size)
+    val page = pager.currentPage.coerceAtMost(urls.lastIndex.coerceAtLeast(0))
+    val pictures = galleryPictures(urls, page)
+    var showing by remember { mutableStateOf(false) }
+    val filter = if (grayscale) DESATURATED else null
+    val view = texts.text("product.image.view")
+    val canOpen = pictures[page] != null
+    val action = if (canOpen) Modifier.clickable(role = Role.Image, onClickLabel = view) { showing = true } else Modifier
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(HERO_RATIO)
+                .background(CouliColors.backgroundPlaceholder)
+                .testTag("product_hero")
+                .then(action)
+                .semantics(mergeDescendants = true) {
+                    role = Role.Image
+                    data.adLabel?.let { contentDescription = it }
+                },
+    ) {
+        if (showing) {
+            HeroPicture(pictures[page], data.imageLabel, description, filter)
+        } else {
+            ProductGallery(pager, texts, Modifier.matchParentSize()) { index, _ ->
+                HeroPicture(pictures[index], data.imageLabel, description, filter)
             }
         }
-        var showing by remember { mutableStateOf(false) }
-        val filter = if (grayscale) DESATURATED else null
-        val picture = bitmap
-        val view = texts.text("product.image.view")
-        val action =
-            if (picture == null) {
-                Modifier
-            } else {
-                Modifier.clickable(role = Role.Image, onClickLabel = view) { showing = true }
-            }
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(HERO_RATIO)
-                    .background(CouliColors.backgroundPlaceholder)
-                    .testTag("product_hero")
-                    .then(action)
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Image
-                        data.adLabel?.let { contentDescription = it }
-                    },
-        ) {
-            if (picture == null) {
-                ProductThumbnail(
-                    label = data.imageLabel,
-                    modifier = Modifier.matchParentSize(),
-                    description = description,
-                    shape = RectangleShape,
-                )
-            } else {
-                Image(
-                    bitmap = picture,
-                    contentDescription = description,
-                    contentScale = ContentScale.Fit,
-                    colorFilter = filter,
-                    modifier = Modifier.matchParentSize(),
-                )
-                // 读屏已有点按说明，这里只给看得见的人
-                PreviewLabel(view, Modifier.align(Alignment.BottomEnd).clearAndSetSemantics { })
-            }
-            data.adLabel?.let {
-                CouliTag(
-                    text = it,
-                    tone = CouliTagTone.OUTLINE,
-                    modifier = Modifier.align(Alignment.TopStart).padding(CouliSpacing.space2),
-                )
+        if (canOpen) {
+            val corner = if (urls.size > 1) Alignment.BottomStart else Alignment.BottomEnd
+            PreviewLabel(view, Modifier.align(corner).clearAndSetSemantics { })
+        }
+        data.adLabel?.let {
+            CouliTag(
+                text = it,
+                tone = CouliTagTone.OUTLINE,
+                modifier = Modifier.align(Alignment.TopStart).padding(CouliSpacing.space2),
+            )
+        }
+    }
+    if (showing) {
+        val close = {
+            // 翻页动画没停稳就关闭时，偏移会留在共用的 Pager 里，详情的头图会停在两张之间
+            pager.requestScrollToPage(pager.currentPage)
+            showing = false
+        }
+        ProductImageDialog(texts, onClose = close) {
+            ProductGallery(pager, texts, Modifier.fillMaxSize()) { index, onZoom ->
+                val picture = pictures[index]
+                if (picture == null) {
+                    SideEffect { onZoom(false) }
+                    HeroPicture(null, data.imageLabel, description, filter)
+                } else {
+                    key(picture) { ZoomableProductImage(picture, description, filter, texts, onZoom) }
+                }
             }
         }
-        if (showing && picture != null) {
-            ProductImageDialog(picture, description, filter, texts) { showing = false }
-        }
+    }
+}
+
+@Composable
+private fun HeroPicture(
+    picture: ImageBitmap?,
+    label: String,
+    description: String,
+    filter: ColorFilter?,
+) {
+    if (picture == null) {
+        ProductThumbnail(label = label, modifier = Modifier.fillMaxSize(), description = description, shape = RectangleShape)
+    } else {
+        Image(
+            bitmap = picture,
+            contentDescription = description,
+            contentScale = ContentScale.Fit,
+            colorFilter = filter,
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -150,7 +160,8 @@ private fun PreviewLabel(
     Row(
         modifier =
             modifier
-                .padding(end = CouliSpacing.space4, bottom = CouliSpacing.space3)
+                .padding(horizontal = CouliSpacing.space4)
+                .padding(bottom = CouliSpacing.space3)
                 .background(IMAGE_OVERLAY, RoundedCornerShape(CouliRadius.pill))
                 .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
@@ -164,11 +175,9 @@ private fun PreviewLabel(
 /** 系统返回和关闭按钮都只退出预览，详情滚动位置和购买状态保持不变。 */
 @Composable
 private fun ProductImageDialog(
-    picture: ImageBitmap,
-    description: String,
-    filter: ColorFilter?,
     texts: ProductTexts,
     onClose: () -> Unit,
+    content: @Composable () -> Unit,
 ) {
     Dialog(
         onDismissRequest = onClose,
@@ -182,7 +191,7 @@ private fun ProductImageDialog(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
                     .testTag("product_image_viewer"),
         ) {
-            ZoomableProductImage(picture, description, filter, texts)
+            content()
             CouliIconButton(
                 icon = CouliIcons.close,
                 label = texts.text("product.image.close"),
@@ -206,6 +215,7 @@ private fun ZoomableProductImage(
     description: String,
     filter: ColorFilter?,
     texts: ProductTexts,
+    onZoom: (Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val width = constraints.maxWidth.toFloat()
@@ -222,6 +232,7 @@ private fun ZoomableProductImage(
                 offset = Offset(shifted.x.coerceIn(-dx, dx), shifted.y.coerceIn(-dy, dy))
                 scale = next
             }
+        SideEffect { onZoom(scale > 1f) }
         val action = texts.text(if (scale > 1f) "product.image.reset" else "product.image.zoom")
         Image(
             bitmap = picture,
@@ -231,7 +242,7 @@ private fun ZoomableProductImage(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .transformable(transform)
+                    .transformable(state = transform, canPan = { scale > 1f })
                     .clickable(role = Role.Button, onClickLabel = action) {
                         scale = if (scale > 1f) 1f else TAP_ZOOM
                         offset = Offset.Zero

@@ -321,6 +321,62 @@ class EventsSchemaTest(SnapshotCase):
         self.assertIn("非生产地址", str(caught.exception))
 
 
+class LegalVersionsTest(SnapshotCase):
+    """协议版本只登记在 tools/codegen/legal-versions.json：包内配置取它，不取接口示例；登记写坏了不生成。"""
+
+    def register(self, text):
+        path = os.path.join(self.tmp, "legal-versions.json")
+        Path(path).unlink(missing_ok=True)
+        if text is not None:
+            Path(path).write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+        patcher = patch.object(gen, "LEGAL_VERSIONS", path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def bundled_legal(self):
+        self.generate()
+        return json.loads(self.read(f"{gen.RESOURCES}/default_config.json"))["legal"]
+
+    def test_registered_versions_replace_the_example(self):
+        self.register({"privacy": {"version": 12, "min_version": 11}, "agreement": {"version": 13}})
+        example = gen.load("contracts/openapi.json")["paths"][gen.CONFIG_PATH]["get"]["responses"]["200"]["content"]
+        third_party = example["application/json"]["example"]["data"]["legal"]["ai_third_party"]
+        self.assertEqual(
+            {"privacy": {"version": 12, "min_version": 11}, "agreement": {"version": 13}, "ai_third_party": third_party},
+            self.bundled_legal(),
+        )
+
+    def test_committed_config_uses_the_committed_registration(self):
+        with open(gen.LEGAL_VERSIONS, encoding="utf-8") as f:
+            registered = json.load(f)
+        with open(os.path.join(gen.ROOT, gen.RESOURCES, "default_config.json"), encoding="utf-8") as f:
+            legal = json.load(f)["legal"]
+        self.assertEqual((registered["privacy"], registered["agreement"]), (legal["privacy"], legal["agreement"]))
+
+    def test_broken_registration_fails(self):
+        def registration(version=1, min_version=1, agreement=1):
+            return {"privacy": {"version": version, "min_version": min_version}, "agreement": {"version": agreement}}
+
+        cases = {
+            "没有文件": None,
+            "不是 JSON": "{",
+            "不是对象": [],
+            "缺隐私政策": {"agreement": {"version": 1}},
+            "缺最低版本": {"privacy": {"version": 1}, "agreement": {"version": 1}},
+            "缺用户协议": {"privacy": {"version": 1, "min_version": 1}},
+            "最低版本大于当前版本": registration(version=1, min_version=2),
+        }
+        for bad in (0, -1, True, "1", 1.0, None):
+            cases[f"隐私政策 {bad!r}"] = registration(version=bad)
+            cases[f"最低版本 {bad!r}"] = registration(min_version=bad)
+            cases[f"用户协议 {bad!r}"] = registration(agreement=bad)
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.register(text)
+                with self.assertRaisesRegex(gen.GenError, "legal-versions.json"):
+                    self.generate()
+
+
 def token_nodes(node, prefix=""):
     """测试自己的遍历器；不能复用被测 token_leaves，否则漏段会一起漏断言。"""
     for key, child in node.items():
@@ -1400,13 +1456,19 @@ INBOUND_ACTIVITY = "com.couli.app.inbound.InboundSchemeActivity"
 class AndroidInboundTest(SnapshotCase):
     """gen_android_inbound：只取 platforms 含 android 的 custom_scheme；清单把 VIEW / DEFAULT / BROWSABLE + scheme 的 filter 挂在
     InboundSchemeActivity 上（每个 scheme 一个，只写 scheme，host 分流由中转 Activity 做）；InboundCallbacks.kt 给 ANDROID_CUSTOM_SCHEMES；
-    没有 android 条目不产出清单；scheme 非法、在 forbidden_schemes 里、与外跳目标重名报 GenError；--check 覆盖生成的清单。"""
+    没有 android 条目（也没有已核实平台的 <queries>）不产出清单；scheme 非法、在 forbidden_schemes 里、与外跳目标重名报 GenError；--check 覆盖生成的清单。"""
 
     def edit_inbound(self, mutate):
+        self.edit_section("inbound", mutate)
+
+    def edit_apps(self, mutate):
+        self.edit_section("apps", mutate)
+
+    def edit_section(self, section, mutate):
         path = os.path.join(self.snapshot, "contracts", "apps.json")
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        mutate(data["inbound"])
+        mutate(data[section])
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
 
@@ -1496,6 +1558,9 @@ class AndroidInboundTest(SnapshotCase):
         self.assertNotIn("couliios", self.manifest_path().read_text(encoding="utf-8"))
 
     def test_no_android_entry_generates_no_manifest(self):
+        # 清单里还有已核实平台的 <queries>（AndroidAppPackagesTest）：这里把外跳目标都改回 candidate，只看入站这一半
+        self.edit_apps(lambda apps: [app.update(status="candidate") for app in apps.values()])
+
         def ios_only(inbound):
             for entry in inbound:
                 entry["platforms"] = [p for p in entry["platforms"] if p != "android"]
@@ -1561,6 +1626,144 @@ class AndroidInboundTest(SnapshotCase):
             manifest.unlink()
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(1, gen.main(), "删掉生成的清单也必须由 --check 发现")
+
+
+class AndroidAppPackagesTest(SnapshotCase):
+    """FU-APP-PDD-INSTALLED：apps.json → AndroidAppPackages 与库清单 <queries>；只收 status=verified 的平台。清单与入站声明
+    （AndroidInboundTest）是同一个文件：两部分各自有内容才写，都没有才不产出清单。"""
+
+    PDD_PACKAGE = "com.xunmeng.pinduoduo"
+
+    def write_apps(self, apps: dict, sdk_queries=None):
+        path = os.path.join(self.snapshot, "contracts", "apps.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["apps"] = apps
+        if sdk_queries is not None:
+            data["sdk_queries"] = sdk_queries
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+
+    @staticmethod
+    def app(status: str, packages: list) -> dict:
+        return {
+            "name": "x",
+            "platform": "x",
+            "status": status,
+            "trade_only": True,
+            "source": "fixture",
+            "ios": {"query_schemes": []},
+            "android": {"packages": packages},
+            "harmony": {"query_schemes": []},
+        }
+
+    def edit_inbound_platforms(self, keep):
+        path = os.path.join(self.snapshot, "contracts", "apps.json")
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for entry in data["inbound"]:
+            entry["platforms"] = [p for p in entry["platforms"] if keep(p)]
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+
+    def manifest(self) -> ET.Element:
+        return ET.parse(os.path.join(self.out, INBOUND_MANIFEST)).getroot()
+
+    @staticmethod
+    def queried(root: ET.Element) -> list:
+        return [p.get(ANDROID_NS + "name") for p in root.findall("./queries/package")]
+
+    @staticmethod
+    def inbound_activities(root: ET.Element) -> list:
+        return [a.get(ANDROID_NS + "name") for a in root.findall("./application/activity")]
+
+    def test_real_snapshot_queries_pinduoduo_and_keeps_the_inbound_activity(self):
+        self.generate()
+        source = self.read(f"{gen.MAIN_KOTLIN}/AndroidAppPackages.kt")
+        self.assertIn('"taobao" to listOf<kotlin.String>(),', source)
+        self.assertIn('"jd" to listOf<kotlin.String>(),', source)
+        self.assertIn(f'"pdd" to listOf<kotlin.String>("{self.PDD_PACKAGE}"),', source)
+        root = self.manifest()
+        self.assertEqual([self.PDD_PACKAGE], self.queried(root), "只查已核实的拼多多")
+        self.assertEqual([INBOUND_ACTIVITY], self.inbound_activities(root), "入站中转还在")
+        self.assertEqual(["couli"], [d.get(ANDROID_NS + "scheme") for d in root.findall("./application/activity/intent-filter/data")])
+        self.assertEqual(["queries", "application"], [child.tag for child in root])
+
+    def test_verified_package_without_android_inbound_still_generates_queries(self):
+        self.fixture()
+        self.edit_inbound_platforms(lambda platform: platform != "android")
+        self.assertIn(INBOUND_MANIFEST, self.generate())
+        root = self.manifest()
+        self.assertEqual([self.PDD_PACKAGE], self.queried(root))
+        self.assertEqual([], root.findall("./application"), "没有入站条目不写 application")
+
+    def fixture(self, **overrides):
+        # 一个已核实带包名（pdd）、一个 candidate 也写了包名（jd：候选值不得进表、不得进 queries）
+        apps = {
+            "jd": self.app("candidate", ["com.jingdong.app.mall"]),
+            "pdd": self.app("verified", [self.PDD_PACKAGE]),
+        }
+        apps.update(overrides)
+        self.write_apps(apps)
+
+    def test_verified_packages_enter_table_and_queries_candidate_does_not(self):
+        self.fixture()
+        self.generate()
+        source = self.read(f"{gen.MAIN_KOTLIN}/AndroidAppPackages.kt")
+        self.assertIn('"jd" to listOf<kotlin.String>(),', source)
+        self.assertIn(f'"pdd" to listOf<kotlin.String>("{self.PDD_PACKAGE}"),', source)
+        manifest = self.read(INBOUND_MANIFEST)
+        self.assertIn("<queries>", manifest)
+        self.assertEqual([self.PDD_PACKAGE], re.findall(r'<package android:name="([^"]+)" />', manifest))
+        self.assertNotIn("com.jingdong.app.mall", manifest)
+
+    def test_queries_dedupe_a_package_shared_by_two_verified_platforms(self):
+        self.fixture(jd=self.app("verified", [self.PDD_PACKAGE, "com.jingdong.app.mall"]))
+        self.generate()
+        manifest = self.read(INBOUND_MANIFEST)
+        self.assertEqual([self.PDD_PACKAGE, "com.jingdong.app.mall"], re.findall(r'<package android:name="([^"]+)" />', manifest))
+
+    def test_no_verified_platform_means_empty_table_and_no_queries(self):
+        self.fixture(pdd=self.app("candidate", [self.PDD_PACKAGE]))
+        self.generate()
+        source = self.read(f"{gen.MAIN_KOTLIN}/AndroidAppPackages.kt")
+        self.assertIn('"pdd" to listOf<kotlin.String>(),', source)
+        manifest = self.read(INBOUND_MANIFEST)
+        self.assertNotIn("<queries>", manifest)
+        self.assertNotIn("<package ", manifest)
+        self.assertEqual([INBOUND_ACTIVITY], self.inbound_activities(self.manifest()), "没有 queries 时入站声明照旧")
+
+    def test_unknown_status_fails(self):
+        self.fixture(pdd=self.app("confirmed", [self.PDD_PACKAGE]))
+        with self.assertRaisesRegex(gen.GenError, "apps.pdd 的 status"):
+            self.generate()
+
+    def test_bad_package_name_fails(self):
+        for bad in ("pinduoduo", "com.xunmeng.\"x", "1com.x", "com..x", "com.x\" />"):
+            with self.subTest(package=bad):
+                self.fixture(pdd=self.app("verified", [bad]))
+                with self.assertRaisesRegex(gen.GenError, "不是合法的 Android 包名"):
+                    self.generate()
+
+    def test_missing_android_packages_fails(self):
+        broken = self.app("verified", [])
+        broken.pop("android")
+        self.fixture(pdd=broken)
+        with self.assertRaisesRegex(gen.GenError, "android.packages"):
+            self.generate()
+
+    def test_sdk_query_android_package_fails_until_generator_handles_it(self):
+        self.write_apps(
+            {"pdd": self.app("verified", [self.PDD_PACKAGE])},
+            sdk_queries=[{"source_sdk": "wechat", "ios_scheme": None, "android_package": "com.tencent.mm", "harmony_scheme": None}],
+        )
+        with self.assertRaisesRegex(gen.GenError, "sdk_queries"):
+            self.generate()
+
+    def test_manifest_is_an_owned_generated_file(self):
+        # 不在 OWNED_DIRS 里的清单也要被 --check 比对、被重新生成覆盖
+        self.assertIn(INBOUND_MANIFEST, gen.owned_files(gen.ROOT))
+        self.assertIn(INBOUND_MANIFEST, self.generate())
 
 
 if __name__ == "__main__":

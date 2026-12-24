@@ -302,7 +302,19 @@ class ApiClient(
         var pendingKey: String? = null,
         /** [pendingKey] 所属的账号（登记时取自可信会话，R3-04：查询状态按它，不用 Store 里可能过期的当前账号）。 */
         var pendingAccount: String? = null,
+        /** 这次调用开始的时刻（[ConsentDemand.startedAtMillis]）。 */
+        val startedAtMillis: Long = 0L,
     )
+
+    /**
+     * [send] 的一次调用在 10004（privacy）补同意前后的上下文：首次发送记下归属 [owner] 与被拦的 [demand]；重放（[replaying]）沿用同一份归属，
+     * 换过账号、重新登录、撤回同意、切环境、页面离开的都过不了写出前的核对，再被拦按普通错误结束。
+     */
+    private class ConsentTurn {
+        var owner: CallOwner? = null
+        var demand: ConsentDemand? = null
+        var replaying = false
+    }
 
     /**
      * 一次调用的选项。
@@ -315,6 +327,8 @@ class ApiClient(
         val pendingAccount: String? = null,
         /** APP-10b：流式调用的传输接收端（普通调用为 null）。 */
         val stream: StreamTap? = null,
+        /** 可以等用户补同意再重放的调用（只有 [send]）；其余为 null，被 10004（privacy）拦下只交回错误。 */
+        val consent: ConsentTurn? = null,
     )
 
     /** 10002 / 只刷新时等单飞刷新的结论。 */
@@ -378,8 +392,32 @@ class ApiClient(
     suspend fun send(call: ApiCall): ApiResult {
         // 导航票据在调用方线程（主线程）同步取，早于切到 IO（APP-12 G09）
         val ticket = navigationTicket()
-        return withContext(Dispatchers.IO) { execute(call, ticket) }
+        val turn = ConsentTurn()
+        val first = withContext(Dispatchers.IO) { execute(call, ticket, turn) }
+        return if (consentRenewed(turn)) replayAfterConsent(call, first, ticket, turn) else first
     }
+
+    /** 被 10004（privacy）拦下的普通操作：等用户补同意并上报成功。没有启用、拒绝、关闭，或等过了 pending_action 的有效期（BR-ID-10）都为 false。 */
+    private suspend fun consentRenewed(turn: ConsentTurn): Boolean {
+        val demand = turn.demand
+        val gate = renewalGate()
+        if (demand == null || gate == null || !gate.awaitConsent(demand)) return false
+        return clock() - demand.startedAtMillis in 0..CONSENT_REPLAY_WINDOW_MILLIS
+    }
+
+    /** 沿用原键、原请求体与原归属重放 1 次（BR-ID-10）。 */
+    private suspend fun replayAfterConsent(
+        call: ApiCall,
+        first: ApiResult,
+        ticket: Any?,
+        turn: ConsentTurn,
+    ): ApiResult {
+        turn.replaying = true
+        val again = call.copy(idempotencyKey = (first as? ApiResult.Failure)?.idempotencyKey ?: call.idempotencyKey)
+        return withContext(Dispatchers.IO) { execute(again, ticket, turn) }
+    }
+
+    private fun renewalGate(): ConsentRenewalGate? = hooks.consentRenewal()?.takeIf { it.enabled }
 
     /** 阻塞执行一次调用。 */
     fun execute(call: ApiCall): ApiResult = execute(call, navigationTicket())
@@ -424,10 +462,11 @@ class ApiClient(
     private fun execute(
         call: ApiCall,
         ticket: Any?,
+        consent: ConsentTurn? = null,
     ): ApiResult {
         val operation = requireNotNull(ApiOperations.byId(call.operationId)) { "未知 operationId：${call.operationId}" }
         // 点击时固定的账号（共性第 39 条）：会话已换成别的账号的，不读凭据、不登记未决记录、不发送
-        return runLogical(call, operation, RunOptions(pendingAccount = call.expectedAccount), newId(), ticket)
+        return runLogical(call, operation, RunOptions(pendingAccount = call.expectedAccount, consent = consent), newId(), ticket)
     }
 
     /** 当前导航票据（钩子出错按取不到）。 */
@@ -868,7 +907,8 @@ class ApiClient(
         holder: String,
         ticket: Any?,
     ): ApiResult {
-        val logical = Logical(owner(context(), call.ownership, ticket), holder)
+        val owner = options.consent?.owner ?: owner(context(), call.ownership, ticket).also { options.consent?.owner = it }
+        val logical = Logical(owner, holder, startedAtMillis = clock())
         try {
             return attempts(call, operation, options, logical)
         } finally {
@@ -899,7 +939,7 @@ class ApiClient(
             val read = rawRead(state)
             // 每次发送（首次与 10002 刷新后、10402 重新注册后的重放、10401 重签）都重新核：读不出 → 固定账号（S3-4）→ 身份未知（03 §4.2）
             sessionReject(operation, call, options.pendingAccount, read)?.let { return ApiResult.LocalReject(it) }
-            val session = live(read)
+            val session = sessionFor(call, read)
             val prepared =
                 when (val outcome = prepare(current, operation, state, session, options.stream != null)) {
                     is Prepared.Rejected -> {
@@ -1059,6 +1099,10 @@ class ApiClient(
             effect = deliver(staleSessionEffect(effect), logical, options, SINGLE_SHOT)
             return Step.Done(ApiResult.Failure(envelope.code, envelope.msg, data, envelope.traceId, effect, key))
         }
+        // 不带令牌发的（[ApiCall.withoutSession]）与此刻登录的会话无关：不刷新、不清会话、不跳转；10402 是设备的事，照常重新注册
+        if (call.withoutSession && sessionBound(effect) && effect.kind != ErrorEffectKind.REGISTER_DEVICE_REPLAY) {
+            effect = staleSessionEffect(effect)
+        }
         // 刷新类与清会话已按自己的结论核对过归属（刷新失败清的正是本世代，lessons 37）
         var resolved = false
         // APP-10b Android R2-02（rule-gaps A23）：x-auth optional 的 agent operation 带着本会话的 Authorization 仍收到 10001 = 服务端已不认这一代登录。公共管线在这里
@@ -1148,7 +1192,23 @@ class ApiClient(
             }
         }
         settle(logical, envelopeKind)
+        // 先看有没有人能问（或正在同意之后的重放里），再算归属：没启用时一次凭据都不多读
+        val askable = ownership == null && sent.request.accessToken != null && (options.consent?.replaying == true || renewalGate() != null)
+        val demand = if (askable) consentDemand(effect, operation, call, logical) else null
+        if (demand != null) {
+            effect =
+                when {
+                    // 同意之后的重放又被拦：按普通错误结束，不再问、不再重放、不登记 pending_action
+                    options.consent?.replaying == true -> staleSessionEffect(effect)
+
+                    // 敏感操作的前置步骤与敏感操作同样对待：只引导
+                    operation.operationId in SENSITIVE_PREREQUISITES -> guideOnly(effect)
+
+                    else -> effect
+                }
+        }
         effect = deliver(effect, logical, options, ownership.takeUnless { resolved })
+        if (demand != null) requestConsent(demand, effect, options)
         return Step.Done(ApiResult.Failure(envelope.code, envelope.msg, data, envelope.traceId, effect, key))
     }
 
@@ -1196,6 +1256,46 @@ class ApiClient(
             hooks.onRiskNotice?.invoke(owner.ticket) { !owner.disowned() && inFlight.epochs() == owner.epochs }
         }
         return effect
+    }
+
+    /**
+     * 这个响应是不是要请本次调用的用户补同意隐私政策（BR-ID-11 细则 ②）：10004、consent_type=privacy，且会话仍是发起时的那一次登录。其他 consent_type
+     * 各有自己的流程；单次发送是后台的；补同意自己用的接口再进来会自己等自己。
+     */
+    private fun consentDemand(
+        effect: ErrorEffect,
+        operation: ApiOperation,
+        call: ApiCall,
+        logical: Logical,
+    ): ConsentDemand? {
+        val privacy = effect.code == CONSENT_REQUIRED && effect.consentType == CONSENT_PRIVACY
+        if (!privacy || call.singleShot || operation.operationId in CONSENT_RENEWAL_OPERATIONS) return null
+        val who = sessionIdentity()
+        val account = who.account?.takeIf { it == logical.owner.session?.userId } ?: return null
+        // 登录世代读出来之后再核一次归属：两次读取之间换过会话的不算
+        if (ownerReject(logical.owner, context()) != null) return null
+        return ConsentDemand(account, who.loginEpoch, logical.owner.epochs, logical.startedAtMillis)
+    }
+
+    private fun guideOnly(effect: ErrorEffect): ErrorEffect =
+        effect.copy(kind = ErrorEffectKind.GUIDE_ONLY, replay = ReplayMode.NONE, registerPending = false)
+
+    /**
+     * 按最终的 Effect 分流：[send] 的普通操作记下来等同意后重放；四个敏感操作与其前置步骤、作废请求（GUIDE_ONLY）与流式发送只提示——重放要由用户重新发起
+     * （BR-ID-10「不适用的动作」）。旧会话的结果已被 [deliver] 换成通用错误，不问。
+     */
+    private fun requestConsent(
+        demand: ConsentDemand,
+        effect: ErrorEffect,
+        options: RunOptions,
+    ) {
+        val stream = options.stream
+        when {
+            effect.kind == ErrorEffectKind.GUIDE_ONLY -> renewalGate()?.prompt(demand)
+            effect.kind != ErrorEffectKind.CONSENT -> Unit
+            stream != null -> if (!stream.handle.cancelled) renewalGate()?.prompt(demand)
+            else -> options.consent?.demand = demand
+        }
     }
 
     /** 会话类副作用（R3-03）：登记 pending_action、要重放、跳转，或属于登录 / 补办 / 刷新 / 清会话一类的 Effect。 */
@@ -1383,7 +1483,8 @@ class ApiClient(
             val rejection =
                 when (
                     val again =
-                        sessionReject(operation, call, pinned, read)?.let(Prepared::Rejected) ?: prepare(call, operation, state, live(read))
+                        sessionReject(operation, call, pinned, read)?.let(Prepared::Rejected)
+                            ?: prepare(call, operation, state, sessionFor(call, read))
                 ) {
                     is Prepared.Rejected -> {
                         again.reason
@@ -1480,7 +1581,7 @@ class ApiClient(
         if (entryBase(prepared.streamEntry) != prepared.base) return LocalRejectReason.ENVIRONMENT_UNSETTLED
         val read = rawRead(state)
         sessionReject(operation, call, pinned, read)?.let { return it }
-        val decision = decide(call, operation, state, live(read))
+        val decision = decide(call, operation, state, sessionFor(call, read))
         if (!decision.send) return decision.localRejectReason ?: LocalRejectReason.ENVIRONMENT_UNSETTLED
         if (prepared.carriesCredentials && !readable(state)) return LocalRejectReason.BASIC_MODE_DENIED
         return carriesReject(operation, pinned, prepared)
@@ -1514,18 +1615,21 @@ class ApiClient(
     ): HeaderDecision {
         val deviceId = if (credentialsAllowed(state)) device.deviceId else null
         val bodyJson = call.body?.let { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-        return RequestHeaderPolicy.decide(
-            NetworkRequestState(
-                privacy = state.privacy,
-                sessionScope = session.scopeOrFull(),
-                hasAccessToken = session?.accessToken != null,
-                deviceId = deviceId,
-                environmentSettled = state.environmentSettled,
-                credentialsReadable = state.credentialsReadable,
-            ),
-            operation,
-            bodyJson,
-        )
+        val decision =
+            RequestHeaderPolicy.decide(
+                NetworkRequestState(
+                    privacy = state.privacy,
+                    sessionScope = session.scopeOrFull(),
+                    hasAccessToken = session?.accessToken != null,
+                    deviceId = deviceId,
+                    environmentSettled = state.environmentSettled,
+                    credentialsReadable = state.credentialsReadable,
+                ),
+                operation,
+                bodyJson,
+            )
+        val missingDevice = call.withoutSession && decision.send && !decision.includeDeviceId
+        return if (missingDevice) decision.copy(send = false, localRejectReason = LocalRejectReason.DEVICE_NOT_READY) else decision
     }
 
     /** 公共头 → 签名：决定要带的头，读凭据（只在可读时），算签名。 */
@@ -1686,6 +1790,12 @@ class ApiClient(
 
     /** 读到的、有令牌的会话；其余为 null。 */
     private fun live(read: RawRead): SessionSnapshot? = (read as? RawRead.Present)?.snapshot?.takeIf(::hasTokens)
+
+    /** 这次调用要带的会话：[ApiCall.withoutSession] 按没有会话组头与放行。 */
+    private fun sessionFor(
+        call: ApiCall,
+        read: RawRead,
+    ): SessionSnapshot? = live(read).takeUnless { call.withoutSession }
 
     /** 可读的会话；没有令牌（或读不出）为 null。 */
     private fun session(state: NetworkContext): SessionSnapshot? = live(rawRead(state))
@@ -2819,6 +2929,34 @@ class ApiClient(
         /** 未登录（10001）与 agent operation 的路径前缀（R2-02：带令牌的 agent 请求收到 10001 时按世代结算会话失效）。 */
         private const val LOGIN_REQUIRED = 10001
         private const val AGENT_PATH_PREFIX = "/v1/agent/"
+
+        /** 需要同意（10004）与其中的隐私政策；补同意自己用的三个接口（取当前版本、取正文、上报）。 */
+        private const val CONSENT_REQUIRED = 10004
+        private const val CONSENT_PRIVACY = "privacy"
+        private val CONSENT_RENEWAL_OPERATIONS = setOf("getAgreementVersion", "getArticle", "recordConsent")
+
+        /**
+         * 四个敏感操作（提现申请、收款账号变更、换手机号、申请注销）的前置写操作：补同意之后也不自动重放（BR-ID-10 细则「不适用的动作」）。契约没有给它们
+         * 标记（x-sensitive-operation 只标四个操作本身），在这里逐个列出；契约新增这类接口时要一并加。它们没有未决键。
+         */
+        private val SENSITIVE_PREREQUISITES =
+            setOf(
+                // 实名、签署劳务协议
+                "submitRealname",
+                "signLaborAgreement",
+                // 二次验证，及它与绑手机、收款授权、加验之前的发码和取授权凭据
+                "stepUp",
+                "sendSmsCode",
+                "createOauthAttempt",
+                // 旧号加验
+                "reverifyByIdNumber",
+                "reverifyByOauth",
+                // 绑手机时号码已有账号的并号
+                "mergeAccount",
+            )
+
+        /** pending_action 的有效期（BR-ID-10）：等用户补同意超过它就不重放。 */
+        private const val CONSENT_REPLAY_WINDOW_MILLIS = 600_000L
         private const val FORCE_UPDATE = "ForceUpdate"
         private const val AUTH_NONE = "none"
         private const val AUTH_OPTIONAL = "optional"

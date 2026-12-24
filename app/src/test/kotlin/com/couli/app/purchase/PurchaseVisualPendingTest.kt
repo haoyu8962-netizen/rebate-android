@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.orders.PendingTrackService
@@ -63,6 +64,7 @@ class PurchaseVisualPendingTest {
 
     @Test fun claimUsesExactlyOneCallbackAndNeverReopens() {
         open(claim = true, decided = true)
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag(PendingTrackTags.CLAIM).performClick()
         rule.waitForIdle()
         assertEquals(1, pending.claims)
