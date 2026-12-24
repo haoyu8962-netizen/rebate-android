@@ -317,6 +317,8 @@ class AppMe(
             }
             if (next.epochs != previous.epochs) deps.repo.reset(next)
             mutableIdentity.value = next
+        } else if (next.member) {
+            deps.repo.syncMessageBadge()
         }
         pushTracker.sync()
         account?.sync()

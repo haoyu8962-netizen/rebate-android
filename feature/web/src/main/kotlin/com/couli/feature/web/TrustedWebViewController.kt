@@ -50,12 +50,16 @@ interface TrustedWebCallbacks {
     /** 跳到白名单外的 https 地址：在新的 ExternalWebView 打开，原容器不变（03 §5.1）。 */
     fun onOpenExternal(url: String)
 
-    /** 主框架加载失败（连不上、证书错误被取消等）：显示原生错误页。 */
+    /** 主框架加载失败（连不上、服务器 4xx / 5xx、证书错误被取消等）：显示原生错误页。 */
     fun onLoadFailed()
 
     fun onTitle(title: String) = Unit
 
+    /** 主框架提交了新文档。 */
     fun onPageStarted() = Unit
+
+    /** 主文档加载提示该显示 / 收起（[DocumentLoading]）；与 H5 自己的 ui.showLoading 是两回事。 */
+    fun onLoadingChanged(loading: Boolean) = Unit
 
     /** 切号隔离已解除（F-X-25：换存储成功、已在新 WebView 上建好新账号的文档）：外层收起此前因补清失败显示的错误页。 */
     fun onAuthRecovered() = Unit
@@ -94,6 +98,14 @@ class TrustedWebViewController(
     /** 等新文档就绪的那次加载（[loadDocument]）；只在主线程读写。 */
     private var awaiting: Awaiting? = null
 
+    /** 主文档的加载提示；只在主线程读写。 */
+    private val loading =
+        DocumentLoading(
+            onChanged = callbacks::onLoadingChanged,
+            startTimer = { task, delay -> main.postDelayed(task, delay) },
+            stopTimer = main::removeCallbacks,
+        )
+
     /** 拆除中等 about:blank 提交的回调（[retire]）；只在主线程读写。 */
     private var retiring: ((Boolean) -> Unit)? = null
 
@@ -124,6 +136,7 @@ class TrustedWebViewController(
     /** 加载 [url]：只接受可信源，授权页不进容器（初始地址同样检查，APP-04 三端共性第 16 条）；其余不加载并返回 false。隔离中不加载。 */
     fun load(url: String): Boolean {
         if (!loadable(url)) return false
+        loading.begin(url)
         webView.loadUrl(url)
         return true
     }
@@ -131,6 +144,7 @@ class TrustedWebViewController(
     fun reload() {
         if (isolated || destroyed) return
         transport?.onNavigationStarting()
+        loading.begin(webView.url)
         webView.reload()
     }
 
@@ -161,6 +175,7 @@ class TrustedWebViewController(
     /** 路由出栈的第一步（立即）：作废全部在途调用（正在触发这次导航的那一次先结算，第 43 条）、停止加载。 */
     fun invalidateCalls() {
         transport?.onNavigationStarting()
+        loading.close()
         if (!destroyed) webView.stopLoading()
     }
 
@@ -174,6 +189,7 @@ class TrustedWebViewController(
         // 拆除中途出栈：WebView 真正销毁之后才确认拆除（评审 v2 r2 S2-3(b)）
         val pendingRetire = retiring
         retiring = null
+        loading.close()
         failAwaiting()
         val release = {
             transport?.dispose()
@@ -200,7 +216,7 @@ class TrustedWebViewController(
     internal fun isolate() {
         isolated = true
         transport?.isolate()
-        if (Looper.myLooper() == Looper.getMainLooper()) failAwaiting() else main.post { failAwaiting() }
+        if (Looper.myLooper() == Looper.getMainLooper()) endLoading() else main.post(::endLoading)
     }
 
     /** auth.changed 的专用投递（I7，主线程）：交给持当前令牌的文档执行，[completed] 的 true 为已执行。 */
@@ -224,6 +240,7 @@ class TrustedWebViewController(
         failAwaiting()
         if (!loadable(url)) return completed(false)
         awaiting = Awaiting(completed)
+        loading.begin(url)
         webView.loadUrl(url)
     }
 
@@ -247,11 +264,23 @@ class TrustedWebViewController(
         val pending = retiring ?: return
         retiring = null
         destroyed = true
-        failAwaiting()
+        endLoading()
         (webView.parent as? ViewGroup)?.removeView(webView)
         transport?.dispose()
         webView.destroy()
         pending(true)
+    }
+
+    /** 这次加载到此为止：收起加载提示，等新文档就绪的按失败结束。 */
+    private fun endLoading() {
+        loading.close()
+        failAwaiting()
+    }
+
+    /** 主框架加载失败。切号隔离之后这份文档已作废，它的失败不再交给外层：外层此刻显示的可能已是新账号的页面。 */
+    private fun failLoad() {
+        endLoading()
+        if (!isolated) callbacks.onLoadFailed()
     }
 
     private fun failAwaiting() {
@@ -285,6 +314,12 @@ class TrustedWebViewController(
         attempt.generation = channel.generation
     }
 
+    /** 放行的主框架请求即将发出（页面自己发起的导航、前进后退、刷新、表单）：作废旧页面的调用，显示加载提示。 */
+    private fun onRequestSent(url: String) {
+        transport?.onNavigationStarting()
+        if (!isolated && !destroyed) loading.begin(url)
+    }
+
     /** [target] 与当前地址只差片段（同一文档内的跳转）。 */
     private fun sameDocument(
         current: String?,
@@ -304,33 +339,39 @@ class TrustedWebViewController(
             if (isolated) return true
             val url = request.url.toString()
             val https = url.startsWith(HTTPS_PREFIX, ignoreCase = true)
-            return when {
-                // 子框架的网络文档一律取消（R3-01、共性第 56 条：拿不到每一跳重定向回调，跨源子框架可能被重定向进可信源、
-                // 再借父页面的桥）；about:blank、srcdoc 不是网络导航，不受影响
-                !request.isForMainFrame -> {
-                    true
-                }
+            val cancelled =
+                when {
+                    // 子框架的网络文档一律取消（R3-01、共性第 56 条：拿不到每一跳重定向回调，跨源子框架可能被重定向进可信源、
+                    // 再借父页面的桥）；about:blank、srcdoc 不是网络导航，不受影响
+                    !request.isForMainFrame -> {
+                        true
+                    }
 
-                // 授权页不进容器，也不转交 ExternalWebView（第 16 条）：取消，原页面不动
-                AuthPages.isAuthPage(url) -> {
-                    true
-                }
+                    // 授权页不进容器，也不转交 ExternalWebView（第 16 条）：取消，原页面不动
+                    AuthPages.isAuthPage(url) -> {
+                        true
+                    }
 
-                config.allows(url) -> {
-                    // 主框架一开始导航就作废旧页面的调用（第 29 条）；同一文档内只换片段的不算换文档
-                    if (!sameDocument(view.url, url)) transport?.onNavigationStarting()
-                    false
-                }
+                    config.allows(url) -> {
+                        // 主框架一开始导航就作废旧页面的调用（第 29 条）；同一文档内只换片段的不算换文档
+                        if (!sameDocument(view.url, url)) transport?.onNavigationStarting()
+                        false
+                    }
 
-                https -> {
-                    callbacks.onOpenExternal(url)
-                    true
-                }
+                    https -> {
+                        callbacks.onOpenExternal(url)
+                        true
+                    }
 
-                else -> {
-                    true
+                    else -> {
+                        true
+                    }
                 }
+            // 加载途中被服务器重定向：放行的接着等新地址；取消的不会再有完成回调，就此收起
+            if (request.isForMainFrame && request.isRedirect) {
+                if (cancelled) loading.close() else loading.redirected(url)
             }
+            return cancelled
         }
 
         /**
@@ -355,7 +396,7 @@ class TrustedWebViewController(
             if (isolated) return if (request.isForMainFrame) ExternalWebViewController.noContentResponse() else blockedResponse()
             if (request.isForMainFrame) {
                 if (AuthPages.isAuthPage(url) || !config.allows(url)) return ExternalWebViewController.noContentResponse()
-                main.post { transport?.onNavigationStarting() }
+                main.post { onRequestSent(url) }
                 return null
             }
             return if (isDocumentRequest(request.requestHeaders)) blockedResponse() else null
@@ -373,10 +414,11 @@ class TrustedWebViewController(
             // 新文档提交（如渲染进程退出后【重试】reload 起了新进程）：之后的拆除照常走 about:blank（评审 v2 r2 S2-3(a)）
             if (url != ABOUT_BLANK) rendererGone = false
             awaiting?.let { onDocumentCommitted(it, url) }
+            if (!isolated) loading.committed(url)
             // 兜底：没经过 shouldOverrideUrlLoading 的主框架导航（如表单 POST）落到不可信源时停止加载
             if (url != null && !config.allows(url) && url != ABOUT_BLANK) {
                 view.stopLoading()
-                callbacks.onLoadFailed()
+                failLoad()
                 return
             }
             callbacks.onPageStarted()
@@ -388,6 +430,7 @@ class TrustedWebViewController(
         ) {
             // 拆除：about:blank 已提交完成（旧文档的 pagehide 已执行完）
             if (url == ABOUT_BLANK && retiring != null) return finishRetire()
+            loading.finished(url)
             // 方法列表在页面打开后可能变过（远程禁用名单）：加载完成时按当前生效列表补推一次（F-X-24 三端口径 A）
             transport?.onPageFinished()
         }
@@ -399,8 +442,7 @@ class TrustedWebViewController(
         ) {
             // CSB-02：证书错误一律取消，不提供「继续访问」
             handler.cancel()
-            failAwaiting()
-            callbacks.onLoadFailed()
+            failLoad()
         }
 
         override fun onReceivedError(
@@ -408,10 +450,19 @@ class TrustedWebViewController(
             request: WebResourceRequest,
             error: WebResourceError,
         ) {
-            if (request.isForMainFrame) {
-                failAwaiting()
-                callbacks.onLoadFailed()
-            }
+            if (request.isForMainFrame) failLoad()
+        }
+
+        /**
+         * 服务器回了 4xx / 5xx：只认主框架（图片、脚本、接口等子资源由页面自己处理）。本类拦截时自造的响应不会误报——主框架给的是 204，
+         * 403 只给子资源与子框架。这个回调先于错误正文的提交，随后的 onPageStarted / onPageFinished 不收回失败态。
+         */
+        override fun onReceivedHttpError(
+            view: WebView,
+            request: WebResourceRequest,
+            errorResponse: WebResourceResponse,
+        ) {
+            if (request.isForMainFrame && errorResponse.statusCode >= HTTP_ERROR) failLoad()
         }
 
         override fun onRenderProcessGone(
@@ -419,10 +470,10 @@ class TrustedWebViewController(
             detail: RenderProcessGoneDetail,
         ): Boolean {
             rendererGone = true
-            failAwaiting()
+            endLoading()
             // 拆除正等 about:blank 时渲染进程没了：文档已不存在，按已拆确认（S2-05）
             if (retiring != null) finishRetire()
-            callbacks.onLoadFailed()
+            failLoad()
             return true
         }
     }
@@ -431,6 +482,7 @@ class TrustedWebViewController(
         private const val HTTPS_PREFIX = "https://"
         private const val HTTP_PREFIX = "http"
         private const val FORBIDDEN = 403
+        private const val HTTP_ERROR = 400
         private val DOCUMENT_DESTINATIONS = setOf("iframe", "frame", "document")
 
         /** 看起来是文档（框架导航）的请求：Accept 含 text/html，或 Sec-Fetch-Dest 为 iframe / frame / document。 */

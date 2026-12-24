@@ -3,6 +3,7 @@ package com.couli.core.bridge
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -40,5 +41,25 @@ class WebConfigReaderTest {
     fun unknownShapeOrMissingContractGivesAnEmptyWhitelist() {
         assertEquals(BridgeOriginsVerdict.Rejected("malformed"), verdict(config("""{"bridge_origins":{}}""")))
         assertEquals(BridgeOriginsVerdict.Rejected("malformed"), verdict(config("{}")))
+    }
+
+    // ---- app.getConfig 给 H5 的键
+
+    @Test
+    fun h5CanReadTheInviteConfig() {
+        val data =
+            config("""{"invite":{"reward_enabled":true,"reward_amount_fen":1000,"eligibility_days":30}}""")
+        val invite = WebConfigReader.h5Values(data, listOf("invite", "help_links")).getValue("invite").jsonObject
+        assertEquals("true", invite.getValue("reward_enabled").jsonPrimitive.content)
+        assertEquals("1000", invite.getValue("reward_amount_fen").jsonPrimitive.content)
+        assertEquals("30", invite.getValue("eligibility_days").jsonPrimitive.content)
+    }
+
+    @Test
+    fun h5StillCannotReadUnlistedKeys() {
+        val data =
+            config("""{"invite":{},"bridge_origins":{"jws":"x"},"h5_base_url":"https://h5.example.test/","kf":{},"agent":{}}""")
+        assertEquals("未列出的键取不到，没下发的键不补", setOf("invite"), WebConfigReader.h5Values(data, data.keys.toList() + "claim").keys)
+        assertEquals("没要的键不给", emptySet<String>(), WebConfigReader.h5Values(data, listOf("features")).keys)
     }
 }

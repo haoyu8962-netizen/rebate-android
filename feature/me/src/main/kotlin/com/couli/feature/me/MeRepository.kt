@@ -55,6 +55,10 @@ class MeRepository(
 ) {
     private val mutable = MutableStateFlow(MeSnapshot())
     val state: StateFlow<MeSnapshot> = mutable.asStateFlow()
+
+    // 红点独立于资料版本，变化时不应重载宫格或让余额卡上的操作失效。
+    internal val unreadFor = MutableStateFlow<MeIdentity?>(null)
+
     private val s: MeSnapshot get() = mutable.value
     private var seq = 0L
     private var generation = 0L
@@ -215,8 +219,22 @@ class MeRepository(
         seq += 1
         generation += 1
         cancelAll()
+        clearMessageBadge()
         restricted = null
         mutable.value = MeSnapshot(identity = identity, version = s.version + 1)
+    }
+
+    /** 刷新令牌可能改变会话作用域，强更也可能只改变版本状态，身份没变时页面不会重建。 */
+    fun syncMessageBadge() {
+        if (unreadFor.value == null && deps.tab.bound == null) return
+        if (!deps.env.allowsMessageBadge()) clearMessageBadge()
+    }
+
+    internal fun clearMessageBadge() {
+        unreadFor.value = null
+        deps.tab.bound
+            ?.messageBadge
+            ?.cancel()
     }
 
     private fun cancelAll() {

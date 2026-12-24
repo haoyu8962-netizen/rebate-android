@@ -20,9 +20,10 @@ import java.io.File
  * - 外部链接经系统打开（ACTION_VIEW + BROWSABLE，不在 App 内 WebView 加载）；
  * - 微信已装检测：只查生成物登记的查询项（apps.json 没有微信条目，manifest `<queries>` 也就没有），一律 unknown，不调 getInstalledPackages、不手写清单
  *   （rule-gaps A 段）；debug / staging 可用状态文件覆盖（[variantWechatInstalled]，只给截图）；
- * - 清除缓存：WebView 的内存与磁盘资源缓存（主线程经 [WebViewCaches] 调 WebView.clearCache(true)，对本进程所有 WebView 生效，R1-10）+ 内存图片缓存 +
- *   应用缓存目录（WebView 的 HTTP 缓存在 cacheDir 下）；会话、设备注册、配置 LKG、未决记录、pending_action、本机偏好都在 filesDir / noBackupFilesDir /
- *   SharedPreferences，不受影响（AC-S1-137，03 §4.3）。成功口径见 [clearCacheDirectory]（清理动作无错即成功，不按清后是否为空判，APP-12 共性第 39 条）。
+ * - 清除缓存：WebView 的内存与磁盘资源缓存（主线程经 [WebViewCaches] 调 WebView.clearCache(true)，对本进程所有 WebView 生效，R1-10）+
+ *   图片缓存（内存与磁盘，经 [AppProductImages] 清）+ 应用缓存目录（WebView 的 HTTP 缓存在 cacheDir 下）；会话、设备注册、配置 LKG、
+ *   未决记录、pending_action、本机偏好都在 filesDir / noBackupFilesDir / SharedPreferences，不受影响（AC-S1-137，03 §4.3）。
+ *   成功口径见 [clearCacheDirectory]（清理动作无错即成功，不按清后是否为空判，APP-12 共性第 39 条）。
  */
 @Suppress("TooManyFunctions") // MeSystemPorts 的每项能力一个入口
 class AndroidMeSystem(
@@ -91,8 +92,9 @@ class AndroidMeSystem(
 
     override fun clearCache(): Boolean {
         images?.clearMemory()
+        val imagesCleared = images?.clearDisk() ?: true
         val dir = app.cacheDir ?: return false
-        return clearCacheDirectory(dir, afterEachCleared)
+        return clearCacheDirectory(dir, keep = images?.diskDirectory, afterEach = afterEachCleared) && imagesCleared
     }
 
     override fun deviceId(): String? = device.deviceId
@@ -118,14 +120,16 @@ class AndroidMeSystem(
 /**
  * 清缓存目录的成功口径（APP-12 共性第 39 条，FU-AND-0716）：清理动作完成且没有 I/O 错误即成功——开始时枚举到的每个文件都删掉了（或删时已不在），
  * 每个目录都枚举得出；不拿清后目录是否为空判成败（活着的 WebView、图片 / 网络磁盘缓存会马上在 cacheDir 里重建文件，那不是清理失败；
- * 因新写入而删不掉的目录本身也不算失败）。显示的大小由调用方之后重算。[afterEach]：每处理完一项（测试模拟并发重建用）。
+ * 因新写入而删不掉的目录本身也不算失败）。显示的大小由调用方之后重算。[keep]：由它的主人自己清、这里不碰的目录（商品图的磁盘缓存，
+ * 见 [AppProductImages.diskDirectory]）。[afterEach]：每处理完一项（测试模拟并发重建用）。
  */
 internal fun clearCacheDirectory(
     dir: File,
+    keep: File? = null,
     afterEach: (File) -> Unit = {},
 ): Boolean {
     val children = dir.listFiles() ?: return !dir.exists()
-    return children.fold(true) { ok, child -> clearCacheEntry(child, afterEach) && ok }
+    return children.filter { it != keep }.fold(true) { ok, child -> clearCacheEntry(child, afterEach) && ok }
 }
 
 private fun clearCacheEntry(

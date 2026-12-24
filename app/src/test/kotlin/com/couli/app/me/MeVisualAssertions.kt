@@ -28,7 +28,20 @@ internal fun ComposeContentTestRule.meReadouts(unmerged: Boolean): List<String> 
         useUnmergedTree = unmerged,
     ).fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
 
-internal fun MeVisualTestHost.assertReads(count: Int) = assertEquals(List(count) { "getMe" }, api.calls.map { it.operationId })
+/** 默认只在首次进入时查未读；单独重试资料不应多发。 */
+internal fun MeVisualTestHost.assertReads(
+    count: Int,
+    badges: Int = minOf(count, 1),
+) {
+    val expected =
+        buildList {
+            repeat(count) { index ->
+                add("getMe")
+                if (index < badges) add(UNREAD_OPERATION)
+            }
+        }
+    assertEquals(expected, api.calls.map { it.operationId })
+}
 
 internal fun assertMeDp(
     expected: Float,

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.me.MeLevel
+import com.couli.core.network.ApiResult
 import com.couli.feature.me.MeTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
@@ -181,14 +182,15 @@ class MeVisualSnapshotTest {
                 host.assertReads(1)
             }
 
-            host.api.answer is com.couli.core.network.ApiResult.Success -> {
+            host.api.answer is ApiResult.Success -> {
                 rule.meTag(MeTags.ME_BALANCE).assertExists()
                 host.assertReads(1)
             }
 
             else -> {
                 rule.meTag(MeTags.ME_ERROR).assertExists()
-                host.assertReads(1)
+                val limited = (host.api.answer as? ApiResult.Failure)?.code == 42901
+                host.assertReads(1, badges = if (limited) 0 else 1)
             }
         }
         shot(name)

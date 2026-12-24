@@ -761,8 +761,11 @@ class AppMeIntegrationTest {
         path: String,
     ): List<Recorded> = synchronized(requests) { requests.filter { it.method == method && it.path == path } }
 
-    private fun open(route: String) {
-        composeRule.runOnUiThread { routing.router.open(RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)) }
+    private fun open(
+        route: String,
+        params: JsonObject = JsonObject(emptyMap()),
+    ) {
+        composeRule.runOnUiThread { routing.router.open(RouteRequest(route, params, RouteSource.IN_APP)) }
         settle()
     }
 
@@ -1395,6 +1398,37 @@ class AppMeIntegrationTest {
         settle()
         assertFalse("已出栈的页面不再出现", "Appeal" in stack())
         assertEquals("写请求没有被取消", 1, count("POST", "/v1/me/appeals"))
+    }
+
+    /** 订单申诉（Appeal 带 order_id）：经真实 Router、导航与网络层，读这笔订单、提交带 target_id；账户的处理中申诉不影响它。 */
+    @Test
+    fun appealWithAnOrderSubmitsForThatOrder() {
+        appeals = listOf(appeal("appeal-account", "processing"))
+        answers["/v1/orders/ord-a"] = {
+            envelope(
+                """{"order_id":"ord-a","platform":"taobao","title":"测试商品","order_no":"3768888888888888888","display_status":"INVALID",""" +
+                    """"reason":"BLACKLIST","reason_action":["APPEAL"],"timeline":[],"appeal_pending":false}""",
+            )
+        }
+        answers["/v1/me/appeals"] = { request ->
+            if (request.method == "POST") {
+                val target = """"target_type":"order","target_id":"ord-a""""
+                envelope(appeal("appeal-order", "processing").toString().replace(""""target_type":"account","target_id":null""", target))
+            } else {
+                envelope("""{"items":${JsonArray(appeals)},"next_cursor":null}""")
+            }
+        }
+        launch()
+        open("Appeal", JsonObject(mapOf("order_id" to JsonPrimitive("ord-a"))))
+        idleUntil { has(MeTags.APPEAL_INPUT) }
+        assertEquals(1, count("GET", "/v1/orders/ord-a"))
+        input(MeTags.APPEAL_INPUT, " 测试申诉，请核查。 ")
+        click(MeTags.APPEAL_SUBMIT)
+        idleUntil { has(MeTags.APPEAL_PROGRESS) }
+        assertEquals(
+            Json.parseToJsonElement("""{"target_type":"order","target_id":"ord-a","content":"测试申诉，请核查。"}"""),
+            Json.parseToJsonElement(all("POST", "/v1/me/appeals").single().body),
+        )
     }
 
     // ---------------------------------------------------------------- AC-S1-76：推送上报

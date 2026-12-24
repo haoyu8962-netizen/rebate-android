@@ -29,6 +29,8 @@ import kotlinx.serialization.json.JsonPrimitive
 @Suppress("TooManyFunctions") // 每个接口一个场景函数
 internal class DebugFakeOrders(
     private val stateFile: File,
+    /** 这笔订单在假「我的」服务里提交过申诉、还没有结论。 */
+    private val appealing: (String) -> Boolean = { false },
 ) {
     private val dismissed = ConcurrentHashMap.newKeySet<String>()
 
@@ -121,7 +123,7 @@ internal class DebugFakeOrders(
         state: Map<String, String>,
     ): Triple<Int, String, Map<String, String>> {
         val sample = (SELF + SHARE + EXTRA).firstOrNull { it.id == orderId } ?: return fail(30701)
-        val appeal = sample.id == BLACKLIST_ID && state["appeal"] == "1"
+        val appeal = (sample.id == BLACKLIST_ID && state["appeal"] == "1") || appealing(sample.id)
         return ok(sample.detail(appeal).toString())
     }
 

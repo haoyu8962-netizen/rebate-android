@@ -9,6 +9,10 @@ import androidx.navigation.NavBackStackEntry
 import com.couli.app.routing.PlaceholderRoutePage
 import com.couli.app.routing.RouteDestination
 import com.couli.core.designsystem.CouliDialog
+import com.couli.core.orders.OrderDraftTexts
+import com.couli.core.orders.OrderJson
+import com.couli.core.orders.OrderStatusText
+import com.couli.core.orders.WhyNoRebate
 import com.couli.feature.me.AboutScreen
 import com.couli.feature.me.AppealConfig
 import com.couli.feature.me.AppealScreen
@@ -17,12 +21,16 @@ import com.couli.feature.me.DeleteAccountConfig
 import com.couli.feature.me.DeleteAccountScreen
 import com.couli.feature.me.LocalAccountDeps
 import com.couli.feature.me.MeTabScreen
+import com.couli.feature.me.OrderAppealLabels
 import com.couli.feature.me.PrivacyCenterConfig
 import com.couli.feature.me.PrivacyCenterScreen
 import com.couli.feature.me.RiskNoticeConfig
 import com.couli.feature.me.RiskNoticeScreen
 import com.couli.feature.me.SettingsConfig
 import com.couli.feature.me.SettingsScreen
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** 本模块接管的路由名（Me 是 Tab 根，在 TabRoot 里渲染）。 */
 val ME_ROUTES: Set<String> = setOf("Settings", "PrivacyCenter", "About", "RiskNotice", "Appeal", "DeleteAccount")
@@ -71,13 +79,33 @@ fun meRoutePages(
                         }
 
                         else -> {
-                            AppealScreen(AppealConfig(me.deps, onBack, bind))
+                            AppealScreen(AppealConfig(me.deps, onBack, bind, appealOrderId(page), ::orderAppealLabels))
                         }
                     }
                 }
             }
         }
     }
+
+/** Appeal 的可选参数 order_id（routes.json）：带了是这笔订单的申诉，没带、不是字符串或为空是账户申诉。 */
+internal fun appealOrderId(page: RouteDestination): String? {
+    val params = runCatching { Json.parseToJsonElement(page.paramsJson) }.getOrNull() as? JsonObject
+    val orderId = params?.get("order_id") as? JsonPrimitive ?: return null
+    return orderId.content.takeIf { orderId.isString && it.isNotEmpty() }
+}
+
+/** 申诉页显示的订单状态与原因：和订单详情取同一份规则与文案（core:orders）；feature:me 不依赖订单模块，由这里转交。 */
+internal fun orderAppealLabels(order: JsonObject): OrderAppealLabels {
+    val texts = OrderDraftTexts
+    val detail = OrderJson.lenientDetail(order)
+    val reasonKey = WhyNoRebate.of(detail).titleKey
+    return OrderAppealLabels(
+        // 订单页这一条是「订单号 」加号码，去掉空格就是行标签
+        orderNo = texts.text("order_list.order_no").trim(),
+        status = texts.text(OrderStatusText.of(detail.summary.displayStatus).labelKey),
+        reason = reasonKey?.let(texts::text).orEmpty(),
+    )
+}
 
 /** 「我的」Tab 根。 */
 @Composable

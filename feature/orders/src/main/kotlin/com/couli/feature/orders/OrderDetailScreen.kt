@@ -29,6 +29,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -69,6 +71,7 @@ import kotlinx.coroutines.flow.StateFlow
 fun OrderDetailScreen(config: OrderDetailConfig) {
     val model: OrderDetailViewModel = viewModel { OrderDetailViewModel(config, createSavedStateHandle()) }
     model.update(config)
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.controller.onResumed() }
     val state by model.controller.state.collectAsStateWithLifecycle()
     val noMask = remember { MutableStateFlow(false) }
     val masked by (config.mask?.hidden ?: noMask).collectAsStateWithLifecycle()

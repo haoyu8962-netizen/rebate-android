@@ -55,7 +55,7 @@ class MeVisualStateTest {
         rule.onNodeWithText("重试").assertIsNotEnabled()
         rule.runOnIdle { assertFalse(host.controller.refresh()) }
         rule.meTag(MeTags.ME_PAGE).performTouchInput { swipeDown() }
-        host.assertReads(1)
+        host.assertReads(1, badges = 0)
     }
 
     @Test fun invalidMoneyNeverBecomesZeroAndRefreshKeepsPreviousValues() {
@@ -112,13 +112,13 @@ class MeVisualStateTest {
         host.launch(hidden = true)
         host.assertReads(1)
         resume()
-        host.assertReads(2)
+        host.assertReads(2, badges = 2)
         rule.meTag(MeTags.ME_PAGE).performTouchInput { swipeDown() }
         rule.waitForIdle()
-        host.assertReads(3)
+        host.assertReads(3, badges = 3)
         rule.runOnIdle { host.deps.tab.leave() }
         rule.waitForIdle()
-        host.assertReads(4)
+        host.assertReads(4, badges = 4)
         assertTrue(host.spoken.isEmpty())
     }
 
