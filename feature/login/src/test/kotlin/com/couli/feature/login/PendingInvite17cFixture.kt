@@ -14,6 +14,7 @@ import com.couli.core.network.UpdateRaw
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.Json
@@ -29,6 +30,7 @@ import org.junit.Assert.assertTrue
 /** 真实 ApiClient。navigationTicket 是 send 的第一步，在本地拒绝和 IO 挂起之前，计数不会漏掉本地拒绝。 */
 internal class PendingInvite17cFixture(
     scope: CoroutineScope,
+    timeoutMillis: Long = 30_000L,
 ) : AutoCloseable {
     val pending = PendingInviteCode()
     val tokens = MemorySessionTokens()
@@ -36,6 +38,16 @@ internal class PendingInvite17cFixture(
     val bodies: MutableList<JsonObject> = Collections.synchronizedList(mutableListOf())
     var privacy = PrivacyRaw.FULL
     var observePendingAtEntry = true
+
+    @Volatile var deviceId: String? = "fixture-device"
+
+    /** send 的第一步（调用方线程，早于切到 IO）。 */
+    var atEntry: () -> Unit = {}
+
+    /** ApiClient 每次取状态时（IO 线程，写出之前）。 */
+    @Volatile var atContext: () -> Unit = {}
+
+    @Volatile var reRegister: () -> Boolean = { false }
 
     @Volatile var answer: () -> MockResponse = { envelope(20002) }
     private val holds = mutableListOf<CountDownLatch>()
@@ -54,21 +66,28 @@ internal class PendingInvite17cFixture(
         ApiClient(
             identity = ClientIdentity("couli", "android", "1.0.0", "1", "official"),
             baseUrl = { server.url("/").toString() },
-            context = { NetworkContext(privacy, true, true, UpdateRaw.SUPPORTED) },
+            context = {
+                atContext()
+                NetworkContext(privacy, true, true, UpdateRaw.SUPPORTED)
+            },
             device =
                 object : DeviceCredentials {
-                    override val deviceId = "fixture-device"
+                    override val deviceId get() = this@PendingInvite17cFixture.deviceId
                     override val installSecret = "fixture-secret"
                 },
             tokens = tokens,
             pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { NOW },
             hooks =
-                NetworkHooks(navigationTicket = {
-                    entries += if (observePendingAtEntry) pending.peek() else null
-                    null
-                }),
+                NetworkHooks(
+                    reRegisterDevice = { _, _ -> reRegister() },
+                    navigationTicket = {
+                        entries += if (observePendingAtEntry) pending.peek() else null
+                        atEntry()
+                        null
+                    },
+                ),
             sleeper = {},
-            retryPolicy = { RetryPolicy.forOperation(it).copy(timeoutMillis = 30_000L) },
+            retryPolicy = { RetryPolicy.forOperation(it).copy(timeoutMillis = timeoutMillis) },
         )
     val service = LoginService(api, tokens, Host, sessionScope = scope, pendingInvite = pending, clock = { NOW })
 
@@ -85,6 +104,24 @@ internal class PendingInvite17cFixture(
         }
         return arrived to release
     }
+
+    /** 第一次取状态时停在 IO 线程上：此刻码已取走、请求还没写出。 */
+    fun holdBeforeSending(): Pair<CompletableDeferred<Unit>, CountDownLatch> {
+        val arrived = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        holds += release
+        val first = AtomicBoolean(true)
+        atContext = {
+            if (first.getAndSet(false)) {
+                arrived.complete(Unit)
+                assertTrue("测试必须放行", release.await(30, TimeUnit.SECONDS))
+            }
+        }
+        return arrived to release
+    }
+
+    /** 之后连不上服务。 */
+    fun offline() = server.shutdown()
 
     fun code(index: Int): String? = bodies[index]["invite_code"]?.jsonPrimitive?.content
 
