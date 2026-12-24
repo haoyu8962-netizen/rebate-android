@@ -58,6 +58,20 @@ class StagingHostsWiringTest {
         ).forEach { assertNull("不得接受：$it", DeepLinkParser.parse(it, config)) }
     }
 
+    /** 邀请链接：深链主机上是 /r/InviteLink，只带邀请码；分享域名的落地页 /i/{code} 不是深链（关联文件只放深链子域，02 §3.4）。 */
+    @Test fun d05InviteLinkComesFromTheLinkHostOnly() {
+        val config = variantDeepLinkConfig()
+        val request = DeepLinkParser.parse("https://l-stg.couliapp.cn/r/InviteLink?code=K7M2QX", config)
+        assertEquals("InviteLink", request?.route)
+        assertEquals("{\"code\":\"K7M2QX\"}", request?.params.toString())
+        listOf(
+            "https://l-stg.couliapp.cn/r/InviteLink",
+            "https://l-stg.couliapp.cn/r/InviteLink?code=K7M2QX&channel=a",
+            "https://l-stg.couliapp.cn/i/K7M2QX",
+            "https://s-stg.couliapp.cn/i/K7M2QX",
+        ).forEach { assertNull("不得接受：$it", DeepLinkParser.parse(it, config)) }
+    }
+
     @Test fun b01StagingH5BaseOriginIsTheBridgeOriginToBeDelivered() {
         val h5 = EnvironmentEndpointsCatalog.endpoints(AppEnvironment.STAGING).h5BaseUrl
         val verdict = stagingVerdict(stagingConfig)

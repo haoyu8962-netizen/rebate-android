@@ -1,5 +1,6 @@
 package com.couli.app.privacy
 
+import android.util.Log
 import com.couli.core.privacy.CredentialAccessGuard
 import com.couli.core.privacy.DeviceRetryTrigger
 import com.couli.core.privacy.PrivacyDecision
@@ -17,7 +18,7 @@ enum class ConsentEvent {
     /** 点了【同意】且已同意当前版本：完成了一个前置步骤（R1-03）。 */
     AGREED,
 
-    /** 二次说明里点了【仍不同意】（首启或基本模式下补同意）：本次补同意对应的待办不可达（R1-04）。 */
+    /** 二次说明里点了【仍不同意】（首启、基本模式下补同意、运行中收到 10004 的补同意）：本次补同意对应的待办不可达（R1-04）。 */
     DECLINED,
 }
 
@@ -98,6 +99,18 @@ class AppPrivacy(
             if (wasSecond && !gate.state(clock()).mustPrompt) ConsentEvent.DECLINED else null
         }
 
+    /**
+     * 运行中补同意（10004）被两次拒绝：进基本模式，不是撤回（见 [PrivacyGate.declineRenewal]）。[state] 在凭据屏障里就先变，通知的次序与其他动作一样。
+     * 落盘失败只记日志、不抛给点击：本次运行按内存里的基本模式继续；盘上还是已同意的话，下次启动后再收到 10004 会重新问。
+     */
+    fun declineRenewal() =
+        update {
+            val wasConsented = gate.state(clock()).fullyConsented
+            runCatching { gate.declineRenewal(clock()) { mutableState.value = gate.state(clock()) } }
+                .onFailure { Log.e(TAG, "basic mode not saved after a declined re-consent", it) }
+            if (wasConsented && conclusion == PrivacyState.BASIC_MODE) ConsentEvent.DECLINED else null
+        }
+
     /** 基本模式点【开启完整功能】，或 Router 要求补同意（基本模式下点需同意的功能）。 */
     fun requestFullFunction() = update { gate.requestFullFunction(clock()) }
 
@@ -141,6 +154,10 @@ class AppPrivacy(
             event?.let { happened -> eventListeners.forEach { it(happened) } }
             initializeIfReady()
         }
+    }
+
+    private companion object {
+        const val TAG = "AppPrivacy"
     }
 }
 

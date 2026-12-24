@@ -536,6 +536,14 @@ class AppMe(
         account?.reset()
     }
 
+    /**
+     * 运行中拒绝补同意进了基本模式：只停下隐私结论通知（[syncIdentity]）停不到的——推送令牌来源（再同意时由推送初始化步骤重新启动）与客服半屏。什么都不清。
+     */
+    fun stopAfterRenewalDeclined() {
+        push.consentWithdrawn()
+        cs.invalidate()
+    }
+
     /** 切换环境（清理名单的一项）：会话级数据清空（设备级偏好不清，G29）。 */
     fun onEnvironmentSwitched() {
         entered10006 = null

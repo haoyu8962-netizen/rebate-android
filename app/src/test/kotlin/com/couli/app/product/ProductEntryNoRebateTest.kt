@@ -30,7 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 进页就没有返利：只有「这件商品暂无返利」与【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」「搜相似商品」）。 */
+/** 进页就没有返利：只有「这件商品暂无返利」与搜索按钮（BR-PRICE-08 细则「无返利不出卡」「搜相似商品」）。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1800dp-xhdpi")
 class ProductEntryNoRebateTest {
@@ -68,11 +68,12 @@ class ProductEntryNoRebateTest {
         assertEquals("只有进页那次取详情", 1, host.api.calls.size)
     }
 
-    @Test fun missingTitleStillOffersSimilarWithPlatformOnly() {
+    @Test fun missingTitleOffersSearchByNameWithPlatformOnly() {
         val untitled = JsonObject(ProductVisualFixtures.card("tb_rebate_gone") - "title")
         host.api.answer = ApiResult.Success(untitled, ProductVisualApi.TRACE, null)
         host.launch("tb_rebate_gone")
-        rule.onNodeWithText(similar).performClick()
+        rule.onNodeWithText(similar).assertDoesNotExist()
+        rule.onNodeWithText("用商品名搜索").assertIsEnabled().performClick()
         assertEquals(setOf("platform"), OpenPurchaseController.similarParams(host.similar.single()).keys)
     }
 

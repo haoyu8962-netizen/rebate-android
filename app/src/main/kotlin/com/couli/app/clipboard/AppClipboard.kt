@@ -834,7 +834,7 @@ class AppClipboard(
 
     /**
      * 隐私结论变化：不再是已同意（撤回、基本模式）时作废全部，协调器撤销任务（隐私已不是同意，手动任务一起撤），并清掉本机的自写记录与提示记录
-     * （BR-ID-13 思路，brief §0）。[withdrawn]：这次变化是真实的「撤回隐私同意」（[connect] 按「已同意 → 基本模式」认定）——只有它通知撤回钩子；
+     * （BR-ID-13 思路，brief §0）。[withdrawn]：这次变化是真实的「撤回隐私同意」（[connect] 认定）——只有它通知撤回钩子；
      * 首启或隐私政策升级后选【仍不同意】进入基本模式、政策升级转入未决定都不算撤回。开关值一律不动（C7：关闭态本机保留，重新同意后按存储值）。
      */
     fun onPrivacyChanged(
@@ -2132,10 +2132,11 @@ fun AppClipboard.connect(
     routing: AppRouting,
     cleaners: EnvironmentSwitchCleanerRegistry?,
 ) {
-    // 真实撤回 = 已同意 → 基本模式（PrivacyGate.withdraw，含冷启动补完被打断的撤回）；首启 / 政策升级后【仍不同意】是未决定 → 基本模式，不算撤回
+    // 真实撤回 = 已同意 → 基本模式，且同意记录已清（PrivacyGate.withdraw，含冷启动补完被打断的撤回）；首启 / 政策升级后【仍不同意】是未决定 → 基本模式，
+    // 运行中拒绝补同意（PrivacyGate.declineRenewal）留着同意记录，都不算撤回
     var last = privacy.conclusion
     privacy.onConclusionChanged { next ->
-        val withdrawn = last == PrivacyState.CONSENTED && next == PrivacyState.BASIC_MODE
+        val withdrawn = last == PrivacyState.CONSENTED && next == PrivacyState.BASIC_MODE && privacy.consentedVersion() == null
         last = next
         onPrivacyChanged(next, withdrawn)
     }

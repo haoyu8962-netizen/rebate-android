@@ -36,10 +36,12 @@ class ProductVisualDisclaimerTest {
 
     @Test fun rebateGoneShowsNoFinePrint() = assertNoFinePrint("tb_coupon_range", updated = "tb_rebate_gone")
 
-    @Test fun staleQuoteKeepsQuotedTimeAndPriceNoteOnly() {
+    /** BR-PRICE-11：报价降级时是一整句「取价 HH:mm · 价格可能已变化，以下单页为准」；样例当天 10:00 取价、10:32 打开，不写日期与「今天」。 */
+    @Test fun staleQuoteShowsOneFullNoticeOnly() {
         host.launch("stale")
         rule.onAllNodesWithText("取价", substring = true, useUnmergedTree = true).assertCountEquals(1)
-        rule.onNodeWithText("价格可能已变化，以下单页为准", useUnmergedTree = true).performScrollTo().assertExists()
+        rule.onAllNodesWithText("价格可能已变化", substring = true, useUnmergedTree = true).assertCountEquals(1)
+        rule.onNodeWithText("取价 10:00 · 价格可能已变化，以下单页为准", useUnmergedTree = true).performScrollTo().assertExists()
         assertFinePrintAbsent()
     }
 

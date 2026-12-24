@@ -205,10 +205,14 @@ internal class PurchaseVisualTestHost(
                 {}
             },
             actions =
-                ProductPageActions(onBuyIntent = { item, _ ->
-                    buyClicks += 1
-                    controller.buy(item, "product_detail.buy_bar.1")
-                }),
+                ProductPageActions(
+                    onBuyIntent = { item, _ ->
+                        buyClicks += 1
+                        controller.buy(item, "product_detail.buy_bar.1")
+                    },
+                    // 与 App 接线相同：页面上的搜相似交给购买执行器打开搜索
+                    onSimilar = { controller.similar(it) },
+                ),
             purchase =
                 ProductPurchaseSlots(
                     overlay = { PurchaseOverlay(controller, TradeDraftTexts, it) },

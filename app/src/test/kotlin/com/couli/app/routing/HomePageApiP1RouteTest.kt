@@ -25,6 +25,7 @@ import com.couli.generated.Routes
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -39,7 +40,7 @@ import org.robolectric.annotation.Config
  * 升锁到 rebate-platform 00deded0ef6f 后，routes.json 新登记 InviteBackfill（:848 起，native、auth phone、since.android 1.0.0、entry in_app）与
  * InviteLink（native、auth none、since.android 1.0.0、entry deeplink、params {code}），Android 没有这两页。底版（a7c9f1f）里它们不在路由表 → 守卫按未知路由给
  * 升级提示；升锁后守卫放行 → NavHost 推 RouteDestination → [RoutePageRegistry] 没有页面 → [PlaceholderRoutePage]（main 源码集，Release 也编入，屏上是英文路由名）。
- * B：「契约已登记、本端没接页面」的原生路由按不可用处理，回落升级提示（与升锁前行为一致），不进占位页。
+ * B：「契约已登记、本端没接页面」的原生路由按不可用处理，回落升级提示（与升锁前行为一致），不进占位页。InviteLink 之后接上了分流，见 r03。
  * 对照：注册了页面的原生路由（Search）、h5 路由（Help）照常打开；since 为 null 的新路由（Favorites）仍是升级提示。
  * 外壳用只测外壳的接线（AppShell 各 Feature 为 null）：Search / Help 在注册表里，没接线时渲染占位页（本 harness 的既有做法），这里只看「打开了它」。
  */
@@ -124,12 +125,16 @@ class HomePageApiP1RouteTest {
         assertFalse("不得进开发占位页（Release 也编入，显示英文路由名）", has(placeholder("InviteBackfill")))
     }
 
+    /** InviteLink 已接上分流（BR-INV-04 细则）：它不是页面，既不进升级提示也不进占位页，码交给 [AppRouting.inviteLink]；分流见 InviteLinkRoutingTest。 */
     @Test
-    fun r03InviteLinkDeepLinkGetsTheUpgradePromptNotThePlaceholder() {
+    fun r03InviteLinkDeepLinkIsHandedToTheDispatcherNotAPage() {
         launch()
+        val codes = mutableListOf<String>()
+        routing.inviteLink = { codes += it }
         composeRule.runOnUiThread { routing.onLaunchIntent("couli-dev://r/InviteLink?code=AB12CD", coldStart = false) }
         settle()
-        assertTrue("邀请链接深链进来：升级提示（同升锁前的未知路由）", has(UPGRADE_PAGE_TAG))
+        assertEquals(listOf("AB12CD"), codes)
+        assertFalse("不再落到升级提示", has(UPGRADE_PAGE_TAG))
         assertFalse("不得进开发占位页", has(placeholder("InviteLink")))
     }
 

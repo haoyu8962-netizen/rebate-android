@@ -26,6 +26,7 @@ import androidx.navigation.toRoute
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRenewalState
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.routing.RoutingPrivacyHooks
@@ -84,6 +85,7 @@ import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -182,6 +184,7 @@ class AppHomeIntegrationTest {
             .pageJson()
     }
     private var blockerOn = false
+    private val renewalState = MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden)
 
     /** 撤回清理执行到首页 LKG 那一项时，正式首页控制器是否还有效（R1-01：必须已作废）。 */
     private val aliveAtLkgClear = mutableListOf<Boolean?>()
@@ -392,6 +395,7 @@ class AppHomeIntegrationTest {
                     io = io,
                 ).also { it.connect() }
             home.addBlocker("update_prompt", { blockerOn })
+            home.addBlocker("consent_renewal", { renewalState.value != ConsentRenewalState.Hidden }, renewalState)
             cleaners =
                 CredentialCleanerRegistry().apply {
                     register("in_flight_calls") { inFlight.onPrivacyRevoked() }
@@ -770,6 +774,28 @@ class AppHomeIntegrationTest {
         assertFalse(has(HomeTags.POPUP))
         blockerOn = false
         composeRule.runOnUiThread { home.onBlockersChanged() }
+        advance(1_000)
+        assertFalse(has(HomeTags.POPUP))
+        assertEquals(1, prefs.shownToday("popup", clock))
+    }
+
+    @Test
+    fun popupWaitsForConsentRenewalAndClosesIfItStartsWhileShowing() {
+        port.page = { ok(golden("popup")) }
+        renewalState.value = ConsentRenewalState.Loading
+        launch()
+        assertFalse(has(HomeTags.POPUP))
+        assertEquals(0, prefs.shownToday("popup", clock))
+
+        composeRule.runOnUiThread { renewalState.value = ConsentRenewalState.Hidden }
+        settle()
+        assertTrue(has(HomeTags.POPUP))
+
+        composeRule.runOnUiThread { renewalState.value = ConsentRenewalState.Loading }
+        settle()
+        assertFalse(has(HomeTags.POPUP))
+
+        composeRule.runOnUiThread { renewalState.value = ConsentRenewalState.Hidden }
         advance(1_000)
         assertFalse(has(HomeTags.POPUP))
         assertEquals(1, prefs.shownToday("popup", clock))

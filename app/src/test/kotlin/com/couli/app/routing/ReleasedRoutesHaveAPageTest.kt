@@ -90,9 +90,9 @@ class ReleasedRoutesHaveAPageTest {
     fun everyReleasedRouteHasAPageOrIsListedAsUnavailable() {
         assertTrue("路由表确实读到了", released.size > MIN_RELEASED)
         val unhosted = routing.guardState().unhostedRoutes
-        val stray = released - hosted() - unhosted
+        val stray = released - hosted() - unhosted - DISPATCHED
         assertEquals("这些路由已放行却没有页面，也不在不可用名单里", emptySet<String>(), stray)
-        assertTrue("不可用的路由也不出现在可用路由集合里", routing.availableRoutes().intersect(unhosted).isEmpty())
+        assertTrue("不可用的路由也不出现在可用路由集合里", routing.availableRoutes().intersect(unhosted + DISPATCHED).isEmpty())
         // 本地发布闸里的两条有页面、只是关着门：打开闸之后名单里只剩没有页面的
         routing.availabilityOverrides = { GATED }
         val both = routing.guardState().unhostedRoutes.intersect(hosted())
@@ -152,6 +152,9 @@ class ReleasedRoutesHaveAPageTest {
     private companion object {
         const val SETTLE_ROUNDS = 6
         const val MIN_RELEASED = 20
+
+        /** 不是页面、守卫放行后直接分流的路由（邀请链接，见 InviteLinkRoutingTest）。 */
+        val DISPATCHED = setOf("InviteLink")
         val GATED = setOf("DeleteAccount", "InviteBackfill")
         val NONE = JsonObject(emptyMap())
         val TAOBAO = JsonObject(mapOf("platform" to JsonPrimitive("taobao")))

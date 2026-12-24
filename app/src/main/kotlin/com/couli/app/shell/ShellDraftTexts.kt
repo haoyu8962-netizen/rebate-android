@@ -57,4 +57,10 @@ internal object ShellDraftTexts {
 
     // TODO(N-16) 待法务定稿，不得提审：基本模式页【设置】图标按钮的读屏名称（BasicMode aria-label）
     const val SETTINGS_LABEL = "设置"
+
+    // TODO(N-16) 待补契约键：新版隐私政策的版本与提交状态
+    const val RENEWAL_VERSION = "版本 {version}"
+    const val RENEWAL_SUBMITTING = "提交中"
+    const val RENEWAL_SUBMIT_FAILED = "提交失败，请重试"
+    const val RENEWAL_VERSION_CHANGED = "隐私政策已更新，请重试"
 }

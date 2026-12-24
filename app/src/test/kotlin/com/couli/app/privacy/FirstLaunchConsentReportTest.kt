@@ -23,6 +23,8 @@ import com.couli.core.network.CallOwnership
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.CredentialReadBarrier
 import com.couli.core.network.DeviceRegistry
+import com.couli.core.network.ErrorEffect
+import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.HeaderNames
 import com.couli.core.network.InFlightCalls
 import com.couli.core.network.LocalRejectReason
@@ -33,6 +35,7 @@ import com.couli.core.network.NetworkContext
 import com.couli.core.network.PageApi
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
+import com.couli.core.network.ReplayMode
 import com.couli.core.network.RetryPolicy
 import com.couli.core.network.SessionIdentity
 import com.couli.core.network.SessionScopeRaw
@@ -85,6 +88,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36])
+@Suppress("LargeClass") // 同一套装配，规则逐条一个用例
 class FirstLaunchConsentReportTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val main get() = shadowOf(Looper.getMainLooper())
@@ -430,6 +434,113 @@ class FirstLaunchConsentReportTest {
         }
     }
 
+    /** 当场补同意取代首启那条：还没定记在谁名下的，只有点的那次登录就是现在这次才算本人的，否则一点不动。 */
+    @Test
+    fun aRenewedConsentReplacesOnlyTheOldRecordOfTheSamePerson() {
+        val unknown = SessionIdentity.unknown(loginEpoch = 3)
+
+        fun user(
+            account: String,
+            epoch: Long,
+        ) = SessionIdentity(known = true, account = account, loginEpoch = epoch, partition = null)
+
+        fun left(
+            tapped: SessionIdentity?,
+            now: SessionIdentity,
+            version: Int = 3,
+        ): Set<String>? {
+            val api = ScriptedApi { error("不发") }
+            val fixture = ReportFixture(api, tapped ?: now)
+            if (tapped != null) fixture.report.bindSubject()
+            fixture.who = now
+            fixture.report.supersedePrivacy("A", version)
+            fixture.scope.cancel()
+            val rest = fixture.store.read()
+            return rest?.versions?.keys
+        }
+        val both = setOf("privacy", "agreement")
+        val agreementOnly = setOf("agreement")
+        assertEquals("已定在本人名下", agreementOnly, left(user("A", 3), user("A", 3)))
+        assertEquals("没定，还是那次登录", agreementOnly, left(unknown, user("A", 3)))
+        assertEquals("没定，期间换过登录", both, left(unknown, user("A", 4)))
+        assertEquals("没定，不知道点的时候是哪次登录", both, left(null, user("A", 3)))
+        assertEquals("没定，此刻也读不出", both, left(unknown, unknown))
+        assertEquals("别人的", both, left(user("B", 3), user("A", 4)))
+        assertEquals("首启那条版本更高", both, left(user("A", 3), user("A", 3), version = 0))
+    }
+
+    /** 还在报的首启隐私同意只对本人算数：归属与 [aRenewedConsentReplacesOnlyTheOldRecordOfTheSamePerson] 同一个判断。 */
+    @Test
+    fun aPendingPrivacyConsentCountsOnlyForItsOwnAccount() {
+        fun user(
+            account: String?,
+            epoch: Long,
+        ) = SessionIdentity(known = true, account = account, loginEpoch = epoch, partition = null)
+
+        fun pending(
+            tapped: SessionIdentity?,
+            now: SessionIdentity,
+        ): Int? {
+            val fixture = ReportFixture(ScriptedApi { error("不发") }, tapped ?: now)
+            if (tapped != null) fixture.report.bindSubject()
+            fixture.who = now
+            fixture.scope.cancel()
+            return fixture.report.pendingPrivacy("A")
+        }
+        val unknown = SessionIdentity.unknown(loginEpoch = 3)
+        assertEquals("已定在本人名下", 1, pending(user("A", 3), user("A", 3)))
+        assertEquals("没定，还是那次登录", 1, pending(unknown, user("A", 3)))
+        assertNull("没定，期间换过登录", pending(unknown, user("A", 4)))
+        assertNull("没定，不知道点的时候是哪次登录", pending(null, user("A", 3)))
+        assertNull("没定，此刻也读不出", pending(unknown, unknown))
+        assertNull("别人的", pending(user("B", 3), user("A", 4)))
+        assertNull("游客点的记在设备名下", pending(user(null, 3), user("A", 4)))
+    }
+
+    /** 会接着重试的失败不通知；报成了、不再试了各通知一次，之后就不算还在报。 */
+    @Test
+    fun theOutcomeOfThePrivacyRecordIsToldOnceItIsFinal() {
+        fun failure(code: Int): ApiResult {
+            val effect = ErrorEffect(code, ErrorEffectKind.TOAST, ReplayMode.NONE, registerPending = false)
+            return ApiResult.Failure(code, "", JsonObject(emptyMap()), null, effect, null)
+        }
+        for ((last, reported) in listOf(ApiResult.Success(null, null, null) to true, failure(20001) to false)) {
+            var answer: ApiResult = failure(50000)
+            val fixture =
+                ReportFixture(ScriptedApi { answer }, SessionIdentity(known = true, account = "A", loginEpoch = 1, partition = null))
+            val told = mutableListOf<Triple<String, Int, Boolean>>()
+            fixture.report.onPrivacySettled = { account, version, ok -> told += Triple(account, version, ok) }
+            fixture.report.bindSubject()
+            fixture.report.onDeviceRegistered()
+            main.idle()
+            assertTrue(told.isEmpty())
+            assertEquals("还会重试", 1, fixture.report.pendingPrivacy("A"))
+            answer = last
+            main.idleFor(Duration.ofSeconds(8))
+            assertEquals(listOf(Triple("A", 1, reported)), told)
+            assertNull(fixture.report.pendingPrivacy("A"))
+            fixture.scope.cancel()
+        }
+    }
+
+    /** 旧版隐私上报排队等写出时被补同意取代：归属随之失效，网络层写出前的核对会拦下；用户协议那条不受影响。 */
+    @Test
+    fun aReplacedRecordInFlightIsNoLongerWritten() {
+        val api = ScriptedApi { ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = "A", loginEpoch = 1, partition = null))
+        fixture.report.bindSubject()
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        val (privacy, agreement) = api.calls.map { it.ownership!! }
+        assertTrue(privacy.stillOwned() && agreement.stillOwned())
+        fixture.report.supersedePrivacy("A", 3)
+        assertFalse("旧版隐私不再写出", privacy.stillOwned())
+        assertTrue(agreement.stillOwned())
+        main.idleFor(Duration.ofSeconds(4))
+        assertTrue("之后也只补用户协议", api.calls.drop(2).isNotEmpty() && api.calls.drop(2).all { "agreement" in it.body!! })
+        fixture.scope.cancel()
+    }
+
     /** 登录的不是点同意的人：这一轮就此结束，不再每分钟读一次会话；下次冷启动再看。 */
     @Test
     fun aRecordOfSomeoneElseStopsReadingTheSession() {
@@ -441,6 +552,7 @@ class FirstLaunchConsentReportTest {
         val reads = fixture.reads
         main.idleFor(Duration.ofMinutes(10))
         assertEquals(reads, fixture.reads)
+        assertNull("这一轮已结束，本人回来也不算还在报", fixture.report.pendingPrivacy("A"))
         assertEquals(0, api.calls.size)
 
         fixture.who = SessionIdentity(known = true, account = "A", loginEpoch = 2, partition = null)

@@ -11,6 +11,7 @@ import com.couli.core.network.ResultSignals
 import com.couli.core.network.SessionIdentity
 import com.couli.core.privacy.PrivacyGate
 import com.couli.generated.ConsentChannel
+import com.couli.generated.ConsentType
 import com.couli.generated.ErrorCodes
 import com.couli.generated.RetryKind
 import kotlinx.coroutines.CoroutineScope
@@ -31,7 +32,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - 撤回同意、进基本模式：标记当场清掉（撤回以确认那一刻为准，不等服务端结果），在途请求由隐私世代作废，迟到的结果按编号对不上、不写回；撤回请求在途时（[withdrawing]）不发。
  * 只在主线程使用。
  */
-@Suppress("LongParameterList") // 各来源逐项注入
+@Suppress("LongParameterList", "TooManyFunctions") // 各来源逐项注入；归属、上报、供补同意查询各一个入口
 class FirstLaunchConsentReport(
     private val store: FirstLaunchConsentStore,
     private val api: () -> PageApi,
@@ -50,6 +51,12 @@ class FirstLaunchConsentReport(
     /** 本次进程不再试的（同意编号 + 类型）。 */
     private val stopped = mutableSetOf<Pair<String, String>>()
 
+    /**
+     * 记在 account 名下的隐私政策那条有了结果：version 版报成了（true），或本次进程不再试了（false）。会接着重试的失败、已经作废的同意都不通知。
+     * 补同意的协调器据此决定还要不要弹窗（[ConsentRenewalCoordinator.onFirstLaunchSettled]）。
+     */
+    var onPrivacySettled: (account: String, version: Int, reported: Boolean) -> Unit = { _, _, _ -> }
+
     /** 定下这次同意记在谁名下（只定一次）。读不出此刻是谁就先不定，每轮上报前再看；期间换过登录的不猜，按设备记。 */
     fun bindSubject() = bindTo(identity())
 
@@ -61,6 +68,35 @@ class FirstLaunchConsentReport(
             who.known -> store.bind(consent.id, who.account?.let(accountTag) ?: DEVICE_SUBJECT)
             else -> undetermined = consent.id to who.loginEpoch
         }
+    }
+
+    /**
+     * [account] 刚当场同意了隐私政策 [version] 版并报成功（补同意）：首启那条还没报成功的隐私政策若是他的、版本又不更高，就不再报——服务端按最后收到的一条算，
+     * 补报旧版会把新的盖掉，用户又会被拦一次。在途的那条随之作废（见 [send]）。是不是他的见 [belongsTo]，确认不了就不动。
+     */
+    fun supersedePrivacy(
+        account: String,
+        version: Int,
+    ) {
+        val consent = store.read() ?: return
+        val old = consent.versions[ConsentType.PRIVACY.raw] ?: return
+        if (consent.belongsTo(account) && old <= version) store.reported(consent.id, ConsentType.PRIVACY.raw)
+    }
+
+    /**
+     * [account] 在首启弹窗里同意过、还没报成功而且还在报（或等设备注册完就报）的隐私政策版本；没有、不是他的（[belongsTo]）、本次进程不会再报的都为 null。
+     */
+    fun pendingPrivacy(account: String): Int? {
+        val consent = store.read()?.takeIf { consented() && it.belongsTo(account) } ?: return null
+        val givenUp = (consent.id to ConsentType.PRIVACY.raw) in stopped || (running == consent.id && job?.isActive == false)
+        return consent.versions[ConsentType.PRIVACY.raw].takeUnless { givenUp }
+    }
+
+    /** 这次同意是不是 [account] 点的：还没定记在谁名下的，只有点的那次登录就是现在这次、账号对得上才算他的。 */
+    private fun FirstLaunchConsent.belongsTo(account: String): Boolean {
+        if (subject != null) return subject == accountTag(account)
+        val who = identity()
+        return who.account == account && undetermined == id to who.loginEpoch
     }
 
     /** 设备已注册（含冷启动时早已注册）：有没报完的就开始报；同一次同意正在报的不重复开。 */
@@ -122,13 +158,21 @@ class FirstLaunchConsentReport(
                 ApiCall(
                     RECORD_CONSENT,
                     body = body(type, version, consent.atMillis).toString(),
-                    ownership = CallOwnership(api().epochs(), sendAllowed = { !withdrawing() }) { store.read()?.id == id },
+                    // 这一类还在待报清单里才写出：作废、换成新的一次同意、被补同意取代（[supersedePrivacy]）之后，在途的也不再写出
+                    ownership =
+                        CallOwnership(api().epochs(), sendAllowed = { !withdrawing() }) {
+                            store.read()?.let { it.id == id && type in it.versions } == true
+                        },
                     expectedAccount = account,
                     withoutSession = account == null,
                 ),
             )
-        if (result is ApiResult.Success) store.reported(id, type)
-        if (result is ApiResult.Failure && ErrorCodes.info(result.code)?.retryKind == RetryKind.NEVER) stopped += id to type
+        val reported = result is ApiResult.Success
+        val refused = result is ApiResult.Failure && ErrorCodes.info(result.code)?.retryKind == RetryKind.NEVER
+        val settled = (reported || refused) && current(id)?.versions?.containsKey(type) == true
+        if (reported) store.reported(id, type)
+        if (refused) stopped += id to type
+        if (settled && account != null && type == ConsentType.PRIVACY.raw) onPrivacySettled(account, version, reported)
         return if (gatewayRateLimited(result)) ApiEventsSink.RATE_LIMIT_PAUSE_MILLIS else ResultSignals.disableMillis(result)
     }
 

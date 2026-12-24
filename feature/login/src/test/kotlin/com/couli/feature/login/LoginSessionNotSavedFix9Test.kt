@@ -192,9 +192,18 @@ private class SessionSaveFixture : AutoCloseable {
     }
 
     override fun close() {
-        model.viewModelScope.cancel()
-        scope.cancel()
-        scheduler.runCurrent()
+        val jobs = listOf(model.viewModelScope, scope).map { it.coroutineContext[Job]!! }
+        jobs.forEach { it.cancel() }
+        // 网络那一步在 IO 线程上收尾后还要回到 Main：等它们都退出再撤掉测试 Main，否则异常会算到后面的用例头上
+        runBlocking {
+            withTimeout(5_000) {
+                while (true) {
+                    scheduler.runCurrent()
+                    if (jobs.all { it.isCompleted }) break
+                    delay(1)
+                }
+            }
+        }
         Dispatchers.resetMain()
     }
 

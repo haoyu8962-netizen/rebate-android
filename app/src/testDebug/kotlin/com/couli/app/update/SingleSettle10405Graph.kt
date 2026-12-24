@@ -16,6 +16,7 @@ import com.couli.app.login.AppLogin
 import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
+import com.couli.app.privacy.ConsentRenewalCoordinator
 import com.couli.app.trade.AppTrade
 import com.couli.app.wallet.AppWallet
 import com.couli.core.clientcore.BundledConfig
@@ -36,6 +37,7 @@ import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyStore
 import com.couli.core.privacy.RetryScheduler
 import com.couli.core.push.NoPushTokenSource
+import com.couli.core.push.PushTokenSource
 import com.couli.core.router.SessionState
 import com.couli.core.update.SharedPreferencesUpdateStore
 import com.couli.core.update.UpdateCheckOutcome
@@ -55,6 +57,8 @@ import kotlinx.coroutines.SupervisorJob
  */
 internal class SingleSettle10405Graph(
     initialScope: String = "full",
+    push: PushTokenSource = NoPushTokenSource(),
+    privacyStore: PrivacyStore = ConsentedStore(),
 ) : AutoCloseable {
     val context: Context = ApplicationProvider.getApplicationContext<Application>()
     private val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
@@ -81,7 +85,7 @@ internal class SingleSettle10405Graph(
     val update: AppUpdate
     val privacy =
         AppPrivacy(
-            PrivacyGate(ConsentedStore(), { NOW }, "1").apply {
+            PrivacyGate(privacyStore, { NOW }, "1").apply {
                 withdrawalCleanup = {}
                 retryScheduler = RetryScheduler { _, _ -> }
             },
@@ -108,6 +112,9 @@ internal class SingleSettle10405Graph(
     private lateinit var wallet: AppWallet
     val me: AppMe
     val home: AppHome
+
+    /** 首页认的那个补同意协调器。 */
+    val homeRenewal: ConsentRenewalCoordinator
 
     init {
         fakeHomeOff()
@@ -235,8 +242,10 @@ internal class SingleSettle10405Graph(
                 trade,
                 wallet,
                 orders,
-                NoPushTokenSource(),
+                push,
             )
+        val consentReport = AppModule.firstLaunchConsentReport(context, Provider { client }, Provider { privacy })
+        homeRenewal = AppModule.consentRenewal(context, client, privacy, Provider { consentReport }, AppModule.bridgeHostRegistry())
         home =
             AppModule.appHome(
                 context,
@@ -252,6 +261,7 @@ internal class SingleSettle10405Graph(
                 board,
                 me,
                 permissions,
+                consentRenewal = homeRenewal,
             )
         writes.clear()
         writeStacks.clear()
