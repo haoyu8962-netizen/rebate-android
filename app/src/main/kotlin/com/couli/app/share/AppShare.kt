@@ -6,8 +6,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavBackStackEntry
+import com.couli.app.gallery.GalleryImage
+import com.couli.app.gallery.GallerySave
+import com.couli.app.gallery.GallerySaver
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.core.clientcore.ClientEvent
 import com.couli.core.network.PageApi
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
@@ -17,6 +21,7 @@ import com.couli.feature.product.ProductShareConfig
 import com.couli.feature.product.ProductShareScreen
 import com.couli.feature.product.ShareHandoff
 import com.couli.feature.product.ShareImageFetcher
+import com.couli.feature.product.ShareImageSaver
 import com.couli.feature.product.ShareRequest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -34,6 +39,7 @@ import kotlinx.serialization.json.jsonObject
  *   进程被回收后恢复的分享页没有种子：请求不带 item_ref（契约：缺 item_ref 不是错误，BR-PROD-11），摘要改用文案段。
  * - 页面世代：分享页所在的回退栈条目一离开回退栈（[followBackStack]），立即作废它的在途 createShare（同详情页的口径）。
  * - 图片：经 App 的图片客户端取原始字节（[images]，同一套 https、无凭据、环境 + 替身许可核对），页面自己持有、解码显示、交接时写临时文件。
+ * - 保存图片：[gallery]，用本页已取到的同一份字节，换号后停止。分步埋点只在仍是进页时的账号时记，不会记到别人名下。
  * - 复制：经 App 写剪贴板的唯一入口（[copy] = ClipboardWriter.write，先记自写 hash，剪贴板识别不再提示）。
  * 只在主线程使用。
  */
@@ -48,7 +54,20 @@ class AppShare(
     /** 本构建能不能打开 ProductShare（缺省按 Router 的可用路由；单测替换）。 */
     private val sessionEpoch: () -> Long = { 0L },
     private val available: () -> Boolean = { PRODUCT_SHARE_ROUTE in routing.availableRoutes() },
+    /** 存图到系统相册；没给或本机存不了时分享页不显示【保存图片】。 */
+    private val gallery: GallerySaver? = null,
+    /** 埋点队列（没有同意隐私时由它丢弃）。 */
+    private val track: (ClientEvent) -> Unit = {},
+    /** [images] 取回的字节解不出图：丢掉缓存里的那份。 */
+    private val dropImage: suspend (String) -> Unit = {},
 ) {
+    private val imageFetcher =
+        object : ShareImageFetcher {
+            override suspend fun fetch(url: String): ByteArray? = images(url)
+
+            override suspend fun discard(url: String) = dropImage(url)
+        }
+
     /** 进程内种子：product_key → 详情那一刻的卡（含 item_ref）。打开分享页时登记，分享页第一次组合时认领。 */
     private data class SeedKey(
         val platform: String,
@@ -130,7 +149,7 @@ class AppShare(
                 ),
             product = seed,
             account = account,
-            images = ShareImageFetcher { url -> images(url) },
+            images = imageFetcher,
             copy = { current() && copy(it) },
             handoff = ShareHandoff { current() && handoff.handOff(it) },
             actions =
@@ -143,7 +162,17 @@ class AppShare(
                 ),
             bindLeave = { leave -> if (entryId != null) leaves[entryId] = leave },
             restoreGate = ::awaitUpdateCheck,
+            saver = gallery?.takeIf { it.supported }?.let { saver(it, current) },
+            track = { if (current()) track(it) },
         )
+    }
+
+    private fun saver(
+        gallery: GallerySaver,
+        current: () -> Boolean,
+    ) = ShareImageSaver { images, onResult ->
+        val originals = images.map { GalleryImage(it.url, it.bytes) }
+        gallery.save(originals, current) { index, result -> onResult(index, result is GallerySave.Saved) }
     }
 
     /** 同一条目只认领一次（重组反复调用 [config] 拿到同一个种子）。 */

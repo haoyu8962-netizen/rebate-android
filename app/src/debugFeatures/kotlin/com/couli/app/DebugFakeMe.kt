@@ -28,6 +28,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * - order_appeal=upheld|upheld_again|revoked（本进程里提交过的订单申诉的结论，upheld_again 可再次申诉；缺省处理中）；
  * - wechat=no|yes（微信已装检测的覆盖，只给截图；缺省 unknown）；cs_open=fail（打开微信失败）；kf=none（不下发客服链接）；
  * - push_denied_hours=<小时>（通知被拒于多少小时前，给 MeHidden 截图造引导条；缺省不覆盖）；push_token=<测试令牌>（缺省 test-push-token-0001）。
+ * - unread=<数>（消息未读数，getUnreadMessageCount；缺省 0，不是数字或小于 0 也按 0）。
  * banned / appealing 场景下白名单（BR-ID-31：/v1/me、申诉、提现记录、配置、设备、退出、同意记录、推送上报）之外的接口回 10006。
  * 改昵称（G01）、通知设置（G02，字段同契约 NotificationSettings）在进程内实现：每月 3 次后 30415；昵称含「敏感」或 mingan（adb 输不了中文）→ 20001
  * nickname_sensitive。
@@ -60,6 +61,8 @@ internal class DebugFakeMe(
                 ?.toMap()
         }.getOrNull().orEmpty()
 
+    private fun unread(): Int = (state()["unread"]?.toIntOrNull() ?: 0).coerceAtLeast(0)
+
     private fun scene(): String = state()["me"] ?: "normal"
 
     /** banned / appealing（封禁后申诉中）场景下白名单之外的请求回 10006。 */
@@ -83,6 +86,7 @@ internal class DebugFakeMe(
             path == "/v1/me/appeals" && method == "POST" -> submit(body)
             path == "/v1/me/appeals" -> ok(appeals().toString())
             path == "/v1/config" -> ok(config())
+            path == "/v1/messages/unread-count" && method == "GET" -> ok("""{"unread_count":${unread()}}""")
             path.startsWith("/v1/me/tips/") && method == "DELETE" -> ok("{}")
             path == "/v1/consents" || path == "/v1/devices/push-token" -> ok("{}")
             else -> null

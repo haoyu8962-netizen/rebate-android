@@ -1,13 +1,20 @@
 package com.couli.feature.product
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -22,12 +29,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.CouliButton
@@ -56,6 +72,8 @@ import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.ProductThumbnail
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.couliFocusRing
+import com.couli.core.designsystem.focusRingVisible
 
 /** 生成中的居中加载卡（ProductShareConverting-v2）：转圈 + 一句说明 +【取消】。 */
 @Composable
@@ -180,6 +198,7 @@ internal fun ShareImagesCard(
     selection: List<Int>,
     controller: ProductShareController,
     texts: ProductTexts,
+    canSave: Boolean,
 ) {
     Column(
         modifier =
@@ -223,7 +242,14 @@ internal fun ShareImagesCard(
             )
         }
         Text(
-            text = texts.text(if (selection.isEmpty()) ShareKeys.IMAGES_NONE_NOTE else ShareKeys.IMAGES_NOTE),
+            text =
+                texts.text(
+                    when {
+                        selection.isNotEmpty() -> ShareKeys.IMAGES_NOTE
+                        canSave && tiles.isNotEmpty() -> ShareKeys.IMAGES_NONE_NOTE
+                        else -> ShareKeys.IMAGES_NONE_TEXT_ONLY
+                    },
+                ),
             style = CouliTypography.caption,
             color = CouliColors.textSecondary,
         )
@@ -387,7 +413,7 @@ private fun ShareCopyParts(
 internal fun ShareTokenCard(
     materials: ShareMaterialsModel,
     texts: ProductTexts,
-    onCopy: (String) -> Unit,
+    onCopy: () -> Unit,
 ) {
     val token = materials.tpwd ?: materials.shareUrl
     Row(
@@ -411,7 +437,7 @@ internal fun ShareTokenCard(
         }
         CouliButton(
             text = texts.text(ShareKeys.COPY_SHORT),
-            onClick = { onCopy(token) },
+            onClick = onCopy,
             variant = CouliButtonVariant.SECONDARY,
             size = CouliButtonSize.COMPACT,
             modifier = Modifier.testTag(ShareTags.TOKEN_COPY),
@@ -426,50 +452,57 @@ internal fun ShareRuleNote(texts: ProductTexts) {
     if (note.isNotEmpty()) NoticeBar(text = note, tone = NoticeTone.INFO)
 }
 
+/** 底栏的【保存图片】：[enabled] 为有勾选的图；[saving] 时显示「保存中」并置灰。 */
+internal class ShareSaveAction(
+    val saving: Boolean,
+    val enabled: Boolean,
+    val onClick: () -> Unit,
+)
+
 /**
- * 底栏（ProductShare-v2，本切片去掉【保存图片】）：【只复制淘口令 / 只复制链接】【复制文案】+ 主按钮【分享】。编辑中三个都暂停，并提示先点「完成」或「取消」；
- * 口令与链接都没勾时不能复制文案与分享。
+ * 底栏（ProductShare-v2）：【只复制淘口令 / 只复制链接】【复制文案】【保存图片】+ 主按钮【分享】。编辑中都暂停，并提示先点「完成」或「取消」；
+ * 口令与链接都没勾时不能复制文案与分享；一张图都没选时【保存图片】置灰；保存中四个按钮都不能点。[save] 为 null（本机存不了）时没有【保存图片】。
  */
 @Composable
+@Suppress("LongParameterList") // 一个按钮一个动作
 internal fun ShareBottomBar(
     materials: ShareMaterialsModel,
     copy: ShareCopyState,
     texts: ProductTexts,
-    onCopyOnly: (String) -> Unit,
+    save: ShareSaveAction?,
+    onCopyOnly: () -> Unit,
     onCopyText: () -> Unit,
     onShare: () -> Unit,
 ) {
-    val usable = ShareCopy.canUse(materials, copy)
+    val idle = save?.saving != true
+    val usable = ShareCopy.canUse(materials, copy) && idle
+    val copyOnly =
+        QuickAction(
+            text = texts.text(if (materials.tpwd != null) ShareKeys.COPY_TPWD_ONLY else ShareKeys.COPY_LINK_ONLY),
+            icon = CouliIcons.link,
+            enabled = !copy.editing && idle,
+            tag = ShareTags.COPY_ONLY,
+            onClick = onCopyOnly,
+        )
+    val copyText = QuickAction(texts.text(ShareKeys.COPY_TEXT), CouliIcons.copy, usable, ShareTags.COPY_TEXT, onCopyText)
+    val saveImages =
+        save?.let {
+            QuickAction(
+                text = texts.text(if (it.saving) ShareKeys.SAVING else ShareKeys.SAVE_IMAGES),
+                icon = SAVE_ICON,
+                enabled = it.enabled && idle && !copy.editing,
+                tag = ShareTags.SAVE_IMAGES,
+                onClick = it.onClick,
+                // 两种文字里宽的那个决定排法，点下去、存完都不跳行
+                sizing = listOf(texts.text(ShareKeys.SAVING), texts.text(ShareKeys.SAVE_IMAGES)),
+            )
+        }
     BottomBarFrame { inner ->
         Column(modifier = inner, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
             if (copy.editing) {
                 Text(text = texts.text(ShareKeys.EDITING_BLOCKED), style = CouliTypography.caption, color = CouliColors.textSecondary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-                val tpwd = materials.tpwd
-                CouliButton(
-                    text = texts.text(if (tpwd != null) ShareKeys.COPY_TPWD_ONLY else ShareKeys.COPY_LINK_ONLY),
-                    onClick = { onCopyOnly(tpwd ?: materials.shareUrl) },
-                    variant = CouliButtonVariant.SECONDARY,
-                    size = CouliButtonSize.COMPACT,
-                    enabled = !copy.editing,
-                    leadingIcon = CouliIcons.link,
-                    leadingIconSize = CouliSizes.iconSmall,
-                    textStyle = CouliTextStyles.footnoteMedium,
-                    modifier = Modifier.weight(1f).testTag(ShareTags.COPY_ONLY),
-                )
-                CouliButton(
-                    text = texts.text(ShareKeys.COPY_TEXT),
-                    onClick = onCopyText,
-                    variant = CouliButtonVariant.SECONDARY,
-                    size = CouliButtonSize.COMPACT,
-                    enabled = usable,
-                    leadingIcon = CouliIcons.copy,
-                    leadingIconSize = CouliSizes.iconSmall,
-                    textStyle = CouliTextStyles.footnoteMedium,
-                    modifier = Modifier.weight(1f).testTag(ShareTags.COPY_TEXT),
-                )
-            }
+            if (saveImages == null) QuickActionPair(copyOnly, copyText) else QuickActions(copyOnly, copyText, saveImages)
             CouliButton(
                 text = texts.text(ShareKeys.SYSTEM_SHARE),
                 onClick = onShare,
@@ -480,6 +513,137 @@ internal fun ShareBottomBar(
         }
     }
 }
+
+/** 底栏上排的一个描边按钮。 */
+private class QuickAction(
+    val text: String,
+    val icon: ImageVector,
+    val enabled: Boolean,
+    val tag: String,
+    val onClick: () -> Unit,
+    /** 这个按钮会显示的各种文字，按最宽的留位置。 */
+    val sizing: List<String> = listOf(text),
+)
+
+@Composable
+private fun QuickActionButton(
+    action: QuickAction,
+    modifier: Modifier,
+) {
+    CouliButton(
+        text = action.text,
+        onClick = action.onClick,
+        variant = CouliButtonVariant.SECONDARY,
+        size = CouliButtonSize.COMPACT,
+        enabled = action.enabled,
+        leadingIcon = action.icon,
+        leadingIconSize = CouliSizes.iconSmall,
+        textStyle = CouliTextStyles.footnoteMedium,
+        modifier = modifier.testTag(action.tag),
+    )
+}
+
+@Composable
+private fun QuickActionPair(
+    first: QuickAction,
+    second: QuickAction,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+        QuickActionButton(first, Modifier.weight(1f))
+        QuickActionButton(second, Modifier.weight(1f))
+    }
+}
+
+/**
+ * 三个描边按钮排一行（都带 16 号图标，字不折行）；放不下（大字号、窄屏）时【保存图片】另起一行。
+ * 各按钮按内容分宽：等宽时「只复制淘口令」会先折行。
+ */
+@Composable
+private fun QuickActions(
+    first: QuickAction,
+    second: QuickAction,
+    third: QuickAction,
+) {
+    val actions = listOf(first, second, third)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints {
+        val widths =
+            actions.map { action ->
+                val text = action.sizing.maxOf { measurer.measure(it, CouliTextStyles.footnoteMedium, maxLines = 1).size.width }
+                with(density) { text.toDp() } + CouliSizes.iconSmall + CouliSpacing.space1 + CouliSpacing.space2 * 2 + CouliSizes.hairline
+            }
+        if (widths.fold(CouliSpacing.space2 * (actions.size - 1)) { sum, width -> sum + width } <= maxWidth) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+                actions.forEachIndexed { index, action -> TightActionButton(action, Modifier.weight(widths[index].value)) }
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+                QuickActionPair(first, second)
+                QuickActionButton(third, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * 三个一排时的描边按钮：配色、圆角、高度与 [CouliButton] 的次要样式相同，左右内边距收到 8、图标间距 4（ProductShare-v2），标准宽度下才放得下图标。
+ * 组件库的紧凑按钮左右各 16，又由资金守卫冻结，所以写在本页。
+ */
+@Composable
+private fun TightActionButton(
+    action: QuickAction,
+    modifier: Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = RoundedCornerShape(CouliRadius.button)
+    val content = if (action.enabled) CouliColors.textPrimary else CouliColors.buttonPrimaryDisabledText
+    val background =
+        when {
+            !action.enabled -> CouliColors.buttonPrimaryDisabledBackground
+            pressed -> CouliColors.backgroundMuted
+            else -> CouliColors.backgroundSurface
+        }
+    Row(
+        modifier =
+            modifier
+                .testTag(action.tag)
+                .heightIn(min = CouliSizes.touchTarget)
+                .couliFocusRing(focusRingVisible(interaction), CouliRadius.button)
+                .clip(shape)
+                .background(background)
+                .border(CouliSizes.hairline, if (action.enabled) CouliColors.borderControl else background, shape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    enabled = action.enabled,
+                    role = Role.Button,
+                    onClick = action.onClick,
+                ).padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space2),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(action.icon, contentDescription = null, tint = content, modifier = Modifier.size(CouliSizes.iconSmall))
+        Text(text = action.text, style = CouliTextStyles.footnoteMedium, color = content, maxLines = 1)
+    }
+}
+
+/** 【保存图片】的下载图标（路径照抄 ProductShare-v2）。组件库由资金守卫冻结，和分享组件一起迁（见 ShareComponents.kt 页首）。 */
+private val SAVE_ICON: ImageVector by lazy {
+    ImageVector
+        .Builder(name = "SaveImage", defaultWidth = ICON_VIEWPORT.dp, defaultHeight = ICON_VIEWPORT.dp, ICON_VIEWPORT, ICON_VIEWPORT)
+        .addPath(
+            pathData = PathParser().parsePathString("M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14").toNodes(),
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = ICON_STROKE,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ).build()
+}
+
+private const val ICON_VIEWPORT = 24f
+private const val ICON_STROKE = 1.75f
 
 /** 网格与预览的格子（同序同一份）：海报在前带「含二维码」角标；状态取本页素材缓存。 */
 internal fun shareTiles(

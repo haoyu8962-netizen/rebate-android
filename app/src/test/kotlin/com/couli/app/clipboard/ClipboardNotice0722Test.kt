@@ -3,6 +3,7 @@ package com.couli.app.clipboard
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.generated.DefaultTexts
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +27,7 @@ class ClipboardNotice0722Test {
                 "clipboard.paste_hint.agent" to "让 AI 查返利",
             )
         expected.forEach { (key, value) ->
-            assertEquals("草稿键 $key", value, ClipboardDraftTexts.DRAFTS[key])
+            assertEquals("契约原文 $key", value, DefaultTexts.text(key))
             assertEquals("字典取值 $key", value, ClipboardDraftTexts.text(key))
         }
     }

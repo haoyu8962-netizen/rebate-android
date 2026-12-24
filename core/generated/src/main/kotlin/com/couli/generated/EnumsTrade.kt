@@ -187,6 +187,7 @@ enum class SceneBasis(
 ) {
     PID("pid"),
     PARAM("param"),
+    LINK("link"),
     FALLBACK("fallback"),
     UNKNOWN("__unknown__"),
     ;
@@ -197,6 +198,7 @@ enum class SceneBasis(
             listOf(
                 PID,
                 PARAM,
+                LINK,
                 FALLBACK,
             )
 
@@ -429,6 +431,7 @@ enum class JumpType(
     UNIVERSAL_LINK("universal_link"),
     H5("h5"),
     COPY_TPWD("copy_tpwd"),
+    MINI_PROGRAM("mini_program"),
     UNKNOWN("__unknown__"),
     ;
 
@@ -441,6 +444,7 @@ enum class JumpType(
                 UNIVERSAL_LINK,
                 H5,
                 COPY_TPWD,
+                MINI_PROGRAM,
             )
 
         private val byRaw: kotlin.collections.Map<kotlin.String, JumpType> = known.associateBy { it.raw }

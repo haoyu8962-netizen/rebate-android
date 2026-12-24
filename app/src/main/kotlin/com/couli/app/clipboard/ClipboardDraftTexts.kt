@@ -29,12 +29,6 @@ internal object ClipboardDraftTexts {
             // ---- 多卡弹层（没有专稿，按搜索卡样式列出，标题措辞待定稿）
             "clipboard.card_list.title" to "识别到的商品",
             "clipboard.card_list.close" to "关闭",
-            // ---- 设置页开关（BR-TEXT-14 表 C settings.clipboard_auto / .desc，契约快照未同步；.desc 按 couli #124 2026-10-17 改写，原句作废）
-            "settings.clipboard_auto" to "打开 App 自动识别剪贴板",
-            "settings.clipboard_auto.desc" to "开启后，在系统支持并允许时回到 App 会自动识别复制的商品链接或口令，否则可以用粘贴入口；可以随时关闭",
-            // ---- 粘贴入口（BR-TEXT-14 表 C clipboard.paste_hint / .agent；首页与 AgentChat 的接入在 FU-AND-0724 / 0725）。APP-11v 起 paste_hint 也是首页粘贴卡标题
-            "clipboard.paste_hint" to "粘贴查返利",
-            "clipboard.paste_hint.agent" to "让 AI 查返利",
             // ---- FU-AND-0724：手动粘贴命中被服务端关闭的平台（R09 ①，G18 草稿键 clipboard.platform_off，登记 N-30）；网络异常结果上的显式重试（R24）
             "clipboard.platform_off" to "该平台暂不支持",
             "clipboard.retry" to "重试",

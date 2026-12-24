@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -83,6 +82,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.couli.core.designsystem.BuyButtonModel
 import com.couli.core.designsystem.BuyButtonState
+import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
@@ -409,7 +409,7 @@ private fun SearchBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    BasicTextField(
+                    CouliBasicTextField(
                         value = input,
                         onValueChange = model::onInput,
                         singleLine = true,

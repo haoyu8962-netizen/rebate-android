@@ -7,7 +7,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
-      "h": "2aa5b1ef791a66378b05afff8efde3c84e6c82b806d7e185ac15771ccf50a8fc"
+      "h": "778e1e37c9289b0bd19fbe8e9b93d453e5418277631a2d995eeee4843775b1e3"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardScreens.kt",
@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "bad2d3751deb42582dc2c2f1281e4b187e055c2d3feb803633f30b6e8a1d46c8"
+      "h": "4f26f2f50076c9dc1f04b7c8564e9fc35cb637e9b4b0802c20f9ae27763f6728"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -35,7 +35,7 @@
     },
     {
       "p": "contract.lock",
-      "h": "42cc5f80aef77b1f9d78cf5f5f02b2b523ee2af2a7680ece7644b8d5f8b999cf"
+      "h": "ee21f191455d697fc454c2ec54254b137a72ef9ce9b14b22be19181f0fec6a70"
     },
     {
       "p": "contracts/snapshot/contracts/agent-stream.schema.json",
@@ -47,11 +47,11 @@
     },
     {
       "p": "contracts/snapshot/contracts/bridge.schema.json",
-      "h": "65605d08e15edda6a49036413b534a77f89202cedae7398d145e47b81833a874"
+      "h": "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5"
     },
     {
       "p": "contracts/snapshot/contracts/enums/admin.json",
-      "h": "0c77839beff58843dde1d2b73e152a9daa041ec97d521d9ba550d1ab35cf0bd9"
+      "h": "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675"
     },
     {
       "p": "contracts/snapshot/contracts/enums/fund.json",
@@ -79,11 +79,11 @@
     },
     {
       "p": "contracts/snapshot/contracts/enums/trade.json",
-      "h": "2baee49aac11b903b942fedf65835f6528baed8ba99c33aaad6afbcfc0f15fd8"
+      "h": "c1a93c5990aaacc7864d63917fb24cd16c34335ee899d76aae4223e9b1590aa4"
     },
     {
       "p": "contracts/snapshot/contracts/error-codes.json",
-      "h": "a312384e185aefcc1db7f0538ac98b63082b064a3c9fe77f19a0a889b6a398db"
+      "h": "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b"
     },
     {
       "p": "contracts/snapshot/contracts/fixtures/agent-streams/cancelled.ndjson",
@@ -147,7 +147,7 @@
     },
     {
       "p": "contracts/snapshot/contracts/openapi.json",
-      "h": "7be6e8303ebd7531fbe70138d9f1f6768321f9e42115a46f24a99e3aefc11863"
+      "h": "a528b201b650ab1d8c13833ba1ff0fbfee3ee24f17d949e7ce1e3c463a8650d0"
     },
     {
       "p": "contracts/snapshot/contracts/routes.json",
@@ -155,7 +155,7 @@
     },
     {
       "p": "contracts/snapshot/contracts/texts.default.json",
-      "h": "78530d1abc70e17b771e4bde9a627f01d5032856c7ed3ad8eee9f94daadb269b"
+      "h": "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7"
     },
     {
       "p": "contracts/snapshot/design/design-tokens.json",
@@ -171,7 +171,7 @@
     },
     {
       "p": "contracts/snapshot/specs/client-security-baseline.json",
-      "h": "25c48e505e0dee4afd7279ae9b7cbb029dbacb2585e68a7c52d3ad7e2738ff90"
+      "h": "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719"
     },
     {
       "p": "contracts/snapshot/specs/device-hash.vectors.json",
@@ -179,7 +179,7 @@
     },
     {
       "p": "contracts/snapshot/specs/events.json",
-      "h": "87f144bee6ce0f3d7025b9ab56ac0193ea61f9be26fe0ba2adde2bae0bec15a5"
+      "h": "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831"
     },
     {
       "p": "contracts/snapshot/specs/request-sign.vectors.json",
@@ -187,7 +187,7 @@
     },
     {
       "p": "contracts/snapshot/specs/system-permissions.json",
-      "h": "e5040ac178dc76fe2be510351827425a54d65b1a4cd616683237241a38a479b5"
+      "h": "4abcef2e8c00bc12922650daecc0f1d72cba87480b45e102a80be3dad92f191e"
     },
     {
       "p": "core/designsystem/src/main/assets/platform/README.md",
@@ -271,7 +271,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
-      "h": "ebe5365598a9a742bcb0b316ea51d561ba4872e211c6d8057725ee3e763ad216"
+      "h": "28b3aab822dd2cf8e80ded7c03c6eb9d055cd11e8cd3dcf838dbf020a87baa0d"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLists.kt",
@@ -464,6 +464,10 @@
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
       "h": "69eabd87dd483df7072b949bc6a0cd4f0803395862a5f8f336fe1be6c0f9ecf9"
+    },
+    {
+      "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
+      "h": "3e6a8bfb06cd1cf987b7c92ad3ac05e78d05cd404c806eb222cf605b0eb809cd"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchApiClientIntegrationTest.kt",
@@ -858,7 +862,6 @@
     "search.layout.list.short",
     "search.load_more",
     "search.loading",
-    "search.placeholder",
     "search.sort.final_price_asc",
     "search.sort.rebate_desc",
     "search.sort.relevance",

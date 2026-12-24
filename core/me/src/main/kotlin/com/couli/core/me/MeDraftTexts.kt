@@ -16,14 +16,14 @@ interface MeTexts {
 
 /**
  * 「我的」、设置、隐私中心、关于、封禁 / 冻结说明、申诉、通知设置、修改昵称与客服半屏里契约 texts.default.json 还没有的文案键（rule-gaps G08、G35；
- * 照 N-26、N-30、N-31、N-32 的集中草稿表做法）。原文逐字取 规划/08 BR-TEXT-14 表 C（invite.copy_code.done、cs.copy_link.done）、BR-TEXT-23 细则表
+ * 照 N-26、N-30、N-31、N-32 的集中草稿表做法）。原文逐字取 规划/08 BR-TEXT-23 细则表
  * （risk_reason.*）或设计稿（Me、Settings*、NotifySettings*、PrivacyCenter*、About、RiskNotice*、Appeal*、Cs* 画板）；规划与设计稿都没有的标
  * 「代拟」。三端同名（与鸿蒙 MeDraftTexts 逐键一致）。已在契约字典（privacy.*、perm.*、settings.clear_cache.*、about.copy_diagnostics*、
- * cs.wechat_unavailable / .copy_link / .go_help、amount_mask.*、error.*）与已有草稿表（App 的 LoginDraftTexts：settings.logout.*、cs.appeal_entry；
- * ClipboardDraftTexts：settings.clipboard_auto.*）里的键不在这里重复建。
+ * cs.wechat_unavailable / .copy_link / .go_help、amount_mask.*、error.*、settings.logout.*、settings.clipboard_auto.* 等）
+ * 与已有草稿表（App 的 LoginDraftTexts、ClipboardDraftTexts）里的键不在这里重复建。
  *
  * 整张表都是「待定稿，不得提审」：TODO(N-33) 契约补键后改为字典优先、本表兜底；提审前（QA-07）必须替换。
- * 代拟：me.load_failed、me.network_error、me.copy_failed、settings.phone.bound / .unbound（G07）、nickname.empty、nickname.too_long、
+ * 代拟：me.load_failed、me.network_error、me.copy_failed、settings.phone.bound（G07）、nickname.empty、nickname.too_long、
  * notify.switch_failed、
  * privacy_center.withdraw_failed、privacy_center.personalization_failed、risk.refresh_failed（Android 追加）、
  * risk.normal.*（G09）、risk.frozen.note_no_until、
@@ -38,9 +38,6 @@ object MeDraftTexts : MeTexts {
     val DRAFTS: Map<String, String> =
         mapOf(
             "me.title" to "我的",
-            "me.guest.title" to "还没有登录",
-            "me.guest.desc" to "登录后可以查看返利、提现和邀请好友",
-            "me.guest.login" to "登录 / 注册",
             "me.invite_code" to "我的邀请码",
             "me.copy" to "复制",
             "me.inviter_bound" to "邀请人：已绑定",
@@ -48,30 +45,18 @@ object MeDraftTexts : MeTexts {
             "me.withdrawable" to "可提现余额",
             "me.withdraw" to "提现",
             "me.estimated" to "预估收益",
-            "me.group.orders_wallet" to "订单与钱包",
-            "me.group.promo" to "推广与邀请",
-            "me.group.more" to "更多服务",
-            "me.grid.orders" to "我的订单",
-            "me.grid.wallet" to "钱包",
-            "me.grid.ledger" to "余额流水",
             "me.grid.withdraw_records" to "提现记录",
             // 余额卡右上角进钱包的入口字（BR-TEXT-14 表 C，D-21）；me.grid.wallet 只在余额卡没出来、钱包格还留在宫格时用
             "me.balance.wallet_entry" to "钱包",
-            "me.grid.favorites" to "我的收藏",
             "me.grid.share" to "分享赚",
             "me.grid.backfill" to "补填邀请码",
-            "me.grid.invite" to "邀请好友",
             "me.grid.earnings" to "收益看板",
-            "me.grid.help" to "帮助中心",
-            "me.grid.cs" to "联系客服",
             "me.grid.auth" to "授权管理",
-            "me.grid.settings" to "设置",
             "me.bell" to "消息中心",
             "me.guide_bar.close" to "关闭提示",
             "me.amount_hidden" to "金额已隐藏",
             // APP-12v G-M13：眼睛切换为显示后的播报（草稿，待 content 登记）
             "me.amount_shown" to "金额已显示",
-            "invite.copy_code.done" to "已复制邀请码",
             "me.copy_failed" to "复制失败，请重试",
             "me.load_failed" to "资料没有加载出来",
             "me.network_error" to "网络不可用，请检查网络后重试",
@@ -82,22 +67,12 @@ object MeDraftTexts : MeTexts {
             "me.switch.on" to "已打开",
             "me.switch.off" to "已关闭",
             "settings.title" to "设置",
-            "settings.group.account" to "账号与安全",
-            "settings.group.privacy" to "隐私",
-            "settings.group.general" to "通用",
-            "settings.nickname" to "昵称",
-            "settings.phone" to "手机号",
             "settings.phone.bound" to "已绑定",
-            "settings.phone.unbound" to "未绑定",
-            "settings.privacy_center" to "隐私中心",
             "settings.agreement" to "用户协议与隐私政策",
             "settings.agreement.user" to "用户协议",
             "settings.agreement.privacy" to "隐私政策",
-            "settings.notify" to "通知设置",
             "settings.reset_tip" to "重新显示下单须知",
             "settings.reset_tip.done" to "已重新显示下单须知",
-            "settings.help" to "帮助中心",
-            "settings.about" to "关于凑狸",
             "settings.guest_footer" to "登录后可以管理账号、授权和通知",
             "settings.go_login" to "去登录",
             "nickname.title" to "修改昵称",
@@ -179,11 +154,8 @@ object MeDraftTexts : MeTexts {
             "appeal.note.neutral" to "我们会尽快处理，结果会通过站内信通知你，也可以在申诉进度页查看。同一时间只能有一条处理中的申诉",
             "appeal.submit" to "提交申诉",
             "appeal.submitted" to "申诉已提交",
-            "appeal.progress.title" to "申诉进度",
             "appeal.progress.badge" to "处理中",
             "appeal.progress.heading" to "申诉处理中",
-            "appeal.progress.desc.banned" to "我们会尽快处理，结论出来后会在本页和「账号状态」页显示",
-            "appeal.progress.desc.frozen" to "我们会尽快处理，结果会通过站内信通知你，也会在本页显示",
             "appeal.timeline.submitted" to "已提交",
             "appeal.timeline.processing" to "处理中",
             "appeal.timeline.processing_desc.banned" to "处理期间账号限制保持不变",
@@ -232,10 +204,7 @@ object MeDraftTexts : MeTexts {
             "cs.safety" to "客服不会向你索要验证码或密码",
             "cs.open_wechat" to "打开微信",
             "cs.handoff.go_help" to "先看看帮助中心",
-            "cs.open_failed.title" to "暂时打不开客服",
-            "cs.open_failed.desc" to "微信没有成功打开。可以再试一次，或复制客服链接后在微信里打开",
             "cs.retry" to "重试",
-            "cs.copy_link.done" to "已复制客服链接",
             "cs.help_only.desc" to "客服暂时打不开，可以先看看帮助中心",
             "我的订单" to "me.grid.orders",
             "钱包" to "me.grid.wallet",
@@ -276,7 +245,7 @@ object MeDraftTexts : MeTexts {
             "设置" to "me.grid.settings",
         )
 
-    /** 设置行（SettingsItems 的 id，设计稿原文）→ 文案键（剪贴板开关的键在 App 的 ClipboardDraftTexts 原处）。 */
+    /** 设置行（SettingsItems 的 id，设计稿原文）→ 文案键。 */
     private val SETTINGS_KEYS: Map<String, String> =
         mapOf(
             SettingsItems.ID_PRIVACY to "settings.privacy_center",
@@ -287,7 +256,7 @@ object MeDraftTexts : MeTexts {
             SettingsItems.ID_CLIPBOARD to "settings.clipboard_auto",
             SettingsItems.ID_NICKNAME to "settings.nickname",
             SettingsItems.ID_PHONE to "settings.phone",
-            // APP-13a：注销账号行（文案在 AccountDraftTexts，G29）
+            // APP-13a：注销账号行
             SettingsItems.ID_DELETE to "settings.delete_account",
             SettingsItems.ID_AUTH to "me.grid.auth",
             SettingsItems.ID_NOTIFY to "settings.notify",

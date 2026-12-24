@@ -2,6 +2,7 @@ package com.couli.app.account
 
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.me.account.AccountDraftTexts
+import com.couli.generated.DefaultTexts
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.serialization.json.JsonArray
@@ -129,7 +130,7 @@ class AccountVisualFixtureTest {
     @Test fun draftKeysAreKnownAndRetiredPhrasesAreNotInTheFinalDrafts() {
         val drafts = AccountVisualFixtures.drafts()
         drafts.keys.filter { it != "deletion.withdraw_hint.no_withdraw" }.forEach {
-            assertTrue("G-D07 只改已有键：$it", AccountDraftTexts.DRAFTS.containsKey(it))
+            assertTrue("G-D07 只改已有键：$it", DefaultTexts.text(it) != null || it in AccountDraftTexts.DRAFTS)
         }
         AccountVisualFixtures.list("retiredPhrases").forEach { phrase ->
             assertTrue("定稿句不含旧说法：$phrase", drafts.values.none { it.contains(phrase) })

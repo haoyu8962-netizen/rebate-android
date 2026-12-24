@@ -214,7 +214,9 @@ class AccountVisualBindPhoneTest : AccountVisualPhoneHarness() {
     private fun busyRows(): Int = countUnder(BindPhonePendingTags.CARD, textMatcher(t("error.40901")))
 }
 
-/** 绑号草稿原值（不经占位回退，核措辞用）。 */
+/** 绑号文案原文（先契约后草稿，不经占位回退，核措辞用）。 */
 internal object LoginDraftTextsProbe {
-    fun raw(key: String): String? = com.couli.app.login.LoginDraftTexts.DRAFTS[key]
+    fun raw(key: String): String? =
+        com.couli.generated.DefaultTexts
+            .text(key) ?: com.couli.app.login.LoginDraftTexts.DRAFTS[key]
 }

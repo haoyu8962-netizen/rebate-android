@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -63,6 +62,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
@@ -251,7 +251,7 @@ private fun SearchField(
         )
         Box(modifier = Modifier.weight(1f).padding(vertical = CouliSpacing.space2)) {
             if (input.isEmpty()) Text(text = placeholder, style = CouliTypography.body, color = CouliColors.textSecondary)
-            BasicTextField(
+            CouliBasicTextField(
                 value = input,
                 onValueChange = onInput,
                 enabled = enabled,

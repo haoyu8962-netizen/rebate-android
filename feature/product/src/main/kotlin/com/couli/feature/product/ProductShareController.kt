@@ -89,6 +89,8 @@ class ProductShareController(
     restoredKey: String? = null,
     /** 新键生成时交给页面保存（进程恢复后沿用）。 */
     private val onKey: (String) -> Unit = {},
+    /** 每次生成有了结果（成功或失败）调一次；离开后迟到的回包不算。 */
+    private val onGenerated: (Boolean) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private var key: String? = restoredKey
@@ -192,12 +194,15 @@ class ProductShareController(
         return if (m != null && copy != null && ShareCopy.canUse(m, copy)) ShareCopy.fullText(m, copy, basis) else null
     }
 
-    /** 系统分享的计划（F5 / F6）：图片按勾选先后，文字为当前文案；没有选图时只有文字。 */
-    fun handoffPlan(basis: String): ShareHandoffPlan? {
+    /** 勾选的图片地址，按勾选先后（保存图片用）。 */
+    fun selectedUrls(): List<String> {
         val snap = mutableState.value
         val tiles = snap.materials?.tiles.orEmpty()
-        return fullText(basis)?.let { text -> ShareHandoffPlan(urls = snap.selection.mapNotNull { tiles.getOrNull(it)?.url }, text = text) }
+        return snap.selection.mapNotNull { tiles.getOrNull(it)?.url }
     }
+
+    /** 系统分享的计划（F5 / F6）：图片按勾选先后，文字为当前文案；没有选图时只有文字。 */
+    fun handoffPlan(basis: String): ShareHandoffPlan? = fullText(basis)?.let { ShareHandoffPlan(urls = selectedUrls(), text = it) }
 
     // ---------------------------------------------------------------- 生成（F2）
 
@@ -252,6 +257,7 @@ class ProductShareController(
                             selection = ShareSelection.initial(materials.tiles.size, materials.posterUrl != null),
                             copyState = ShareCopy.initial(materials),
                         )
+                    onGenerated(true)
                 }
             }
 
@@ -270,6 +276,7 @@ class ProductShareController(
 
     private fun settleFailure(failure: ShareFailure) {
         mutableState.value = ShareSnapshot(phase = SharePhase.FAILED, failure = failure)
+        onGenerated(false)
     }
 
     @Suppress("CyclomaticComplexMethod") // 错误码逐类

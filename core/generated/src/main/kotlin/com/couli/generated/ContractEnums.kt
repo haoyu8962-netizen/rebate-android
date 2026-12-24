@@ -7,6 +7,7 @@ object ContractEnums {
         linkedMapOf(
             "admin_permission" to AdminPermission.known.map { it.raw },
             "admin_step_up_tier" to AdminStepUpTier.known.map { it.raw },
+            "admin_step_up_method" to AdminStepUpMethod.known.map { it.raw },
             "admin_login_step" to AdminLoginStep.known.map { it.raw },
             "admin_account_status" to AdminAccountStatus.known.map { it.raw },
             "admin_auth_level" to AdminAuthLevel.known.map { it.raw },

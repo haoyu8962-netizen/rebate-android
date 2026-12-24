@@ -38,7 +38,6 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             // ---- Search / SearchTyping
             "search.back" to "返回",
             "search.hot_words" to "搜索发现",
-            "search.placeholder" to "搜索商品",
             "search.clear" to "清除",
             "search.submit" to "搜索",
             "search.layout.grid" to "切换到双列",
