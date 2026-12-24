@@ -2773,9 +2773,9 @@
   {"h": "9322046c63aa85cc90a2d71cbba59105514c38fb46e2dddd5e3d56f8adbca2e2", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/TradeTestFixtures.kt"},
   {"h": "55a231d5ffe8568e6c4d640188a5eed7ce9baee7144572b65c6102f32dba888d", "p": "feature/wallet/build.gradle.kts"},
   {"h": "4034b3f9d7568ddc8587ad1957b2488d6b8eac0d0a535fb48382e1662cd073fc", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityControllers.kt"},
-  {"h": "f4d87bafb2cfa0ba436e297c0c3da20e4f66c10561c23cd91235442aefd153c3", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityScreens.kt"},
+  {"h": "39eea76a7691119e2b6077b99094ee6342e3f166b622db3d1f9d2a24695a34bd", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityScreens.kt"},
   {"h": "2f14b3f164cf7465b46b8ee63829c0712c3e4fd29458b8c4f26542f404016870", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountController.kt"},
-  {"h": "0554874bfbc5aee4e949eb6ae86dc9c7c64ec7bab3224cc09bb8f655abb422fc", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountScreen.kt"},
+  {"h": "f669baa657a0bb4603bc7981a7bb3bc6447d4340491d1d67ff0f8af448d109bb", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountScreen.kt"},
   {"h": "5a790e5aa766b18e45dffab9907daef8769a88cececfd8303383eef0c134767b", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/RecordListKeeper.kt"},
   {"h": "8d7ed05aef04bc24170a8dd79e93a5eb0c1e298ce361c2a0c1c99e94052ceb23", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt"},
   {"h": "b1bbd8d54a7e15b04788b9d093f25183193c4cc6afcbef98ecddef4736a778d6", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/StepUpController.kt"},
@@ -2785,14 +2785,14 @@
   {"h": "b00e4cec096e2a47cb072bf4a9fdd0bdde2644e128d0898fa627bdd4ab6e8031", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletErrorPlacement.kt"},
   {"h": "4c7e2c0edfe03367ca1cbccd7a368bbf89b47a92f1207ce13d53813957a1eb5b", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletPorts.kt"},
   {"h": "ee41ea2f0d05b3583d7dd409269729351e38541440dd48730179d06b12315524", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletScreen.kt"},
-  {"h": "5163154463298e1c25c4b43cd64861af1bfce7f96465a5bd79a1c301f8cb7d11", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletUi.kt"},
+  {"h": "579423e89238b82ba14ffaead4c174a657a7cd117bec03bbc7d41d5112f6dc18", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletUi.kt"},
   {"h": "e54e41fb030260c1dea3ad7799a9ddf937c65ac25817f1cf45ef7f7da01230ae", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt"},
   {"h": "04a84c1feccd95e506bd8d825e0d7e2e22ce19228b597c0c9c31cc544b2fcfc3", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordDetail.kt"},
   {"h": "3995b1d5ce0ef82ce1df74adb13529b83ac45d593d9f326800e19ed29ee44eb7", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordRow.kt"},
   {"h": "5af52364e1354f98cc4a69d9cb937c66206fef6528337b10b372f19e41db89fc", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordVisuals.kt"},
   {"h": "3a5186491f9da46544d25822ad36569bf389dfcaa0fa19cdcc3c321cf20e8661", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsController.kt"},
   {"h": "a5c5f73897294ce6b86f48544e9319e21b64492c4503a8a9a15becfef8437b15", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsScreen.kt"},
-  {"h": "e637c58e50745e1d8dc2c105901ab4f091efc9156c292f1b23a1af26d04d0614", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawScreen.kt"},
+  {"h": "1f469078276bf1a5f584560fa0be2d598e7907c1ca9a9c22f579bb11dc59b418", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawScreen.kt"},
   {"h": "d2a9c42872d6bf38833530d2ca7948afc7f56752a664fddbc439e9649522ddbc", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawVisualParts.kt"},
   {"h": "e4d2b9aa6e9a2c0e9cadbc5cee4cced41e5ffc2915455c6457a1363dd1ec4ac7", "p": "feature/web/build.gradle.kts"},
   {"h": "616b95469b43f95ad7e856095ef5e3995617cd5aed6d90ec2a48b9b41a2b4a5e", "p": "feature/web/src/androidTest/AndroidManifest.xml"},
@@ -2982,17 +2982,17 @@
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "ee8e476c7faac64bd75ff938184f1b9d9d6113b89b1c2c645987a4688abd9ef3",
+   "h": "20525408b2375e57a4cddf38926dfe832221d10673f0a6e46f421faf57a8cb5f",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "c1222ed559a4161d8549eca40477095d7bf63a9bcb90a19e9bdbf4a0d008218d",
+   "h": "c81ece8f7e5b995559633fb3d4bd6024c26002708ab9f4db4ebcc0bc3b68892b",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "c64d2706383e945e76cca8d076ccc40feb5ea25b5a578e68340f5344344e54d5",
+   "h": "69440bf93ead4680b841162b3000b6a69a2b5a69eba806c5ef5a5b9fb0c77f96",
    "swaps": 1
   }
  ],
