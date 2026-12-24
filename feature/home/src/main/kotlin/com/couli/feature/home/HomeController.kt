@@ -512,6 +512,19 @@ class HomeController(
         return (listOfNotNull(price) + rebate).mapNotNull { DisclaimerKeys.text(it) }
     }
 
+    /** 包内、缓存和联网条目共用，保留原坑位和渲染票据，不向帮助中心转交旧参数。 */
+    private fun entryTap(
+        ticket: HomeRenderTicket,
+        id: String,
+        slot: Int,
+        target: RouteTarget,
+    ): HomeTap =
+        if (target.route == "FindOrder") {
+            HomeTap(ticket, id, slot, RouteTarget("Help", null), HomeDraftTexts.text(HomeDraftTexts.ORDER_HELP))
+        } else {
+            HomeTap(ticket, id, slot, target)
+        }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod") // 8 种卡逐项映射
     private fun cardsUi(
         target: HomePage,
@@ -528,11 +541,14 @@ class HomeController(
                             card.heightRatio.toFloat(),
                             card.autoplayMs,
                             items.mapIndexed { index, item ->
+                                val tap = entryTap(ticket, card.id, index + 1, item.action)
                                 HomeBannerFrame(
                                     image = item.image,
                                     adLabel = HomeAdLabel.of(card.adLabel, item.adLabel),
-                                    description = item.alt?.takeIf { it.isNotEmpty() } ?: HomeDraftTexts.text(HomeDraftTexts.BANNER_IMAGE),
-                                    tap = HomeTap(ticket, card.id, index + 1, item.action),
+                                    description =
+                                        tap.titleOverride ?: item.alt?.takeIf { it.isNotEmpty() }
+                                            ?: HomeDraftTexts.text(HomeDraftTexts.BANNER_IMAGE),
+                                    tap = tap,
                                 )
                             },
                         )
@@ -545,16 +561,12 @@ class HomeController(
                             card.id,
                             card.columns,
                             items.mapIndexed { index, item ->
+                                val tap = entryTap(ticket, card.id, index + 1, item.action)
                                 HomeIconCell(
                                     item.icon,
-                                    item.title,
+                                    tap.titleOverride ?: item.title,
                                     badgeText(item.badge, now),
-                                    HomeTap(
-                                        ticket,
-                                        card.id,
-                                        index + 1,
-                                        item.action,
-                                    ),
+                                    tap,
                                     HomeAdLabel.of(card.adLabel, item.adLabel),
                                 )
                             },
@@ -567,11 +579,12 @@ class HomeController(
                         HomeCardUi.Activity(
                             card.id,
                             items.mapIndexed { index, item ->
+                                val tap = entryTap(ticket, card.id, index + 1, item.action)
                                 HomeActivityCell(
                                     item.image,
-                                    item.title,
-                                    item.subtitle,
-                                    HomeTap(ticket, card.id, index + 1, item.action),
+                                    tap.titleOverride ?: item.title,
+                                    item.subtitle.takeIf { tap.titleOverride == null },
+                                    tap,
                                     HomeAdLabel.of(card.adLabel, item.adLabel),
                                 )
                             },
@@ -589,9 +602,10 @@ class HomeController(
                             card.id,
                             card.scroll,
                             view.items.mapIndexed { index, item ->
+                                val tap = item.target?.let { entryTap(ticket, card.id, index + 1, it) }
                                 HomeNoticeLine(
                                     itemId = item.itemId,
-                                    text = item.text,
+                                    text = tap?.titleOverride ?: item.text,
                                     close =
                                         if (item.closable) {
                                             HomeNoticeClose(
@@ -605,7 +619,7 @@ class HomeController(
                                         } else {
                                             null
                                         },
-                                    tap = item.target?.let { HomeTap(ticket, card.id, index + 1, it) },
+                                    tap = tap,
                                 )
                             },
                             card.adLabel,
@@ -615,7 +629,7 @@ class HomeController(
 
                 is HomeCard.ProductScroll -> {
                     products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.ProductScroll(card.id, card.title, card.moreAction?.let { HomeTap(ticket, card.id, 0, it) }, items)
+                        HomeCardUi.ProductScroll(card.id, card.title, card.moreAction?.let { entryTap(ticket, card.id, 0, it) }, items)
                     }
                 }
 
@@ -1011,7 +1025,7 @@ class HomeController(
                         HomePopupUi(
                             HomePopupTicket(HomeRenderTicket(id, renderGen), popupSerial, c.card.id),
                             image,
-                            c.card.action != null,
+                            c.card.action?.let { entryTap(HomeRenderTicket(id, renderGen), c.card.id, 1, it) },
                             c.card.adLabel,
                         ),
                 )
@@ -1071,7 +1085,7 @@ class HomeController(
     fun tapPopup(ticket: HomePopupTicket) {
         val shown = mutable.value.popup ?: return
         if (shown.ticket != ticket || !owned()) return
-        val action = candidate?.takeIf { it.shownSerial == ticket.serial }?.card?.action
+        val action = shown.tap?.target?.takeIf { candidate?.shownSerial == ticket.serial }
         closePopup(ticket)
         action?.let { deps.host.open(it, HomeSpm.of(ticket.sectionId, 1)) }
     }

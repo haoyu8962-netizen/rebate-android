@@ -22,6 +22,8 @@ import com.couli.app.clipboard.ClipboardPreferences
 import com.couli.app.clipboard.connect
 import com.couli.app.clipboard.connectPurchaseStatus
 import com.couli.app.clipboard.connectRules
+import com.couli.app.gallery.GallerySaver
+import com.couli.app.gallery.galleryAlbum
 import com.couli.app.home.AppHome
 import com.couli.app.home.connectScreenReader
 import com.couli.app.home.homeLkgStore
@@ -37,6 +39,7 @@ import com.couli.app.login.variantWechatAdapter
 import com.couli.app.me.AndroidMeSystem
 import com.couli.app.me.AppMe
 import com.couli.app.me.ContractNicknameBackend
+import com.couli.app.me.ContractNotifyBackend
 import com.couli.app.me.variantNicknameBackend
 import com.couli.app.me.variantNotifyBackend
 import com.couli.app.me.variantPushTokenSource
@@ -954,6 +957,8 @@ object AppModule {
         clipboard: AppClipboard,
         orders: AppOrders,
         productImages: AppProductImages,
+        gallery: GallerySaver,
+        tracker: Provider<TrackerQueue>,
     ): AppSearch =
         AppSearch(
             client,
@@ -972,7 +977,10 @@ object AppModule {
                     account = { client.activeUserId() },
                     sessionEpoch = { tokens.loginEpoch },
                     images = productImages::loadBytes,
+                    dropImage = productImages::dropBroken,
                     copy = { text -> clipboard.writer.write(text) },
+                    gallery = gallery,
+                    track = { event -> tracker.get().track(event) },
                 ),
         )
 
@@ -1030,8 +1038,8 @@ object AppModule {
 
     /**
      * 「我的」、设置、隐私中心、关于、封禁说明、申诉、推送上报与统一客服出口（APP-12）：读写经 ApiClient（带页面归属、身份与 expectedAccount）；邀请码、客服链接、
-     * 诊断信息复制经剪贴板唯一写入口（APP-07）；10405 进已有强更分流；本机偏好 couli_me_prefs（撤回清理名单）；改昵称走契约 updateMe（G01；debug /
-     * staging 的假数据闸门打开时换成本机假数据），通知设置的待定 operation 只在 debug / staging 由进程内假服务实现（G02），release 为空。各处「联系客服」改接统一客服出口。
+     * 诊断信息复制经剪贴板唯一写入口（APP-07）；10405 进已有强更分流；本机偏好 couli_me_prefs（撤回清理名单）；改昵称走契约 updateMe（G01）、
+     * 通知设置走契约 getNotificationSettings / updateNotificationSettings（G02），debug / staging 的假数据闸门打开时两者换成本机假数据。各处「联系客服」改接统一客服出口。
      */
     @Provides
     @Singleton
@@ -1070,7 +1078,7 @@ object AppModule {
             system = AndroidMeSystem(context, permissions, device, images),
             pushSource = push,
             nickname = variantNicknameBackend(context, ContractNicknameBackend(ApiClientPageApi(client))),
-            notify = variantNotifyBackend(context),
+            notify = variantNotifyBackend(context, ContractNotifyBackend(ApiClientPageApi(client))),
             tipsReset = { trade.tips.invalidate() },
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
@@ -1214,6 +1222,9 @@ object AppModule {
             trade = trade,
             paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
+            // BR-AI-13 ④：版本只取上一次成功的配置（不是 configData 的生效配置——它会落到包内默认）
+            consentVersion = { config.store.aiConsentVersion },
+            refreshConfig = config.store::refresh,
         ).also { agent ->
             agent.connect()
             agent.customerService = { me.cs.open(AppAgent.AGENT_ROUTE) }
@@ -1395,7 +1406,16 @@ object AppModule {
     fun productImages(
         @ApplicationContext context: Context,
     ): AppProductImages =
-        AppProductImages(variantHttpClient(context), source = variantImageSource(context)).also { productImagesInstance = it }
+        AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
+            .also { productImagesInstance = it }
+
+    /** 存图到系统相册：分享商品页与桥 media.saveImage 共用；下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun gallerySaver(
+        @ApplicationContext context: Context,
+        images: AppProductImages,
+    ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropBroken)
 
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides
@@ -1422,6 +1442,7 @@ object AppModule {
         clipboard: Provider<AppClipboard>,
         webAuth: TrustedWebAuth,
         me: Provider<AppMe>,
+        gallery: GallerySaver,
     ): AppWeb =
         AppWeb(
             context,
@@ -1439,6 +1460,7 @@ object AppModule {
             clipboard,
             webAuth,
             customerService = { me.get().cs },
+            gallery = gallery,
         )
 
     /** 可信 WebView 的切号协调器（F-X-25）：全 App 一份，建好即读持久待清标记（有则补清，冷启动可信页先等补清）。 */

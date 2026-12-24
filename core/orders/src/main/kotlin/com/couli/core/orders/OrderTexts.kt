@@ -94,11 +94,12 @@ object OrderDraftTexts : OrderTexts {
             "order_list.title" to "订单",
             "order_list.tab.self" to "自购",
             "order_list.tab.share" to "分享",
-            "order_list.find_entry" to "未跟单？去找回",
+            // 2026-12-18 起不做订单找回，改为「订单帮助」；键名沿用本地草稿键，契约登记 order_list.help_entry 后一起换
+            "order_list.find_entry" to "订单帮助",
             "order_list.search.label" to "搜索订单",
             "order_list.search.clear" to "清除",
             "order_list.empty.self.title" to "还没有自购订单",
-            "order_list.empty.self.message" to "通过凑狸领券下单后，订单会显示在这里；下单后没看到，可以点「去找回」提交",
+            "order_list.empty.self.message" to "通过凑狸下单后，订单会显示在这里。看不到订单？点「订单帮助」查看原因。",
             "order_list.empty.share.title" to "还没有分享订单",
             "order_list.empty.share.message" to "好友通过你分享的商品下单后，订单会显示在这里",
             "order_list.empty.action" to "去首页逛逛",
@@ -136,7 +137,6 @@ object OrderDraftTexts : OrderTexts {
             "order_detail.appeal_progress" to "查看申诉进度",
             // G-O08：未知状态卡内【刷新】（字典无，三端同名草稿键，TODO(N-31)）
             "order_detail.refresh" to "刷新",
-            "order_detail.copy.done" to "已复制订单号",
             // 代拟：记 hash 失败不写剪贴板时的提示（APP-07 共性第 23 条；设计稿与规划都没有）
             "order_detail.copy.failed" to "复制失败，请重试",
             // ---- 详情按钮（BR-TEXT-02 状态固有按钮、BR-TEXT-05 action）
@@ -144,7 +144,6 @@ object OrderDraftTexts : OrderTexts {
             "order_action.ledger" to "查看流水",
             "order_action.contact_cs" to "联系客服",
             "order_action.appeal" to "去申诉",
-            "order_action.claim" to "去找回",
             "order_action.reauth" to "去授权",
             // ---- 时间线（BR-TEXT-02「时间线」，G01、G16）
             "order_timeline.paid" to "付款",
@@ -158,7 +157,6 @@ object OrderDraftTexts : OrderTexts {
             "order_timeline.not_happened" to "未发生",
             // ---- 待跟单卡（ProductPendingTrack）
             "pending_track_card.close" to "关闭订单同步提示",
-            "pending_track_card.claim" to "未跟单？去找回",
             // ---- 金额隐藏（BR-TEXT-10 细则「金额隐藏」，G21；adaptation-a11y-spec §9）
             "amount_mask.mask" to "****",
             "amount_mask.hidden_spoken" to "金额已隐藏",

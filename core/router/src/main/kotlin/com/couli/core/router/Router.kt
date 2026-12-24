@@ -118,10 +118,12 @@ class Router(
 
     /** [guardState] 缺省取当前状态；启动意图放行时由排队器给出等待超时后的强更状态（unknown）。 */
     fun open(
-        request: RouteRequest,
+        requested: RouteRequest,
         guardState: GuardState = state(),
     ): GuardDecision {
         dropAgentPendingIfPrivacyBlocked(guardState)
+        // 停用的路由先换成新落点，守卫、登记与执行都按它走（[RetiredRoutes]）
+        val request = RetiredRoutes.replace(requested)
         val decision = EntryGuard.decide(request, guardState)
         PendingRegistration.payload(request, decision, guardState)?.let { payload ->
             // 含令牌、验证码的参数 save 返回 false：不登记，前置完成后不自动打开。
@@ -194,7 +196,8 @@ class Router(
             return null
         }
         val params = pending.params[KEY_PARAMS] as? JsonObject ?: JsonObject(emptyMap())
-        val request = RouteRequest(route, params, RouteSource.PENDING_ACTION)
+        // 旧版本登记的停用路由按新落点恢复，参数丢弃（[RetiredRoutes]）
+        val request = RetiredRoutes.replace(RouteRequest(route, params, RouteSource.PENDING_ACTION))
         // 恢复前的额外核对没过（如手机号级路由的 phone_bound 还没查清，共性第 8 条）：保留记录，查清后由调用方再恢复
         if (resumeGate?.invoke(request) == false) return null
         val decision = EntryGuard.decide(request, current)

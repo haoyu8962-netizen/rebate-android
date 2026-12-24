@@ -173,5 +173,5 @@ object ShareFiles {
 
     private const val BYTE_MASK = 0xFF
 
-    private const val IMAGE_ANY = "image/*"
+    internal const val IMAGE_ANY = "image/*"
 }

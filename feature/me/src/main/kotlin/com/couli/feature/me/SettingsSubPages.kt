@@ -38,8 +38,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 /** 修改昵称子页的状态。 */
 data class NicknameState(
@@ -239,7 +237,7 @@ internal fun NicknamePage(
     }
 }
 
-/** 通知设置子页的状态。[service] 为 null = 还没读到（或 Release 不显示开关行）。 */
+/** 通知设置子页的状态。[service] 为 null = 还没读到（或没有接口实现）。 */
 data class NotifyState(
     val system: String,
     val service: Boolean? = null,
@@ -252,8 +250,9 @@ data class NotifyState(
 /**
  * 通知设置（设置页的页内子页，G02、G32；设计稿 NotifySettings、NotifySettingsOn；BR-WATCH-19 ③ 只开放服务类开关）：
  * - 系统通知状态只查不申请（PermissionRequester 的状态查询）：未开启 → 提示条 perm.push.denied_forever +【去设置】（跳系统设置，用户主动，不受 48 小时限制）；
- *   回前台重新查询；
- * - 「服务类推送」开关：Debug 走待定 operation（[NotifyBackend]），Release 不显示开关行；切换失败回到切换前的值并提示；通知开关 42901 执行层 + 页面。
+ *   安装包没声明通知权限（unavailable）时系统里也开不了，不出提示条；回前台重新查询；
+ * - 「服务类推送」开关：经 [NotifyBackend] 读写契约接口，只保存偏好（F-MSG-04）。更新是整体替换：没有界面的订阅、营销两项按刚读到的值原样带回，三项没读全就
+ *   不显示开关、不提交；切换失败回到切换前的值并提示；通知开关 42901 执行层 + 页面。
  */
 class NotifySettingsController(
     private val deps: MeDeps,
@@ -264,6 +263,9 @@ class NotifySettingsController(
     private var seq = 0L
     private val mutable = MutableStateFlow(NotifyState(deps.env.notificationStatus()))
     val state: StateFlow<NotifyState> = mutable.asStateFlow()
+
+    /** 服务端已保存的整份设置（最近一次读到的，或保存成功返回的）：下一次整体替换以它为底。 */
+    private var saved: NotifySwitches? = null
 
     val available: Boolean get() = deps.notify != null
 
@@ -276,13 +278,13 @@ class NotifySettingsController(
 
     /**
      * 读开关值（也是失败后的【重试】）：走共用读取闸门（禁用期内不发，执行层 + 页面）；失败按统一错误处理先处理本响应的 42901 / 10405，再显示错误与重试，
-     * 不当成「没有开关」（R1-04 / 07 同类）。
+     * 不当成「没有开关」（R1-04 / 07 同类）。切换还没保存完时不读：读到的可能是保存之前的值。
      */
     @Suppress("ReturnCount")
     fun load() {
         val backend = deps.notify ?: return
         val account = identity.account ?: return
-        if (!alive()) return
+        if (!alive() || mutable.value.switching) return
         val gate = deps.gates.read
         if (gate.active) {
             mutable.value = mutable.value.copy(loadError = MeNotice(RATE_KEY, ++ids))
@@ -294,13 +296,14 @@ class NotifySettingsController(
         deps.service.launch {
             val result = backend.get(account) { probe.allowed() && identity.current(deps.env) && !left && seq == request }
             if (!alive() || seq != request) return@launch
-            val service = ((result as? ApiResult.Success)?.data as? JsonObject)?.get(SERVICE) as? JsonPrimitive
-            val value = service?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
-            if (value != null) {
-                mutable.value = mutable.value.copy(service = value, loadError = null)
+            val read = NotifySwitches.of((result as? ApiResult.Success)?.data)
+            if (read != null) {
+                saved = read
+                mutable.value = mutable.value.copy(service = read.service, loadError = null)
                 return@launch
             }
             val notice = MeReadFailure.handle(result, probe, gate, deps.env) { ++ids } ?: return@launch
+            saved = null
             mutable.value = mutable.value.copy(service = null, loadError = notice)
         }
     }
@@ -310,8 +313,8 @@ class NotifySettingsController(
     fun toggle(to: Boolean) {
         val backend = deps.notify ?: return
         val account = identity.account ?: return
-        val before = mutable.value.service ?: return
-        if (!alive() || mutable.value.switching || before == to) return
+        val before = saved ?: return
+        if (!alive() || mutable.value.switching || before.service == to) return
         val gate = deps.gates.notify
         if (gate.active) {
             mutable.value = mutable.value.copy(toast = MeNotice(RATE_KEY, ++ids))
@@ -320,8 +323,9 @@ class NotifySettingsController(
         seq += 1
         mutable.value = mutable.value.copy(service = to, switching = true)
         val probe = gate.probe()
+        val next = before.copy(service = to)
         deps.service.launch {
-            val result = backend.put(account, to) { probe.allowed() && identity.current(deps.env) }
+            val result = backend.put(account, next) { probe.allowed() && identity.current(deps.env) }
             if (result is ApiResult.Failure) {
                 val error = MeErrors.of(result)
                 if (error.kind == WalletError.RETRY_AFTER) gate.start(error.disableMillis)
@@ -331,11 +335,14 @@ class NotifySettingsController(
             if (result is ApiResult.Success) {
                 // 写成功的结算先推进读取世代（R2-02 同类，共性第 29 条）：切换之前发起的开关读取不再覆盖新值
                 seq += 1
-                mutable.value = mutable.value.copy(switching = false)
+                // 返回的是已保存的设置，以它为准；读不出时按刚提交的
+                val now = NotifySwitches.of(result.data) ?: next
+                saved = now
+                mutable.value = mutable.value.copy(service = now.service, switching = false)
                 return@launch
             }
             val key = if (probe.rejected || (result as? ApiResult.Failure)?.code == RATE_CODE) RATE_KEY else FAILED_KEY
-            mutable.value = mutable.value.copy(service = before, switching = false, toast = MeNotice(key, ++ids))
+            mutable.value = mutable.value.copy(service = before.service, switching = false, toast = MeNotice(key, ++ids))
         }
     }
 
@@ -350,11 +357,11 @@ class NotifySettingsController(
     fun leave() {
         left = true
         seq += 1
+        saved = null
         mutable.value = NotifyState(system = mutable.value.system)
     }
 
     companion object {
-        const val SERVICE = "service"
         const val RATE_KEY = "error.42901"
         const val FAILED_KEY = "notify.switch_failed"
         private const val RATE_CODE = 42901
@@ -383,7 +390,7 @@ internal fun NotifySettingsPage(
         contentPadding = SETTINGS_CONTENT_PADDING,
         overlay = { MeToastHost(state.toast?.message(texts), state.toast?.id) { state.toast?.id?.let(controller::consumeToast) } },
     ) {
-        if (state.system != STATUS_GRANTED) {
+        if (state.system != STATUS_GRANTED && state.system != STATUS_UNAVAILABLE) {
             // 警告提示条 + 文字链接「去设置」（S20 / G-S08 ③ / G-S14）：只跳系统里本 App 的通知设置，不申请权限（BR-ID-13）
             NoteStrip(
                 text = texts.text("perm.push.denied_forever"),
@@ -429,10 +436,11 @@ internal fun NotifySettingsPage(
                 )
             }
         } else {
-            // Release（G02）：不显示开关行（不画成置灰），只留说明句
+            // 还没读到、没有接口实现（G02）：不显示开关行（不画成置灰），只留说明句
             Text(text = texts.text("notify.service_desc"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
         }
     }
 }
 
 private const val STATUS_GRANTED = "granted"
+private const val STATUS_UNAVAILABLE = "unavailable"

@@ -37,6 +37,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 internal class MeVisualTestHost(
     private val rule: ComposeContentTestRule,
@@ -59,6 +61,7 @@ internal class MeVisualTestHost(
     var secondary = Color.Unspecified
     var link = Color.Unspecified
     var success = Color.Unspecified
+    var error = Color.Unspecified
     val controller get() = checkNotNull(deps.tab.bound)
 
     fun launch(
@@ -113,6 +116,7 @@ internal class MeVisualTestHost(
                     secondary = CouliColors.textSecondary
                     link = CouliColors.textLink
                     success = CouliColors.statusSuccessText
+                    error = CouliColors.statusErrorText
                     Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         if (statusBar) Spacer(Modifier.height(54.dp))
                         if (visible.value) MeTabScreen(deps, mask)
@@ -139,12 +143,14 @@ internal class MeVisualTestHost(
 
 internal class MeVisualApi : PageApi {
     var answer: ApiResult? = null
+    var badge: suspend (ApiCall) -> ApiResult = { unreadCount(0) }
     var hold: CompletableDeferred<Unit>? = null
     val calls = mutableListOf<ApiCall>()
     val cancelled = mutableListOf<CallOwnership>()
 
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
+        if (call.operationId == UNREAD_OPERATION) return badge(call)
         val result = checkNotNull(answer)
         hold?.await()
         return result
@@ -156,3 +162,7 @@ internal class MeVisualApi : PageApi {
 
     override fun epochs() = CallEpochs(0, 0)
 }
+
+internal const val UNREAD_OPERATION = "getUnreadMessageCount"
+
+internal fun unreadCount(count: Int): ApiResult = MeVisualFixtures.ok(JsonObject(mapOf("unread_count" to JsonPrimitive(count))))

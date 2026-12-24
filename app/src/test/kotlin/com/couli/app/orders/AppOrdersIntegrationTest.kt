@@ -311,6 +311,8 @@ class AppOrdersIntegrationTest {
         config: String = CONFIG,
         sdkInt: Int = 33,
         notificationsEnabled: Boolean = false,
+        /** 清单有没有声明 POST_NOTIFICATIONS（每次现查）。 */
+        pushDeclared: () -> Boolean = { true },
         content: (@androidx.compose.runtime.Composable () -> Unit)? = null,
         withWeb: Boolean = false,
         configFetcher: ((String?, (ConfigReply) -> Unit) -> Unit)? = null,
@@ -350,7 +352,7 @@ class AppOrdersIntegrationTest {
                 context,
                 context.getSharedPreferences("couli_permission", Context.MODE_PRIVATE),
                 sdkInt = sdkInt,
-                declared = { true },
+                declared = { pushDeclared() },
                 granted = { false },
                 notificationsEnabled = { notificationsEnabled },
             ).also { it.host = host }
@@ -917,15 +919,42 @@ class AppOrdersIntegrationTest {
         openOrders()
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().size == 1 }
         composeRule.onNodeWithText("在淘宝下单后，订单通常会在一段时间内同步到这里，同步可能有延迟").assertExists()
-        // show_claim_entry=true 时有卡内找回入口
+        // show_claim_entry=true 时有卡内订单帮助入口
         composeRule.onNodeWithTag(PendingTrackTags.CLAIM, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithText("订单帮助", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(OrderTags.FIND_ENTRY).assertDoesNotExist()
+        composeRule.onNodeWithTag(OrderTags.FIND_PINNED).assertDoesNotExist()
         synchronized(answers) { answers[DISMISS_PREFIX] = { envelope("{}") } }
         click(PendingTrackTags.CLOSE)
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().isEmpty() }
+        composeRule.onNodeWithTag(OrderTags.FIND_ENTRY).assertExists()
         val dismiss = synchronized(requests) { requests.single { it.path.startsWith(DISMISS_PREFIX) } }
         assertEquals("POST", dismiss.method)
         assertEquals("$DISMISS_PREFIX" + "lnk-tb/dismiss", dismiss.path)
         assertEquals("att-tb-2", (Json.parseToJsonElement(dismiss.body).jsonObject["attempt_id"] as JsonPrimitive).content)
+    }
+
+    @Test
+    fun onlyOneHelpLinkWhenPinnedAndTwoPlatformsOfferHelp() {
+        launch()
+        val taobao = track("lnk-tb", "att-tb", "taobao", claim = true, closed = false)
+        val jd = track("lnk-jd", "att-jd", "jd", claim = true, closed = false)
+        synchronized(answers) {
+            answers[LIST_PATH] = { envelope(listData(listOf(self1())).dropLast(1) + ""","claim_entry_pinned":true}""") }
+            answers[PENDING_PATH] = { envelope("""{"items":[$taobao,$jd]}""") }
+        }
+        openOrders()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().size == 2 }
+        composeRule.onNodeWithTag(PendingTrackTags.CLAIM).assertExists()
+        composeRule.onNodeWithText("订单帮助", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(OrderTags.FIND_ENTRY).assertDoesNotExist()
+        composeRule.onNodeWithTag(OrderTags.FIND_PINNED).assertDoesNotExist()
+        synchronized(answers) { answers[PENDING_PATH] = { envelope("""{"items":[]}""") } }
+        refreshList()
+        idleUntil { composeRule.onAllNodesWithTag(OrderTags.FIND_PINNED).fetchSemanticsNodes().size == 1 }
+        composeRule.onNodeWithTag(PendingTrackTags.CLAIM).assertDoesNotExist()
+        composeRule.onNodeWithTag(OrderTags.FIND_ENTRY).assertDoesNotExist()
+        landsOn(OrderTags.FIND_PINNED, "Help", emptyMap())
     }
 
     @Test
@@ -980,6 +1009,24 @@ class AppOrdersIntegrationTest {
         assertEquals(0, composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
+    /** 清单没声明 POST_NOTIFICATIONS：系统框弹不出来，待跟单卡不出通知行；清单声明后下一次重算即恢复（BR-ID-13，运行时读清单，不写死）。 */
+    @Test
+    fun noNotificationRowWhileTheManifestDoesNotDeclareIt() {
+        var declared = false
+        launch(sdkInt = 33, notificationsEnabled = false, pushDeclared = { declared })
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        openOrders()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().isNotEmpty() }
+        ordersCallsSettled()
+        assertEquals(0, composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size)
+        declared = true
+        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        settle()
+        composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("不点不弹系统框", 0, host.requests)
+    }
+
     @Test
     fun noNotificationRowBelowAndroid13() {
         launch(sdkInt = 32, notificationsEnabled = false)
@@ -1017,6 +1064,9 @@ class AppOrdersIntegrationTest {
             page.service.state.value.cards
                 .map { it.platform },
         )
+        composeRule.runOnUiThread { page.openOrderHelp() }
+        idleUntil { top()?.name == "Help" }
+        assertEquals(emptyMap<String, String>(), params())
         composeRule.runOnUiThread { orders.followBackStackIds(emptySet()) }
     }
 
@@ -1529,7 +1579,6 @@ class AppOrdersIntegrationTest {
     fun r1_09_everyOrderEntryLandsOnTheExactRouteWithExactParams() {
         launch(config = CONFIG_WITH_HELP)
         synchronized(answers) {
-            answers[PENDING_PATH] = { envelope(pendingTwo()) }
             answers["$LIST_PATH/ord-reauth"] = { envelope(detail("ord-reauth", "INVALID", reason = "RIGHTS", actions = listOf("REAUTH"))) }
             answers["$LIST_PATH/ord-appealing"] = {
                 envelope(
@@ -1539,11 +1588,12 @@ class AppOrdersIntegrationTest {
             }
         }
         openOrders()
-        // 标题右上「未跟单？去找回」→ FindOrder（H5，无参数）
-        landsOn(OrderTags.FIND_ENTRY, "FindOrder", emptyMap())
-        // 待跟单卡内「未跟单？去找回」→ FindOrder
+        // 先测右上，再让同步卡到达，两个入口分开点击。
+        landsOn(OrderTags.FIND_ENTRY, "Help", emptyMap())
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        refreshList()
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CLAIM, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        landsOn(PendingTrackTags.CLAIM, "FindOrder", emptyMap())
+        landsOn(PendingTrackTags.CLAIM, "Help", emptyMap())
         // 整卡 → OrderDetail {order_id}
         landsOn(OrderTags.CARD_PREFIX + "ord-self-1", "OrderDetail", mapOf("order_id" to "ord-self-1"), back = false)
         composeRule.runOnUiThread { navController.popBackStack() }
@@ -1552,7 +1602,7 @@ class AppOrdersIntegrationTest {
             listOf(
                 Triple("ord-clawed-punish", "ledger", "Ledger" to emptyMap<String, String>()),
                 Triple("ord-clawed-punish", "contact_cs", "Help" to emptyMap()),
-                Triple("ord-blacklist", "appeal", "Appeal" to emptyMap()),
+                Triple("ord-blacklist", "appeal", "Appeal" to mapOf("order_id" to "ord-blacklist")),
                 Triple("ord-reauth", "reauth", "AuthManage" to emptyMap()),
             )
         for ((id, action, expected) in details) {
@@ -1595,7 +1645,7 @@ class AppOrdersIntegrationTest {
         composeRule.onNodeWithText("查看申诉进度", useUnmergedTree = true).performClick()
         settle()
         idleUntil { top()?.name == "Appeal" }
-        assertEquals(emptyMap<String, String>(), params())
+        assertEquals(mapOf("order_id" to "ord-appealing"), params())
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
         composeRule.runOnUiThread { navController.popBackStack() }
@@ -2088,12 +2138,12 @@ class AppOrdersIntegrationTest {
     @Suppress("LongMethod") // 入口逐个点
     fun r2_02_h5EntriesLoadTheContractUrlInTheTrustedContainer() {
         launch(config = CONFIG_H5, withWeb = true)
-        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
         openOrders()
-        // 标题右上「未跟单？去找回」、待跟单卡内「未跟单？去找回」→ FindOrder（h5 /find-order，无参数）
-        opensH5(OrderTags.FIND_ENTRY, "FindOrder", emptyMap(), "https://h5.example.test/find-order")
+        opensH5(OrderTags.FIND_ENTRY, "Help", emptyMap(), "https://h5.example.test/help")
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        refreshList()
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CLAIM, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        opensH5(PendingTrackTags.CLAIM, "FindOrder", emptyMap(), "https://h5.example.test/find-order")
+        opensH5(PendingTrackTags.CLAIM, "Help", emptyMap(), "https://h5.example.test/help")
         // 详情【查看流水】→ Ledger（h5 /ledger）；【联系客服】→ Help（h5 /help，不带 article_id）
         for ((action, target) in listOf("ledger" to ("Ledger" to "/ledger"), "contact_cs" to ("Help" to "/help"))) {
             open("OrderDetail", mapOf("order_id" to "ord-clawed-punish"))
@@ -2294,7 +2344,7 @@ class AppOrdersIntegrationTest {
             .boundsInRoot
 
     /**
-     * R3-03（共性第 29 条）：没有 LKG、冷启动配置请求慢 → 先点「未跟单？去找回」进 FindOrder，地址拼不出、可信源为空，显示加载失败 → 配置随后
+     * R3-03（共性第 29 条）：没有 LKG、冷启动配置请求慢 → 先点「订单帮助」进 Help，地址拼不出、可信源为空，显示加载失败 → 配置随后
      * 返回合法的 h5_base_url 与 bridge_origins → 在原页面点【重试】：按生效配置重新生成地址并加载成功（不必出栈重进）。
      */
     @Test
@@ -2302,7 +2352,7 @@ class AppOrdersIntegrationTest {
         var deliver: ((ConfigReply) -> Unit)? = null
         launch(config = CONFIG, withWeb = true, configFetcher = { _, done -> deliver = done })
         openOrders()
-        landsOn(OrderTags.FIND_ENTRY, "FindOrder", emptyMap(), back = false)
+        landsOn(OrderTags.FIND_ENTRY, "Help", emptyMap(), back = false)
         val failedText = DefaultTexts.text("h5.load_failed").orEmpty()
         idleUntil { texts(failedText) > 0 }
         assertFalse("配置未到时不加载任何地址", loadedUrls().any { !it.isNullOrEmpty() })
@@ -2315,8 +2365,8 @@ class AppOrdersIntegrationTest {
             .onNode(hasText(DefaultTexts.text("external_page.retry").orEmpty()) and hasClickAction())
             .performClick()
         settle()
-        idleUntil { loadedUrls().contains("https://h5.example.test/find-order") }
-        assertEquals("仍是原页面", "FindOrder", top()?.name)
+        idleUntil { loadedUrls().contains("https://h5.example.test/help") }
+        assertEquals("仍是原页面", "Help", top()?.name)
         assertEquals("加载失败页已消失", 0, texts(failedText))
     }
 

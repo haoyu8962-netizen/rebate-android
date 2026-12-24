@@ -407,6 +407,11 @@ class ConformancePageTest {
 
         override fun openBrowser(url: String) = BridgeOutcome.Ok()
 
+        override suspend fun saveImages(
+            urls: List<String>,
+            validity: BridgeCallValidity,
+        ) = answer()
+
         override fun track(
             name: String,
             props: JsonObject,

@@ -1120,6 +1120,22 @@ object ApiOperations {
                     minVersionGate = ApiMinVersionGate.GATED,
                     planned = false,
                 ),
+            "getPrivacySettings" to
+                ApiOperation(
+                    operationId = "getPrivacySettings",
+                    method = "GET",
+                    pathTemplate = "/v1/me/privacy-settings",
+                    auth = "login",
+                    signed = false,
+                    idempotent = false,
+                    stepUp = null,
+                    sensitiveOperation = false,
+                    abandonAction = null,
+                    errorCodes = listOf(),
+                    sessionScopes = listOf("full"),
+                    minVersionGate = ApiMinVersionGate.UNSPECIFIED,
+                    planned = true,
+                ),
             "getNotificationSettings" to
                 ApiOperation(
                     operationId = "getNotificationSettings",

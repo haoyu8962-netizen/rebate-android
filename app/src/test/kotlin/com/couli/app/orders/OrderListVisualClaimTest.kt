@@ -64,7 +64,7 @@ class OrderListVisualClaimTest {
         assertEquals(358f, entry.boundsInRoot.width / density, 2f)
         val label =
             rule
-                .onNodeWithText("未跟单？去找回", useUnmergedTree = true)
+                .onNodeWithText("订单帮助", useUnmergedTree = true)
                 .textLayout()
                 .layoutInput.style
         assertEquals(17f, label.fontSize.value, .01f)
@@ -140,6 +140,9 @@ class OrderListVisualClaimTest {
         val page = OrderListVisualFixtures.pinned(OrderListVisualFixtures.one(if (scope == "share") "E" else "A"), pinned)
         if (stale) host.stale(page, scope)
         host.launch(page, scope = scope)
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("未跟单", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("去找回", substring = true, useUnmergedTree = true).assertDoesNotExist()
         val shown = if (expected) FIND_PINNED else OrderTags.FIND_ENTRY
         rule.onNodeWithTag(if (expected) OrderTags.FIND_ENTRY else FIND_PINNED).assertDoesNotExist()
         val entry = rule.onNodeWithTag(shown).assertIsDisplayed().fetchSemanticsNode()
@@ -156,8 +159,8 @@ class OrderListVisualClaimTest {
         } else {
             rule.onNodeWithTag(shown).performClick()
         }
-        assertEquals(List(if (expected) 2 else 1) { "FindOrder" to kotlinx.serialization.json.JsonObject(emptyMap()) }, host.opened)
-        assertEquals("找回入口不能触发新接口", requests, host.api.calls)
+        assertEquals(List(if (expected) 2 else 1) { "Help" to kotlinx.serialization.json.JsonObject(emptyMap()) }, host.opened)
+        assertEquals("帮助入口不能触发新接口", requests, host.api.calls)
         assertTrue(host.copies.isEmpty())
     }
 }

@@ -22,13 +22,15 @@ import kotlinx.serialization.json.JsonPrimitive
  *   按单号命中，否则按标题包含；分享单只按标题、不按单号、好友买的其他商品不参与（BR-TEXT-02 细则「订单的检索范围」）。§12.3 的补稿订单不进列表，
  *   按完整单号搜索能命中（便于打开它们的详情）。q 里的场景词：`fail` 50001、`busy` 42901（Retry-After 10）、`slow` 3 秒后回答；
  * - `GET /v1/orders/{order_id}`：样例详情；`ord-missing` → 30701；
- * - `GET /v1/orders/pending-tracks` 与 `POST …/dismiss`：状态开关 pending=on 时淘宝、京东各一张（京东带找回入口）、拼多多一张已关闭；关闭记在本进程。
+ * - `GET /v1/orders/pending-tracks` 与 `POST …/dismiss`：状态开关 pending=on 时淘宝、京东各一张（京东带订单帮助入口）、拼多多一张已关闭；关闭记在本进程。
  * 状态开关文件 files/[FAKE_ORDERS_STATE_FILE]（每行 key=value）：offline=1（订单接口一律传输失败，断网演示）、history=YYYY-MM-DD
  * （earliest_visible_date）、empty=1（没有订单）、pending=on、dismiss=busy|stale（关闭回答 42901 / 20001）、appeal=1（剃须刀那单申诉中）。
  */
 @Suppress("TooManyFunctions") // 每个接口一个场景函数
 internal class DebugFakeOrders(
     private val stateFile: File,
+    /** 这笔订单在假「我的」服务里提交过申诉、还没有结论。 */
+    private val appealing: (String) -> Boolean = { false },
 ) {
     private val dismissed = ConcurrentHashMap.newKeySet<String>()
 
@@ -121,7 +123,7 @@ internal class DebugFakeOrders(
         state: Map<String, String>,
     ): Triple<Int, String, Map<String, String>> {
         val sample = (SELF + SHARE + EXTRA).firstOrNull { it.id == orderId } ?: return fail(30701)
-        val appeal = sample.id == BLACKLIST_ID && state["appeal"] == "1"
+        val appeal = (sample.id == BLACKLIST_ID && state["appeal"] == "1") || appealing(sample.id)
         return ok(sample.detail(appeal).toString())
     }
 

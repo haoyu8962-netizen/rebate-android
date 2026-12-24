@@ -76,7 +76,7 @@ class OrderDetailVisualUnknownTest {
         )
         rule.onNodeWithText(OrderDraftTexts.text("order_detail.appeal_progress")).performScrollTo().performTouchInput { click(center) }
         rule.waitForIdle()
-        assertEquals(listOf("Appeal" to JsonObject(emptyMap())), host.opened)
+        assertEquals(listOf("Appeal" to host.appealParams()), host.opened)
         rule.onNodeWithTag(OrderTags.DETAIL_ACTION_PREFIX + "appeal").assertDoesNotExist()
     }
 

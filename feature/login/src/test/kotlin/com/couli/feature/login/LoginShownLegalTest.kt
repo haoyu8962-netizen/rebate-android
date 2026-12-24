@@ -1,7 +1,6 @@
 package com.couli.feature.login
 
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -58,7 +57,7 @@ class LoginShownLegalTest {
                 f.until("短信登录已提交") { f.logins.size == 1 }
                 assertEquals("短信", shown, versions(f.logins.single().body))
             } finally {
-                model.viewModelScope.cancel()
+                f.retire(model.viewModelScope)
             }
         }
     }

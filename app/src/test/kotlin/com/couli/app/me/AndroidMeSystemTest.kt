@@ -5,12 +5,16 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.network.DeviceCredentials
+import com.couli.core.privacy.AndroidPermissionRequester
+import com.couli.core.privacy.AndroidPermissionSystem
+import com.couli.core.privacy.PermissionPrompts
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -95,6 +99,22 @@ class AndroidMeSystemTest {
             locked.setWritable(true)
             locked.deleteRecursively()
         }
+    }
+
+    /** 通知权限有没有声明按安装包的清单现查（不写死）：没声明 → 系统里开不了；声明之后同一个实例即恢复（BR-ID-13）。 */
+    @Test
+    fun pushUndeclaredFollowsTheInstalledManifest() {
+        val preferences = context.getSharedPreferences("couli_permission", Context.MODE_PRIVATE)
+        val permissions =
+            AndroidPermissionRequester(AndroidPermissionSystem(context, preferences, sdkInt = 36), PermissionPrompts(), preferences)
+        val system = AndroidMeSystem(context, permissions = permissions, device = Device, images = null)
+        val installed = shadowOf(context.packageManager).getInternalMutablePackageInfo(context.packageName)
+
+        installed.requestedPermissions = arrayOf("android.permission.INTERNET")
+        assertTrue(system.pushUndeclared())
+
+        installed.requestedPermissions = arrayOf("android.permission.INTERNET", AndroidPermissionSystem.POST_NOTIFICATIONS)
+        assertFalse(system.pushUndeclared())
     }
 
     private companion object {

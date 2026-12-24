@@ -33,9 +33,14 @@ class MeVisualScrolledEyeTest {
 
     @After fun close() = host.close()
 
-    @Test fun s2ScrolledCardHideAnnouncesOnceFromVisiblePoliteNode() = toggle(hidden = false, clipped = true)
+    // 宫格去掉「找回订单」后页面变短，矮一点的屏才滚得到卡片被裁切的位置
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun s2ScrolledCardHideAnnouncesOnceFromVisiblePoliteNode() = toggle(hidden = false, clipped = true)
 
-    @Test fun s2ScrolledCardShowAnnouncesOnceFromVisiblePoliteNode() = toggle(hidden = true, clipped = true)
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun s2ScrolledCardShowAnnouncesOnceFromVisiblePoliteNode() = toggle(hidden = true, clipped = true)
 
     @Test fun s2WholeCardHideAnnouncesOnceFromVisiblePoliteNode() = toggle(hidden = false, clipped = false)
 

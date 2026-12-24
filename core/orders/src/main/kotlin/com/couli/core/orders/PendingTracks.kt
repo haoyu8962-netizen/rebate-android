@@ -70,7 +70,7 @@ object PendingTrackRaw {
 
 /**
  * 待跟单卡的显示规则（BR-ATTR-21 ①②③、BR-ID-13 细则「通知权限的申请时机」、G22）：只显示 dismissed=false 的项；同平台多项只显示响应里的
- * 第一项并记日志（服务端已保证每个平台最多 1 张）；找回入口只看 show_claim_entry（客户端不用本机时钟算 30 分钟、72 小时）；通知行只在已登录、
+ * 第一项并记日志（服务端已保证每个平台最多 1 张）；订单帮助入口只看 show_claim_entry（客户端不用本机时钟算 30 分钟、72 小时）；通知行只在已登录、
  * 系统当前未开启（未决定或被关）且本机没有申请记录（PermissionRequester 的记录 + 本卡通知行点过的记录）时出现。
  */
 object PendingTrackCards {
@@ -591,7 +591,7 @@ class PendingTrackService(
         const val DISMISS_OPERATION = PendingTrackDismiss.OPERATION
         const val NETWORK_ERROR_KEY = "order_list.network_error"
         const val CLOSE_KEY = "pending_track_card.close"
-        const val CLAIM_KEY = "pending_track_card.claim"
+        const val HELP_KEY = "order_list.find_entry"
         const val TITLE_KEY = "pending_track_card.title"
         const val DESC_KEY = "pending_track_card.desc"
         const val HINT_KEY = "perm.push.card_hint"

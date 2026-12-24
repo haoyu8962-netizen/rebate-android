@@ -76,6 +76,9 @@ interface MeSystemPorts {
     /** PermissionRequester 记下的 push 最近被拒时刻。 */
     fun pushDeniedAt(): Long?
 
+    /** 安装包没声明通知权限（Android 13 起系统里也开不了，运行时读清单）：不给去系统设置的入口。 */
+    fun pushUndeclared(): Boolean = false
+
     fun openNotificationSettings()
 
     fun openAppSettings()
@@ -314,6 +317,8 @@ class AppMe(
             }
             if (next.epochs != previous.epochs) deps.repo.reset(next)
             mutableIdentity.value = next
+        } else if (next.member) {
+            deps.repo.syncMessageBadge()
         }
         pushTracker.sync()
         account?.sync()
@@ -638,6 +643,7 @@ class AppMe(
 
         override fun notificationStatus(): String =
             when {
+                system.pushUndeclared() -> UNAVAILABLE
                 system.pushStatus() == GRANTED -> GRANTED
                 system.pushDeniedAt() != null -> DENIED
                 else -> NOT_DETERMINED
@@ -760,6 +766,7 @@ class AppMe(
         private const val GRANTED = "granted"
         private const val DENIED = "denied"
         private const val NOT_DETERMINED = "not_determined"
+        private const val UNAVAILABLE = "unavailable"
         private const val NOT_ASKED = "not_asked"
         private const val BELOW = "below"
         private const val SUPPORTED = "supported"

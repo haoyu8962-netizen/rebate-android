@@ -14,11 +14,11 @@ class ClientEvent internal constructor(
     val fields: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonPrimitive>,
 )
 
-/** specs/events.yaml 的事件构造函数（events.yaml version 6）。事件族（families）随各自任务补。 */
+/** specs/events.yaml 的事件构造函数（events.yaml version 7）。事件族（families）随各自任务补。 */
 object ClientEvents {
     /** 全部事件名（契约顺序）。 */
     val names: kotlin.collections.List<kotlin.String> =
-        listOf("link_jump", "external_page_union_host", "external_page_nav_host", "external_page_blocked_nav", "route_entry_blocked", "route_params_dropped", "bridge_call", "sdui_card_error", "agent_stream_seq_gap", "agent_stream_frame_too_large", "agent_stream_limit", "agent_stream_unknown_event", "app_launch", "page_view", "exposure", "click", "search", "convert", "h5_white_screen")
+        listOf("link_jump", "external_page_union_host", "external_page_nav_host", "external_page_blocked_nav", "route_entry_blocked", "route_params_dropped", "bridge_call", "sdui_card_error", "agent_stream_seq_gap", "agent_stream_frame_too_large", "agent_stream_limit", "agent_stream_unknown_event", "share_generate", "share_copy", "share_save_images", "share_handoff", "share_cancel", "app_launch", "page_view", "exposure", "click", "search", "convert", "h5_white_screen")
 
     /** link_jump：外跳的每一步结果（BR-ATTR-27 ③；BR-ATTR-21 细则「待跟单卡按实际外跳选」）；另记百川初始化失败（BR-ATTR-27 淘宝行，result=failed 且 failure_reason=sdk_init_failed）（规划/03 §4.5、§4.7、§6.2 第 9 条；04 §6.4 POST /v1/events；08 BR-ATTR-21、BR-ATTR-27；编排裁定 D10-1470 ③ ④） */
     fun linkJump(
@@ -169,7 +169,7 @@ object ClientEvents {
         return ClientEvent("bridge_call", page, spm, traceId, fields)
     }
 
-    /** sdui_card_error：SDUI 卡片解码失败，只丢弃这一项（规划/03 §6 解码隔离）（规划/03 §6、§7.2、§4.7「诊断字段」） */
+    /** sdui_card_error：SDUI 卡片解码失败，只丢弃这一项（规划/03 §6 解码隔离）；另记首页首屏核心运营块缺失（reason=block_missing）：配置下发了约定的核心运营块，但因解码失败或被全部过滤，首屏实际没有渲染（03 §4.7，2026-11-26 RA-06）（规划/03 §6、§7.2、§4.7「诊断字段」「分享分步埋点与首屏核心块缺失诊断」） */
     fun sduiCardError(
         page: kotlin.String,
         type: kotlin.String,
@@ -299,6 +299,84 @@ object ClientEvents {
                 put("type", kotlinx.serialization.json.JsonPrimitive(type))
             }
         return ClientEvent("agent_stream_unknown_event", page, spm, traceId, fields)
+    }
+
+    /** share_generate：分享页生成分享内容这一步的结果（只记客户端观测到的动作，不推导对方已收到或已发送）；端别用公共字段 platform；不带完整推广 URL、口令、推广位或文案原文（规划/03 §4.7「分享分步埋点与首屏核心块缺失诊断」（2026-11-26 RA-06）） */
+    fun shareGenerate(
+        page: kotlin.String,
+        result: kotlin.String,
+        spm: kotlin.String? = null,
+        traceId: kotlin.String? = null,
+    ): ClientEvent {
+        val fields =
+            kotlin.collections.buildMap<kotlin.String, kotlinx.serialization.json.JsonPrimitive> {
+                put("result", kotlinx.serialization.json.JsonPrimitive(result))
+            }
+        return ClientEvent("share_generate", page, spm, traceId, fields)
+    }
+
+    /** share_copy：分享页复制这一步（只记客户端观测到的动作）；端别用公共字段 platform；不带复制的文案、链接或口令原文（规划/03 §4.7「分享分步埋点与首屏核心块缺失诊断」（2026-11-26 RA-06）） */
+    fun shareCopy(
+        page: kotlin.String,
+        kind: ShareCopyKind,
+        spm: kotlin.String? = null,
+        traceId: kotlin.String? = null,
+    ): ClientEvent {
+        val fields =
+            kotlin.collections.buildMap<kotlin.String, kotlinx.serialization.json.JsonPrimitive> {
+                put("kind", kotlinx.serialization.json.JsonPrimitive(kind.raw))
+            }
+        return ClientEvent("share_copy", page, spm, traceId, fields)
+    }
+
+    /** share_save_images：分享页保存图片这一步的结果计数（只记客户端观测到的动作）；不带图片地址或内容（规划/03 §4.7「分享分步埋点与首屏核心块缺失诊断」（2026-11-26 RA-06）） */
+    fun shareSaveImages(
+        page: kotlin.String,
+        total: kotlin.Long,
+        succeeded: kotlin.Long,
+        failed: kotlin.Long,
+        cancelled: kotlin.Long,
+        spm: kotlin.String? = null,
+        traceId: kotlin.String? = null,
+    ): ClientEvent {
+        val fields =
+            kotlin.collections.buildMap<kotlin.String, kotlinx.serialization.json.JsonPrimitive> {
+                put("total", kotlinx.serialization.json.JsonPrimitive(total))
+                put("succeeded", kotlinx.serialization.json.JsonPrimitive(succeeded))
+                put("failed", kotlinx.serialization.json.JsonPrimitive(failed))
+                put("cancelled", kotlinx.serialization.json.JsonPrimitive(cancelled))
+            }
+        return ClientEvent("share_save_images", page, spm, traceId, fields)
+    }
+
+    /** share_handoff：分享页把内容交给系统分享面板或微信这一步的结果（只记客户端观测到的动作，不推导对方已收到或已发送；直连微信 SDK 时以 SDK 返回值判定，不以未抛异常判定）；不带完整推广 URL、口令、推广位或文案原文（规划/03 §4.7「分享分步埋点与首屏核心块缺失诊断」（2026-11-26 RA-06）） */
+    fun shareHandoff(
+        page: kotlin.String,
+        handoffChannel: ShareHandoffHandoffChannel,
+        result: ShareHandoffResult,
+        spm: kotlin.String? = null,
+        traceId: kotlin.String? = null,
+    ): ClientEvent {
+        val fields =
+            kotlin.collections.buildMap<kotlin.String, kotlinx.serialization.json.JsonPrimitive> {
+                put("handoff_channel", kotlinx.serialization.json.JsonPrimitive(handoffChannel.raw))
+                put("result", kotlinx.serialization.json.JsonPrimitive(result.raw))
+            }
+        return ClientEvent("share_handoff", page, spm, traceId, fields)
+    }
+
+    /** share_cancel：用户在分享流程中途取消（只记客户端观测到的动作）；不带完整推广 URL、口令、推广位或文案原文（规划/03 §4.7「分享分步埋点与首屏核心块缺失诊断」（2026-11-26 RA-06）） */
+    fun shareCancel(
+        page: kotlin.String,
+        stage: kotlin.String,
+        spm: kotlin.String? = null,
+        traceId: kotlin.String? = null,
+    ): ClientEvent {
+        val fields =
+            kotlin.collections.buildMap<kotlin.String, kotlinx.serialization.json.JsonPrimitive> {
+                put("stage", kotlinx.serialization.json.JsonPrimitive(stage))
+            }
+        return ClientEvent("share_cancel", page, spm, traceId, fields)
     }
 
     /** app_launch：App 启动（字段待定）（规划/03 §4.7） */
@@ -558,4 +636,31 @@ enum class AgentStreamLimitKind(
     TEXT("text"),
     CARDS("cards"),
     FRAMES("frames"),
+}
+
+/** events.yaml share_copy.kind：复制的种类：完整文案、只复制口令、只复制链接；只记种类，不带内容 */
+enum class ShareCopyKind(
+    val raw: kotlin.String,
+) {
+    FULL_TEXT("full_text"),
+    TPWD_ONLY("tpwd_only"),
+    LINK_ONLY("link_only"),
+}
+
+/** events.yaml share_handoff.handoff_channel：交接渠道（03 §4.7 的 channel）：系统分享面板、微信会话、微信朋友圈；公共字段 channel 是安装渠道，不复用 */
+enum class ShareHandoffHandoffChannel(
+    val raw: kotlin.String,
+) {
+    SYSTEM("system"),
+    WECHAT_SESSION("wechat_session"),
+    WECHAT_TIMELINE("wechat_timeline"),
+}
+
+/** events.yaml share_handoff.result：handed_off 已交给系统或微信；failed 明确失败；cancelled 用户取消 */
+enum class ShareHandoffResult(
+    val raw: kotlin.String,
+) {
+    HANDED_OFF("handed_off"),
+    FAILED("failed"),
+    CANCELLED("cancelled"),
 }

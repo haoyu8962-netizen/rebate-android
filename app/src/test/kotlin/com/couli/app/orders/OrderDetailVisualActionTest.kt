@@ -43,7 +43,49 @@ class OrderDetailVisualActionTest {
 
     @Test fun contactUsesDedicatedPortExactlyOnce() = action("detail_reason_07", "contact_cs", "Help")
 
-    @Test fun claimActionStillUsesFindOrder() = supplied("CLAIM", "claim", "FindOrder")
+    @Test fun claimIsIgnoredAndFooterOpensHelpOnce() {
+        host.launch(
+            OrderDetailVisualFixtures.change(
+                OrderDetailVisualFixtures.detail("detail_price_compare_risk"),
+                "reason_action" to JsonArray(listOf(JsonPrimitive("CLAIM"))),
+            ),
+        )
+        rule.onNodeWithTag(OrderTags.DETAIL_ACTION_PREFIX + "claim").assertDoesNotExist()
+        rule.onNodeWithText("去找回", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag(DETAIL_BOTTOM).assertDoesNotExist()
+        checkFooter()
+    }
+
+    @Test fun shareHasHelpEvenWithoutAgent() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_share"), agent = false)
+        checkFooter()
+    }
+
+    @Test fun unknownStatusHasHelp() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_unknown"))
+        checkFooter()
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun helpFitsAboveWithdrawAtDoubleFontSize() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_settled"), dark = true, fontScale = 2f)
+        checkFooter()
+        val bar = rule.onNodeWithTag(DETAIL_BOTTOM).fetchSemanticsNode()
+        val help = rule.onNodeWithTag(OrderTags.ORDER_HELP).fetchSemanticsNode()
+        assertTrue(help.touchBoundsInRoot.bottom <= bar.boundsInRoot.top)
+    }
+
+    private fun checkFooter() {
+        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertExists()
+        val row = rule.onNodeWithTag(OrderTags.ORDER_HELP).performScrollTo().fetchSemanticsNode()
+        row.assertTouch48()
+        rule.clickDetail(OrderTags.ORDER_HELP)
+        assertEquals(listOf("Help" to JsonObject(emptyMap())), host.opened)
+        assertEquals(0, host.contactCount)
+        assertEquals(1, host.api.calls.size)
+        assertEquals(1, host.loadedCount)
+    }
 
     @Test fun reauthActionStillUsesAuthManage() = supplied("REAUTH", "reauth", "AuthManage")
 
@@ -77,7 +119,8 @@ class OrderDetailVisualActionTest {
         val tag = OrderTags.DETAIL_ACTION_PREFIX + action
         val before = host.api.calls.size
         rule.clickDetail(tag)
-        assertEquals(listOf(route to JsonObject(emptyMap())), host.opened)
+        val params = if (action == "appeal") host.appealParams() else JsonObject(emptyMap())
+        assertEquals(listOf(route to params), host.opened)
         assertEquals(before, host.api.calls.size)
         assertEquals(if (action == "contact_cs") 1 else 0, host.contactCount)
         assertEquals(1, host.loadedCount)
@@ -137,7 +180,7 @@ class OrderDetailVisualActionTest {
         rule.clickDetail(OrderTags.DETAIL_ACTION_PREFIX + "appeal")
         rule.onNodeWithText(OrderDraftTexts.text("order_detail.appeal_progress")).performScrollTo().performTouchInput { click(center) }
         rule.waitForIdle()
-        assertEquals(List(2) { "Appeal" to JsonObject(emptyMap()) }, host.opened)
+        assertEquals(List(2) { "Appeal" to host.appealParams() }, host.opened)
         assertEquals(1, host.api.calls.size)
     }
 
@@ -171,7 +214,9 @@ class OrderDetailVisualActionTest {
                 host.opened.size
             }
         assertEquals("四次边缘真实触摸各自只能调用一个出口", listOf(1, 2, 3, 4), counts)
-        assertEquals(listOf("Appeal", "Appeal", "Help", "Help").map { it to JsonObject(emptyMap()) }, host.opened)
+        val help = "Help" to JsonObject(emptyMap())
+        val appeal = "Appeal" to host.appealParams()
+        assertEquals(listOf(appeal, appeal, help, help), host.opened)
         assertEquals(2, host.contactCount)
         assertEquals(1, host.api.calls.size)
     }
@@ -228,4 +273,10 @@ class OrderDetailVisualActionTest {
         assertTrue(host.copies.isEmpty())
         assertEquals(requests, host.api.calls.size)
     }
+}
+
+/** 去申诉、查看申诉进度带的参数：当前详情（请求的那一笔）的 order_id。 */
+internal fun OrderDetailVisualTestHost.appealParams(): JsonObject {
+    val request = api.calls.first()
+    return JsonObject(request.pathParams.mapValues { JsonPrimitive(it.value) })
 }

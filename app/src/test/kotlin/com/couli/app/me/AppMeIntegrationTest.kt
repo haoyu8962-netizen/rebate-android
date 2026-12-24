@@ -93,6 +93,7 @@ import com.couli.feature.login.PendingInviteCode
 import com.couli.feature.me.MeTags
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.feature.me.NotifySwitches
 import java.net.URLDecoder
 import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
@@ -223,6 +224,7 @@ class AppMeIntegrationTest {
     private inner class FakeSystem : MeSystemPorts {
         var status = "not_asked"
         var deniedAt: Long? = null
+        var undeclared = false
         var wechat = "unknown"
         var openOk = true
         val opened = mutableListOf<String>()
@@ -233,6 +235,8 @@ class AppMeIntegrationTest {
         override fun pushStatus(): String = status
 
         override fun pushDeniedAt(): Long? = deniedAt
+
+        override fun pushUndeclared(): Boolean = undeclared
 
         override fun openNotificationSettings() {
             settingsOpened += 1
@@ -356,11 +360,11 @@ class AppMeIntegrationTest {
             override suspend fun get(
                 account: String,
                 allowed: () -> Boolean,
-            ): ApiResult = ApiResult.Success(JsonObject(mapOf("service" to JsonPrimitive(service))), null, null)
+            ): ApiResult = ApiResult.Success(NotifySwitches(service, subscription = true, marketing = true).toJson(), null, null)
 
             override suspend fun put(
                 account: String,
-                service: Boolean,
+                switches: NotifySwitches,
                 allowed: () -> Boolean,
             ): ApiResult {
                 if (!allowed()) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
@@ -757,8 +761,11 @@ class AppMeIntegrationTest {
         path: String,
     ): List<Recorded> = synchronized(requests) { requests.filter { it.method == method && it.path == path } }
 
-    private fun open(route: String) {
-        composeRule.runOnUiThread { routing.router.open(RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)) }
+    private fun open(
+        route: String,
+        params: JsonObject = JsonObject(emptyMap()),
+    ) {
+        composeRule.runOnUiThread { routing.router.open(RouteRequest(route, params, RouteSource.IN_APP)) }
         settle()
     }
 
@@ -1393,6 +1400,37 @@ class AppMeIntegrationTest {
         assertEquals("写请求没有被取消", 1, count("POST", "/v1/me/appeals"))
     }
 
+    /** 订单申诉（Appeal 带 order_id）：经真实 Router、导航与网络层，读这笔订单、提交带 target_id；账户的处理中申诉不影响它。 */
+    @Test
+    fun appealWithAnOrderSubmitsForThatOrder() {
+        appeals = listOf(appeal("appeal-account", "processing"))
+        answers["/v1/orders/ord-a"] = {
+            envelope(
+                """{"order_id":"ord-a","platform":"taobao","title":"测试商品","order_no":"3768888888888888888","display_status":"INVALID",""" +
+                    """"reason":"BLACKLIST","reason_action":["APPEAL"],"timeline":[],"appeal_pending":false}""",
+            )
+        }
+        answers["/v1/me/appeals"] = { request ->
+            if (request.method == "POST") {
+                val target = """"target_type":"order","target_id":"ord-a""""
+                envelope(appeal("appeal-order", "processing").toString().replace(""""target_type":"account","target_id":null""", target))
+            } else {
+                envelope("""{"items":${JsonArray(appeals)},"next_cursor":null}""")
+            }
+        }
+        launch()
+        open("Appeal", JsonObject(mapOf("order_id" to JsonPrimitive("ord-a"))))
+        idleUntil { has(MeTags.APPEAL_INPUT) }
+        assertEquals(1, count("GET", "/v1/orders/ord-a"))
+        input(MeTags.APPEAL_INPUT, " 测试申诉，请核查。 ")
+        click(MeTags.APPEAL_SUBMIT)
+        idleUntil { has(MeTags.APPEAL_PROGRESS) }
+        assertEquals(
+            Json.parseToJsonElement("""{"target_type":"order","target_id":"ord-a","content":"测试申诉，请核查。"}"""),
+            Json.parseToJsonElement(all("POST", "/v1/me/appeals").single().body),
+        )
+    }
+
     // ---------------------------------------------------------------- AC-S1-76：推送上报
 
     @Test
@@ -1554,6 +1592,38 @@ class AppMeIntegrationTest {
                 .config
                 .getOrNull(SemanticsProperties.ToggleableState)
         assertEquals("失败回到切换前的值", androidx.compose.ui.state.ToggleableState.On, checked)
+    }
+
+    /**
+     * 清单没声明通知权限（Android 13 起系统里开不了）：通知设置页不出「去设置」提示条、「我的」不出引导条，点了都没用；开关照常可以改（只保存偏好）。
+     * 声明之后再进来即按真实状态显示（F-MSG-04、BR-ID-13 细则「通知权限的申请时机」）。
+     */
+    @Test
+    fun undeclaredNotificationPermissionShowsNoDeadEndEntrances() {
+        ports.status = "unavailable"
+        ports.undeclared = true
+        ports.deniedAt = now - 72 * HOUR_MS
+        launch()
+        val before = meJobs()
+        open("Me")
+        idleUntil { has(MeTags.ME_NICKNAME) }
+        meWorkSince(before)
+        assertFalse("引导条点了只会跳到开不了通知的系统页", has(MeTags.ME_GUIDE_BAR))
+        open("Settings")
+        idleUntil { has(MeTags.SETTINGS_ROW_PREFIX + "settings.notify") }
+        click(MeTags.SETTINGS_ROW_PREFIX + "settings.notify")
+        idleUntil { has(MeTags.NOTIFY_SWITCH) }
+        assertFalse(has(MeTags.NOTIFY_BAR))
+        assertFalse(has(MeTags.NOTIFY_GO_SETTINGS))
+        // 清单声明之后：不改代码、重新进入即按真实状态显示
+        ports.undeclared = false
+        ports.status = "denied"
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        open("Settings")
+        idleUntil { has(MeTags.SETTINGS_ROW_PREFIX + "settings.notify") }
+        click(MeTags.SETTINGS_ROW_PREFIX + "settings.notify")
+        idleUntil { has(MeTags.NOTIFY_BAR) }
     }
 
     // ---------------------------------------------------------------- AC-S1-88 ④ / 134 ④：客服

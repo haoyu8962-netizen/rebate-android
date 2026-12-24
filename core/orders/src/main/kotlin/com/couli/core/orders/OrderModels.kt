@@ -76,7 +76,7 @@ data class PendingTrack(
 
 /**
  * 列表一页（openapi OrderListData）。[dropped]：按坏数据丢弃的行数（只记日志，不显示任何单号）。
- * [claimEntryPinned]：「未跟单？去找回」置顶（openapi `claim_entry_pinned`，只 scope=self，服务端按 BR-ATTR-17 计算；G-O04）。只读、缺省 false，
+ * [claimEntryPinned]：「订单帮助」置顶（openapi `claim_entry_pinned`，只 scope=self，服务端按 BR-ATTR-17 计算；G-O04）。只读、缺省 false，
  * 只认 JSON 布尔 true；与当时时间有关，离线缓存不存（读回的缓存一律 false）。
  */
 data class OrderListData(

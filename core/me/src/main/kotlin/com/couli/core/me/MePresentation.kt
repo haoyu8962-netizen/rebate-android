@@ -107,7 +107,6 @@ object MeView {
             GridCell(GROUP_ORDERS, "我的订单", "OrderList"),
             GridCell(GROUP_ORDERS, "钱包", "Wallet"),
             GridCell(GROUP_ORDERS, "余额流水", "Ledger"),
-            GridCell(GROUP_ORDERS, "找回订单", "FindOrder"),
             GridCell(GROUP_PROMO, "邀请好友", "InviteShare"),
             GridCell(GROUP_PROMO, "收益看板", EARNINGS),
             GridCell(GROUP_MORE, "帮助中心", "Help"),

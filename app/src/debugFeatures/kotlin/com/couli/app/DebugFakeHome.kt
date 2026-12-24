@@ -270,7 +270,7 @@ internal class DebugFakeHome(
                 """"pool_id":"test_pool_scroll","limit":20}},""" +
                 """{"id":"activities","type":"activity_entry","version":1,"props":{},"data_source":{"kind":"static","items":[""" +
                 """{"title":"新人怎么拿返利","subtitle":"三步看懂","action":{"route":"Help"}},""" +
-                """{"title":"订单没显示怎么办","subtitle":"填订单号找回","action":{"route":"FindOrder"}}]}},""" +
+                """{"title":"订单帮助","action":{"route":"Help"}}]}},""" +
                 """{"id":"grid","type":"product_grid","version":1,"props":{"columns":2,"title":"超市百货"},""" +
                 """"data_source":{"kind":"product_pool","pool_id":"test_pool_grid","limit":20}},""" +
                 """{"id":"feed","type":"feed_infinite","version":1,"data_source":{"kind":"union_material",""" +

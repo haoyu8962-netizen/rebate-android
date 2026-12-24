@@ -14,6 +14,7 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.config.EnvironmentSwitchCleanerRegistry
 import com.couli.core.network.PageApi
@@ -56,7 +57,7 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * App 侧的订单（APP-08）：
- * - 网络经 ApiClient（请求带页面归属）；Router 打开 OrderDetail、FindOrder、ProductDetail、Help、Withdraw、Ledger、Appeal、AuthManage；
+ * - 网络经 ApiClient（请求带页面归属）；Router 打开 OrderDetail、ProductDetail、Help、Withdraw、Ledger、Appeal、AuthManage；
  * - 订单号复制只经 APP-07 的统一写入口（[writer] = ClipboardWriter.write：先记自写 hash 并确认落盘，记不下就不写）；
  * - 10405（dismissPendingTrack 的 x-min-version-gate）：强制进入已有的强更分流（[forceUpdate] = AppUpdate.onServerForced）；
  * - 会话世代（[sessionEpoch]）：登录、退出、换账号时 [onSessionChanged] 作废列表、详情与待跟单卡的在途请求，清掉旧账号的结果与缓存；
@@ -64,7 +65,8 @@ import kotlinx.serialization.json.jsonObject
  * - 42901（[rateGate]）：订单请求的禁用期按会话共享一份，列表、翻页、详情、待跟单查询与关闭（含商品详情 / 搜索页的卡片）共用，会话换代时重置；
  * - 断网缓存（[cache]，G10）：按账号隔离，登记进撤回清理与切换环境清理（AppModule）；
  * - 待跟单卡：订单列表自购子 Tab 顶部全部显示；发起购买的页面（商品详情、搜索结果）在外跳回到前台后拉一次，只显示同平台那一张（G07，[pendingFor]）；
- * - 通知行（G22）：Android 13 以下不出；13 及以上按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录。
+ * - 通知行（G22）：Android 13 以下不出；清单没声明通知权限时系统框弹不出来，也不出（运行时读清单，声明后自动恢复）；
+ *   其余按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录。
  * 只在主线程使用。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各能力的来源逐项注入；两个页面的配置、回退栈同步与会话出口各一个入口
@@ -196,6 +198,9 @@ class AppOrders(
                 when {
                     // Android 13 以下没有通知运行时权限（默认允许）：不出通知行（G22）
                     sdkInt < NOTIFICATION_RUNTIME_SDK -> PendingTrackRaw.SYSTEM_DEFAULT
+
+                    // 清单没声明 POST_NOTIFICATIONS：点了【开启通知】也弹不出系统框（BR-ID-13）
+                    permissions?.undeclared(PermissionTypeRaw.PUSH) == true -> PermissionStatusRaw.UNAVAILABLE
 
                     notificationsEnabled() -> PendingTrackRaw.GRANTED
 
@@ -378,7 +383,7 @@ class AppOrders(
         val id = entryId ?: return null
         return pages.getOrPut(
             id,
-        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(FIND_ORDER, JsonObject(emptyMap())) } }
+        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(HELP_ROUTE, JsonObject(emptyMap())) } }
     }
 
     /** 一个发起页的待跟单卡：外跳执行了（[jumped]）→ 回到前台（[onStart]）后拉一次，只显示同平台那一张。 */
@@ -388,7 +393,7 @@ class AppOrders(
         clock: () -> Long,
         rateGate: OrderRateGate,
         closedAttempts: PendingClosedAttempts,
-        private val findOrder: () -> Unit,
+        private val orderHelp: () -> Unit,
     ) {
         private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val service = PendingTrackService(api, env, pageScope, clock, rateGate, closedAttempts)
@@ -429,7 +434,7 @@ class AppOrders(
             }
         }
 
-        fun openFindOrder() = findOrder()
+        fun openOrderHelp() = orderHelp()
 
         /** 会话换代、撤回、切环境：清卡、作废在途请求与票据，丢掉旧的外跳记录（回来不再按旧外跳拉卡）。 */
         fun reset() {
@@ -456,7 +461,6 @@ class AppOrders(
         private const val SCOPE = "scope"
         private const val ORDER_ID = "order_id"
         private const val HELP_LINKS = "help_links"
-        private const val FIND_ORDER = "FindOrder"
         private const val HELP_ROUTE = "Help"
         private const val ORDER_DETAIL = "OrderDetail"
         private const val NOTIFICATION_RUNTIME_SDK = 33

@@ -508,7 +508,7 @@ class AppSearch(
         PendingTrackCards(
             service = page.service,
             texts = orders.texts,
-            onClaim = page::openFindOrder,
+            onOrderHelp = page::openOrderHelp,
             modifier = Modifier.padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
         )
     }
@@ -560,7 +560,17 @@ class AppSearch(
             purchase = purchase?.let { productSlots(it, entryId) } ?: ProductPurchaseSlots(),
             // 详情卡就绪、票刚登记时试认领冷启动恢复槽（D10-3690；搜索页不接，票到期照 C-4 只提示再点一次）
             bindController = { controller -> purchase?.bindProduct(controller) },
-            subscribeConfig = { listener -> configPort.subscribe(listener) },
+            subscribeConfig = { listener ->
+                val unsubscribe = configPort.subscribe(listener)
+                // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭。
+                val watch = CoroutineScope(Dispatchers.Main.immediate).launch { routing.privacy.collect { listener() } }
+                val dispose: () -> Unit = {
+                    watch.cancel()
+                    unsubscribe()
+                }
+                dispose
+            },
+            feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") != false },
             restoreGate = ::awaitUpdateCheck,
             // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id
             seed = clipboard?.seeds?.claim(entryId, key),
@@ -586,9 +596,11 @@ class AppSearch(
      * 平台入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04：off 时详情不显示入账说明）。锁定契约 9cd1e6f 的 /v1/config 没有
      * 下发它（04 §10 是服务端配置）；这里按 features.flags 里同名的布尔键读，没有即 null（详情照常显示）。TODO(N-27)：契约补字段后改读正式位置。
      */
-    fun creditEnabled(platform: String): Boolean? {
+    fun creditEnabled(platform: String): Boolean? = featureFlag("credit.enabled.$platform")
+
+    private fun featureFlag(name: String): Boolean? {
         val flags = (store.snapshots.value.data["features"] as? JsonObject)?.get("flags") as? JsonObject ?: return null
-        return (flags["credit.enabled.$platform"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+        return (flags[name] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     }
 
     fun consumeNotice() {

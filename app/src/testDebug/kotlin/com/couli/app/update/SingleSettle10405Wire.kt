@@ -44,6 +44,11 @@ class SingleSettle10405Wire {
                                 """"access_expires_at":"2099-01-01T00:00:00Z","refresh_expires_at":"2099-01-01T00:00:00Z"}"""
                         }
 
+                        "/v1/messages/unread-count" -> {
+                            // 「我的」铃铛的未读数（F-MSG-03）
+                            """{"unread_count":0}"""
+                        }
+
                         "/v1/articles" -> {
                             """{"items":[],"next_cursor":null}"""
                         }

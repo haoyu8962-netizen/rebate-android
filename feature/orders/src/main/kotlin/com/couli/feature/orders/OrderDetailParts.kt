@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layout
@@ -755,14 +755,13 @@ private fun timelineLabel(
         texts.format(row.labelKey, emptyMap()).trim()
     }
 
-/**
- * 【问问 AI】整行卡（O31，时间线之后）：白卡、32 方块（`brand.subtle`、圆角 8、对话图标 20 强调色）+「问问 AI」17/500 + 尾部 ›；整行一个目标
- * （Role.Button，≥48）。显隐与去向由页面给（不变）。
- */
+/** 时间线后的整行入口，图标和尾部箭头只作装饰。 */
 @Composable
-internal fun AskAiRow(
-    texts: OrderTexts,
-    onAsk: () -> Unit,
+internal fun DetailEntryRow(
+    label: String,
+    icon: ImageVector,
+    tag: String,
+    onClick: () -> Unit,
 ) {
     // 内边距放在内层 Row：整卡的布局坐标与读屏 / 命中边界一致（r1 S2-3 的整卡安全区检查按布局坐标量）；外观不变
     Box(
@@ -771,15 +770,18 @@ internal fun AskAiRow(
                 .fillMaxWidth()
                 .couliCard()
                 .clip(RoundedCornerShape(CouliRadius.card))
-                .clickable(role = Role.Button, onClick = onAsk)
+                .clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = CouliSizes.touchTarget)
-                .testTag(OrderTags.ASK_AI),
+                .testTag(tag),
         contentAlignment = Alignment.CenterStart,
-    ) { AskAiContent(texts) }
+    ) { DetailEntryContent(label, icon) }
 }
 
 @Composable
-private fun AskAiContent(texts: OrderTexts) {
+private fun DetailEntryContent(
+    label: String,
+    icon: ImageVector,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
         verticalAlignment = Alignment.CenterVertically,
@@ -790,14 +792,13 @@ private fun AskAiContent(texts: OrderTexts) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                CouliIcons.chat,
+                icon,
                 contentDescription = null,
                 tint = CouliColors.brandEmphasis,
                 modifier = Modifier.size(CouliSizes.iconMedium),
             )
         }
-        Text(text = texts.text("order_detail.ask_ai"), style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary)
-        Spacer(Modifier.weight(1f))
+        Text(text = label, style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary, modifier = Modifier.weight(1f))
         Icon(
             CouliIcons.chevron,
             contentDescription = null,

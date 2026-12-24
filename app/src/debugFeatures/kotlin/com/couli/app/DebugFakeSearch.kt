@@ -24,7 +24,9 @@ import kotlinx.serialization.json.longOrNull
  *   search_disabled；「翻页关闭 / p2disabled」京东第二页 50304 search_disabled；「翻页失败 / p2fail」第二页 50401；「频繁 / busy」42901
  *   （Retry-After 10）；「状态 / states」详情各状态样例（无返利、已下架 30141、信息失效 30143、缓存降级、价格不可用；拼多多另有金额未知卡）；
  *   价格区间、只看有券、券后价 / 返利排序在本页内执行；
- * - 详情：按 product_key 回同一张卡；`*:offshelf` → 30141；`*:expired` → 30143。
+ * - 详情：按 product_key 回同一张卡，另带 images（主图在前，再接两张分享样例图，给左右滑走查用）；`*:offshelf` → 30141；
+ *   `*:expired` → 30143；
+ * - 商品反馈（submitProductFeedback）：一律收下，回固定的 feedback_id。
  */
 @Suppress("TooManyFunctions") // 场景、卡片样例、解析逐项一个函数
 internal object DebugFakeSearch {
@@ -44,6 +46,17 @@ internal object DebugFakeSearch {
             else -> null
         }
     }
+
+    /** 商品反馈；不是这个接口为 null。要排在 [answer] 前面，否则路径会被当成商品详情。 */
+    fun feedback(
+        method: String,
+        path: String,
+    ): Triple<Int, String, Map<String, String>>? =
+        if (method == "POST" && path.startsWith(PRODUCT_PREFIX) && path.endsWith("/feedback")) {
+            ok("""{"feedback_id":"fake-feedback-0001"}""")
+        } else {
+            null
+        }
 
     private fun sampleFavorites(): String {
         val rows =
@@ -140,8 +153,14 @@ internal object DebugFakeSearch {
         return when (id) {
             "offshelf" -> fail(OFF_SHELF)
             "expired" -> fail(REF_EXPIRED)
-            else -> ok(card(prefix, id, platform).toString())
+            else -> ok(withImages(card(prefix, id, platform)).toString())
         }
+    }
+
+    /** images 只在详情接口下发（契约 ProductCard.images）。 */
+    private fun withImages(card: JsonObject): JsonObject {
+        val urls = listOf(card.getValue("image")) + DebugFakeShare.IMAGE_URLS.map(::JsonPrimitive)
+        return JsonObject(card + ("images" to kotlinx.serialization.json.JsonArray(urls.map { JsonObject(mapOf("url" to it)) })))
     }
 
     /**

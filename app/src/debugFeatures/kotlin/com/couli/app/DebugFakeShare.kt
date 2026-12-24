@@ -125,7 +125,7 @@ internal class DebugFakeShare(
                 "share_url" to JsonPrimitive(shareUrl),
                 "tpwd" to (tpwd?.let(::JsonPrimitive) ?: JsonNull),
                 "poster_url" to JsonNull,
-                "images" to JsonArray(SHARE_IMAGES.map { JsonObject(mapOf("url" to JsonPrimitive(IMAGE_BASE + it.first))) }),
+                "images" to JsonArray(IMAGE_URLS.map { JsonObject(mapOf("url" to JsonPrimitive(it))) }),
                 "copy" to
                     JsonObject(
                         mapOf(
@@ -220,6 +220,9 @@ internal class DebugFakeShare(
                 "share-test-1-red-circle.png" to R.raw.share_test_1_red_circle,
                 "share-test-2-blue-triangle.png" to R.raw.share_test_2_blue_triangle,
             )
+
+        /** 两张测试图的地址，顺序同 [SHARE_IMAGES]；假详情的 images 也用它们。 */
+        val IMAGE_URLS: List<String> = SHARE_IMAGES.map { IMAGE_BASE + it.first }
 
         /** 测试图（img.example.test/share-test/<文件名>）：从 debugFeatures 的 raw 资源原样读出字节；不是测试图为 null。 */
         fun image(

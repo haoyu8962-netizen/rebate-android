@@ -23,7 +23,8 @@ data class DeepLinkConfig(
  * 非法输入一律返回 null。得到的请求 source 恒为 deeplink（启动参数里带的任何 route 都按深链校验）。
  *
  * 参数：query 里的值一律是字符串（`q=123` 仍是 "123"），百分号解码按 UTF-8 严格解码，`+` 按字面量（不当空格）。
- * 已知路由按 params schema 校验，不合格返回 null；未知路由名保留原样交给守卫（得到升级提示）。
+ * 已知路由按 params schema 校验，不合格返回 null；未知路由名保留原样交给守卫（得到升级提示）；停用的路由不按旧 schema 校验，直接换成
+ * 新落点（[RetiredRoutes]，参数丢弃）。
  *
  * 保守做法（规则未写，rule-gaps G05；TODO(N-14)）：整串超过 [MAX_URL_LENGTH] 字符、带 fragment / 端口 / userinfo、
  * 重复参数名、空参数名、没有「=」的参数、非法百分号编码、路由名不是字母数字，都返回 null。
@@ -50,8 +51,9 @@ object DeepLinkParser {
         val groups = match?.groupValues
         val name = groups?.let { routeName(it[GROUP_SCHEME], it[GROUP_AUTHORITY], it[GROUP_PATH], config) }
         val params = if (name == null) null else groups.queryParams()
-        val valid = params != null && name != null && paramsMatch(name, params)
-        return if (valid) RouteRequest(route = name, params = params, source = RouteSource.DEEPLINK) else null
+        if (name == null || params == null) return null
+        val request = RetiredRoutes.replace(RouteRequest(route = name, params = params, source = RouteSource.DEEPLINK))
+        return request.takeIf { paramsMatch(it.route, it.params) }
     }
 
     private fun List<String>.queryParams(): JsonObject? = parseQuery(this[GROUP_QUERY])

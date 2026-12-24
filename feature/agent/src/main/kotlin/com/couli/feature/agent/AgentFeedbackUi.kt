@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -39,6 +38,7 @@ import com.couli.core.agent.AgentReportSheet
 import com.couli.core.agent.AgentSnapshot
 import com.couli.core.agent.AgentTexts
 import com.couli.core.designsystem.AiLabel
+import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
@@ -209,7 +209,7 @@ internal fun ReportSheetHost(
                             .border(CouliSizes.hairline, CouliColors.borderControl, RoundedCornerShape(CouliRadius.button))
                             .padding(CouliSpacing.space3),
                 ) {
-                    BasicTextField(
+                    CouliBasicTextField(
                         value = sheet.supplement,
                         onValueChange = { text -> controller.editReportSupplement(ticket, limit(text, sheet.supplementLimit)) },
                         enabled = !sheet.inFlight,

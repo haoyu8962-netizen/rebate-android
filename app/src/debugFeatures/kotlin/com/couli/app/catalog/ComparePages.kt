@@ -74,6 +74,7 @@ import com.couli.core.designsystem.TabItem
 import com.couli.core.designsystem.WalletHeroCard
 import com.couli.core.designsystem.WalletHeroTexts
 import com.couli.core.designsystem.couliCard
+import com.couli.core.me.MeDraftTexts
 
 /** 对照页的外壳：米白底、状态栏让位、内容可滚、底栏贴系统导航区。 */
 @Composable
@@ -526,9 +527,8 @@ internal fun MeComparePage(onBack: () -> Unit) {
             items =
                 listOf(
                     EntryItem(CouliIcons.orders, "我的订单") {},
-                    EntryItem(CouliIcons.wallet, "钱包") {},
+                    EntryItem(CouliIcons.document, MeDraftTexts.text("me.grid.withdraw_records")) {},
                     EntryItem(CouliIcons.ledger, "余额流水") {},
-                    EntryItem(CouliIcons.claim, "找回订单") {},
                 ),
         )
         EntryGrid(title = "推广与邀请", items = listOf(EntryItem(CouliIcons.invite, "邀请好友") {}))

@@ -374,6 +374,10 @@ class AppealConfig(
     val deps: MeDeps,
     val onBack: () -> Unit,
     val bindLeave: (() -> Unit) -> Unit = {},
+    /** 路由参数 order_id：有就是这笔订单的申诉（[OrderAppealScreen]），没有是账户申诉。 */
+    val orderId: String? = null,
+    /** 订单的状态与原因文案（入参是 getOrder 的 data；App 层按订单页同一套给）。 */
+    val orderLabels: (JsonObject) -> OrderAppealLabels = { OrderAppealLabels() },
 )
 
 /**
@@ -383,6 +387,10 @@ class AppealConfig(
 @Suppress("LongMethod")
 @Composable
 fun AppealScreen(config: AppealConfig) {
+    if (config.orderId != null) {
+        OrderAppealScreen(config, config.orderId)
+        return
+    }
     val deps = config.deps
     val identity by deps.env.identityFlow.collectAsStateWithLifecycle()
     // 执行器保存在回退栈条目的 ViewModel（R1-08）：配置重建不清申诉输入；出栈、换身份才作废

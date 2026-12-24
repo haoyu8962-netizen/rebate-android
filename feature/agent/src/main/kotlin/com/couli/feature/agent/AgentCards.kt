@@ -588,7 +588,7 @@ private fun AmountColumn(
     }
 }
 
-/** 规则、订单状态、找回草稿、客服、授权、提示卡：标题 + 正文行 + 一个按钮（找回草稿没有可点的提交按钮，G21）。 */
+/** 规则、订单状态、旧订单草稿、客服、授权、提示卡：标题 + 正文行 + 一个按钮（旧订单草稿复用规则卡的帮助按钮）。 */
 @Composable
 private fun InfoCard(
     v: AgentCardView,
@@ -627,7 +627,7 @@ private fun InfoCard(
                 color = CouliColors.textPrimary,
             )
         }
-        // 判据 1（D10-1249）：正文行（含找回草稿卡「订单号 {号码}」）经共用整段数字件，号码整段不断；只改数字防断行，卡片布局不变
+        // 判据 1（D10-1249）：正文行（含旧订单草稿卡「订单号 {号码}」）经共用整段数字件，号码整段不断；只改数字防断行，卡片布局不变
         v.lines.forEach { WholeNumberText(text = it, style = CouliTypography.footnote, color = CouliColors.textPrimary) }
         v.amountText?.let { amount ->
             val spoken = if (s.amountMasked) texts.text("agent.draft.amount_hidden") else amount

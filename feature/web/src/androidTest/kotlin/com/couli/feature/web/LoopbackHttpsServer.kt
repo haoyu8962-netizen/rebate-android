@@ -135,7 +135,8 @@ class LoopbackHttpsServer(
     override fun close() {
         closed = true
         runCatching { socket.close() }
-        clients.toList().forEach { runCatching { it.close() } }
+        // 直接遍历：工作线程可能正好把最后一条连接移走，先 toList 会在只剩一条时取空抛异常
+        clients.forEach { runCatching { it.close() } }
         workers.shutdownNow()
         runCatching { workers.awaitTermination(SHUTDOWN_WAIT_MS, TimeUnit.MILLISECONDS) }
     }

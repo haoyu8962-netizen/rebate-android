@@ -122,7 +122,9 @@ class OrderVectorTest {
             for (row in vectors.rows(group)) {
                 val label = "$group.${row.text("name")}"
                 try {
-                    match(run(group, row, label), row.getValue("expect"), label)
+                    val expected = row.getValue("expect").jsonObject
+                    val current = expectWithoutClaim(label, expected)
+                    match(run(group, row, label), current, label)
                 } catch (failure: AssertionError) {
                     throw AssertionError("$label: ${failure.message}", failure)
                 } catch (failure: Exception) {
@@ -130,6 +132,7 @@ class OrderVectorTest {
                 }
             }
         }
+        assertEquals(1, vectors.rows("detailActions").count { it.text("name") == "claim_action_route" })
     }
 
     private fun run(group: String, row: JsonObject, label: String): JsonObject =
@@ -308,3 +311,16 @@ private fun JsonObject.rows(key: String): List<JsonObject> =
 
 private fun JsonObject.bool(key: String, defaultValue: Boolean): Boolean =
     this[key]?.jsonPrimitive?.boolean ?: defaultValue
+
+/**
+ * 共用向量还保留着【去找回】按钮（2026-12-18 起不做订单找回）：只有 `claim_action_route` 这一例去掉它，先核对原值一字不差；其余原样返回。
+ */
+internal fun expectWithoutClaim(
+    label: String,
+    expected: JsonObject,
+): JsonObject {
+    if (label != "detailActions.claim_action_route") return expected
+    val old = Json.parseToJsonElement("""[{"actionRaw":"claim","route":"FindOrder","primary":true}]""")
+    assertEquals(old, expected["buttons"])
+    return JsonObject(expected + ("buttons" to JsonArray(emptyList())))
+}

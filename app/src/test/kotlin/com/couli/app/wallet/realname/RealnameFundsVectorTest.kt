@@ -270,7 +270,8 @@ class RealnameFundsVectorTest : RealnameFundsHarness() {
     private companion object {
         // modify_existing：向量只改 contractCommit 一行（56c99d0b… → d47f660e5…，三端同步），新字节 sha（旧 5d374630…82a5），ruling D10-1664
         // modify_existing：向量只改 contractCommit 一行（d47f660e5… → 6c97062570…，安卓起头），新字节 sha（旧 762989b8…d048），ruling D10-2897 ②
-        const val VECTORS_SHA256 = "c5e10cc2393f438e37011a3798af492a75c4b0504387831e070e84c1765071f1"
+        // 向量只改 contractCommit 一行（6c97062570… → f0fd67dd6…，第七批升锁，安卓先换），新字节 sha（旧 c5e10cc2…71f1）
+        const val VECTORS_SHA256 = "d5095e04fd7f9d29d9e115d242b8c8676a0805cd8a266db2ce921328960a9fa1"
         const val CASE_COUNT = 25
         const val RECOVER_WINDOW_MS = 1_500L
         const val TRACE6 = "zz9876"
