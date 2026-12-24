@@ -42,9 +42,13 @@ class TrackerAccountBatchTest {
         deviceId: () -> String? = { "device-fixture" },
         flushExecutor: Executor = Executor { it.run() },
         epochs: () -> Any? = { null },
+        onWrite: () -> Unit = {},
     ) = TrackerQueue(
         readFile = { file },
-        writeFile = { file = it },
+        writeFile = {
+            onWrite()
+            file = it
+        },
         sink = sink,
         privacy = PrivacyStateRaw.CONSENTED,
         userId = userId,
@@ -94,22 +98,28 @@ class TrackerAccountBatchTest {
         assertEquals("报完之后", 0, reads)
     }
 
-    /** 受理之后、删批之前又有一次触发（定时器在别的线程）：同一批不再报一次。 */
+    /** 受理之后、删批之前又有一次触发（定时器在别的线程）：同一批不再报一次。核对归属时、删批落盘那一刻各插一次。 */
     @Test
     fun aTriggerBetweenAcceptanceAndRemovalDoesNotSendTheBatchAgain() {
         lateinit var queue: TrackerQueue
-        var again = true
+        val moments = mutableListOf<String>()
+        val trigger = { moment: String ->
+            if (batches.isNotEmpty() && moment !in moments) {
+                moments += moment
+                queue.flush()
+            }
+        }
         queue =
-            queue(epochs = {
-                if (batches.isNotEmpty() && again) {
-                    again = false
-                    queue.flush()
-                }
-                null
-            })
+            queue(
+                epochs = {
+                    trigger("核对归属")
+                    null
+                },
+                onWrite = { trigger("删批落盘") },
+            )
         queue.trackOnce()
         queue.flush()
-        assertFalse("确实插进来过一次", again)
+        assertEquals("确实各插进来过一次", listOf("核对归属", "删批落盘"), moments)
         assertEquals(1, batches.size)
         assertEquals(0, queue.queueSize)
     }

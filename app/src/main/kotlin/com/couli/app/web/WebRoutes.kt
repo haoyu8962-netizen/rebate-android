@@ -23,8 +23,10 @@ import com.couli.generated.RouteSpec
 import java.net.URI
 import java.net.URLEncoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 private fun RouteDestination.param(key: String): String? =
     (runCatching { Json.parseToJsonElement(paramsJson) as? JsonObject }.getOrNull()?.get(key) as? JsonPrimitive)
@@ -217,7 +219,7 @@ internal object BrowserExit {
 /**
  * H5 路由的页面地址（03 §8.4：routes.json 的 h5_path 相对于 /v1/config 的 h5_base_url）。纯函数：
  * - [base] 必须是带主机的 https 地址、不带查询串与片段，否则为 null（不加载）；末尾的「/」与 h5_path 开头的「/」只留一个；
- * - [params] 只取字符串值，按参数名排序后编码成查询串（UTF-8，空格为 %20）；没有参数时不带「?」。
+ * - [params] 取字符串与数字（如 Agreement 的 version），其余类型不带；按参数名排序后编码成查询串（UTF-8，空格为 %20）；没有参数时不带「?」。
  * TODO(N-31)：契约没写 h5_release.version 怎样进地址、路由参数是否走查询串（rule-gaps Android A15），这里不带版本号、参数走查询串。
  */
 internal object H5RouteUrl {
@@ -231,11 +233,15 @@ internal object H5RouteUrl {
         if (root == null || path == null) return null
         val query =
             params.entries
-                .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content } }
+                .mapNotNull { (key, value) -> queryValue(value)?.let { key to it } }
                 .sortedBy { it.first }
                 .joinToString("&") { (key, value) -> "${encode(key)}=${encode(value)}" }
         return root.trimEnd('/') + path + if (query.isEmpty()) "" else "?$query"
     }
+
+    /** 字符串与数字的原文；null、布尔、对象、数组为 null。 */
+    private fun queryValue(value: JsonElement): String? =
+        (value as? JsonPrimitive)?.takeIf { it.isString || it.doubleOrNull != null }?.content
 
     /** 带主机的 https 地址、不带查询串与片段才可用。 */
     private fun usableBase(base: String?): String? {

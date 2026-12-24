@@ -8,6 +8,8 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.app.shell.AGREEMENT_ROUTE
+import com.couli.app.shell.agreementParams
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
@@ -57,15 +59,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 登录成功后在外壳上显示的提示（LoginInviteBound 轻提示、LoginInviteFailed 弹窗；BR-INV-06 细则）。 */
+/** 登录成功后在外壳上显示的提示（邀请码绑定成功、未生效都只出轻提示；BR-INV-06 细则）。 */
 sealed interface LoginNotice {
     data object InviteBound : LoginNotice
 
-    data class InviteFailed(
-        val rateLimited: Boolean,
-    ) : LoginNotice
-
-    /** 登录页已关闭时的轻提示（如受限登录 10405 no_account 回到强更页后提示）。 */
+    /** 登录页已关闭时的轻提示（邀请码未生效的原因、受限登录 10405 no_account 回到强更页后的提示等）。 */
     data class Message(
         val text: String,
     ) : LoginNotice
@@ -128,6 +126,8 @@ class AppLogin(
      * 共用这一份。没有偏好存储的旧夹具不给（不记）。
      */
     lastLoginMethod: LastLoginMethodStore? = null,
+    /** 当前的协议版本（包内与线上逐项取高），每次打开登录页取一次；旧夹具不给时就是 [legal]。 */
+    private val currentLegal: () -> LegalVersions = { legal },
 ) : LoginHost,
     BindPhoneHost {
     val service: LoginService =
@@ -452,6 +452,7 @@ class AppLogin(
             texts = LoginDraftTexts,
             restricted = restricted,
             sessionExpired = expired,
+            legal = currentLegal(),
             // 第三方登录（APP-05b）：Android 只有微信；适配器不可用（正式包恒为不可用）或本机确知没装时不显示（任务书 §2.2）
             oauth = oauth,
             // 共性第 28 条（FU-AND-0716 第 2 轮）：受限登录也保留第三方入口——仅第三方身份的已有账号要能登进 deletion_only 去注销（BR-ID-01）
@@ -462,7 +463,7 @@ class AppLogin(
                     onClose = ::closeLogin,
                     // login.help_entry / login.code.help_entry：读 help_links.login_help（坑 18），没配或不合法打开帮助中心首页
                     onHelp = ::openLoginHelp,
-                    onAgreement = { type -> openAgreement(type, restricted) },
+                    onAgreement = { type, version -> openAgreement(type, version, restricted) },
                     // 统一客服出口（APP-12 brief §2.9，G20）：原样 kf.url，未装微信给复制客服链接与帮助中心
                     onCustomerService = { customerService(RouteNames.LOGIN) },
                     onForceUpdate = { message ->
@@ -704,9 +705,18 @@ class AppLogin(
         mutableNotice.value =
             when (outcome.inviteResult) {
                 INVITE_BOUND -> LoginNotice.InviteBound
-                INVITE_FAILED -> LoginNotice.InviteFailed(rateLimited = outcome.inviteCode == RATE_LIMITED)
+                INVITE_FAILED -> LoginNotice.Message(inviteFailedText(outcome.inviteCode))
                 else -> null
             }
+    }
+
+    /**
+     * 「刚才的邀请码未生效：{原因}」（BR-INV-06 细则，原因取 BR-TEXT-14 表 A）。码缺失或不在这几个里时用 50001 的通用句，不留空原因。
+     * 「填写邀请码」页在正式包里没有开放，所以仍可补填的情形也只轻提示，不引导去补填；开放后按 BR-INV-03 细则改为进入该页。
+     */
+    private fun inviteFailedText(code: Int?): String {
+        val known = code?.takeIf { it in INVITE_FAILED_CODES } ?: GENERIC_ERROR
+        return LoginDraftTexts.format("invite.auto_bind_failed", mapOf("reason" to LoginDraftTexts.text("error.$known")))
     }
 
     private fun open(route: String) {
@@ -733,9 +743,10 @@ class AppLogin(
     /** 协议链接：受限登录（强更状态）以「从强更页进入」打开，否则守卫会把它重定向回强更页（03 §4.1）。 */
     private fun openAgreement(
         type: String,
+        version: Int,
         restricted: Boolean,
     ) {
-        val request = RouteRequest(AGREEMENT_ROUTE, JsonObject(mapOf("type" to JsonPrimitive(type))), RouteSource.IN_APP)
+        val request = RouteRequest(AGREEMENT_ROUTE, agreementParams(type, version), RouteSource.IN_APP)
         val state = routing.guardState()
         routing.router.open(request, if (restricted) state.copy(fromForceUpdatePage = true) else state)
     }
@@ -755,10 +766,12 @@ class AppLogin(
         const val LOGIN_HELP_KEY = "login_help"
         const val ARTICLE_ID = "article_id"
         const val AUTH_PHONE = "phone"
-        const val AGREEMENT_ROUTE = "Agreement"
         const val INVITE_BOUND = "bound"
         const val INVITE_FAILED = "failed"
-        const val RATE_LIMITED = 42901
+        const val GENERIC_ERROR = 50001
+
+        /** 随登录绑定失败时服务端会给的码。 */
+        val INVITE_FAILED_CODES = setOf(30401, 30403, 30408, 42901, GENERIC_ERROR)
 
         /** 桥调用打开登录页后，等登录页出现在回退栈里的最长时间。 */
         const val ENTRY_WAIT_MS = 5_000L

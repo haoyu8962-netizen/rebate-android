@@ -2,10 +2,13 @@
 """release-gate.py（正式包发布闸，首单闭环 A10）的自测：每一条都会拦，工具失败与拦截用不同退出码。
 
 运行：python3 tools/ci/tests/test_release_gate.py（先 ./gradlew assembleRelease，没有制品时整个用例组跳过；verify.sh 把跳过当失败）
-做法：以本机刚构建的未签名 release 制品为底，合成一个「什么都齐」的包（真地址在 dex 里、补生产公钥与协议版本、签名结论用假 apksigner），
+做法：以本机刚构建的未签名 release 制品为底，合成一个「什么都齐」的包（真地址在 dex 里、补生产公钥、协议版本与虚构的协议正文、签名结论用假 apksigner），
 先证明它能过；再每次只弄坏一处，要求以 1 退出且只命中对应的那一条。不生成证书，合成包只在临时目录里。
 """
 from concurrent.futures import ThreadPoolExecutor
+import copy
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -20,6 +23,9 @@ ROOT = Path(__file__).resolve().parents[3]
 GATE = ROOT / 'tools/ci/release-gate.py'
 RELEASE = ROOT / 'app/build/outputs/apk/release/app-release-unsigned.apk'
 REGISTERED = ROOT / 'tools/codegen/legal-versions.json'
+LEGAL_RESOURCE = 'assets/legal_pages_v1.json'
+BUNDLE_TEST = ROOT / 'tools/legal/test_bundle.py'
+LEGAL_NAMES = ('隐私政策', '用户协议', '第三方 SDK 共享清单', '个人信息收集清单')
 # 发布闸没有「换一份登记来读」的开关（那会变成绕过的口子）；自测在子进程里载入它、只换掉协议版本登记文件的路径再跑 main
 GATE_WITH_REGISTRATION = '''
 import importlib.util, pathlib, sys
@@ -59,18 +65,38 @@ class ReleaseGateTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.dir = Path(temporary.name)
         self.legal = (13, 12)  # 随便一组两项不同的版本；最低版本与隐私政策版本相同
+        self.live_pages = self.legal_pages(*self.legal)  # 「线上当前的」四份，默认与最近合成的包相同
         metadata = json.loads((RELEASE.parent / 'output-metadata.json').read_text(encoding='utf-8'))
         self.version_code = metadata['elements'][0]['versionCode']
 
     # ---------------------------------------------------------------- 合成制品与假工具
 
-    def package(self, *, legal='real', dex=(PROD_KEY,), assets=(), drop_config=False, dex_replace=None):
-        """legal 为 (隐私, 用户协议) 或 (隐私, 用户协议, 最低版本)，'real' 是 self.legal；dex / assets 是额外放进去的字符串。"""
+    @staticmethod
+    def legal_pages(privacy, agreement, minimum=None):
+        """四份虚构的协议正文，两份清单的版本随便给。"""
+        pages = []
+        for kind, version, least in (('privacy', privacy, minimum or privacy), ('agreement', agreement, agreement), ('sdk_list', 5, 5), ('collect_list', 6, 6)):
+            body = json.dumps({'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': f'测试正文 {kind} {version}'}]}]}, ensure_ascii=False)
+            pages.append({
+                'type': kind, 'version': version, 'min_version': least, 'article_id': f'article-{kind}', 'article_version': 1,
+                'text_sha256': hashlib.sha256(body.encode()).hexdigest(), 'published_at': '2026-12-01T09:00:00+08:00', 'title': kind, 'body': body,
+            })
+        return pages
+
+    def package(self, *, legal='real', dex=(PROD_KEY,), assets=(), drop_config=False, dex_replace=None, legal_text='match'):
+        """legal 为 (隐私, 用户协议) 或 (隐私, 用户协议, 最低版本)，'real' 是 self.legal；dex / assets 是额外放进去的字符串。
+        legal_text 是包内协议资源的原文，None 不放；缺省放与版本相符的四份，并把「线上当前的」也设成它们。"""
         privacy, agreement, *minimum = self.legal if legal == 'real' else legal
+        if legal_text == 'match':
+            usable = all(type(v) is int and v > 0 for v in (privacy, agreement))
+            self.live_pages = self.legal_pages(privacy, agreement, *minimum) if usable else self.legal_pages(*self.legal)
+            legal_text = self.legal_json(self.live_pages)
         target = self.dir / 'synthetic.apk'
         with zipfile.ZipFile(RELEASE) as source, zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:
             for name in source.namelist():
                 content = source.read(name)
+                if name == LEGAL_RESOURCE:
+                    continue
                 if name == 'default_config.json':
                     if drop_config:
                         continue
@@ -89,6 +115,20 @@ class ReleaseGateTest(unittest.TestCase):
                 out.writestr('classes99.dex', b'\0' + b'\0'.join(s.encode() for s in dex) + b'\0')
             for index, text in enumerate(assets):
                 out.writestr(f'assets/extra-{index}.txt', text + '\n')
+            if legal_text is not None:
+                out.writestr(LEGAL_RESOURCE, legal_text)
+        return target
+
+    @staticmethod
+    def legal_json(pages, env='prod', **extra):
+        return json.dumps({'schema': 1, 'env': env, **extra, 'pages': pages}, ensure_ascii=False)
+
+    def online(self, text=None, *, pages=None, env='prod', age=timedelta(minutes=1)):
+        """tools/legal/bundle.py online 写的那份线上现状（没有正文）。"""
+        live = [{k: v for k, v in page.items() if k != 'body'} for page in (self.live_pages if pages is None else pages)]
+        target = self.dir / 'online.json'
+        exported_at = (datetime.now(timezone.utc) - age).isoformat()
+        target.write_text(self.legal_json(live, env, exported_at=exported_at) if text is None else text, encoding='utf-8')
         return target
 
     def tool(self, name, code, out=''):
@@ -114,8 +154,9 @@ class ReleaseGateTest(unittest.TestCase):
         target.write_text(json.dumps(content) if text is None else text, encoding='utf-8')
         return target
 
-    def gate(self, apk, *args, last='0', legal='real', apksigner='signed', path=None, registration=None, **env):
-        """legal 是「线上已发布的版本」（None 不传）；registration 不给时用与合成包一致的假登记，给 'real' 时原样运行发布闸。"""
+    def gate(self, apk, *args, last='0', legal='real', apksigner='signed', path=None, registration=None, online='match', **env):
+        """legal 是「线上已发布的版本」（None 不传）；registration 不给时用与合成包一致的假登记，给 'real' 时原样运行发布闸；
+        online 是线上现状文件（None 不传），缺省与最近合成的包一致。"""
         environment = {k: v for k, v in os.environ.items() if k not in ('APKSIGNER', 'AAPT2')}
         if apksigner == 'signed':
             environment['APKSIGNER'] = str(self.tool('apksigner', 0, CERT))
@@ -133,6 +174,8 @@ class ReleaseGateTest(unittest.TestCase):
         if legal is not None:
             published = self.legal if legal == 'real' else legal
             command += ['--legal-versions', published if isinstance(published, str) else ','.join(map(str, published))]
+        if online is not None:
+            command += ['--legal-online', str(self.online() if online == 'match' else online)]
         return subprocess.run(command, capture_output=True, text=True, env=environment)
 
     def assert_blocked(self, result, *codes):
@@ -159,10 +202,10 @@ class ReleaseGateTest(unittest.TestCase):
 
     def test_every_gap_is_listed_at_once(self):
         """真实工具、不注入：缺项一次列全，不是遇到第一条就停。"""
-        bare = self.package(legal=(3, 2), dex=('https://api.prod.couli.invalid',), assets=('COULI_DEBUG_PANEL',))
+        bare = self.package(legal=(3, 2), dex=('https://api.prod.couli.invalid',), assets=('COULI_DEBUG_PANEL',), legal_text=None)
         self.assert_blocked(
             self.gate(bare, last=str(self.version_code), apksigner=None),
-            'address', 'sign-key', 'legal-version', 'consent-version', 'unsigned', 'version-code', 'debug-residue',
+            'address', 'sign-key', 'legal-version', 'consent-version', 'legal-text', 'unsigned', 'version-code', 'debug-residue',
         )
 
     def test_the_everyday_unsigned_build_cannot_be_sent(self):
@@ -254,6 +297,76 @@ class ReleaseGateTest(unittest.TestCase):
         other = (real[0], real[1] + 1, real[2])
         self.assert_blocked(self.gate(self.package(legal=other), legal=other[:2], registration='real'), 'consent-version')
 
+    def assert_text_blocked(self, result, *reasons):
+        self.assert_blocked(result, 'legal-text')
+        for reason in reasons:
+            self.assertIn(reason, result.stdout)
+
+    def test_bundled_agreement_texts_are_required_and_must_be_intact(self):
+        """每次运行都要真扫一遍制品，所以四份各坏一处放在同一次里，逐份点名。"""
+        pages = self.legal_pages(*self.legal)
+        self.assert_text_blocked(self.gate(self.package(legal_text=None)), '没有协议正文')
+        for index, name in enumerate(LEGAL_NAMES):
+            with self.subTest('缺一份', name=name):
+                self.assert_text_blocked(self.gate(self.package(legal_text=self.legal_json(pages[:index] + pages[index + 1:]))), f'包里没有{name}')
+        with self.subTest('各改一个字'):
+            changed = [{**page, 'body': page['body'].replace('测试', '测验')} for page in pages]
+            self.assert_text_blocked(self.gate(self.package(legal_text=self.legal_json(changed))), *(f'{name}的正文与所记哈希不符' for name in LEGAL_NAMES))
+        for name, text in {'不是 JSON': '{', '别的格式': '{"schema": 2}', '重复一份': self.legal_json([*pages, pages[0]])}.items():
+            with self.subTest(name):
+                self.assert_text_blocked(self.gate(self.package(legal_text=text)), '读不出来')
+        with self.subTest('测试环境导出的'):
+            self.assert_text_blocked(self.gate(self.package(legal_text=self.legal_json(pages, 'staging'))), 'staging 环境')
+
+    def test_bundled_agreement_texts_must_be_the_ones_online(self):
+        package = self.package()
+        cases = {
+            '清单低一版': [page if index < 2 else {**page, 'version': 9, 'min_version': 9} for index, page in enumerate(self.live_pages)],
+            '同一版但正文不同': [{**page, 'text_sha256': 'ab' * 32} for page in self.live_pages],
+        }
+        for name, live in cases.items():
+            with self.subTest(name):
+                different = LEGAL_NAMES[2:] if name == '清单低一版' else LEGAL_NAMES
+                result = self.gate(package, online=self.online(pages=live))
+                self.assert_text_blocked(result, *(f'包里{each}' for each in different))
+                self.assertEqual(len(different), result.stdout.count('与线上当前的'), result.stdout)
+
+    def test_default_config_must_match_the_online_versions_too(self):
+        """正文换成了新版、包内默认配置还是旧版，而 --legal-versions 照旧版填：首启同意会报错版本。"""
+        privacy, agreement = self.legal
+        self.live_pages = self.legal_pages(privacy + 1, agreement)
+        result = self.gate(self.package(legal_text=self.legal_json(self.live_pages)))
+        self.assert_text_blocked(result, '包内默认配置')
+
+    def test_online_snapshot_must_be_fresh_complete_and_from_production(self):
+        package = self.package()
+        cases = {
+            '测试环境': ({'env': 'staging'}, 'staging 环境'),
+            '超过一天': ({'age': timedelta(hours=25)}, '24 小时'),
+            '时间在以后': ({'age': timedelta(hours=-1)}, '24 小时'),
+            '缺一份': ({'pages': self.live_pages[:3]}, '没有个人信息收集清单'),
+        }
+        for name, (arguments, reason) in cases.items():
+            with self.subTest(name):
+                self.assert_text_blocked(self.gate(package, online=self.online(**arguments)), reason)
+
+    def test_unreadable_online_snapshot_is_a_tool_failure(self):
+        package = self.package()
+        exported_at = datetime.now(timezone.utc).isoformat()
+        broken = copy.deepcopy(self.live_pages)
+        broken[0]['version'] = '13'
+        cases = {
+            '不是 JSON': '{', '不是对象': '[]', '没有导出时间': self.legal_json(self.live_pages),
+            '时间没有时区': self.legal_json(self.live_pages, exported_at='2026-12-01T09:00:00'),
+            'pages 不是列表': self.legal_json({}, exported_at=exported_at),
+            '版本写成文字': self.legal_json(broken, exported_at=exported_at),
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assert_tool_failure(self.gate(package, online=self.online(text)))
+        self.assert_tool_failure(self.gate(package, online=self.dir / 'nowhere.json'))
+        self.assert_tool_failure(self.gate(package, online=None))
+
     def test_unsigned_package_is_blocked_by_the_real_apksigner(self):
         self.assert_blocked(self.gate(self.package(), apksigner=None), 'unsigned')
 
@@ -319,14 +432,15 @@ class ReleaseGateTest(unittest.TestCase):
 
 
 def run_in_parallel():
-    """不点名用例时每条各开一个进程、最多 4 条同时跑：每条都要真扫一遍制品，串行要近 4 分钟。各用例只写自己的临时目录。"""
+    """不点名用例时每条各开一个进程、最多 4 条同时跑：每条都要真扫一遍制品，串行要近 4 分钟。各用例只写自己的临时目录。
+    协议导出工具的自测（BUNDLE_TEST）也在这里跑：发布闸用的资源格式由它定义。"""
     names = unittest.defaultTestLoader.getTestCaseNames(ReleaseGateTest)
     if not names:
         return 1
+    commands = [[__file__, f'ReleaseGateTest.{name}', '-v'] for name in names] + [[str(BUNDLE_TEST), '-v']]
+    names.append(BUNDLE_TEST.name)
     with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(
-            lambda name: subprocess.run([sys.executable, __file__, f'ReleaseGateTest.{name}', '-v'], capture_output=True, text=True), names,
-        ))
+        results = list(pool.map(lambda command: subprocess.run([sys.executable, *command], capture_output=True, text=True), commands))
     for result in results:
         sys.stderr.write(result.stderr)
     failed = [name for name, result in zip(names, results) if result.returncode != 0]

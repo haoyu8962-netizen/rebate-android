@@ -43,6 +43,7 @@ import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyStore
 import com.couli.core.privacy.PromptStage
 import com.couli.core.privacy.SharedPreferencesPrivacyStore
+import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.router.PrivacyState
 import com.couli.feature.login.LegalVersions
 import com.couli.feature.trade.webCodeAccountTag
@@ -110,6 +111,7 @@ class FirstLaunchConsentReportTest {
     /** 一次进程：真实的闸门、清理名单、设备注册、网络核心与上报。 */
     private inner class Process(
         legal: LegalVersions = AppModule.legalVersions(),
+        online: () -> JsonObject? = { null },
     ) {
         @Volatile
         var alive = true
@@ -163,6 +165,7 @@ class FirstLaunchConsentReportTest {
                 Provider { report },
                 barrier,
                 inFlight,
+                CurrentLegalVersions(legal, online),
             )
 
         init {
@@ -400,6 +403,66 @@ class FirstLaunchConsentReportTest {
         assertEquals("记在 A 名下", webCodeAccountTag("account-A"), pending()?.subject)
     }
 
+    /** 点的那一刻身份读不出：先不定、不发；登录世代没变时读出来是谁就记谁，换过登录就记设备。 */
+    @Test
+    fun anUnreadableIdentityAtTheTapIsSettledLaterWithinTheSameLogin() {
+        val unknown = SessionIdentity.unknown(loginEpoch = 3)
+        val cases =
+            listOf(
+                SessionIdentity(known = true, account = "A", loginEpoch = 3, partition = null) to "A",
+                SessionIdentity(known = true, account = null, loginEpoch = 3, partition = null) to "",
+                SessionIdentity(known = true, account = "B", loginEpoch = 4, partition = null) to "",
+            )
+        for ((later, subject) in cases) {
+            val api = ScriptedApi { ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false) }
+            val fixture = ReportFixture(api, unknown)
+            fixture.report.bindSubject()
+            assertNull("先不定", fixture.store.read()?.subject)
+            fixture.report.onDeviceRegistered()
+            main.idleFor(Duration.ofSeconds(1))
+            assertEquals("不知道是谁不发", 0, api.calls.size)
+
+            fixture.who = later
+            main.idleFor(Duration.ofSeconds(4))
+            assertEquals(subject, fixture.store.read()?.subject)
+            assertEquals("带谁的令牌", setOf(subject.ifEmpty { null }), api.calls.map { it.expectedAccount }.toSet())
+            fixture.scope.cancel()
+        }
+    }
+
+    /** 登录的不是点同意的人：这一轮就此结束，不再每分钟读一次会话；下次冷启动再看。 */
+    @Test
+    fun aRecordOfSomeoneElseStopsReadingTheSession() {
+        val api = ScriptedApi { ApiResult.Success(null, null, null) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = "B", loginEpoch = 1, partition = null))
+        fixture.store.bind(fixture.store.read()!!.id, "A")
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        val reads = fixture.reads
+        main.idleFor(Duration.ofMinutes(10))
+        assertEquals(reads, fixture.reads)
+        assertEquals(0, api.calls.size)
+
+        fixture.who = SessionIdentity(known = true, account = "A", loginEpoch = 2, partition = null)
+        fixture.report.onDeviceRegistered()
+        main.idle()
+        assertNull("再次触发时是本人就报", fixture.store.read())
+        fixture.scope.cancel()
+    }
+
+    /** 网关直接回的 429（没有统一外壳）：同样不接着发下一条，固定等 60 秒。 */
+    @Test
+    fun aGatewayRateLimitEndsTheRoundForAMinute() {
+        val api = ScriptedApi { ApiResult.TransportFailure("http", 429, null, pendingKeyUnknown = false) }
+        val fixture = ReportFixture(api, SessionIdentity(known = true, account = null, loginEpoch = 1, partition = null))
+        fixture.report.onDeviceRegistered()
+        main.idleFor(Duration.ofSeconds(59))
+        assertEquals("只发了第一条", 1, api.calls.size)
+        main.idleFor(Duration.ofSeconds(2))
+        assertEquals(2, api.calls.size)
+        fixture.scope.cancel()
+    }
+
     /** 限流：这一轮到此为止，不接着发下一条。 */
     @Test
     fun aRateLimitEndsTheRound() {
@@ -431,18 +494,82 @@ class FirstLaunchConsentReportTest {
                         error("写 $value 时被杀")
                     }
             }
-        val gate = PrivacyGate(ConsentRecordingStore(killedAtVersion, markers, agreementVersion = 2), { now }, bundledPolicyVersion = "2")
+        val second = { ShownPolicyVersions(privacy = 2, agreement = 2) }
+        val gate = PrivacyGate(ConsentRecordingStore(killedAtVersion, markers), { now }, "2", second)
         gate.coldStart()
         assertThrows(IllegalStateException::class.java) { gate.agree() }
 
         assertTrue("标记先于版本落盘", markedBeforeVersion)
         assertEquals("盘上仍是旧版本", "1", disk.consentedVersion)
-        val next = PrivacyGate(ConsentRecordingStore(disk, markers, agreementVersion = 2), { now }, bundledPolicyVersion = "2")
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers), { now }, "2", second)
         next.coldStart()
         assertEquals("下次冷启动再问一次", PromptStage.FIRST, next.state(now).promptStage)
         next.agree()
         assertEquals("2", disk.consentedVersion)
         assertEquals(TAPPED_AT, disk.consentedAtMillis)
+    }
+
+    // ---------------------------------------------------------------- 协议升级（包内与线上取高）
+
+    /** 线上升级：当次运行不打断，下次冷启动重弹；弹窗展示、本机记下、报上去的都是新版本。 */
+    @Test
+    fun anOnlineUpgradeAsksAgainOnTheNextColdStart() {
+        var online: JsonObject? = null
+        val app = Process(online = { online })
+        app.privacy.agree()
+        until("第一次的两条") { consents.size == 2 && pending() == null }
+        for ((privacy, agreement) in listOf(2 to 1, 2 to 3)) {
+            val before = running.last()
+            online = legalConfig(privacy, agreement)
+            before.privacy.initializeIfReady()
+            assertEquals("当次不打断", PrivacyState.CONSENTED, before.privacy.conclusion)
+            kill()
+            consents.clear()
+
+            val next = Process(online = { online })
+            assertEquals("$privacy/$agreement 重弹", PromptStage.FIRST, next.privacy.state.value.promptStage)
+            assertEquals(ShownPolicyVersions(privacy, agreement), next.privacy.fixShownVersions())
+            // 点开看过之后线上又升级：记的仍是看过的那一版
+            online = legalConfig(9, 9)
+            next.privacy.agree()
+            until("补报") { consents.size == 2 && pending() == null }
+            assertEquals(mapOf("privacy" to privacy, "agreement" to agreement), consents.associate { it.type to it.version })
+            online = legalConfig(privacy, agreement)
+        }
+        kill()
+        assertEquals("已是当前版本", PrivacyState.CONSENTED, Process(online = { online }).privacy.conclusion)
+    }
+
+    /** 新装机：弹窗先出来、线上配置后到，点开的与记下的都是新版本，下次冷启动不再弹。 */
+    @Test
+    fun aNewInstallRecordsTheVersionThatArrivedWhileThePromptWasOpen() {
+        var online: JsonObject? = null
+        val app = Process(online = { online })
+        assertTrue(app.privacy.promptShowing)
+        online = legalConfig(2, 2)
+        assertEquals("点开的", ShownPolicyVersions(2, 2), app.privacy.fixShownVersions())
+        app.privacy.agree()
+        until("上报") { consents.size == 2 && pending() == null }
+        assertEquals("记下的", mapOf("privacy" to 2, "agreement" to 2), consents.associate { it.type to it.version })
+        kill()
+        assertFalse(Process(online = { online }).privacy.promptShowing)
+    }
+
+    /** 基本模式里线上升级不弹；点【开启完整功能】时用新版本。 */
+    @Test
+    fun anUpgradeInBasicModeIsUsedOnlyWhenTheFullFunctionIsRequested() {
+        var online: JsonObject? = null
+        Process().privacy.apply {
+            disagree()
+            stillDisagree()
+        }
+        kill()
+        val app = Process(online = { online })
+        online = legalConfig(5, 6)
+        assertFalse(app.privacy.promptShowing)
+        app.privacy.requestFullFunction()
+        app.privacy.agree()
+        assertEquals(mapOf("privacy" to 5, "agreement" to 6), pending()?.versions)
     }
 
     // ---------------------------------------------------------------- 撤回、基本模式、旧安装
@@ -534,6 +661,48 @@ class FirstLaunchConsentReportTest {
         assertEquals(PrivacyState.CONSENTED, running.last().privacy.conclusion)
     }
 
+    /**
+     * 撤回的事务与「清理完成」都没能落盘（盘满等；进程内的偏好已经改了，盘上还是已同意）：「撤回已确认」要留到隐私决定写成之后，
+     * 下次启动才不会恢复成已同意。
+     */
+    @Test
+    fun aWithdrawalThatNeverReachedTheDiskIsNotForgotten() {
+        val disk = SharedPreferencesPrivacyStore(context)
+        val consentedOnDisk = {
+            disk.withdrawalCleanupPending = false
+            disk.basicMode = false
+            disk.consentedVersion = "1"
+            disk.consentedAtMillis = 1L
+            disk.decisionRaw = PrivacyDecision.CONSENTED.raw
+        }
+        consentedOnDisk()
+        val markers = FirstLaunchConsentStore(context).also { it.record(TAPPED_AT, privacy = 1, agreement = 1) }
+        val fullDisk =
+            object : PrivacyStore by disk {
+                override var withdrawalCleanupPending: Boolean
+                    get() = disk.withdrawalCleanupPending
+                    set(_) = error("写不进")
+
+                override fun commitWithdrawal() {
+                    disk.commitWithdrawal()
+                    error("写不进")
+                }
+            }
+        val gate = PrivacyGate(ConsentRecordingStore(fullDisk, markers), { now }, "1")
+        gate.withdrawalCleanup = Process().cleaners::cleanAll
+        markers.withdrawConfirmed()
+        runCatching { gate.withdraw() }
+        runCatching { gate.credentialAccess.readable() }
+
+        // 进程没了，读回盘上的
+        consentedOnDisk()
+        val next = PrivacyGate(ConsentRecordingStore(disk, markers), { now }, "1")
+        next.withdrawalCleanup = {}
+        next.coldStart()
+        assertEquals("下次启动把撤回做完", PrivacyDecision.BASIC_MODE, next.state(now).decision)
+        assertFalse("做完才去掉", markers.withdrawUnfinished)
+    }
+
     /** 上次撤回没清干净就又同意了：补做的清理不能抹掉新的同意记录。 */
     @Test
     fun aRetriedWithdrawalCleanupKeepsTheNewConsent() {
@@ -582,7 +751,7 @@ class FirstLaunchConsentReportTest {
         assertEquals(0, consents.size)
     }
 
-    /** 升级前就同意过的安装：本机没有用户协议版本，也没有待上报标记，不补编、不上报。 */
+    /** 升级前就同意过的安装：本机没存用户协议版本，按第 1 版补记，不误弹；没有待上报标记，不上报。 */
     @Test
     fun anInstallThatConsentedBeforeTheUpgradeReportsNothing() {
         SharedPreferencesPrivacyStore(context).apply {
@@ -590,13 +759,63 @@ class FirstLaunchConsentReportTest {
             consentedAtMillis = 1L
             decisionRaw = PrivacyDecision.CONSENTED.raw
         }
-        Process()
+        assertEquals("不误弹", PrivacyState.CONSENTED, Process().privacy.conclusion)
         until("设备照常注册") { deviceStore.stored is StoredDevice.Present }
         assertNothingMoreIsSent("不补报")
         assertEquals(0, consents.size)
+        assertEquals(1, SharedPreferencesPrivacyStore(context).consentedAgreementVersion)
+        kill()
+        assertTrue("之后用户协议升级照样重弹", Process(online = { legalConfig(1, 2) }).privacy.promptShowing)
+    }
+
+    /** 包内已是第 2 版：没存版本的老安装同意的仍是第 1 版，要弹。 */
+    @Test
+    fun anInstallWithoutAnAgreementVersionIsAskedWhenTheBundledOneIsNewer() {
+        SharedPreferencesPrivacyStore(context).apply {
+            consentedVersion = "1"
+            consentedAtMillis = 1L
+            decisionRaw = PrivacyDecision.CONSENTED.raw
+        }
+        assertTrue(Process(legal = LegalVersions(privacy = 1, agreement = 2)).privacy.promptShowing)
     }
 
     // ---------------------------------------------------------------- 工具
+
+    /** 直接给结果的发送口，记下每次调用。 */
+    private class ScriptedApi(
+        private val answer: () -> ApiResult,
+    ) : PageApi {
+        val calls = mutableListOf<ApiCall>()
+
+        override suspend fun send(call: ApiCall): ApiResult {
+            calls += call
+            return answer()
+        }
+
+        override fun cancelOwned(owner: CallOwnership) = Unit
+
+        override fun epochs() = CallEpochs(0, 0)
+    }
+
+    /** 只有上报本身：身份由 [who] 给，读一次记一次；已有一份待上报的同意。 */
+    private inner class ReportFixture(
+        api: PageApi,
+        var who: SessionIdentity,
+    ) {
+        var reads = 0
+        val scope = MainScope()
+        val store = FirstLaunchConsentStore(context).also { it.record(TAPPED_AT, privacy = 1, agreement = 1) }
+        private val read = {
+            reads += 1
+            who
+        }
+        val report = FirstLaunchConsentReport(store, { api }, read, { it }, { true }, { false }, scope)
+    }
+
+    private fun legalConfig(
+        privacy: Int,
+        agreement: Int,
+    ) = Json.parseToJsonElement("""{"legal":{"privacy":{"version":$privacy},"agreement":{"version":$agreement}}}""").jsonObject
 
     private fun pending(): FirstLaunchConsent? = FirstLaunchConsentStore(context).read()
 

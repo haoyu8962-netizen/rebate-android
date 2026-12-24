@@ -5,7 +5,7 @@
   {"h": "c32c62987e5ac12e927accaffe1be5f37b9ce5e32ed24677eaba88c27b043e4c", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "ac6817cd132d4ab3322ee785a6a5f31c6c8f83e403d8b31993f5b083563f9d86", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
+  {"h": "93fc0eda7f6f57036de64ed19bfb2a21b0a64c351d0fb4f523e3aeb79eaa088e", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
   {"h": "0965e34ee9a90a25826c9dee7c9e4311c81cbdb7ef3187aa3bf00fec5a173ba8", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
@@ -1239,14 +1239,14 @@
   {"h": "dfb8d8970c184acd853c69123746f572a773a66f194968a8f657502b91646354", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/AndroidPermissions.kt"},
   {"h": "fc188f6f6a19a5f6413a32afea12ee0d44ee26e7f1b986c81f1f54d8ccd408a8", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/CredentialCleanerRegistry.kt"},
   {"h": "b11069647419fa5dfbe9f9d4a6a3af3e01d733c307466d8633aa89accdbdc4e3", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PlaceholderCredentialKeys.kt"},
-  {"h": "f9be2fdf97a29fb5261b53739f9461408c0a4ac98fa99a09eaf339a94b11146c", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PrivacyGate.kt"},
-  {"h": "50214197525f1fe3360038e037c9fbd872ff87e4ea8a08dce047b0d33bbde23c", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/SharedPreferencesPrivacyStore.kt"},
+  {"h": "47f70a96459536b3b07e680512a0fb838549a34dd9a221b0a7c198d9fcc2150d", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/PrivacyGate.kt"},
+  {"h": "2a4f3d41161b01797c7dc5076b50d9ba546a79017438a75cf530fd795925b349", "p": "core/privacy/src/main/kotlin/com/couli/core/privacy/SharedPreferencesPrivacyStore.kt"},
   {"h": "082111b9f345f59a1f73621a1726a090529033be5a57e873a9cfceb7d6f227ae", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/AndroidPermissionRequesterTest.kt"},
   {"h": "b92d0a8ab3516c43c32b6d22e44757346965d2d4b4f655b897ae16a1d62c0674", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PermissionCallValidityTest.kt"},
   {"h": "6586469b67b15bcbc26729d75d996c5019046af131eff197428d5a9b582fb8cc", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGateDeviceStepTest.kt"},
   {"h": "2e9d7265ced3a5b44b1a8b2a6de2ff8b79900141081d51ea325f7cf3d43a4fb1", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGatePersistenceTest.kt"},
   {"h": "14692ca3a2ec2bfedfbca09c92143c6b3b0ff312c31ce498cd926cdfcb668223", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGateVectorTest.kt"},
-  {"h": "263c4e35c7bbbeb434b639614d48bc096c667544de15257f9befe8165d205c37", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGateWithdrawalInterruptionTest.kt"},
+  {"h": "4ab7e3b5de21ae6bfcf20f63aa3d2d1938a899c8009245322dc32f4fc098d523", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGateWithdrawalInterruptionTest.kt"},
   {"h": "a652e5014a700ec820b96873f4515f7380a7484875c3cfae3a6b44798f3ac7e3", "p": "core/privacy/src/test/kotlin/com/couli/core/privacy/PrivacyGateWithdrawalRetryTest.kt"},
   {"h": "260a0e07d4b347de056bd16380834e2999973f6b538feb134b95c5e96f185231", "p": "core/wallet/build.gradle.kts"},
   {"h": "04dbbe0e80794f488e5942d17c393f9cecae2974de5c0441ab0e7b159f7593c7", "p": "core/wallet/src/main/kotlin/com/couli/core/wallet/PayoutLogic.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "ed3609fce93bb89e22303840815b3941a6d3627cbceeda0765a03e7e152a7824",
- "privacyGuardNormalized": "78fd8ab6562e95625de6a05221d26e2e921a0632d47c1a56b8b102c206816e54"
+ "settingsGuardNormalized": "6efbd8620b14f5a26a7b3b59a8192f8c0405cef38ce79e4c9e79d02418f82689",
+ "privacyGuardNormalized": "407e00f460addedc855d825574b4d86cd3026a28802b5f88d09e55da82a51f07"
 }

@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "env": "prod",
+  "pages": [
+    {
+      "type": "privacy",
+      "version": 3,
+      "min_version": 2,
+      "article_id": "article-privacy",
+      "article_version": 7,
+      "text_sha256": "8b22441014952b960d5b8006cc7e1e543de6377ab8957e894921e31cf310a262",
+      "published_at": "2026-12-01T09:00:00+08:00",
+      "title": "测试 privacy",
+      "body": "{\"type\": \"doc\", \"content\": [{\"type\": \"heading\", \"attrs\": {\"level\": 1}, \"content\": [{\"type\": \"text\", \"text\": \"测试正文 privacy\"}]}, {\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"一段 \"}, {\"type\": \"text\", \"text\": \"加粗\", \"marks\": [{\"type\": \"bold\"}]}, {\"type\": \"hardBreak\"}, {\"type\": \"text\", \"text\": \"斜体\", \"marks\": [{\"type\": \"italic\"}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 2}, \"content\": [{\"type\": \"text\", \"text\": \"二级\"}]}, {\"type\": \"orderedList\", \"attrs\": {\"start\": 3}, \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"<script>第三项</script> & \\\"引号\\\"\", \"marks\": [{\"type\": \"link\", \"attrs\": {\"href\": \"https://docs.example.test/x\", \"target\": \"_blank\", \"rel\": null, \"class\": null}}]}]}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 3}, \"content\": [{\"type\": \"text\", \"text\": \"三级\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"外层\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"里层\"}]}]}]}]}]}, {\"type\": \"blockquote\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"引用\"}]}]}, {\"type\": \"horizontalRule\"}, {\"type\": \"paragraph\"}]}"
+    },
+    {
+      "type": "agreement",
+      "version": 2,
+      "min_version": 2,
+      "article_id": "article-agreement",
+      "article_version": 7,
+      "text_sha256": "19c3bdc21a3fb5dbdd1e9c6217f8a8641ea0d1149aa3bb59ccaeb8443e6728b6",
+      "published_at": "2026-12-01T09:00:00+08:00",
+      "title": "测试 agreement",
+      "body": "{\"type\": \"doc\", \"content\": [{\"type\": \"heading\", \"attrs\": {\"level\": 1}, \"content\": [{\"type\": \"text\", \"text\": \"测试正文 agreement\"}]}, {\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"一段 \"}, {\"type\": \"text\", \"text\": \"加粗\", \"marks\": [{\"type\": \"bold\"}]}, {\"type\": \"hardBreak\"}, {\"type\": \"text\", \"text\": \"斜体\", \"marks\": [{\"type\": \"italic\"}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 2}, \"content\": [{\"type\": \"text\", \"text\": \"二级\"}]}, {\"type\": \"orderedList\", \"attrs\": {\"start\": 3}, \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"<script>第三项</script> & \\\"引号\\\"\", \"marks\": [{\"type\": \"link\", \"attrs\": {\"href\": \"https://docs.example.test/x\", \"target\": \"_blank\", \"rel\": null, \"class\": null}}]}]}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 3}, \"content\": [{\"type\": \"text\", \"text\": \"三级\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"外层\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"里层\"}]}]}]}]}]}, {\"type\": \"blockquote\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"引用\"}]}]}, {\"type\": \"horizontalRule\"}, {\"type\": \"paragraph\"}]}"
+    },
+    {
+      "type": "sdk_list",
+      "version": 5,
+      "min_version": 5,
+      "article_id": "article-sdk_list",
+      "article_version": 7,
+      "text_sha256": "1f1928aba6f0eeb945195da68fd91ee04f31b9f254d6830f077845228556280e",
+      "published_at": "2026-12-01T09:00:00+08:00",
+      "title": "测试 sdk_list",
+      "body": "{\"type\": \"doc\", \"content\": [{\"type\": \"heading\", \"attrs\": {\"level\": 1}, \"content\": [{\"type\": \"text\", \"text\": \"测试正文 sdk_list\"}]}, {\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"一段 \"}, {\"type\": \"text\", \"text\": \"加粗\", \"marks\": [{\"type\": \"bold\"}]}, {\"type\": \"hardBreak\"}, {\"type\": \"text\", \"text\": \"斜体\", \"marks\": [{\"type\": \"italic\"}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 2}, \"content\": [{\"type\": \"text\", \"text\": \"二级\"}]}, {\"type\": \"orderedList\", \"attrs\": {\"start\": 3}, \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"<script>第三项</script> & \\\"引号\\\"\", \"marks\": [{\"type\": \"link\", \"attrs\": {\"href\": \"https://docs.example.test/x\", \"target\": \"_blank\", \"rel\": null, \"class\": null}}]}]}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 3}, \"content\": [{\"type\": \"text\", \"text\": \"三级\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"外层\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"里层\"}]}]}]}]}]}, {\"type\": \"blockquote\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"引用\"}]}]}, {\"type\": \"horizontalRule\"}, {\"type\": \"paragraph\"}]}"
+    },
+    {
+      "type": "collect_list",
+      "version": 4,
+      "min_version": 4,
+      "article_id": "article-collect_list",
+      "article_version": 7,
+      "text_sha256": "6470ab47848e5ae0e76514c4ce31e461a3c8102050f81fa6bd263f90ce5be1c4",
+      "published_at": "2026-12-01T09:00:00+08:00",
+      "title": "测试 collect_list",
+      "body": "{\"type\": \"doc\", \"content\": [{\"type\": \"heading\", \"attrs\": {\"level\": 1}, \"content\": [{\"type\": \"text\", \"text\": \"测试正文 collect_list\"}]}, {\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"一段 \"}, {\"type\": \"text\", \"text\": \"加粗\", \"marks\": [{\"type\": \"bold\"}]}, {\"type\": \"hardBreak\"}, {\"type\": \"text\", \"text\": \"斜体\", \"marks\": [{\"type\": \"italic\"}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 2}, \"content\": [{\"type\": \"text\", \"text\": \"二级\"}]}, {\"type\": \"orderedList\", \"attrs\": {\"start\": 3}, \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"<script>第三项</script> & \\\"引号\\\"\", \"marks\": [{\"type\": \"link\", \"attrs\": {\"href\": \"https://docs.example.test/x\", \"target\": \"_blank\", \"rel\": null, \"class\": null}}]}]}]}]}, {\"type\": \"heading\", \"attrs\": {\"level\": 3}, \"content\": [{\"type\": \"text\", \"text\": \"三级\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"外层\"}]}, {\"type\": \"bulletList\", \"content\": [{\"type\": \"listItem\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"里层\"}]}]}]}]}]}, {\"type\": \"blockquote\", \"content\": [{\"type\": \"paragraph\", \"content\": [{\"type\": \"text\", \"text\": \"引用\"}]}]}, {\"type\": \"horizontalRule\"}, {\"type\": \"paragraph\"}]}"
+    }
+  ]
+}

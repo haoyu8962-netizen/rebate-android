@@ -1,5 +1,7 @@
 package com.couli.app.privacy
 
+import com.couli.app.clientcore.ApiEventsSink
+import com.couli.app.clientcore.gatewayRateLimited
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
@@ -22,9 +24,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * 首启同意的上报（BR-ID-11、BR-ID-12；契约 POST /v1/consents）：设备注册成功后，隐私政策与用户协议各发一条
  * （channel=first_launch，client_at=点击时间），成功一条清一条，失败按设备注册同一退避（1s、2s、4s…上限 60s）重试；每次冷启动注册步骤成功都会
  * 再触发一次，所以重启后续报。
- * - 记在谁名下（契约：带令牌记用户级，不带记设备级）：点的那一刻定下（[bindSubject]），之后不变。游客点的（含那一刻身份读不出）记设备级、
- *   不带令牌（[ApiCall.withoutSession]），不会因为后来登录而记到用户名下；登录用户点的只在他本人登录时带令牌发，换了人就留着等他——
- *   改记设备级的话，下一个人登录时会被复制到自己名下（login_merge）。身份未知时先不发。
+ * - 记在谁名下（契约：带令牌记用户级，不带记设备级）：点的那一刻定下（[bindSubject]），之后不变。游客点的记设备级、不带令牌
+ *   （[ApiCall.withoutSession]），不会因为后来登录而记到用户名下；登录用户点的只在他本人登录时带令牌发——改记设备级的话，下一个人登录时
+ *   会被复制到自己名下（login_merge）。此刻登录的不是他就结束这一轮、不再读会话，下次冷启动再看。身份未知时先不发，按退避再看。
  * - 契约表里标明「不重试」的错误（20001 等）：本次进程不再试，标记留着，下次冷启动再试一次。
  * - 撤回同意、进基本模式：标记当场清掉（撤回以确认那一刻为准，不等服务端结果），在途请求由隐私世代作废，迟到的结果按编号对不上、不写回；撤回请求在途时（[withdrawing]）不发。
  * 只在主线程使用。
@@ -42,13 +44,23 @@ class FirstLaunchConsentReport(
     private var job: Job? = null
     private var running: String? = null
 
+    /** 点的那一刻身份读不出：同意编号与那时的登录世代，世代没变才能补定成读出来的账号。 */
+    private var undetermined: Pair<String, Long>? = null
+
     /** 本次进程不再试的（同意编号 + 类型）。 */
     private val stopped = mutableSetOf<Pair<String, String>>()
 
-    /** 定下这次同意记在谁名下（只定一次）：读不出此刻是谁，按设备记，不猜。 */
-    fun bindSubject() {
+    /** 定下这次同意记在谁名下（只定一次）。读不出此刻是谁就先不定，每轮上报前再看；期间换过登录的不猜，按设备记。 */
+    fun bindSubject() = bindTo(identity())
+
+    private fun bindTo(who: SessionIdentity) {
         val consent = store.read()?.takeIf { it.subject == null } ?: return
-        store.bind(consent.id, identity().account?.let(accountTag).orEmpty())
+        val tappedEpoch = undetermined?.takeIf { it.first == consent.id }?.second
+        when {
+            tappedEpoch != null && tappedEpoch != who.loginEpoch -> store.bind(consent.id, DEVICE_SUBJECT)
+            who.known -> store.bind(consent.id, who.account?.let(accountTag) ?: DEVICE_SUBJECT)
+            else -> undetermined = consent.id to who.loginEpoch
+        }
     }
 
     /** 设备已注册（含冷启动时早已注册）：有没报完的就开始报；同一次同意正在报的不重复开。 */
@@ -62,17 +74,28 @@ class FirstLaunchConsentReport(
 
     private suspend fun report(id: String) {
         var failures = 0
-        while (true) {
-            var wait = 0L
-            // 限流了就等，不接着发下一条
-            for (type in remaining(id)) {
-                wait = send(id, type)
-                if (wait > 0L) break
-            }
+        while (remaining(id).isNotEmpty()) {
+            val who = identity()
+            bindTo(who)
+            val subject = current(id)?.subject
+            if (who.known && !subject.isNullOrEmpty() && subject != who.account?.let(accountTag)) return
+            val wait = if (who.known) sendRemaining(id, account = who.account.takeUnless { subject.isNullOrEmpty() }) else 0L
             if (remaining(id).isEmpty()) return
             failures += 1
             delay(maxOf(wait, PrivacyGate.retryDelayMillis(failures)))
         }
+    }
+
+    /** 逐条发；被限流了就到此为止，不接着发下一条，返回最短等待。 */
+    private suspend fun sendRemaining(
+        id: String,
+        account: String?,
+    ): Long {
+        for (type in remaining(id)) {
+            val wait = send(id, type, account)
+            if (wait > 0L) return wait
+        }
+        return 0L
     }
 
     /** 还要报的类型；不再是已同意、已作废或换成了新的一次同意都为空。 */
@@ -83,18 +106,17 @@ class FirstLaunchConsentReport(
 
     private fun current(id: String): FirstLaunchConsent? = store.read()?.takeIf { it.id == id && consented() }
 
-    /** 发一条；返回服务端要求的最短等待（42901），没有为 0。 */
-    @Suppress("ReturnCount") // 身份未知、已作废、不是本人逐条提前返回
+    /**
+     * 发一条，[account] 为 null 记设备级；这一轮里换了人由网络层按 expectedAccount 拒发。返回被限流时的最短等待（服务端 42901 按
+     * Retry-After；网关直接回的 429 没有统一外壳，固定等），没有为 0。
+     */
     private suspend fun send(
         id: String,
         type: String,
+        account: String?,
     ): Long {
-        val who = identity()
-        if (!who.known) return 0L
-        val consent = current(id) ?: return 0L
-        val version = consent.versions[type] ?: return 0L
-        val account = who.account?.takeIf { accountTag(it) == consent.subject }
-        if (account == null && !consent.subject.isNullOrEmpty()) return 0L
+        val consent = current(id)
+        val version = consent?.versions?.get(type) ?: return 0L
         val result =
             api().send(
                 ApiCall(
@@ -107,7 +129,7 @@ class FirstLaunchConsentReport(
             )
         if (result is ApiResult.Success) store.reported(id, type)
         if (result is ApiResult.Failure && ErrorCodes.info(result.code)?.retryKind == RetryKind.NEVER) stopped += id to type
-        return ResultSignals.disableMillis(result)
+        return if (gatewayRateLimited(result)) ApiEventsSink.RATE_LIMIT_PAUSE_MILLIS else ResultSignals.disableMillis(result)
     }
 
     private fun body(
@@ -128,5 +150,8 @@ class FirstLaunchConsentReport(
         /** 撤回同意清理名单里的名字。 */
         const val CLEANER = "first_launch_consent"
         private const val RECORD_CONSENT = "recordConsent"
+
+        /** [FirstLaunchConsent.subject]：记在设备名下。 */
+        private const val DEVICE_SUBJECT = ""
     }
 }

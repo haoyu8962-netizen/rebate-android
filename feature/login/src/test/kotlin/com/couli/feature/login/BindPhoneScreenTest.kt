@@ -157,6 +157,7 @@ class BindPhoneScreenTest {
         bindAnswer = { envelope(44001, "null") }
         showBind()
         fillAndSubmit()
+        waitUntil { composeRule.onAllNodesWithText("error.44001").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("error.44001").assertExists()
         composeRule.onNodeWithText("cs.appeal_entry").assertExists()
     }

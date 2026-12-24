@@ -24,6 +24,11 @@ class AppConfig(
 ) {
     private val started = AtomicBoolean(false)
 
+    /** 只读回上次成功的配置、不联网（Application.onCreate，隐私冷启动之前）：协议版本先比完，拉取再出发。 */
+    fun loadLocalIfReady() {
+        if (environmentSettled() && !started.get()) store.loadLocal()
+    }
+
     /** 冷启动（Application.onCreate、闸门【重试】成功后各调一次；只生效一次）。 */
     fun startIfReady() {
         if (environmentSettled() && started.compareAndSet(false, true)) store.onColdStart()

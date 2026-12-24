@@ -151,6 +151,12 @@ internal class ProductVisualTestHost(
                 ),
         )
 
+    /** 购买流程按 open 复核结果改卡（进页之后）：整张换成 [name]。 */
+    fun updateTo(name: String) {
+        rule.runOnIdle { controller.updateProduct { ProductVisualFixtures.card(name) } }
+        rule.waitForIdle()
+    }
+
     fun refresh() = rule.runOnIdle { listeners.toList().forEach { it() } }
 
     fun navigationInset(bottomDp: Int) {

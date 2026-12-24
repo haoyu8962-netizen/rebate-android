@@ -429,14 +429,23 @@ object AfterLogin {
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 
-/** 当前的协议版本：首启同意记录与登录请求共用这一份（BR-ID-04、BR-ID-12；openapi LegalVersions）。 */
+/** 隐私政策与用户协议的版本：首启同意记录与登录请求共用（BR-ID-04、BR-ID-12；openapi LegalVersions）。 */
 data class LegalVersions(
     val privacy: Int,
     val agreement: Int,
 ) {
+    /**
+     * 当前版本：逐项取本份（包内）与 [config]（/v1/config 的 data）里较高的（BR-ID-11 细则「包内协议副本」）；线上那一项缺失或不是正整数时
+     * 用本份的。
+     */
+    fun raisedBy(config: JsonObject): LegalVersions {
+        val legal = config["legal"] as? JsonObject
+        return LegalVersions(maxOf(privacy, versionOf(legal, "privacy") ?: 0), maxOf(agreement, versionOf(legal, "agreement") ?: 0))
+    }
+
     companion object {
         /**
-         * 包内当前版本：包内默认配置（default_config.json 的 legal.privacy.version、legal.agreement.version，由登记文件
+         * 包内版本：包内默认配置（default_config.json 的 legal.privacy.version、legal.agreement.version，由登记文件
          * tools/codegen/legal-versions.json 生成）。读不出就报错：生成时已保证是正整数，悄悄换成别的数会让用户「同意」一个不存在的版本。
          */
         fun parse(configJson: String?): LegalVersions {
@@ -448,9 +457,15 @@ data class LegalVersions(
         private fun version(
             legal: JsonObject?,
             name: String,
-        ): Int {
-            val value = ((legal?.get(name) as? JsonObject)?.get("version") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
-            return checkNotNull(value?.takeIf { it >= 1 }) { "unreadable legal.$name.version in the bundled config" }
-        }
+        ): Int = checkNotNull(versionOf(legal, name)) { "unreadable legal.$name.version in the bundled config" }
+
+        private fun versionOf(
+            legal: JsonObject?,
+            name: String,
+        ): Int? =
+            ((legal?.get(name) as? JsonObject)?.get("version") as? JsonPrimitive)
+                ?.takeIf { !it.isString }
+                ?.intOrNull
+                ?.takeIf { it >= 1 }
     }
 }

@@ -9,7 +9,7 @@ import com.couli.core.config.CouliPreferenceNamespaces
  * 「本机隐私决定」存在 SharedPreferences [CouliPreferenceNamespaces.PRIVACY_DECISION]（`couli_privacy`）。
  *
  * 哪些键属于本机隐私决定、切换环境时是否保留（03 §3.6、BR-ID-13）：
- * - 这里有五个键：决定、同意时的包内政策版本、同意的点击时间、基本模式，以及撤回清理待完成标记（R1-01）。它们是本机用户对隐私政策的决定，
+ * - 这里有六个键：决定、同意时的隐私政策版本与用户协议版本、同意的点击时间、基本模式，以及撤回清理待完成标记（R1-01）。它们是本机用户对隐私政策的决定，
  *   **切换环境时保留**（文件名不以 `couli.` 开头，SharedPreferencesNamespaceCleaner 不碰它）；
  * - 本地令牌、device_id、install_secret 不在这里：它们属于会话（`couli.session`），切换环境与撤回同意都要清，
  *   撤回同意经 [CredentialCleanerRegistry] 清，切换环境经 EnvironmentSwitchCleanerRegistry 清；
@@ -32,6 +32,10 @@ class SharedPreferencesPrivacyStore internal constructor(
         get() = prefs.getString(KEY_CONSENTED_VERSION, null)
         set(value) = write { if (value == null) remove(KEY_CONSENTED_VERSION) else putString(KEY_CONSENTED_VERSION, value) }
 
+    override var consentedAgreementVersion: Int?
+        get() = if (prefs.contains(KEY_CONSENTED_AGREEMENT)) prefs.getInt(KEY_CONSENTED_AGREEMENT, 0) else null
+        set(value) = write { if (value == null) remove(KEY_CONSENTED_AGREEMENT) else putInt(KEY_CONSENTED_AGREEMENT, value) }
+
     override var consentedAtMillis: Long?
         get() = if (prefs.contains(KEY_CONSENTED_AT)) prefs.getLong(KEY_CONSENTED_AT, 0L) else null
         set(value) = write { if (value == null) remove(KEY_CONSENTED_AT) else putLong(KEY_CONSENTED_AT, value) }
@@ -51,6 +55,7 @@ class SharedPreferencesPrivacyStore internal constructor(
             putString(KEY_DECISION, PrivacyDecision.BASIC_MODE.raw)
             putBoolean(KEY_BASIC_MODE, true)
             remove(KEY_CONSENTED_VERSION)
+            remove(KEY_CONSENTED_AGREEMENT)
             remove(KEY_CONSENTED_AT)
         }
 
@@ -63,6 +68,7 @@ class SharedPreferencesPrivacyStore internal constructor(
     companion object {
         const val KEY_DECISION = "decision"
         const val KEY_CONSENTED_VERSION = "consented_version"
+        const val KEY_CONSENTED_AGREEMENT = "consented_agreement_version"
         const val KEY_CONSENTED_AT = "consented_at_millis"
         const val KEY_BASIC_MODE = "basic_mode"
 

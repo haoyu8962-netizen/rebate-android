@@ -152,7 +152,8 @@ class ProductVisualStructureTest {
     }
 
     @Test fun priceCardIsTheLastBlockWithoutDisclaimerPanel() {
-        host.launch("tb_rebate_gone")
+        host.launch()
+        host.updateTo("tb_rebate_gone")
         rule.onNodeWithTag(DETAIL_TITLE_TAG).performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
         rule.onNodeWithText("按单件计算", substring = true, useUnmergedTree = true).assertDoesNotExist()

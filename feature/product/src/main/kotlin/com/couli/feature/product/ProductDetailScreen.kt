@@ -79,7 +79,7 @@ class ProductPageActions(
     val onBack: () -> Unit = {},
     /** 【购买】：交给 App 层的购买流程（APP-06b：feature:trade 的 OpenPurchaseController，open、外跳、授权）。 */
     val onBuyIntent: (product: JsonObject, publicMode: Boolean) -> Unit = { _, _ -> },
-    /** 比价无返利原因行的【看看相似商品】（BR-PRICE-08：同平台、原样标题，经 Router 打开 Search）。 */
+    /** 比价无返利原因行的【看看相似商品】、进页就没有返利时的【搜相似商品】（BR-PRICE-08：同平台、原样标题，经 Router 打开 Search）。 */
     val onSimilar: (product: JsonObject) -> Unit = {},
     /** 30143 商品信息已失效：【重新搜索】经 Router 打开 Search。 */
     val onResearch: () -> Unit = {},
@@ -113,6 +113,8 @@ class ProductPageConfig(
     val actions: ProductPageActions = ProductPageActions(),
     val bindLeave: (leave: () -> Unit) -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
+    /** 只给取价时间判断「是不是当天」用（BR-TEXT-11）：App 给服务端校准后的时钟。42901 禁用期、分享连点等计时仍用 [clock]。 */
+    val displayClock: () -> Long = clock,
     /**
      * 平台的入账开关 credit.enabled.<platform>（BR-FUND-04、BR-TEXT-04）：true 开、false 关、null 拿不到（锁定契约的 /v1/config 还没有
      * 下发这个开关，TODO(N-27)）。详情页已不展示口径与入账说明（BR-PRICE-03 细则），这个开关与 [CreditNote] 目前没有界面在用，待单独清理。
@@ -218,6 +220,7 @@ object ProductTags {
     const val PAGE = "product_page"
     const val BUY = "product_buy"
     const val ERROR = "product_error"
+    const val NO_REBATE = "product_no_rebate"
     const val RETRY = "product_retry"
     const val RESEARCH = "product_research"
     const val LOADING = "product_loading"
@@ -228,6 +231,9 @@ object ProductTags {
 }
 
 private object ProductKeys {
+    const val NO_REBATE = "no_rebate.notice"
+    const val SEARCH_SIMILAR = "btn.search_similar"
+    const val SPEC_NOTE = "spec_min_price_note"
     const val TITLE = "product.title"
     const val BACK = "product.back"
     const val ASK_AI = "product.ask_ai"
@@ -284,6 +290,7 @@ fun ProductDetailScreen(
         when (state.phase) {
             ProductPhase.LOADING -> LoadingSkeleton(texts.text(ProductKeys.LOADING), Modifier.weight(1f))
             ProductPhase.ERROR -> ErrorContent(state, model, texts)
+            ProductPhase.NO_REBATE -> NoRebateContent(state, model, texts)
             else -> Content(state, model, texts, buyFocus, canShare)
         }
     }
@@ -350,6 +357,34 @@ private fun ColumnScope.ErrorContent(
     }
 }
 
+/** 进页就没有返利（BR-PRICE-08）：只有提示与【搜相似商品】，不出商品卡、价格与底栏。提示出现时读屏念一次。 */
+@Composable
+private fun ColumnScope.NoRebateContent(
+    state: ProductSnapshot,
+    model: ProductDetailViewModel,
+    texts: ProductTexts,
+) {
+    val product = state.product ?: return
+    val notice = texts.text(ProductKeys.NO_REBATE)
+    ErrorAnnouncement(notice, null)
+    Box(
+        modifier =
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        EmptyState(
+            title = notice,
+            icon = CouliIcons.info,
+            action = StateAction(texts.text(ProductKeys.SEARCH_SIMILAR)) { model.config.actions.onSimilar(product) },
+            modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).padding(top = CouliSpacing.space16).testTag(ProductTags.NO_REBATE),
+        )
+    }
+}
+
 @Composable
 private fun ColumnScope.Content(
     state: ProductSnapshot,
@@ -364,7 +399,7 @@ private fun ColumnScope.Content(
         ProductCardMapper.map(
             product,
             texts,
-            model.config.clock(),
+            model.config.displayClock(),
             buyEnabled = view.buyEnabled,
             purchaseStatus = view.purchaseStatus,
         )
@@ -404,7 +439,11 @@ private fun ColumnScope.Content(
                 modifier = Modifier.fillMaxWidth().detailContentPadding(),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
-                ProductCardLarge(data = card.data, rebateOverride = compareReason, offShelfLabel = offShelfLabel)
+                ProductCardLarge(
+                    data = card.data.copy(specNote = specNote(product, texts)),
+                    rebateOverride = compareReason,
+                    offShelfLabel = offShelfLabel,
+                )
             }
         }
     }
@@ -414,8 +453,18 @@ private fun ColumnScope.Content(
     BottomBar(card, view, model, texts, buyFocus, product, canShare)
 }
 
-private fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+internal fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+/**
+ * 价格对应的规格无法确定（price_spec_hint=spec_uncertain）时价格旁的「规格以下单页为准」（BR-PROD-04）；其余取值与缺字段不显示。
+ * price_from 要写成「¥x 起」，契约字典还没有「起」的键，暂按原价格显示。
+ */
+private fun specNote(
+    product: JsonObject,
+    texts: ProductTexts,
+): String? = if (product.textOf("price_spec_hint") == SPEC_UNCERTAIN) texts.text(ProductKeys.SPEC_NOTE).takeIf(String::isNotEmpty) else null
+
+private const val SPEC_UNCERTAIN = "spec_uncertain"
 private const val PRICE_COMPARE = "price_compare"
 private const val OFF_SHELF = "off_shelf"
 

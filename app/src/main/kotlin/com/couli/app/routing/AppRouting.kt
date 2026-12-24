@@ -121,6 +121,9 @@ class AppRouting
         /** 导航票据（APP-12 G09：10006 统一落点核对发起之后有没有再导航）。 */
         val navTickets = NavTickets()
 
+        /** 搜相似打开的搜索页要去掉的原商品（进程内交接，不进路由参数）。 */
+        val similarOrigins = SimilarOrigins()
+
         /**
          * 路由可用性覆盖（APP-13a G01）：本地发布闸里的路由（[RELEASE_GATED_ROUTES]，DeleteAccount 和 InviteBackfill）在 Debug / Staging 由状态文件打开，
          * 只给冒烟、截图与集成测试；Release 恒为空集（变体源码集，release-scan 不得命中开关标记）。守卫与页面入口都按 [availableRoutes] 判定，不写死。

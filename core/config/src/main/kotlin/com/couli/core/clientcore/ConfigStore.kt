@@ -146,6 +146,12 @@ class ConfigStore(
 
     /** 冷启动：同步读 LKG，再开始后台拉取（不带 If-None-Match）。 */
     fun onColdStart() {
+        loadLocal()
+        startFetch()
+    }
+
+    /** 冷启动的前一半：只同步读 LKG，不联网。 */
+    fun loadLocal() {
         synchronized(lock) {
             val stored = runCatching { readFile() }.getOrNull()?.let(::decode)
             lkg = stored?.data
@@ -156,7 +162,6 @@ class ConfigStore(
             publishLocked()
         }
         notifyListeners()
-        startFetch()
     }
 
     /** 回前台：带本进程最近一次成功响应的 ETag 拉取。 */

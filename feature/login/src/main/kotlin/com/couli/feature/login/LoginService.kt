@@ -205,7 +205,8 @@ class LoginService(
     private val client: ApiClient,
     private val tokens: SessionTokens,
     private val host: LoginHost,
-    private val legal: LegalVersions = LegalVersions(1, 1),
+    /** 没有指明展示版本时上报的协议版本（见 [login] 的 legal）。 */
+    val legal: LegalVersions = LegalVersions(1, 1),
     /**
      * 会话级作用域（共性第 13 条）：登出及其收尾在这里执行，不随设置页等页面的生命周期取消。App 给主线程的 App 级作用域（收尾要通知
      * Router）；缺省是独立的后台作用域（单测）。
@@ -528,6 +529,7 @@ class LoginService(
         code: String,
         consentAtMillis: Long?,
         restricted: Boolean,
+        legal: LegalVersions = this.legal,
     ): LoginOutcome {
         val phone =
             PhoneNumber.normalize(rawPhone).normalized ?: run {

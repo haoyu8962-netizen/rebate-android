@@ -278,7 +278,11 @@ class AppClipboard(
             ready = { homeRoot() && pasteAllowed() },
             limit = { block(it ?: DEFAULT_BLOCK_MS) },
             open = ::openDetail,
-            similar = { card -> open(SEARCH_ROUTE, OpenPurchaseController.similarParams(card)) },
+            similar = { card ->
+                val params = OpenPurchaseController.similarParams(card)
+                routing.similarOrigins.put(card, params)
+                open(SEARCH_ROUTE, params)
+            },
         )
 
     /** 分享赚选品页的识别：与首页查返利同一套请求、限流和归属，只在 ShareHub 停留时有效。 */

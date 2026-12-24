@@ -34,7 +34,7 @@ class ProductVisualDisclaimerTest {
 
     @Test fun amountUnknownShowsNoFinePrint() = assertNoFinePrint("amount_unknown")
 
-    @Test fun rebateGoneShowsNoFinePrint() = assertNoFinePrint("tb_rebate_gone")
+    @Test fun rebateGoneShowsNoFinePrint() = assertNoFinePrint("tb_coupon_range", updated = "tb_rebate_gone")
 
     @Test fun staleQuoteKeepsQuotedTimeAndPriceNoteOnly() {
         host.launch("stale")
@@ -43,8 +43,12 @@ class ProductVisualDisclaimerTest {
         assertFinePrintAbsent()
     }
 
-    private fun assertNoFinePrint(card: String) {
+    private fun assertNoFinePrint(
+        card: String,
+        updated: String? = null,
+    ) {
         host.launch(card)
+        updated?.let(host::updateTo)
         rule.onNodeWithTag(DETAIL_TITLE_TAG).assertExists()
         rule.onNodeWithText("取价", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("价格可能已变化", substring = true, useUnmergedTree = true).assertDoesNotExist()

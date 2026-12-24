@@ -82,7 +82,7 @@ class LoginScreenLayoutTest {
                 service = service,
                 texts = KeyTexts,
                 restricted = restricted,
-                actions = LoginPageActions(onAgreement = { agreements += it }),
+                actions = LoginPageActions(onAgreement = { type, _ -> agreements += type }),
             )
         composeRule.setContent { LoginScreen(config) }
     }

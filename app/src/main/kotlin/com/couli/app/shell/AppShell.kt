@@ -58,6 +58,7 @@ import com.couli.app.update.AppUpdate
 import com.couli.app.update.UpdateUi
 import com.couli.app.wallet.AppWallet
 import com.couli.app.web.AppWeb
+import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.router.EntryGuard
 import com.couli.core.router.GuardDecision
 import com.couli.core.router.GuardKind
@@ -321,8 +322,8 @@ fun AppShell(
     BackHandler(enabled = showPrompt) {}
     // 可关闭更新提示：不在首启弹窗、强更页之上弹
     if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE)
-    // 登录成功后的邀请绑定结果（LoginInviteBound / LoginInviteFailed）：显示在恢复的页面之上
-    if (login != null && !showPrompt) LoginNoticeHost(login) { routing.router.open(inAppRequest(ME_ROUTE)) }
+    // 登录成功后的提示（邀请绑定结果、绑手机引导）：显示在恢复的页面之上
+    if (login != null && !showPrompt) LoginNoticeHost(login)
     // 剪贴板 parse / 手动粘贴的结果（轻提示、30132【用商品名搜索】、多卡弹层）：只在发起页仍是当前页时显示
     if (clipboard != null && !showPrompt) ClipboardResultHost(clipboard)
     // 统一客服出口的半屏、撤回同意落盘失败的提示（APP-12）
@@ -342,7 +343,7 @@ fun AppShell(
                         // 进程可能还在：下次进入按冷启动重新判断，从首启弹窗开始
                         privacy.coldStart()
                     },
-                    onOpenAgreement = { link -> openAgreement(routing, link) },
+                    onOpenAgreement = { link -> openAgreement(routing, link) { privacy.fixShownVersions() } },
                 ),
         )
     }
@@ -470,18 +471,33 @@ private fun onTabClick(
 /**
  * 隐私弹窗里的协议链接（只读打开 Agreement）。强更状态下（确需强更时强更页总在最下层，弹窗叠在它上面）带强更来源标记：Router 只放行
  * 从强更页进入的 PrivacyCenter、Agreement、Login、DeleteAccount，不带标记会被重定向回强更页、协议打不开（F-ALL-06，03 §4.1）。
+ * 隐私政策与用户协议带上 [shown] 的版本：打开的就是点【同意】会记下的那一版（BR-ID-12）；两份清单没有同意版本，
+ * 不带，也不调 [shown]：取值会把版本固定住，只看过清单的不该固定。
  */
 internal fun openAgreement(
     routing: AppRouting,
     link: AgreementLink,
+    shown: () -> ShownPolicyVersions?,
 ): GuardDecision {
+    val version =
+        when (link) {
+            AgreementLink.PRIVACY -> shown()?.privacy
+            AgreementLink.AGREEMENT -> shown()?.agreement
+            AgreementLink.COLLECT_LIST, AgreementLink.SDK_LIST -> null
+        }
     val state = routing.guardState()
     val fromForceUpdate = routing.update.value == UpdateCheck.BELOW_MIN
     return routing.router.open(
-        RouteRequest(AGREEMENT_ROUTE, JsonObject(mapOf("type" to JsonPrimitive(link.type))), RouteSource.IN_APP),
+        RouteRequest(AGREEMENT_ROUTE, agreementParams(link.type, version), RouteSource.IN_APP),
         if (fromForceUpdate) state.copy(fromForceUpdatePage = true) else state,
     )
 }
+
+/** Agreement 路由参数；[version] 为 null 时不带（打开当前生效版本）。 */
+internal fun agreementParams(
+    type: String,
+    version: Int?,
+): JsonObject = JsonObject(listOfNotNull("type" to JsonPrimitive(type), version?.let { "version" to JsonPrimitive(it) }).toMap())
 
 internal fun inAppRequest(route: String): RouteRequest = RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)
 
@@ -489,7 +505,6 @@ internal const val AGREEMENT_ROUTE = "Agreement"
 internal const val PRIVACY_CENTER_ROUTE = "PrivacyCenter"
 internal const val SEARCH_ROUTE = "Search"
 internal const val SETTINGS_ROUTE = "Settings"
-private const val ME_ROUTE = "Me"
 private const val EMPTY_PARAMS = "{}"
 
 /** 设置页的剪贴板开关一行（APP-07）：只在已同意隐私政策时显示（游客也显示）；基本模式、撤回同意后不显示。 */

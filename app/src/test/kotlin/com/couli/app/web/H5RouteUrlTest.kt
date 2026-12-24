@@ -1,7 +1,9 @@
 package com.couli.app.web
 
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -22,6 +24,14 @@ class H5RouteUrlTest {
             "https://h5.example.test/help?a=x%20y&article_id=price-compare",
             H5RouteUrl.of("https://h5.example.test/", "/help", params("article_id" to "price-compare", "a" to "x y")),
         )
+    }
+
+    /** 契约里 Agreement 的 version 是整数，要带进地址；null、布尔、对象、数组不带。 */
+    @Test
+    fun numbersAreKeptAndOtherTypesAreDropped() {
+        fun url(json: String) = H5RouteUrl.of("https://h5.example.test/", "/agreement", Json.parseToJsonElement(json).jsonObject)
+        assertEquals("https://h5.example.test/agreement?type=privacy&version=3", url("""{"type":"privacy","version":3}"""))
+        assertEquals("https://h5.example.test/agreement?type=privacy", url("""{"type":"privacy","a":null,"b":true,"c":{"d":1},"e":[1]}"""))
     }
 
     @Test

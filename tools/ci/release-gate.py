@@ -4,6 +4,7 @@
 用法：
   python3 tools/ci/release-gate.py <release.apk> --last-version-code <上一版的 versionCode，第一次发填 0>
                                    --legal-versions <线上已发布的隐私政策版本>,<用户协议版本>
+                                   --legal-online <线上协议现状，由 tools/legal/bundle.py online --env prod 刚导出的>
 
 任一条不满足就以 1 退出，并把缺的一次列全：
   address        包里还有 .invalid 占位地址，或找不到正式的 api / stream 地址（规划/02 §3.4）
@@ -11,6 +12,8 @@
   legal-version  包内默认配置的协议版本与 --legal-versions（线上已发布的版本）不完全一致
   consent-version 包内默认配置的协议版本与登记文件 tools/codegen/legal-versions.json 不一致（首启同意、登录上报都取包内这份）；
                  从当前工作树读登记文件，所以要在打这个包的同一个提交上跑
+  legal-text     包内协议副本（隐私政策、用户协议、两份清单）缺一份、正文与哈希不符，或版本、哈希与 --legal-online 不一致；
+                 --legal-online 不是生产环境的、缺一份，或导出超过 24 小时，也不能发。本脚本自己不联网
   unsigned       没有签名、签名无效，或用的是调试证书
   version-code   versionCode 不大于上一版
   debug-residue  调试残留：tools/ci/release-scan.sh 命中、混进非生产验签公钥、版本名不是三段数字（每段最多 9 位）
@@ -19,6 +22,7 @@
 工具位置：AAPT2 / APKSIGNER 环境变量 > PATH > $ANDROID_HOME/build-tools/36.0.0。
 """
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -29,9 +33,15 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / 'tools/legal'))
+import bundle as legal_bundle  # noqa: E402 资源格式只在导出工具里定义一处
+
 RELEASE_SCAN = ROOT / 'tools/ci/release-scan.sh'
 LEGAL_VERSIONS = ROOT / 'tools/codegen/legal-versions.json'
 BUNDLED_CONFIG = 'default_config.json'
+BUNDLED_LEGAL = f'assets/{legal_bundle.RESOURCE}'
+ONLINE_MAX_AGE = timedelta(hours=24)
 DEFAULT_JAVA_HOME = '/Applications/Android Studio.app/Contents/jbr/Contents/Home'
 
 PLACEHOLDER = re.compile(rb'(?:https?://)?[A-Za-z0-9.-]*couli\.invalid|https?://[A-Za-z0-9.-]+\.invalid')
@@ -163,6 +173,87 @@ def check_consent_version(contents):
         )
 
 
+def legal_pages(document):
+    """{类型: 一份}；不是导出工具写的格式就抛 ValueError。"""
+    if not isinstance(document, dict) or document.get('schema') != legal_bundle.SCHEMA:
+        raise ValueError('不是 tools/legal/bundle.py 导出的格式')
+    pages = document.get('pages')
+    if not isinstance(pages, list) or not all(isinstance(page, dict) and page.get('type') in legal_bundle.KINDS for page in pages):
+        raise ValueError('pages 格式不对')
+    by_kind = {page['type']: page for page in pages}
+    if len(by_kind) != len(pages):
+        raise ValueError('pages 里有重复的类型')
+    for kind, page in by_kind.items():
+        legal_bundle.check_pointer(kind, page)
+    return by_kind
+
+
+def read_legal_online(path):
+    """(环境, 导出时间, {类型: 一份})；读不出来不能判定能不能发。"""
+    try:
+        document = json.loads(path.read_text(encoding='utf-8'))
+        pages = legal_pages(document)
+        exported_at = datetime.fromisoformat(document['exported_at'])
+        if exported_at.tzinfo is None:
+            raise ValueError('exported_at 没有时区')
+        return document['env'], exported_at, pages
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise ToolFailure(f'读不了 --legal-online 的文件 {path}：{error!r}') from error
+
+
+def names_of(kinds):
+    return '、'.join(legal_bundle.NAMES[kind] for kind in legal_bundle.KINDS if kind in kinds)
+
+
+def online_problems(online, now):
+    env, exported_at, pages = online
+    if env != 'prod':
+        yield f'--legal-online 是 {env} 环境的，要用 --env prod 重新导出'
+    if not timedelta(minutes=-5) <= now - exported_at <= ONLINE_MAX_AGE:
+        yield f'--legal-online 是 {exported_at.isoformat()} 导出的，不是最近 24 小时内的，要重新导出'
+    missing = set(legal_bundle.KINDS) - set(pages)
+    if missing:
+        yield f'--legal-online 里没有{names_of(missing)}'
+
+
+def bundled_text_problems(contents, online_pages):
+    if BUNDLED_LEGAL not in contents:
+        yield '包里没有协议正文，首次打开又没网时看不了协议'
+        return
+    try:
+        document = json.loads(contents[BUNDLED_LEGAL])
+        pages = legal_pages(document)
+    except ValueError as error:
+        yield f'包里的协议正文读不出来（{error}）'
+        return
+    if document.get('env') != 'prod':
+        yield f'包里的协议正文是 {document.get("env")} 环境的'
+    missing = set(legal_bundle.KINDS) - set(pages)
+    if missing:
+        yield f'包里没有{names_of(missing)}'
+    for kind, page in pages.items():
+        name = legal_bundle.NAMES[kind]
+        body = page.get('body')
+        if not isinstance(body, str) or legal_bundle.digest(body) != page['text_sha256']:
+            yield f'包里{name}的正文与所记哈希不符'
+        live = online_pages.get(kind)
+        if live and any(page.get(key) != live.get(key) for key in legal_bundle.FIELDS):
+            yield f'包里{name}（v{page["version"]}，{page["text_sha256"][:12]}）与线上当前的（v{live["version"]}，{live["text_sha256"][:12]}）不一致'
+
+
+def check_legal_text(contents, online, now):
+    problems = [*online_problems(online, now), *bundled_text_problems(contents, online[2])]
+    # 首启同意与登录报的是包内默认配置的版本，要与正文同一版；读不出版本时由 legal-version 报
+    bundled = bundled_legal_versions(contents)
+    published = legal_versions(online[2])
+    if None not in bundled and None not in published and bundled != published:
+        problems.append('包内默认配置的协议版本与 --legal-online 的不一致')
+    if problems:
+        yield 'legal-text', (
+            '；'.join(problems) + '。协议正文用 python3 tools/legal/bundle.py export --env prod 导出后重新打包（README「怎么出正式包」）'
+        )
+
+
 def check_signature(apk):
     """返回 (命中, 证书 SHA-256 指纹)。"""
     code, output = run(tool('APKSIGNER', 'apksigner'), 'verify', '--print-certs', str(apk))
@@ -221,6 +312,7 @@ def version_pair(text):
 def inspect(args):
     if not args.apk.is_file():
         raise ToolFailure(f'找不到安装包：{args.apk}')
+    online = read_legal_online(args.legal_online)
     with zipfile.ZipFile(args.apk) as package:
         contents = {name: package.read(name) for name in package.namelist()}
     dex = [content for name, content in contents.items() if re.fullmatch(r'classes\d*\.dex', name)]
@@ -233,6 +325,7 @@ def inspect(args):
         *check_sign_key(dex),
         *check_legal_version(contents, args.legal_versions),
         *check_consent_version(contents),
+        *check_legal_text(contents, online, datetime.now(timezone.utc)),
         *signature_hits,
         *check_version_code(version_code, args.last_version_code),
         *check_debug_residue(args.apk, dex, version_name),
@@ -245,6 +338,7 @@ def main():
     parser.add_argument('apk', type=Path)
     parser.add_argument('--last-version-code', type=non_negative, required=True, metavar='N', help='上一版的 versionCode；第一次发填 0')
     parser.add_argument('--legal-versions', type=version_pair, required=True, metavar='隐私,协议', help='线上已发布的协议版本（隐私政策,用户协议），如 1,1')
+    parser.add_argument('--legal-online', type=Path, required=True, metavar='文件', help='tools/legal/bundle.py online --env prod 刚导出的线上协议现状')
     args = parser.parse_args()
     try:
         hits, summary = inspect(args)
@@ -257,7 +351,7 @@ def main():
     if hits:
         print(f'release-gate：不能发，共 {len(hits)} 条', file=sys.stderr)
         return 1
-    print('release-gate：通过。发之前请人工核对：证书指纹是登记的那一个；生产验签公钥有当前和备用两把；并归档 mapping.txt')
+    print('release-gate：通过。发之前请人工核对：证书指纹是登记的那一个；生产验签公钥有当前和备用两把；协议正文里的运营主体与应用商店、备案登记的一致（BR-ID-35）；App 还没接上包内协议正文，断网时打不开协议；并归档 mapping.txt')
     return 0
 
 

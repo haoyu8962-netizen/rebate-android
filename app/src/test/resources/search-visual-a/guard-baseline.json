@@ -3,7 +3,7 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "437c81c926928e4dc8cf3ce3af1c75c969ff30ad14342d5e47079d9fc9e9c9c0"
+      "h": "989e27a1d37936f65c6f1f5cf315bced8e7a24414bca0e9331e43b0b59018d3f"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
@@ -447,7 +447,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "2731833b136c5ee2b1fda939036ae403e928740d542e9fc73de693a9bce0b75b"
+      "h": "6913e73485acd4400e603dbc45ab9300d9c5247189b6ee2a90afeef5f2e41444"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -459,7 +459,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "6fb922c8779058ec7e043889a2a5326c6435cbb1431e33471c6b87410f916aa6"
+      "h": "69eabd87dd483df7072b949bc6a0cd4f0803395862a5f8f336fe1be6c0f9ecf9"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchApiClientIntegrationTest.kt",
@@ -798,7 +798,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "d1712a9ddc4b743ee08b8dea336bb43d27904021355a5d474635d8601cccc668",
+  "appSearchQ11Normalized": "c40a2cabf43ec4032921fb388e0ade217c2d77a66b582e1a89b163c6a5429206",
   "draftKeys": [
     "card.disclaimer_button",
     "card.disclaimer_close",
