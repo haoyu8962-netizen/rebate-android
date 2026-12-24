@@ -317,7 +317,7 @@ fun WithdrawScreen(config: WalletPageConfig) {
     val model: WithdrawViewModel = viewModel { WithdrawViewModel(config, createSavedStateHandle()) }
     val controller = model.controller
     // 渲染时取出的普通快照（APP-09 共性第 63 条）：回调只捕获它们与其中的版本、表单身份，回调执行时不读委托 State
-    val state = controller.state.collectAsStateWithLifecycle().value
+    val state = controller.state.liveValue()
     val flowState =
         controller.flow.state
             .collectAsStateWithLifecycle()
