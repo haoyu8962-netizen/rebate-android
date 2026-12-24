@@ -1,8 +1,6 @@
 package com.couli.app.product
 
 import android.app.Application
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -153,31 +151,11 @@ class ProductVisualStructureTest {
         assertEquals(2, host.api.calls.size)
     }
 
-    @Test fun noRebateStillHasFullPriceDisclaimerAndInfoIconRowIsNot48DpTall() {
+    @Test fun priceCardIsTheLastBlockWithoutDisclaimerPanel() {
         host.launch("tb_rebate_gone")
-        val panel = rule.onNodeWithTag(ProductTags.DISCLAIMER)
-        panel.performScrollTo()
-        val line = rule.onNodeWithText("券后价按单件计算", substring = true, useUnmergedTree = true).fetchSemanticsNode()
-        val row = checkNotNull(line.layoutInfo.parentInfo)
-        val density = line.layoutInfo.density.density
-        val pixels = rule.productPixels()
-        try {
-            val bounds = outerBounds(row)
-            val ink =
-                pixels.inkPixels(
-                    Rect(
-                        bounds.left,
-                        bounds.top,
-                        bounds.left + 16 * density,
-                        bounds.top + 16 * density,
-                    ),
-                    host.muted.toArgb(),
-                )
-            assertTrue("无返利仍有静态口径 i 图标", ink > 16 * density)
-        } finally {
-            pixels.recycle()
-        }
-        assertTrue("48 命中区不能撑高静态说明行", outerBounds(row).height < 48 * density)
+        rule.onNodeWithTag(DETAIL_TITLE_TAG).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
+        rule.onNodeWithText("按单件计算", substring = true, useUnmergedTree = true).assertDoesNotExist()
         assertFalse(host.controller.state.value.product == null)
     }
 

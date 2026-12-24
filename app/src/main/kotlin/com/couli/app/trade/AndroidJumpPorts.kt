@@ -14,11 +14,13 @@ import com.couli.core.clipboard.ClipboardWriteLedger
 import com.couli.core.clipboard.ClipboardWriter
 import com.couli.feature.trade.JumpPorts
 import com.couli.feature.trade.JumpTypes
+import com.couli.generated.AndroidAppPackages
 
 /**
  * 外跳的 Android 实现（03 §4.5、BR-ATTR-27）：
- * - 安装状态只查 apps.json apps.<平台>.android.packages（Android `<queries>` 由 CT-05 从同一张表生成，不手写）。锁定的 apps.json（9cd1e6f）
- *   三个平台的 Android 包名都是空表（candidate），所以一律 unknown——不臆造包名，检测失败也按 unknown，不当 false（TODO(N-28) G05）；
+ * - 安装状态只查生成的 [AndroidAppPackages]（apps.json apps.<平台>.android.packages，只收 status=verified 的平台；core:generated 清单的
+ *   `<queries>` 由 gen.py 从同一张表生成，不手写）。没有包名的平台（candidate）报 unknown——不臆造包名；有包名时查到 true、查不到 false，
+ *   检测出错也按 unknown，不当 false（TODO(N-28) G05）；
  * - scheme：ACTION_VIEW 交给声明了该 scheme 的 App，没有能处理的 App 即失败；
  * - universal_link：只交给非浏览器 App（API 30+ FLAG_ACTIVITY_REQUIRE_NON_BROWSER；更低版本解析到浏览器即按失败），浏览器的落点由 h5 步骤负责；
  * - h5：只交系统浏览器（[BrowserExit]：限定在浏览器包内解析，App Links 认领该域名的其他 App 收不到，APP-04 共性第 9 条）；
@@ -27,7 +29,7 @@ import com.couli.feature.trade.JumpTypes
  */
 class AndroidJumpPorts(
     context: Context,
-    private val packages: Map<String, List<String>> = APP_PACKAGES,
+    private val packages: Map<String, List<String>> = AndroidAppPackages.byPlatform,
     writer: ClipboardWriter? = null,
 ) : JumpPorts {
     private val app = context.applicationContext
@@ -43,9 +45,19 @@ class AndroidJumpPorts(
     override fun installed(platform: String): String {
         val candidates = packages[platform].orEmpty()
         if (candidates.isEmpty()) return UNKNOWN
-        return runCatching { if (candidates.any { name -> runCatching { manager.getPackageInfo(name, 0) }.isSuccess }) "true" else "false" }
-            .getOrDefault(UNKNOWN)
+        return runCatching { if (candidates.any(::present)) "true" else "false" }.getOrDefault(UNKNOWN)
     }
+
+    /** 只有「没有这个包」算没装；其他异常抛给 [installed] 按 unknown（03 §4.5：检测失败报 unknown）。 */
+    private fun present(name: String): Boolean =
+        try {
+            manager.getPackageInfo(name, 0)
+            true
+        } catch (
+            @Suppress("SwallowedException") missing: PackageManager.NameNotFoundException,
+        ) {
+            false
+        }
 
     @Suppress("ReturnCount") // 地址不合法、只给浏览器、启动三个出口
     override fun launchApp(
@@ -97,8 +109,5 @@ class AndroidJumpPorts(
     companion object {
         const val UNKNOWN = "unknown"
         private const val CLIP_LABEL = "tpwd"
-
-        /** apps.json apps.<平台>.android.packages（contract.lock 9cd1e6f）：全部为空。CT-05 生成后从生成物读取。 */
-        val APP_PACKAGES: Map<String, List<String>> = mapOf("taobao" to emptyList(), "jd" to emptyList(), "pdd" to emptyList())
     }
 }

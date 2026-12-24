@@ -75,9 +75,7 @@ enum class AgreementLink(
 ) {
     PRIVACY("privacy"),
     AGREEMENT("agreement"),
-
-    // TODO(N-16): 「个人信息收集清单」没有独立的 Agreement type，先打开隐私政策（清单在政策里），契约补 type 后改。
-    COLLECT_LIST("privacy"),
+    COLLECT_LIST("collect_list"),
     SDK_LIST("sdk_list"),
 }
 

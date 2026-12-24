@@ -37,7 +37,9 @@ class PrivacyVisualSourceContractTest {
     private val partsSqueezed: String get() = parts.joinToString("") { it.readText().filterNot(Char::isWhitespace) }
 
     @Test fun privacyRowsKeepTheirDestinations() {
-        assertEquals("收集清单与隐私政策都开 privacy（G-P19）", 2, count(privacy, "controller.openDoc(PrivacyCenterController.TYPE_PRIVACY)"))
+        // 契约 Agreement.type 已有 collect_list：收集清单打开自己的那份文档，不再落到隐私政策（取代 G-P19 的「两行都开 privacy」）
+        assertEquals("只有隐私政策一行开 privacy", 1, count(privacy, "controller.openDoc(PrivacyCenterController.TYPE_PRIVACY)"))
+        assertEquals(1, count(privacy, "controller.openDoc(PrivacyCenterController.TYPE_COLLECT_LIST)"))
         assertEquals(1, count(privacy, "controller.openDoc(PrivacyCenterController.TYPE_SDK_LIST)"))
         assertEquals(1, count(privacy, "controller.openDoc(PrivacyCenterController.TYPE_AGREEMENT)"))
         listOf(

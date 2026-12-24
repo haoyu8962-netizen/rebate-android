@@ -2,19 +2,25 @@ package com.couli.app.routing
 
 import android.annotation.SuppressLint
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
@@ -22,10 +28,16 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import com.couli.app.R
+import com.couli.app.update.UpdateTexts
 import com.couli.app.variantLaunchExtraAllowlist
 import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.EmptyState
+import com.couli.core.designsystem.NavBar
+import com.couli.core.designsystem.StateAction
 import com.couli.core.router.GuardDecision
 import com.couli.core.router.RouteNames
 import com.couli.core.router.RouteNavigator
@@ -84,6 +96,7 @@ fun AppNavHost(
     navController: NavHostController = rememberNavController(),
     launchExtraAllowlist: Set<String> = variantLaunchExtraAllowlist(),
     shellHooks: ShellHooks = ShellHooks(),
+    upgradeStore: UpgradeStore = UpgradeStore(),
 ) {
     val activity = LocalActivity.current
     // 必须在组合期间、NavHost 设置导航图之前替换（SideEffect 在组合之后才执行，来不及）
@@ -116,7 +129,9 @@ fun AppNavHost(
                 LaunchedEffect(entry) { navController.popBackStack(HomeDestination, inclusive = false) }
             }
         }
-        composable<UpgradeDestination> { UpgradePromptPage() }
+        composable<UpgradeDestination> {
+            UpgradePromptPage(upgradeStore) { navController.popBackStack<UpgradeDestination>(inclusive = true) }
+        }
     }
 }
 
@@ -244,22 +259,54 @@ fun PlaceholderRoutePage(
     }
 }
 
-/** 升级提示占位：契约还没有「请升级 App」的文案键，先只放【去更新】（app_update.go_store）。TODO(N-14)。 */
+/**
+ * 升级提示页的商店出口（外壳由 AppUpdate 给，与强更页、可关闭提示的【去更新】同一条选店与打开路径）。没接线（只测外壳的单测）时没有可去的商店。
+ * @property canOpen 此刻选得出能打开的商店。
+ * @property open 选店并打开；返回是否真的打开了。
+ */
+class UpgradeStore(
+    val canOpen: () -> Boolean = { false },
+    val open: () -> Boolean = { false },
+)
+
+/**
+ * 升级提示页：本端没有承载页、未发布或版本不够的路由都落到这里（[RouteNavigator.showUpgradePrompt]）。
+ * - 选得出能打开的商店：说明 +【去更新】（[store]，与强更页同一条路径）；真正打开失败就收起按钮、改成下一种；
+ * - 没有可去的商店：只说明「暂时无法更新」，不给点了没反应的按钮；
+ * - 任何时候都能返回。
+ * 契约没有「请升级 App」的专用文案键，先用意思最近的已有键（error.10405、app_update.unavailable）。TODO(N-14)
+ */
 @Composable
-fun UpgradePromptPage() {
+fun UpgradePromptPage(
+    store: UpgradeStore = UpgradeStore(),
+    onBack: () -> Unit = {},
+) {
+    var available by remember(store) { mutableStateOf(store.canOpen()) }
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
+                .background(CouliColors.backgroundCanvas)
                 .safeDrawingPadding()
-                .padding(CouliSpacing.space4)
                 .testTag(UPGRADE_PAGE_TAG),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        // TODO(N-14): 「请升级 App」没有目标版本（routes.json since 只说明本端何时支持），选店门槛未定；
-        //  商店打开方式还是 null（N-17）。强更与可关闭提示的选店见 AppUpdate（APP-02c）。
-        TextButton(onClick = {}) {
-            Text(text = DefaultTexts.text("app_update.go_store").orEmpty())
-        }
+        // 系统返回由 NavHost 处理（出栈），这里只管左上角的返回按钮
+        NavBar(
+            title = stringResource(R.string.app_name),
+            backLabel = DefaultTexts.text("web_page.back").orEmpty(),
+            onBack = onBack,
+            handleSystemBack = false,
+        )
+        EmptyState(
+            title = UpdateTexts.text(if (available) UpdateTexts.TOO_OLD else UpdateTexts.UNAVAILABLE),
+            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            icon = CouliIcons.info,
+            action =
+                if (available) {
+                    StateAction(label = UpdateTexts.text(UpdateTexts.GO_STORE), primary = true) { if (!store.open()) available = false }
+                } else {
+                    null
+                },
+        )
     }
 }

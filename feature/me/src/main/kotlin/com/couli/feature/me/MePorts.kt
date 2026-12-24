@@ -187,8 +187,8 @@ object MeResultInput {
 }
 
 /**
- * 修改昵称（G01）：契约缺 PATCH /v1/me，手写的待定 operation updateNickname 只由 Debug 假服务实现；Release 为 null（昵称行不可点、不发请求）。
- * TODO(N-33) 契约补上后改为真实接口。[allowed] 是执行层的发送前闸门（42901 禁用期、身份核对），实现方在「发送」前调用，为 false 返回本地拒绝。
+ * 修改昵称（G01）：契约 updateMe（PATCH /v1/me），App 给真实实现；debug / staging 的假数据闸门打开时换成本机假数据。没接时（单测）为 null：昵称行不可点、不发请求。
+ * [allowed] 是执行层的发送前闸门（42901 禁用期、身份核对），实现方在「发送」前调用，为 false 返回本地拒绝。
  */
 interface NicknameBackend {
     suspend fun save(

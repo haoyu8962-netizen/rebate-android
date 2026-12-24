@@ -84,7 +84,7 @@ class PrivacyCenterController(
         return PrivacyCenterView.model(identity.level, MePlatform.ANDROID, entries, status, forceUpdate)
     }
 
-    /** 两份清单与协议（H03：收集清单 → Agreement privacy，共享清单 → sdk_list；包内副本优先的现有实现照用）。 */
+    /** 两份清单与协议（H03：收集清单 → Agreement collect_list，共享清单 → sdk_list；包内副本优先的现有实现照用）。 */
     fun openDoc(type: String) {
         if (alive()) deps.env.open(AGREEMENT, JsonObject(mapOf("type" to JsonPrimitive(type))))
     }
@@ -166,6 +166,7 @@ class PrivacyCenterController(
         const val FAILED_KEY = "privacy_center.personalization_failed"
         const val TYPE_PRIVACY = "privacy"
         const val TYPE_AGREEMENT = "agreement"
+        const val TYPE_COLLECT_LIST = "collect_list"
         const val TYPE_SDK_LIST = "sdk_list"
     }
 }
@@ -223,7 +224,7 @@ fun PrivacyCenterScreen(config: PrivacyCenterConfig) {
                             title = texts.text("privacy_center.collect_list"),
                             tag = MeTags.PRIVACY_LIST_PREFIX + "collect",
                             value = null,
-                            onClick = { controller.openDoc(PrivacyCenterController.TYPE_PRIVACY) },
+                            onClick = { controller.openDoc(PrivacyCenterController.TYPE_COLLECT_LIST) },
                             chevron = true,
                         )
                     },

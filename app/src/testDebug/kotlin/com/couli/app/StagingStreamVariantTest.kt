@@ -14,8 +14,8 @@ import org.junit.runner.RunWith
 
 /**
  * FU-X-STAGING-HOSTS-android 测试 v2（D10-598 ①）：debug / staging 变体的 `currentStreamBaseUrl(context, cleaners)` 跟着当前环境走——
- * STAGING 为 stream-stg，LOCAL / TEST / PROD 为 null（ApiClient 照底版把 agent 请求发往 api 基址）。与 currentApiBaseUrl 同签名、同一个
- * EnvironmentSwitcher（handback v2 §2 V4）。用反射调用，函数没加之前 app 的其余测试照常编译。
+ * STAGING 为 stream-stg，PROD 为 stream.couliapp.com（规划/02 §3.4），LOCAL / TEST 为 null（ApiClient 照底版把 agent 请求发往
+ * api 基址）。与 currentApiBaseUrl 同签名、同一个 EnvironmentSwitcher（handback v2 §2 V4）。用反射调用，函数没加之前 app 的其余测试照常编译。
  */
 @RunWith(AndroidJUnit4::class)
 class StagingStreamVariantTest {
@@ -40,7 +40,7 @@ class StagingStreamVariantTest {
                 AppEnvironment.STAGING to "https://stream-stg.couliapp.cn",
                 AppEnvironment.LOCAL to null,
                 AppEnvironment.TEST to null,
-                AppEnvironment.PROD to null,
+                AppEnvironment.PROD to "https://stream.couliapp.com",
             )
         expected.forEach { (environment, stream) ->
             if (switcher.current != environment) assertTrue(switcher.switchTo(environment))

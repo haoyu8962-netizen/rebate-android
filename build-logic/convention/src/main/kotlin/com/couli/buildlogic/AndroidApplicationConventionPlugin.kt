@@ -28,6 +28,16 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                     sourceCompatibility = COULI_JAVA_VERSION
                     targetCompatibility = COULI_JAVA_VERSION
                 }
+                // 签名材料只从环境变量 / gradle 属性取（ReleaseInputs），不入库；一项都没给时 release 保持未签名
+                val releaseSigning =
+                    releaseSigning()?.let { signing ->
+                        signingConfigs.create(CouliBuildTypes.RELEASE) {
+                            storeFile = signing.storeFile
+                            storePassword = signing.storePassword
+                            keyAlias = signing.keyAlias
+                            keyPassword = signing.keyPassword
+                        }
+                    }
                 buildTypes {
                     getByName(CouliBuildTypes.DEBUG) {
                         isDebuggable = true
@@ -44,9 +54,8 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         isDebuggable = false
                         isMinifyEnabled = true
                         isShrinkResources = true
-                        // 签名留空：正式签名证书由负责人提供后再接（../couli-runs/NATIVE/needs.md N-04）。
-                        // assembleRelease 产出未签名 APK。
-                        signingConfig = null
+                        // null 时 assembleRelease 产出未签名 APK（日常与 CI）；正式证书由负责人提供（../couli-runs/NATIVE/needs.md N-04）
+                        signingConfig = releaseSigning
                     }
                 }
                 testOptions {

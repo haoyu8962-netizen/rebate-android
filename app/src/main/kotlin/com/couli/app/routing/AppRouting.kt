@@ -430,9 +430,13 @@ class AppRouting
             fun closedGatedRoutes(overrides: Set<String>): Set<String> = RELEASE_GATED_ROUTES - overrides
 
             /**
-             * 契约已登记（since.android 有值）、本端还没有页面的原生路由（00deded0ef6f 新登记；D10 11:24「P1 取 B」，D10-613 D4 本单只钉这两条）：
-             * 守卫按不可用给升级提示、可用路由集合里去掉，与升锁前（不在路由表）一致；两页另立单实现（同鸿蒙 FU-HM-INVITE-PAGES）；Release 占位页统一收口见 FU-X-NO-PLACEHOLDER-RELEASE。
+             * 契约已登记（since.android 有值）、本端没有按路由名打开的承载页的原生路由：守卫按不可用给升级提示、可用路由集合里去掉，不进占位页（Release 也编入，
+             * 屏上只有英文路由名；FU-X-NO-PLACEHOLDER-RELEASE）。
+             * - InviteLink：页面另立单实现（D10 11:24「P1 取 B」，同鸿蒙 FU-HM-INVITE-PAGES）；
+             * - Launch、BasicMode：启动底图与基本模式首页是外壳的状态，不是能推入的页面；
+             * - JumpTip、AgentConsent：是购买与 Agent 流程里的半屏 / 对话框，由各自的控制器带着上下文弹出，没有独立页面。
+             * 漏登记由 ReleasedRoutesHaveAPageTest 拦下；哪一条接上了页面就从这里去掉。
              */
-            val UNHOSTED_ROUTES: Set<String> = setOf("InviteLink")
+            val UNHOSTED_ROUTES: Set<String> = setOf("InviteLink", "Launch", "BasicMode", "JumpTip", "AgentConsent")
         }
     }

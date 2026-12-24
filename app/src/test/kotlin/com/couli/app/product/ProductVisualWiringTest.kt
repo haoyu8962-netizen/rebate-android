@@ -31,8 +31,9 @@ class ProductVisualWiringTest {
         assertTrue("映射层必须把契约平台编码带入详情数据", Regex("platformCode\\s*=\\s*platform\\b").containsMatchIn(mapper))
     }
 
-    @Test fun creditLineUsesClockAndErrorStatesUseSharedComponents() {
-        assertTrue("D7 入账行传钟表图标", product.contains("CouliIcons.clock"))
+    @Test fun detailHasNoDisclaimerFooterAndErrorStatesUseSharedComponents() {
+        val detail = source("feature/product/src/main/kotlin/com/couli/feature/product/ProductDetailScreen.kt")
+        assertFalse("BR-PRICE-03 细则：详情页不展示口径说明", detail.contains("DisclaimerFooter"))
         assertTrue("D11 通用错误使用 ErrorState", Regex("\\bErrorState\\s*\\(").containsMatchIn(product))
         assertTrue("G-D05 无卡片下架使用 EmptyState", Regex("\\bEmptyState\\s*\\(").containsMatchIn(product))
     }
