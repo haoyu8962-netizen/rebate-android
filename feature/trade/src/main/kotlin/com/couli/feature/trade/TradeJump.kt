@@ -29,7 +29,7 @@ interface JumpPorts {
     fun copy(text: String): Boolean
 }
 
-/** link_jump 上报口（App 接 Tracker 本地队列，上报 sink 仍为 TODO(N-20)）：参数是 [LinkJumpEvents.build] 的一条业务字段。 */
+/** link_jump 上报口（App 接 Tracker 本地队列，再由 ApiEventsSink 批量上报）：参数是 [LinkJumpEvents.build] 的一条业务字段。 */
 fun interface LinkJumpSink {
     fun report(fields: JsonObject)
 }
@@ -147,7 +147,8 @@ class TradeJumpExecutor(
                     }
                 // 上报前再复核：尝试仍是当前的、没被取消（等待之后被取消的不上报；03 §4.5、共性第 40 条）
                 if (identity != null && type in KNOWN_TYPES && reportable()) {
-                    report(identity, platform, type, result, elapsedMillis() - started, installed)
+                    val openBy = if (type == JumpTypes.SDK) (step["sdk"] as? JsonObject)?.text("open_by") else null
+                    report(identity, platform, type, result, elapsedMillis() - started, installed, openBy)
                 }
                 result
             }
@@ -207,17 +208,20 @@ class TradeJumpExecutor(
         result: String,
         duration: Long,
         installed: String,
+        sdkOpenBy: String?,
     ) {
         val step =
             JsonObject(
-                mapOf(
+                listOfNotNull(
                     "phase" to JsonPrimitive(LinkJumpEvents.PHASE_PURCHASE),
                     "union_platform" to JsonPrimitive(platform),
                     "step" to JsonPrimitive(type),
                     "result" to JsonPrimitive(result),
                     "duration_ms" to JsonPrimitive(duration.coerceAtLeast(0L)),
                     "installed" to JsonPrimitive(installed),
-                ),
+                    // open 响应 JumpStep.sdk.open_by 的原值；淘宝购买的 sdk 步骤缺它，服务端整条丢弃
+                    sdkOpenBy?.let { "sdk_open_by" to JsonPrimitive(it) },
+                ).toMap(),
             )
         LinkJumpEvents.build(identity.attemptId, identity.linkId, listOf(step), isAuthJump = false).forEach(sink::report)
     }

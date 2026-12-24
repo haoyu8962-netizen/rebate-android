@@ -10,6 +10,7 @@ import com.couli.core.clientcore.LinkJumpFailureReason
 import com.couli.core.clientcore.LinkJumpInstalled
 import com.couli.core.clientcore.LinkJumpPhase
 import com.couli.core.clientcore.LinkJumpResult
+import com.couli.core.clientcore.LinkJumpSdkOpenBy
 import com.couli.core.clientcore.LinkJumpStep
 import com.couli.core.clientcore.LinkJumpUnionPlatform
 import com.couli.core.clientcore.TrackerQueue
@@ -66,7 +67,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * App 侧的购买、外跳与授权接线（APP-06b）：
  * - 每个发起页（商品详情、搜索结果）一份 [OpenPurchaseController]（[purchaseController]），共用本进程的百川适配层、外跳执行器、AuthSheet
  *   计数、JumpTip 已读与购买 pending_action（Router 的同一份本地记录）；
- * - link_jump 经 Tracker 本地队列（ClientEvents 生成函数；上报 sink 仍为 TODO(N-20)）；
+ * - link_jump 经 Tracker 本地队列（ClientEvents 生成函数），由 ApiEventsSink 批量上报；
  * - 登录完成（会话由游客变为已登录、待办没有暂缓）时，让登记了购买待办的发起页自动执行一次 open（BR-ID-10）；
  * - 基本模式下点购买：发起页登记待办后经 [requestConsent] 弹补同意；隐私变为已同意时让发起页恢复一次（BR-ID-11、03 §4.1，A-R1-04）；
  * - 平台购买状态：点击结果确认的 50301（[overrides]，新配置到达前有效，A-R1-05 / 06）优先，其次生效配置的 features.platform_status
@@ -362,6 +363,7 @@ class AppTrade(
         val platform = LinkJumpUnionPlatform.entries.firstOrNull { it.raw == text("union_platform") } ?: return
         val step = LinkJumpStep.entries.firstOrNull { it.raw == text("step") } ?: return
         val (result, failureReason) = linkJumpResult(text("result")) ?: return
+        val openBy = LinkJumpSdkOpenBy.entries.firstOrNull { it.raw == text("sdk_open_by") }
         val installed = LinkJumpInstalled.entries.firstOrNull { it.raw == text("installed") }
         val duration = (fields["duration_ms"] as? JsonPrimitive)?.content?.toLongOrNull()
         val event =
@@ -375,6 +377,7 @@ class AppTrade(
                     attemptId = text("attempt_id"),
                     linkId = text("link_id"),
                     failureReason = failureReason,
+                    sdkOpenBy = openBy,
                     durationMs = duration,
                     installed = installed,
                 )
@@ -387,7 +390,7 @@ class AppTrade(
      * （launched / copied / failed / sdk_init_failed，购买流程的判定靠它们），只在这里换成契约取值：拉起与已复制口令都记 requested；
      * 已初始化但这一步明确失败记 failed + step_failed；百川初始化失败记 failed + sdk_init_failed。失败一律带 failure_reason、绝不记成 requested；
      * 契约的 requested、unknown 原样认；其余取值不上报。
-     * TODO(N-20)：接上报 sink 时由交易模块直接产契约新取值（含 unknown），并删掉本映射。
+     * 交易模块还没有直接产契约取值（含 unknown），在它改之前映射留在这里。
      */
     private fun linkJumpResult(raw: String?): Pair<LinkJumpResult, LinkJumpFailureReason?>? =
         when (raw) {

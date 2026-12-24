@@ -4,9 +4,11 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,6 +49,8 @@ class UploadTicket internal constructor(
     internal val outer: Any?,
     internal val privacyEpoch: Long,
     internal val clearEpoch: Long,
+    /** 这一批事件采集时的账号（事件里的 user_id）；游客为 null。sink 据此决定带谁的令牌。 */
+    val account: String? = null,
     private val check: (UploadTicket) -> Boolean,
 ) {
     private val cancelLock = Any()
@@ -112,12 +116,15 @@ fun interface TrackerSink {
  * - 采集（[track]）：只在已同意（consented）时接受；基本模式、未同意一律不采集、不上报（BR-ID-11）。补齐公共字段：event_id、name、
  *   client_at（ISO 8601 带时区）、session_id、device_id、user_id（游客不带）、platform、app_version、channel、page、spm、trace_id。
  *   已采集的事件不回写（游客事件登录后不补 user_id，由服务端关联）。还没有 device_id（设备未注册）时不采集：device_id 是必填公共字段。
+ * - 按账号分批：服务端只按令牌认 user_id，不看事件里的，所以一批只放同一个 user_id 的事件。游客事件随时可报（sink 不带令牌）；登录账号的
+ *   事件只在此刻登录的就是它时才交给 sink，否则留在队列里等它再登录（仍受 [CAPACITY] 约束，撤回同意照样清空）。
  * - 持久化：先写队列文件，再改内存；写入失败不接受这条事件。离线队列最多 [CAPACITY] 条，超出丢最旧的
  *   （TODO(N-21)：丢旧还是丢新未定，rule-gaps 第 5 条）。
- * - 上报：每 [BATCH_SIZE] 条触发一次；另经 [startPeriodicFlush] 每 [FLUSH_INTERVAL_MILLIS] 调一次 [flush]（R1-08）。定时器只在已同意
+ * - 上报：同一账号每 [BATCH_SIZE] 条触发一次（[requestFlush]，在 [flushExecutor] 上跑，缺省就在调用线程）；另经 [startPeriodicFlush] 每
+ *   [FLUSH_INTERVAL_MILLIS] 调一次 [flush]（R1-08）。定时器只在已同意
  *   时运行，撤回同意、进入基本模式、清空（切换环境）时停止，重新同意时再启动；每次触发仍走 [flush] 的同一套状态检查（隐私、强更结论、
  *   在途上报的作废世代）。强更检查还没有结果（[canUpload] 为 false）时只入队、不上报。
- *   sink 返回 true 表示整批成功，才从队列删除；失败的留在队列里下次再试（TODO(N-21)：确认协议未定）。
+ *   sink 返回 true 表示整批被受理（code=0），才从队列删除；失败的原样留在队列里，下次沿用原 event_id 再试。
  * - 撤回同意、进入基本模式（[onPrivacyChanged]）：立即清空内存与文件里的队列，之后不再采集、不再上报；重建对象再同意也不会复活
  *   撤回前的事件。以未同意状态构造时不读旧队列，并删除残留的文件。
  * - 清空失败（删不掉队列文件，lessons 11）：记下「待清空」，之后采集、上报、重新同意之前都先重试删除，确认删掉之前不采集、不上报、
@@ -129,7 +136,8 @@ fun interface TrackerSink {
  *   最后一次核对与交接是原子的（R3-01）：核对通过即在同一个同步区里把批次登记到 ticket（[UploadTicket.accept]），锁外发送前再经
  *   [UploadTicket.takeForSend] 取出；撤回、clear 作废 ticket 时登记的批次随之丢弃。已取出的批次在撤回之后不会再交给 sink。
  *
- * 线程安全；sink 在锁外调用。
+ * 线程安全；sink、[userId]、[deviceId] 都在队列锁外调用：网络层会在别的线程回头核对 [UploadTicket.isValid]（要拿队列锁），占着队列锁去读
+ * 会话会形成环。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 公共字段的来源逐项注入（三端测试接线约定）
 class TrackerQueue(
@@ -148,6 +156,8 @@ class TrackerQueue(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     /** 外部的隐私 / 环境世代（App 接 InFlightCalls.epochs）：批次开始后变了即作废。 */
     private val epochs: () -> Any? = { null },
+    /** 触发上报（满 [BATCH_SIZE] 条、[requestFlush]）在哪里跑：缺省就在调用线程；App 给后台线程（sink 要联网）。 */
+    private val flushExecutor: Executor = Executor { it.run() },
 ) {
     /** 三端测试接线约定的构造：device_id、session_id 为固定值。 */
     constructor(
@@ -187,6 +197,9 @@ class TrackerQueue(
     private var clearEpoch = 0L
     private var uploading = false
 
+    /** 已排队、还没开始的触发：不重复排（断网时每条事件都会触发）。 */
+    private val flushQueued = AtomicBoolean()
+
     /** 正在上报的批次（撤回、切换环境时取消）。 */
     private var active: UploadTicket? = null
 
@@ -202,10 +215,11 @@ class TrackerQueue(
     private var scheduler: PeriodicScheduler? = null
     private var timer: AutoCloseable? = null
 
-    /** [id] 即 event_id（服务端按它去重）。 */
+    /** [id] 即 event_id（服务端按它去重）；[account] 即事件里的 user_id（游客为 null）。 */
     private class Queued(
         val id: String,
         val json: String,
+        val account: String?,
     )
 
     init {
@@ -230,64 +244,111 @@ class TrackerQueue(
     /** 采集一个事件（只能来自 [ClientEvents] 的生成函数）。返回是否接受。 */
     @Suppress("ReturnCount") // 未同意、没有 device_id、写不进逐项不接受
     fun track(event: ClientEvent): Boolean {
+        val started =
+            synchronized(lock) {
+                if (privacy != PrivacyStateRaw.CONSENTED || !settledLocked()) return false
+                privacyEpoch to clearEpoch
+            }
+        val device = deviceId()?.takeIf { it.isNotEmpty() } ?: return false
+        val account = currentAccount()
         val due: Boolean
         synchronized(lock) {
-            if (privacy != PrivacyStateRaw.CONSENTED || !settledLocked()) return false
-            val device = deviceId()?.takeIf { it.isNotEmpty() } ?: return false
+            // 锁外读取期间撤回同意、切换环境：设备号与账号可能是之前的，这条不要
+            if (privacy != PrivacyStateRaw.CONSENTED || privacyEpoch to clearEpoch != started || !settledLocked()) return false
             val eventId = newId()
-            val item = Queued(eventId, encodeEvent(event, device, eventId))
+            val item = Queued(eventId, encodeEvent(event, device, account, eventId), account)
             val next = (queue + item).takeLast(CAPACITY)
             if (!persist(next)) return false
             queue = next
-            due = queue.size >= BATCH_SIZE
+            due = queue.count { it.account == account } >= BATCH_SIZE
         }
-        if (due) flush()
+        if (due) requestFlush()
         return true
     }
 
-    /**
-     * 上报队列里的事件（按批，直到队列空或某批失败）。未同意、强更检查还没有结果时不上报。每批取出时绑定归属（R2-05），交给 sink
-     * 前、写回结果前都在队列锁里核对；已作废的批次不交给 sink、不写回。
-     */
-    @Suppress("ReturnCount")
-    fun flush() {
-        while (true) {
-            val batch: List<Queued>
-            val ticket: UploadTicket
-            synchronized(lock) {
-                if (uploading || !uploadAllowedLocked()) return
-                uploading = true
-                batch = queue.take(BATCH_SIZE)
-                ticket = UploadTicket(epochs(), privacyEpoch, clearEpoch) { synchronized(lock) { ownsLocked(it) } }
-                active = ticket
-            }
-            val succeeded =
-                try {
-                    afterBatchTaken()
-                    // 归属核对与交接在同一个同步区（与撤回、clear 共用）：核对通过即把批次登记到 ticket，不做 IO
-                    val accepted =
-                        synchronized(lock) {
-                            (ownsLocked(ticket) && canUpload()).also { if (it) ticket.accept(batch.map { item -> item.json }) }
-                        }
-                    if (accepted) afterHandOver()
-                    // 锁外发送：ticket 是可取消的守卫，作废之后取不到批次，不交给 sink
-                    val events = if (accepted) ticket.takeForSend() else null
-                    events != null && runCatching { sink.upload(events, ticket) }.getOrDefault(false)
-                } finally {
-                    synchronized(lock) {
-                        uploading = false
-                        if (active === ticket) active = null
-                    }
+    /** 此刻登录的账号（游客、读不出为 null）；不在队列锁里调用。 */
+    private fun currentAccount(): String? = userId()?.takeIf { it.isNotEmpty() }
+
+    /** 在 [flushExecutor] 上触发一次 [flush]；已有一次排着队还没开始就不再排。 */
+    fun requestFlush() {
+        if (!flushQueued.compareAndSet(false, true)) return
+        val queued =
+            runCatching {
+                flushExecutor.execute {
+                    flushQueued.set(false)
+                    runCatching { flush() }
                 }
+            }
+        if (queued.isFailure) flushQueued.set(false)
+    }
+
+    /**
+     * 上报队列里的事件（按批，直到没有能报的或某批失败）。在调用线程上跑，会联网，不在主线程直接调（用 [requestFlush]）。
+     * 未同意、强更检查还没有结果时不上报。每批取出时绑定归属（R2-05），交给 sink 前、写回结果前都在队列锁里核对；已作废的批次不交给 sink、不写回。
+     */
+    fun flush() {
+        while (uploadNextBatch()) Unit
+    }
+
+    /** 报一批；受理并删掉了返回 true（接着报下一批）。 */
+    @Suppress("ReturnCount") // 没有可报的、读会话期间变了逐条提前返回
+    private fun uploadNextBatch(): Boolean {
+        // 没有可报的就不去读会话（安全存储；定时器每 10 秒来一次）。读会话在锁外，读完进锁再核对一遍
+        if (!synchronized(lock) { !uploading && uploadAllowedLocked() }) return false
+        val current = currentAccount()
+        val batch: List<Queued>
+        val ticket: UploadTicket
+        synchronized(lock) {
+            if (uploading || !uploadAllowedLocked()) return false
+            batch = nextBatchLocked(current)
+            val account = (batch.firstOrNull() ?: return false).account
+            uploading = true
+            ticket = UploadTicket(epochs(), privacyEpoch, clearEpoch, account) { synchronized(lock) { ownsLocked(it) } }
+            active = ticket
+        }
+        var sent = false
+        try {
+            sent = send(batch, ticket)
+        } finally {
+            // 删批与放开 [uploading] 在同一个锁区：中间放开，另一个线程会把同一批再报一次
             synchronized(lock) {
-                if (!succeeded || !ownsLocked(ticket)) return
-                val sent = batch.map { it.id }.toSet()
-                val next = queue.filterNot { it.id in sent }
-                // 先写文件再改内存；写不进时内存照样删掉（重启后重发的由服务端按 event_id 去重）
-                persist(next)
-                queue = next
+                sent = sent && ownsLocked(ticket)
+                if (sent) removeLocked(batch)
+                if (active === ticket) active = null
+                uploading = false
             }
         }
+        return sent
+    }
+
+    private fun send(
+        batch: List<Queued>,
+        ticket: UploadTicket,
+    ): Boolean {
+        afterBatchTaken()
+        // 归属核对与交接在同一个同步区（与撤回、clear 共用）：核对通过即把批次登记到 ticket，不做 IO
+        val accepted =
+            synchronized(lock) {
+                (ownsLocked(ticket) && canUpload()).also { if (it) ticket.accept(batch.map { item -> item.json }) }
+            }
+        if (accepted) afterHandOver()
+        // 锁外发送：ticket 是可取消的守卫，作废之后取不到批次，不交给 sink
+        val events = if (accepted) ticket.takeForSend() else null
+        return events != null && runCatching { sink.upload(events, ticket) }.getOrDefault(false)
+    }
+
+    private fun removeLocked(batch: List<Queued>) {
+        val sent = batch.map { it.id }.toSet()
+        val next = queue.filterNot { it.id in sent }
+        // 先写文件再改内存；写不进时内存照样删掉（重启后重发的由服务端按 event_id 去重）
+        persist(next)
+        queue = next
+    }
+
+    /** 在 [lock] 下：此刻能报的最早一条，连同它同一账号的；没有为空（取定之后又换了账号，由 sink 发送前再核对）。 */
+    private fun nextBatchLocked(current: String?): List<Queued> {
+        val first = queue.firstOrNull { it.account == null || it.account == current } ?: return emptyList()
+        return queue.filter { it.account == first.account }.take(BATCH_SIZE)
     }
 
     /** 在 [lock] 下：批次归属仍有效（世代都没变、没取消）且仍已同意。 */
@@ -384,6 +445,7 @@ class TrackerQueue(
     private fun encodeEvent(
         event: ClientEvent,
         device: String,
+        account: String?,
         eventId: String,
     ): String {
         val fields = linkedMapOf<String, JsonElement>()
@@ -392,7 +454,7 @@ class TrackerQueue(
         fields["client_at"] = JsonPrimitive(ISO.format(Instant.ofEpochMilli(clock()).atOffset(ZoneOffset.UTC)))
         fields["session_id"] = JsonPrimitive(sessionId())
         fields["device_id"] = JsonPrimitive(device)
-        userId()?.takeIf { it.isNotEmpty() }?.let { fields["user_id"] = JsonPrimitive(it) }
+        account?.let { fields["user_id"] = JsonPrimitive(it) }
         fields["platform"] = JsonPrimitive(platform)
         fields["app_version"] = JsonPrimitive(appVersion)
         channel()?.takeIf { it.isNotEmpty() }?.let { fields["channel"] = JsonPrimitive(it) }
@@ -416,10 +478,16 @@ class TrackerQueue(
         runCatching {
             val root = Json.parseToJsonElement(text) as JsonObject
             require((root[KEY_FORMAT] as JsonPrimitive).content == FORMAT.toString())
-            (root[KEY_EVENTS] as JsonArray).map { item ->
-                val obj = item as JsonObject
-                Queued((obj[KEY_ID] as JsonPrimitive).content, (obj[KEY_EVENT] as JsonPrimitive).content)
-            }
+            (root[KEY_EVENTS] as JsonArray).mapNotNull(::decodeItem)
+        }.getOrNull()
+
+    /** 一条存下来的事件；坏掉的只丢这一条（混进批次会让整批被服务端拒收，永远报不出去）。 */
+    private fun decodeItem(item: JsonElement): Queued? =
+        runCatching {
+            val obj = item as JsonObject
+            val json = (obj[KEY_EVENT] as JsonPrimitive).content
+            val event = Json.parseToJsonElement(json) as JsonObject
+            Queued((obj[KEY_ID] as JsonPrimitive).content, json, (event["user_id"] as? JsonPrimitive)?.content)
         }.getOrNull()
 
     companion object {

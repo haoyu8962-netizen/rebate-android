@@ -358,11 +358,12 @@ object JumpPlanRunner {
  * link_jump 的事件业务字段（specs/events.yaml；03 §4.5、§4.7）：每一步一条，不排序、不去重；phase=purchase 带本次 open 响应的
  * attempt_id 与（替换后的）link_id、duration_ms、installed；startup 只有 phase / union_platform / step / result。步骤的 value
  * （完整推广 URL、口令）一律不上报（02 §12.6）。auth_jump 不上报（AuthJumpPlan：不是购买外跳）。缺编号的 purchase 步骤不上报
- * （生成函数要求必填；正常流程不会出现）。
+ * （生成函数要求必填；正常流程不会出现）。sdk_open_by（open 响应 JumpStep.sdk.open_by 的原值）只在 purchase 的 sdk 步骤带。
  */
 object LinkJumpEvents {
     const val PHASE_PURCHASE = "purchase"
     const val PHASE_STARTUP = "startup"
+    private const val SDK_OPEN_BY = "sdk_open_by"
     private val PURCHASE_FIELDS = listOf("union_platform", "step", "result", "duration_ms", "installed")
     private val STARTUP_FIELDS = listOf("union_platform", "step", "result")
 
@@ -384,6 +385,7 @@ object LinkJumpEvents {
                             "link_id" to JsonPrimitive(linkId),
                         )
                     PURCHASE_FIELDS.forEach { key -> step[key]?.let { fields[key] = it } }
+                    if (step.text("step") == JumpTypes.SDK) step[SDK_OPEN_BY]?.let { fields[SDK_OPEN_BY] = it }
                     JsonObject(fields)
                 }
 

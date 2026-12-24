@@ -459,6 +459,8 @@ class AppMe(
     fun withdrawConsent(identity: MeIdentity) {
         if (mutableWithdrawing.value || !identity.current(env) || identity.level == MeLevel.BASIC) return
         mutableWithdrawing.value = true
+        // 埋点与首启同意的补报以这一刻为准停下
+        privacy.withdrawConfirmed()
         // 确认生效的同步入口立即停报推送（共性第 2 条）；撤回停报闸门与会话无关，撤回完成前登录新会话也不恢复上报（Android R1-01，共性第 19 条）
         push.beginWithdraw()
         pushTracker.cancelColdStart()

@@ -2,7 +2,7 @@
  "base": "e9fdd94ce114ab8e670cea731accb3e6d4e2170c",
  "files": [
   {"h": "6cf6830ec9410d66088de9e8bc26c5dcab446845bab11e57bc1e6fdc85cef18d", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "12dccb413c9599a3ddac5f7752d3326c5912256bf86704220a22113401e1eaca", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "c32c62987e5ac12e927accaffe1be5f37b9ce5e32ed24677eaba88c27b043e4c", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "48b82188f8e1b71fffcda62e54f18baece2ed8b867517c2fd6a7bfbaa41e0fc2", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "ac6817cd132d4ab3322ee785a6a5f31c6c8f83e403d8b31993f5b083563f9d86", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
@@ -1185,9 +1185,9 @@
   {"h": "2da459b309d1372b94de7792d406cf19c8a898819af2d49feee8addf488245fe", "p": "core/me/src/test/kotlin/com/couli/core/me/account/AccountVectorTest.kt"},
   {"h": "6a3898eee9e917c50f3da0dd892873679b8543e775e35f6d2edaf080e60e2a49", "p": "core/network/build.gradle.kts"},
   {"h": "4cd0890a63dabc133db39c1e2ce73318e247805783346238b8ba06b6434aad1c", "p": "core/network/src/main/kotlin/com/couli/core/network/AndroidDeviceIdReader.kt"},
-  {"h": "1df6308392533c0bb68d32dba9cfe0efd57a1ec9be3439391418e2c5ec36be4a", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
+  {"h": "a0272a15ae33dc1132a7fe9f6467d3f436a86968e8172cc6593b7370d31fc178", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiClient.kt"},
   {"h": "1bf041fa1632163b10c57c5b5483b046479671fcdacd3ae376479df9ca1ab2f0", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiConfigFetcher.kt"},
-  {"h": "ed4f362cfa7adfe03ec6e329037d4af53c06b83e2f99a6bc2862ffb5dcbe3a9c", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
+  {"h": "0030591a8c8738766834e99df69b334ff98b44d744949feea435a057309184f7", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
   {"h": "a4e39b11c86e33c7ef6fe8665c6ed1ab03876ea3661f6dad680663dcd902fcee", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiStream.kt"},
   {"h": "459ffdcd4dc3877ee4ba274847ce6b446e6fab7390609d1f9d34ddb4741883ae", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiUpdateChecker.kt"},
   {"h": "9c13f9075e41af496b2030790de5d918daa793bf827cca879ed04ca28334cf7b", "p": "core/network/src/main/kotlin/com/couli/core/network/CredentialReadBarrier.kt"},
@@ -1286,15 +1286,15 @@
   {"h": "c99c86383cb0ced2c09eef6aed5ccc2a1b81ae2f7219f86cec746b253d8e0481", "p": "feature/trade/build.gradle.kts"},
   {"h": "59a848213fc778e1ae059dab3503f3054791dc6267c1283b3e7c7a5b34f9c5f4", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt"},
   {"h": "fbbeb05565a530da279bb75d7e1ff7a6c8a0a37a30070075466e76f000fbca53", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt"},
-  {"h": "0ab070506b6d41be2857748658d6d63e1f93258cf90b0e4d41377fef840f7f84", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt"},
+  {"h": "571fa2d6132dcd319a36a1fef15460720d95d8d22abe5a7fecb2f33852b5743f", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt"},
   {"h": "e3c1a9f17f41f303bedd777a876338f440027c1825ca194a778c0e75355cdadf", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt"},
   {"h": "48f51c9239202c7e7e6744cc9dfd1418cf4bd6adc1f213c481dcf4309b36e768", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt"},
-  {"h": "d6a98d2c3ce34337bb1cae548dc971f17909a193bb65c14c80f495e23ecd6003", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt"},
+  {"h": "47409d1ea69843652d2bdd05780ecddf0385f178491f241dc9f0c809f220522b", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt"},
   {"h": "cb5faf0d7088b7e3ae6141b3dfb5077dc7e036e72d34dd42afa4cd6179643f45", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeServices.kt"},
   {"h": "3f2b24371e3be9f7670f78b5075c9d56fc081d53059cc7d503df2221b733f1ab", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt"},
   {"h": "01053d4703a6642dacdbe27b7e26ed62b6f133ff7f10f6229e9bf37bff10bf8f", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageControllerTest.kt"},
   {"h": "e59f9aa2c3c8b5b1b417679f1f6be621b62feeeb9d98af8fcde061eca46a8345", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageReviewR2Test.kt"},
-  {"h": "0f15d0798eea5879c93ce8fe5175d1986ab3b51338f47b05edd9314efc3b1ee5", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/CtLock01JumpStepSdkTest.kt"},
+  {"h": "9530c423ba342cf11a3397445d3f69eb2b3259c6f947f8334aafa270eac55f7b", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/CtLock01JumpStepSdkTest.kt"},
   {"h": "41131ecf1cb2e9681e359925bed4dd99b6d80d757103de6ddf0d0f0b5fa9ea09", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/CtLock01SharerAuthInvalidPurchaseTest.kt"},
   {"h": "ba013b5f57443cd02e4ade6d06a30609683fc3893df30b8db6793151d2752839", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/FollowUp0607Test.kt"},
   {"h": "e24feca9e2762fdd4306d4db02ae1e2e13938bf16bf7b2e054a71be0930837d6", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/FollowUp0607UiTest.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "899d920eba03071a22b437f7f42fa331cde6ffbd637198ee9b19504e26f4aaa3",
- "privacyGuardNormalized": "28fb910555be21479ae2ad9604d1172be34b249a001f4d468e4982628f94bb2c"
+ "settingsGuardNormalized": "ed3609fce93bb89e22303840815b3941a6d3627cbceeda0765a03e7e152a7824",
+ "privacyGuardNormalized": "78fd8ab6562e95625de6a05221d26e2e921a0632d47c1a56b8b102c206816e54"
 }

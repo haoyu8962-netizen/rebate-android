@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """契约快照 → Kotlin 生成物（core:generated）。
 
-只读 contracts/snapshot/，输出：
+只读 contracts/snapshot/ 与 tools/codegen/legal-versions.json（隐私政策、用户协议版本的登记文件），输出：
   core/generated/src/main/kotlin/com/couli/generated/*.kt
   core/generated/src/debugFeatures/kotlin/com/couli/generated/DebugRoutes.kt   （只被 debug、staging 加入）
   core/generated/src/debugFeatures/kotlin/com/couli/generated/AppVersionCheckExample.kt （同上；APP-02c 调试假数据）
@@ -22,7 +22,8 @@ APP-03b 加（包 com.couli.core.clientcore，三端测试接线约定）：
     FORBIDDEN_EVENT_FIELD 即失败（03 §4.7：不为完整推广 URL、口令、推广位、relation_id、令牌等设字段）；
   - specs/device-hash.vectors.json 的 invalid_hash_seeds → DeviceHashSeeds（BR-ID-09 无效设备哈希清单的种子）；
   - openapi GET /v1/config 的 200 响应示例 data → 资源 default_config.json 与读取它的 BundledConfig（包内默认配置；
-    去掉示例里的非生产地址，TODO(N-21)：发布构建改为取生产配置当时的值生成）。
+    去掉示例里的非生产地址，TODO(N-21)：发布构建改为取生产配置当时的值生成）；其中 legal 的隐私政策、用户协议版本不取示例，
+    取登记文件 tools/codegen/legal-versions.json，缺、不是正整数、最低版本大于当前版本即失败。
 APP-11 加：specs/home-sdui-vectors.json 的 goldenPages.default_home → 资源 default_home.json 与读取它的 BundledHome（包内默认首页，
 三端逐字一致；--check 保证与向量一致）。
 APP-04 加：contracts/bridge.schema.json 原样复制为资源 bridge.schema.json（BridgeProtocol 按方法的 params schema 校验、
@@ -68,6 +69,8 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SNAPSHOT = os.path.join(ROOT, "contracts", "snapshot")
+# 协议版本的唯一登记处（首启同意、登录上报都取它生成的包内值；发布闸核对它与包内、线上一致）
+LEGAL_VERSIONS = os.path.join(ROOT, "tools", "codegen", "legal-versions.json")
 
 PACKAGE = "com.couli.generated"
 PACKAGE_PATH = PACKAGE.replace(".", "/")
@@ -1759,6 +1762,28 @@ def string_leaves(node, path="$"):
         yield path, node
 
 
+def registered_legal_versions() -> dict:
+    """登记文件里的 legal.privacy 与 legal.agreement；写坏了就失败，不退回示例值。"""
+    name = "tools/codegen/legal-versions.json"
+    try:
+        with open(LEGAL_VERSIONS, encoding="utf-8") as f:
+            registered = json.load(f)
+    except (OSError, ValueError) as error:
+        raise GenError(f"读不了协议版本登记 {name}：{error}") from error
+
+    def version(section: str, key: str) -> int:
+        node = registered.get(section) if isinstance(registered, dict) else None
+        value = node.get(key) if isinstance(node, dict) else None
+        if type(value) is not int or value < 1:
+            raise GenError(f"协议版本登记 {name} 的 {section}.{key} 要填正整数，现在是 {value!r}")
+        return value
+
+    privacy = {"version": version("privacy", "version"), "min_version": version("privacy", "min_version")}
+    if privacy["min_version"] > privacy["version"]:
+        raise GenError(f"协议版本登记 {name} 的 privacy.min_version 大于 privacy.version：{privacy}")
+    return {"privacy": privacy, "agreement": {"version": version("agreement", "version")}}
+
+
 def gen_bundled_config(out_root: str):
     data = load("contracts/openapi.json")
     try:
@@ -1777,6 +1802,9 @@ def gen_bundled_config(out_root: str):
         raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 link_patterns.version")
     # 示例规则里的主机是示例域名：包内快照只留版本，规则为空（TODO(N-21)：发布构建取生产链接形态表）
     config["link_patterns"] = {"version": patterns["version"], "rules": []}
+    if not isinstance(config.get("legal"), dict):
+        raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 legal")
+    config["legal"] = {**config["legal"], **registered_legal_versions()}
     for path, text in string_leaves(config):
         if NON_PROD_ADDRESS.search(text):
             raise GenError(f"包内默认配置 {path} 含非生产地址：{text!r}")
@@ -1787,7 +1815,8 @@ def gen_bundled_config(out_root: str):
         f.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     body_kt = """/**
  * 包内默认配置（03 §4.3）：没有当前配置与 LKG 时使用。读取 Java 资源 default_config.json（由 openapi GET /v1/config 的
- * 200 响应示例的 data 生成，去掉示例里的地址类字段，link_patterns 只留版本、规则为空）。
+ * 200 响应示例的 data 生成，去掉示例里的地址类字段，link_patterns 只留版本、规则为空；隐私政策、用户协议版本取登记文件
+ * tools/codegen/legal-versions.json）。
  * TODO(N-21): 发布构建时按生产配置当时的值生成（features.search_status、link_patterns 等，03 §4.3），不用契约示例。
  */
 object BundledConfig {

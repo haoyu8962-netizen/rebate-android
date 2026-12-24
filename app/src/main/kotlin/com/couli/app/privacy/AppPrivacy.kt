@@ -50,6 +50,7 @@ class AppPrivacy(
     private val shellListeners = mutableListOf<(PrivacyState) -> Unit>()
     private val listeners = mutableListOf<(PrivacyState) -> Unit>()
     private val eventListeners = mutableListOf<(ConsentEvent) -> Unit>()
+    private val withdrawListeners = mutableListOf<() -> Unit>()
 
     /**
      * 隐私结论每次变化时回调，返回取消订阅的函数。AppModule 接到 AppRouting.privacy（触发 Router.onPrivacyChanged 与
@@ -68,6 +69,14 @@ class AppPrivacy(
     fun onConsentEvent(listener: (ConsentEvent) -> Unit) {
         eventListeners += listener
     }
+
+    /** 撤回同意已确认、撤回请求还没发出时回调：以这一刻为准停报，不等服务端结果（隐私结论要到本地撤回之后才变）。 */
+    fun onWithdrawConfirmed(listener: () -> Unit) {
+        withdrawListeners += listener
+    }
+
+    /** 撤回协调器在确认的同步入口调（AppMe.withdrawConsent）；某一项出错不影响其余项与撤回本身。 */
+    fun withdrawConfirmed() = withdrawListeners.toList().forEach { runCatching(it) }
 
     /** 冷启动（Application.onCreate，环境闸门对账之后）。 */
     fun coldStart() = update { gate.coldStart(clock()) }

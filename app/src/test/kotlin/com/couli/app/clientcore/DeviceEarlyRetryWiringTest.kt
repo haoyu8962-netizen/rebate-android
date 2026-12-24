@@ -10,16 +10,21 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.AppModule
+import com.couli.app.privacy.FirstLaunchConsentReport
+import com.couli.app.privacy.FirstLaunchConsentStore
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.DeviceRegistry
 import com.couli.core.network.MemoryDeviceCredentialStore
+import com.couli.core.network.SessionIdentity
 import com.couli.core.privacy.CredentialCleanerRegistry
 import com.couli.core.privacy.DeviceRetryTrigger
 import java.time.Duration
 import javax.inject.Provider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,6 +59,18 @@ class DeviceEarlyRetryWiringTest {
             epochs = { CallEpochs(0, 0) },
             executor = { it.run() },
         )
+
+    /** 注册一直不成功，首启同意只会定归属，不会发出上报。 */
+    private val consentReport =
+        FirstLaunchConsentReport(
+            store = FirstLaunchConsentStore(context),
+            api = { error("no network in this test") },
+            identity = { SessionIdentity(known = true, account = null, loginEpoch = 0, partition = null) },
+            accountTag = { it },
+            consented = { true },
+            withdrawing = { false },
+            scope = CoroutineScope(Dispatchers.Main),
+        )
     private val gate by lazy {
         AppModule.privacyGate(
             context = context,
@@ -61,6 +78,8 @@ class DeviceEarlyRetryWiringTest {
             device = Provider { device },
             trade = Provider { error("not used") },
             push = Provider { error("not used") },
+            legal = AppModule.legalVersions(),
+            consentReport = Provider { consentReport },
         )
     }
 
@@ -71,6 +90,7 @@ class DeviceEarlyRetryWiringTest {
             .edit()
             .clear()
             .commit()
+        context.deleteSharedPreferences(FirstLaunchConsentStore.NAME)
         connectivity.setDefaultNetworkActive(false)
         connectivity.setActiveNetworkInfo(null)
     }
