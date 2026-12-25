@@ -332,6 +332,21 @@ class ProductFeedbackControllerTest {
             assertNull(state.reason)
         }
 
+    /** 回到详情页的第一帧就不画上一个人的草稿（清理要等页面重新挂上），接着打字也不写进去。 */
+    @Test
+    fun theOldDraftIsNeitherDrawnNorEditedAfterAnotherLogin() =
+        runTest {
+            start()
+            feedback.edit("说明")
+            assertTrue(feedback.showable)
+            login += 1
+            assertTrue("还没人通知它", state.open)
+            assertFalse(feedback.showable)
+            feedback.edit("接着写")
+            assertFalse(state.open)
+            assertEquals("", state.note)
+        }
+
     /** 点了提交、还没写出就换了人：这一条作废，不带新会话的令牌发。 */
     @Test
     fun aSubmissionStillWaitingToBeSentIsVoidedByAnotherLogin() =

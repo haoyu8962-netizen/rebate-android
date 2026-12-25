@@ -121,9 +121,12 @@ internal class ProductFeedbackController(
             !left && !disabled && config().feedbackEnabled() &&
                 config().context().textOf("privacy") == ProductDetailState.PRIVACY_CONSENTED &&
                 detail.state.value.feedbackProduct() != null
-        if (mutable.value.open && (!allowed || config().loginEpoch() != openedBy)) discard()
+        if (mutable.value.open && (!allowed || !showable)) discard()
         mutable.value = mutable.value.copy(available = allowed)
     }
+
+    /** 半屏此刻可以画：开着，而且还是打开它的那次登录。 */
+    val showable: Boolean get() = mutable.value.open && config().loginEpoch() == openedBy
 
     fun open() {
         syncAccess()
@@ -137,8 +140,9 @@ internal class ProductFeedbackController(
         note: String = mutable.value.note,
         reason: FeedbackReason? = mutable.value.reason,
     ) {
+        if (!showable) return syncAccess()
         val now = mutable.value
-        if (now.open && !now.sending) mutable.value = now.copy(reason = reason, note = note.limitedNote())
+        if (!now.sending) mutable.value = now.copy(reason = reason, note = note.limitedNote())
     }
 
     fun dismiss() {

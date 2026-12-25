@@ -2,7 +2,7 @@
  "base": "e9fdd94ce114ab8e670cea731accb3e6d4e2170c",
  "files": [
   {"h": "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "28f1821ebb008b0363e8881bd53276b7642d755c143a17f48f92a0e83238661f", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "33d5a2347e930e7e4088f8c7bf535e76a3c8461c2c1dbbe803696148f44ebe98", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "707226cfeaefdd20acaf69749c384cff2b7052a5b47ba90a898fad387c0a03ec",
- "privacyGuardNormalized": "d369457c919807ccdafb1a5609e4a75430534e4a7c241a40103ce0f0dd552237"
+ "settingsGuardNormalized": "84ac8d6bd39e87e315d5d83e0d0899e345c4da7aef04747f997e8747615031de",
+ "privacyGuardNormalized": "ed96aaae36aae6af73c767c9b7c1215125a703186c6b2c97baf2e67e05e79863"
 }

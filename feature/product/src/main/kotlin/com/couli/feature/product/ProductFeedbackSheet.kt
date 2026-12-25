@@ -84,7 +84,7 @@ internal fun ProductFeedbackOverlay(
     texts: ProductTexts,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
-    if (state.open) ProductFeedbackSheet(state, controller, texts)
+    if (state.open && controller.showable) ProductFeedbackSheet(state, controller, texts)
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(controller) {
         controller.notices.collectLatest {

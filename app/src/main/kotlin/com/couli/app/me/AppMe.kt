@@ -1,5 +1,6 @@
 package com.couli.app.me
 
+import android.util.Log
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -483,19 +484,22 @@ class AppMe(
         val sessionEpoch = identity.epoch
         scope.launch {
             try {
-                agentCancel.awaitWritten()
-                if (body != null) {
-                    // 有令牌也是设备级（服务端处理）；结果不影响本地撤回（G24）。超时上限照网络层写接口默认，这里另设上限防止卡住撤回。
-                    // 撤回隐私同意（type=privacy 且 accepted=false）以设备为主体：身份未知也不带令牌照发（03 §4.2 声明名单，按请求体条件打开）
-                    val call =
-                        ApiCall(
-                            RECORD_CONSENT,
-                            body = body.toString(),
-                            ownership = CallOwnership(epochs, sendAllowed = { tokens.loginEpoch == sessionEpoch }) { true },
-                            sendsWhenIdentityUnknown = body.isPrivacyWithdrawal(),
-                        )
-                    withTimeoutOrNull(WITHDRAW_TIMEOUT_MS) { api.send(call) }
-                }
+                // 停 Agent、发撤回请求出错或被取消，都不影响本地撤回：确认之后一定做完下面的清理
+                runCatching {
+                    agentCancel.awaitWritten()
+                    if (body != null) {
+                        // 有令牌也是设备级（服务端处理）；结果不影响本地撤回（G24）。超时上限照网络层写接口默认，这里另设上限防止卡住撤回。
+                        // 撤回隐私同意（type=privacy 且 accepted=false）以设备为主体：身份未知也不带令牌照发（03 §4.2 声明名单，按请求体条件打开）
+                        val call =
+                            ApiCall(
+                                RECORD_CONSENT,
+                                body = body.toString(),
+                                ownership = CallOwnership(epochs, sendAllowed = { tokens.loginEpoch == sessionEpoch }) { true },
+                                sendsWhenIdentityUnknown = body.isPrivacyWithdrawal(),
+                            )
+                        withTimeoutOrNull(WITHDRAW_TIMEOUT_MS) { api.send(call) }
+                    }
+                }.onFailure { Log.w(TAG, "privacy withdrawal request not finished", it) }
                 val failure = runCatching { privacy.withdraw() }.exceptionOrNull()
                 mutableWithdrawing.value = false
                 onConsentRevoked()
@@ -772,6 +776,7 @@ class AppMe(
         private const val SUPPORTED = "supported"
         private const val UNKNOWN = "unknown"
         private const val WITHDRAW_TIMEOUT_MS = 15_000L
+        private const val TAG = "AppMe"
     }
 }
 
