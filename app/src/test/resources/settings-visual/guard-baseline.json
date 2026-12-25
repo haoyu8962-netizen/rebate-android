@@ -1,7 +1,7 @@
 {
  "base": "5a795b516389b3d1947bcdea680ed2a587192bd0",
  "files": [
-  {"h": "0a73201b085aa4f54f1f0af625ecf6775107ade62fa356f6a987dea2a8c7106e", "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt"},
+  {"h": "16349f9c648c3860b9afe49c1b0285b55c401b7d262d352439d5976761fec173", "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt"},
   {"h": "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
   {"h": "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},

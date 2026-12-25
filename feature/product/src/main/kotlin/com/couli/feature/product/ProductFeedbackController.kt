@@ -113,12 +113,15 @@ internal class ProductFeedbackController(
 
     @Volatile private var session = 0L
 
+    /** 打开这张半屏时的登录世代：之后换了登录，草稿、报价与在途提交一起作废，不留给下一个人。 */
+    private var openedBy = 0L
+
     fun syncAccess() {
         val allowed =
             !left && !disabled && config().feedbackEnabled() &&
                 config().context().textOf("privacy") == ProductDetailState.PRIVACY_CONSENTED &&
                 detail.state.value.feedbackProduct() != null
-        if (!allowed && mutable.value.open) discard()
+        if (mutable.value.open && (!allowed || config().loginEpoch() != openedBy)) discard()
         mutable.value = mutable.value.copy(available = allowed)
     }
 
@@ -126,6 +129,7 @@ internal class ProductFeedbackController(
         syncAccess()
         if (!mutable.value.available || mutable.value.open) return
         quote = detail.state.value.quote(config()) ?: return
+        openedBy = config().loginEpoch()
         mutable.value = FeedbackState(available = true, open = true, blocked = gate.active, error = RATE_ERROR.takeIf { gate.active })
     }
 
@@ -177,7 +181,8 @@ internal class ProductFeedbackController(
         }
         val page = config()
         val attempt = session
-        val ownership = CallOwnership(page.api.epochs()) { session == attempt }
+        val login = openedBy
+        val ownership = CallOwnership(page.api.epochs()) { session == attempt && page.loginEpoch() == login }
         owner = ownership
         val call =
             ApiCall(

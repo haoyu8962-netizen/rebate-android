@@ -2140,6 +2140,8 @@ fun AppClipboard.connect(
         last = next
         onPrivacyChanged(next, withdrawn)
     }
+    // 撤回一确认就作废提示条与在途 parse，不等撤回请求返回；算作「真实撤回」的那次通知仍在上面、本地撤回之后
+    privacy.onWithdrawConfirmed { onPrivacyChanged(PrivacyState.BASIC_MODE) }
     if (privacy.conclusion != PrivacyState.CONSENTED) clearRecords()
     // 切换环境：同步作废（在任何等待之前）
     cleaners?.register { _, _ -> onEnvironmentSwitched() }

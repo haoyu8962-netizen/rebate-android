@@ -982,6 +982,7 @@ object AppModule {
                     gallery = gallery,
                     track = { event -> tracker.get().track(event) },
                 ),
+            loginEpoch = { tokens.loginEpoch },
         )
 
     /**
@@ -1523,7 +1524,7 @@ object AppModule {
             system = AndroidSystemClipboard(context),
             api = ApiClientPageApi(client),
             routing = routing,
-            privacy = { privacy.conclusion },
+            privacy = { privacy.collectionConclusion },
             promptShowing = { privacy.promptShowing },
             configData = { config.store.snapshots.value.data },
             prefs = ClipboardPreferences(context),

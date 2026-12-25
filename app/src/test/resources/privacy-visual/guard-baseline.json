@@ -5,7 +5,7 @@
   {"h": "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "fdd5c49706bc446f1e2760802d7eab42b0b57349a81c17edf30df5a0178573a1", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
+  {"h": "86119d11981712ddd67eec93c0ab7aff1fa668e98b2b2b826bcbe6f6ac8563b8", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
   {"h": "33d5a2347e930e7e4088f8c7bf535e76a3c8461c2c1dbbe803696148f44ebe98", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
   {"h": "4473aea12fe1383694a13fcec61ea0c306403e935bc625f9e6eef4f46a7fadb4", "p": "app/src/test/kotlin/com/couli/app/clipboard/ClipboardHashesWithdrawalTest.kt"},

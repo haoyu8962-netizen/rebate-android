@@ -38,6 +38,7 @@ class ProductFeedbackControllerTest {
     private var privacy = "consented"
     private var enabled = true
     private var guest = false
+    private var login = 1L
     private lateinit var detail: ProductDetailController
     private lateinit var feedback: ProductFeedbackController
     private val state get() = feedback.state.value
@@ -63,6 +64,7 @@ class ProductFeedbackControllerTest {
                 },
                 clock = { testScheduler.currentTime },
                 feedbackEnabled = { enabled },
+                loginEpoch = { login },
             )
         detail = ProductDetailController(api, config.context, backgroundScope, config.clock)
         detail.loadSeeded(config.platform, config.productKey, ref, product)
@@ -310,6 +312,39 @@ class ProductFeedbackControllerTest {
             assertNull(state.reason)
             assertEquals(1, api.cancelled)
             assertTrue(calls.isEmpty())
+        }
+
+    /** 填到一半会话失效、换了人登录，回到同一个详情页：上一个人的草稿不留给他，也不会以他的名义发出。 */
+    @Test
+    fun anotherLoginDiscardsTheDraftAndNeverSendsIt() =
+        runTest {
+            start()
+            feedback.edit(reason = FeedbackReason.INFO)
+            feedback.edit("说明")
+            login += 1
+            feedback.submit()
+            runCurrent()
+            assertTrue(calls.isEmpty())
+            assertFalse(state.open)
+            assertEquals("", state.note)
+            assertTrue("新登录的人可以重新打开", state.available)
+            feedback.open()
+            assertNull(state.reason)
+        }
+
+    /** 点了提交、还没写出就换了人：这一条作废，不带新会话的令牌发。 */
+    @Test
+    fun aSubmissionStillWaitingToBeSentIsVoidedByAnotherLogin() =
+        runTest {
+            start()
+            api.answer = offline
+            feedback.edit(reason = FeedbackReason.INFO)
+            feedback.submit()
+            runCurrent()
+            val ownership = checkNotNull(calls.single().ownership)
+            assertTrue(ownership.stillOwned())
+            login += 1
+            assertFalse(ownership.stillOwned())
         }
 
     private fun assertDraft(
