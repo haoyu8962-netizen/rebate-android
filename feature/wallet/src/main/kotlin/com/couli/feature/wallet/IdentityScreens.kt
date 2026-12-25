@@ -77,7 +77,7 @@ fun RealNameScreen(config: WalletPageConfig) {
     val model: RealNameViewModel = viewModel { RealNameViewModel(config) }
     val controller = model.controller
     // 渲染时取出的普通快照（APP-09 共性第 63 条）：下面的回调只捕获它与其中的身份，回调执行时不读委托 State
-    val state = controller.state.collectAsStateWithLifecycle().value
+    val state = controller.state.liveValue()
     val owner = state.owner
     val texts = config.deps.texts
     val submitFocus = remember { FocusRequester() }

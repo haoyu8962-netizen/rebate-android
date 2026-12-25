@@ -8,7 +8,7 @@ import org.junit.Test
 class WithdrawVisualSourceContractTest {
     @Test fun w53SubmitCallbackAndEnableExpressionStayLiteral() {
         val source = views()
-        assertTrue(source.contains("onClick = { controller.submit(version, owner) }.tapped(WalletTags.WITHDRAW_SUBMIT)"))
+        assertTrue(source.contains("onClick = { controller.submit(version, owner, shownFen) }.tapped(WalletTags.WITHDRAW_SUBMIT)"))
         assertTrue(
             source.contains(
                 "enabled = display.submitEnabled && flow.canSubmit && !submitBlocked && !state.serverBlocked && !state.successPending",

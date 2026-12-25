@@ -94,7 +94,7 @@ class PayoutAccountViewModel(
 fun PayoutAccountScreen(config: WalletPageConfig) {
     val model: PayoutAccountViewModel = viewModel { PayoutAccountViewModel(config) }
     val controller = model.controller
-    val state = controller.state.collectAsStateWithLifecycle().value
+    val state = controller.state.liveValue()
     // 渲染时取出的普通快照（APP-09 共性第 63 条）：保存、放弃确认等回调只捕获它与其中的表单身份，回调执行时不读委托 State
     val flow =
         controller.flow.state

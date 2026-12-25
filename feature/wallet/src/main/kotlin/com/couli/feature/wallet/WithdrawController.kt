@@ -577,15 +577,18 @@ class WithdrawController(
     /**
      * 【提交】：先收起键盘；用当前合法金额生成新键（结局要求沿用的除外）提交。按钮回调带渲染时的版本与表单身份（[owner]，共性第 52 条）：
      * 身份不是当前会话的（会话已换、清空通知还没执行）由 [SensitiveFlow.submit] 在生成键、读取 token 前拦下，不发。
+     * [shownFen] 是画这个按钮时屏幕上的金额：界面卡住时最后一次输入可能还没画出来，与此刻的金额不同就不发，等画出来由用户再点。
      */
     @Suppress("ReturnCount")
     fun submit(
         version: Long,
         owner: FormOwner = flow.owner,
+        shownFen: Long? = s.inputFen,
     ) {
         val snapshot = current(version) ?: return
         val display = snapshot.display() ?: return
         val fen = snapshot.inputFen ?: return
+        if (fen != shownFen) return
         if (!display.submitEnabled || snapshot.serverBlocked || snapshot.successPending) return
         events.tryEmit(WithdrawEvent.HideKeyboard)
         val body = JsonObject(mapOf(AMOUNT_FEN to JsonPrimitive(fen))).toString()

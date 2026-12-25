@@ -478,7 +478,7 @@ internal fun <F : Function<*>> F.tapped(tag: String): F {
 
 /**
  * 输入框（标签 + 框 + 字段错误）：字段错误即时播报一次，错误说明关联到输入框（semantics.error），保留输入（APP-05b 第 6 条）。
- * 可变长文案不固定宽度或单行（APP-06a 第 24 条）。
+ * 可变长文案不固定宽度或单行（APP-06a 第 24 条）。[value] 所在的状态要用 [liveValue] 取，否则卡顿时快速输入会错位。
  */
 @Suppress("LongParameterList")
 @Composable
