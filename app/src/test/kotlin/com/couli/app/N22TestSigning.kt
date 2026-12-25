@@ -9,11 +9,7 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * N-22（D10-2539）App 测试的签名白名单：可信源只认验签通过的 bridge_origins.jws。测试钥（env test）在本进程临时生成，
@@ -65,20 +61,16 @@ internal object N22TestSigning {
     }
 
     /**
-     * 三端共用向量里某一条的 jws（core:bridge 测试资源，gitleaks 只对这一个文件放行 jwt 规则；staging 实测回包不另存进仓库）。
+     * 2026-12-25 重建后的 staging 实测 /v1/config 的 bridge_origins.jws（kid config-staging-2026-12c，构建配置里那把 staging 钥签的公开文档）。
+     * 三端共用向量的 stg_live_ok 是旧钥 config-staging-2026-11b 签的，只用来测验签器本身。这里存头与载荷的原文和签名段，拼出来与回包逐字相同。
      */
-    fun vectorJws(name: String): String =
-        Json
-            .parseToJsonElement(File(root, VECTORS).readText())
-            .jsonObject
-            .getValue("cases")
-            .jsonArray
-            .map { it.jsonObject }
-            .single { it.getValue("name").jsonPrimitive.content == name }
-            .getValue("jws")
-            .jsonPrimitive.content
+    val stagingLiveJws: String by lazy {
+        val header = """{"alg":"ES256","kid":"config-staging-2026-12c","typ":"couli-bridge-origins+jws"}"""
+        val payload = """{"v":1,"app_id":"couli","env":"staging","version":0,"origins":["https://h5-stg.couliapp.cn"]}"""
+        b64(header.encodeToByteArray()) + "." + b64(payload.encodeToByteArray()) + "." + STAGING_LIVE_SIGNATURE
+    }
 
-    const val VECTORS = "core/bridge/src/test/resources/n22/n22-bridge-origins-vectors.json"
+    private const val STAGING_LIVE_SIGNATURE = "xR3_Fs1knwDElQ_hdHPjCLpNoa9dQMmWleRU-U4Mv4yNnLrmOV7Pi3OgYiOMG5PKfoqV3TO4WLYUw0Hu5FW7mg"
 
     private fun b64(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 

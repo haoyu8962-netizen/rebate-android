@@ -22,13 +22,13 @@ import org.junit.Test
  *   联调用 `adb shell am start -n <包名>/.MainActivity -d https://l-stg.couliapp.cn/r/<路由名>` 显式拉起。
  * - 桥白名单 h5-stg、分享 s-stg：客户端没有配置点，由 staging 服务端 /v1/config 的 bridge_origins / share_domains 下发
  *   （WebConfigReader；N-22 起 bridge_origins 是签名白名单 {"jws": …}，经 BridgeOriginsVerifier 用构建配置的 staging 钥验过才认）。
- *   这里钉住：staging 实测下发（三端共用向量 stg_live_ok 的 jws）能验出，且 catalog 的 h5 基址的 origin 正是要下发的那一个。
+ *   这里钉住：staging 实测下发（N22TestSigning.stagingLiveJws）能验出，且 catalog 的 h5 基址的 origin 正是要下发的那一个。
  */
 class StagingHostsWiringTest {
     private val stagingConfig =
         Json
             .parseToJsonElement(
-                """{"bridge_origins":{"jws":"${N22TestSigning.vectorJws("stg_live_ok")}"},"share_domains":["s-stg.couliapp.cn"]}""",
+                """{"bridge_origins":{"jws":"${N22TestSigning.stagingLiveJws}"},"share_domains":["s-stg.couliapp.cn"]}""",
             ).jsonObject
 
     @Test fun d01DebugFeaturesDeepLinkConfigAcceptsTheStagingLinkHost() {

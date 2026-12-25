@@ -26,8 +26,8 @@ import org.robolectric.annotation.Config
  *
  * 走的就是生产 provider 本身：直接调 [AppModule.appConfig]（Hilt 用的同一个函数，不另写一份接线），得到真 ConfigStore + 真闭包
  * （构建配置的公钥表 = debug 内置 staging 钥，环境取 debug 的 [variantEnvironmentKey]，即调试面板的选择）。
- * 喂法：在 filesDir 放一份不带 bridge_origins_last_good 字段的旧格式 LKG（data = staging 实测 /v1/config，jws 取三端共用向量
- * stg_live_ok），这样每次冷启动（[AppConfig.startIfReady] / [AppConfig.onEnvironmentSwitched] → store.onColdStart）都会用
+ * 喂法：在 filesDir 放一份不带 bridge_origins_last_good 字段的旧格式 LKG（data = staging 实测 /v1/config，jws 取
+ * N22TestSigning.stagingLiveJws），这样每次冷启动（[AppConfig.startIfReady] / [AppConfig.onEnvironmentSwitched] → store.onColdStart）都会用
  * **同一个闭包**现验一次；拉取器的 ApiClient 一取就抛，按拉取失败结算，不改上次可用、不改 LKG。
  * 切环境直接写调试面板的选择（DEBUG_SELECTION_PREFERENCES 的 environment 键，测试结束后删除），故意不经 EnvironmentSwitcher.switchTo：
  * 那条路会先删 LKG，就看不出闭包用的是哪个环境了。
@@ -82,10 +82,10 @@ class N22R1RuntimeEnvironmentWiringTest {
         assertEquals("variantEnvironmentKey 读到调试面板的选择", env, variantEnvironmentKey(context))
     }
 
-    /** staging 实测 /v1/config 的 data（同 N22BridgeOriginsBuildKeysTest）；jws 取自向量 stg_live_ok。 */
+    /** staging 实测 /v1/config 的 data（同 N22BridgeOriginsBuildKeysTest）；jws 取自 N22TestSigning.stagingLiveJws。 */
     private fun stagingData(): String =
         """{"dict_version":"0","h5_base_url":"https://h5-stg.couliapp.cn","share_domains":["s-stg.couliapp.cn"],""" +
-            """"bridge_origins":{"jws":"${N22TestSigning.vectorJws("stg_live_ok")}"}}"""
+            """"bridge_origins":{"jws":"${N22TestSigning.stagingLiveJws}"}}"""
 
     private companion object {
         /** AppModule.LKG_CONFIG_FILE（private）。写错时第 1 步就收不到白名单而红。 */
