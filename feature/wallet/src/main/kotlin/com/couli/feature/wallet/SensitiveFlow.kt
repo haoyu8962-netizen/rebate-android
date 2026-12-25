@@ -230,7 +230,7 @@ class SensitiveFlow(
      */
     private var replacedWriteKey: String? = null
 
-    /** 沿用的键只收到过页面被覆盖时的 10003（没有业务结果）：用户改了表单再提交时结束它、换新键（G04②）。 */
+    /** 沿用的键只收到过页面被覆盖时的 10003，或自动重发用完的 10002 / 10402（都没有业务结果）：用户改了表单再提交时结束它、换新键（G04②）。 */
     private var reuseEndable = false
 
     /** 最近一次提交的请求体与摘要（二次验证后沿用原键、原体重放）。 */
@@ -370,7 +370,7 @@ class SensitiveFlow(
 
     /**
      * 这次提交用的键、请求体与摘要。原键原体（BR-ID-10）：沿用的键只发它首次固定的请求体与摘要，不与当前表单重组（review-r1 S0 根因二）；
-     * 只收到过覆盖期 10003 的原键（没有业务结果）而表单已改：结束它、释放在途标记，再用新键提交新表单（G04②）。
+     * 只收到过覆盖期 10003 或 10002 / 10402 的原键（没有业务结果）而表单已改：结束它、释放在途标记，再用新键提交新表单（G04②）。
      */
     private fun nextRequest(
         body: String,
@@ -859,6 +859,8 @@ class SensitiveFlow(
             SensitiveOutcome.BUSY_RETRY, SensitiveOutcome.AUTO_RESEND,
             -> {
                 if (phase != SensitiveOutcome.SUBMIT) endPending()
+                // 10002 / 10402 自动重发用完：每次都有明确答复。原样再点沿用原键原体；改了表单再点就结束它，不能拿旧内容发（BR-WDR-07）
+                if (outcome.actionRaw == SensitiveOutcome.AUTO_RESEND && reuseKey == key && key != ownUnknown) reuseEndable = true
                 update { it.copy(phase = FlowState.EDITING, error = message ?: notice(WalletErrors.NETWORK_KEY)) }
                 if (outcome.actionRaw == SensitiveOutcome.SHOW_ERROR_KEY_ENDS) host.onWriteReleased(key)
                 (result as? ApiResult.Failure)?.code?.let(host::onBusinessError)

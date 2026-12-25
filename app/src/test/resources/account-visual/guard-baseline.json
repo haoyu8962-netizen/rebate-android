@@ -216,10 +216,10 @@
   {"h": "c22bde7f47697f29c77904e08cef65a8ae6433348050d60c6852dabdb1730ffb", "p": "app/src/test/kotlin/com/couli/app/wallet/visual/WithdrawVisualWindowProbe.kt"},
   {"h": "e5dba05e4f1f04074276088e6fa4d1feb94a6231dcd92ac85469597c9b89492b", "p": "app/src/test/kotlin/com/couli/app/wallet/visual/WithdrawalStatusPillTest.kt"},
   {"h": "21e3d5325e573e0d4b96ca6206701b377a5f16e383d09c4309f8b6a77440bd3f", "p": "app/src/test/resources/ds02-inventory.tsv"},
-  {"h": "ae8e062650154622498f2535ce880573f1b2a950d558e32b5e9eea1077fed498", "p": "app/src/test/resources/payout-identity-visual/funds-baseline.json"},
+  {"h": "914353fc4d012b127bcafa7836c72b9c86b39b2bd8b9140464733de91903499b", "p": "app/src/test/resources/payout-identity-visual/funds-baseline.json"},
   {"h": "697b737da06639e3b9413852475d93af84619d603d98b2e7a57402a54a85b572", "p": "app/src/test/resources/payout-identity-visual/old-groups.json"},
-  {"h": "cb396ba727f1aeced47d077ede97a99046c7f9599ef72843204cb94e738be7dd", "p": "app/src/test/resources/stepup-visual/funds-baseline.json"},
-  {"h": "06a165ccf1267cd072bce289d715b16d77ce9cbc5a5b616ad578aef2ffd4a6fd", "p": "app/src/test/resources/withdraw-visual/funds-baseline.json"},
+  {"h": "dea261f24b71aa97ec86906f5008e094b6c16770ae639d45277dc74fe08b220e", "p": "app/src/test/resources/stepup-visual/funds-baseline.json"},
+  {"h": "fdf9a34d161142cb393adf37b888196b1e5ce0a4cc5a2b5eda3723857f2c6781", "p": "app/src/test/resources/withdraw-visual/funds-baseline.json"},
   {"h": "ab660741c51b97c0f84a7bde7b5a83f97805798b45e75adeccf31b2d214311a9", "p": "app/src/test/resources/withdraw-visual/old-groups.json"},
   {"h": "17d19f626cbb2f8de0ea660b55832534f7a0299c665e15d039f9ec2e800b7876", "p": "app/src/test/snapshots/ds02/ActionMenu/anchor-default-dark.png"},
   {"h": "9bddd5e72088dac07e2336ba7b21263c62f03a154e49a777b66dc42254550567", "p": "app/src/test/snapshots/ds02/ActionMenu/anchor-default-light.png"},
@@ -2112,7 +2112,7 @@
   {"h": "2f14b3f164cf7465b46b8ee63829c0712c3e4fd29458b8c4f26542f404016870", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountController.kt"},
   {"h": "f669baa657a0bb4603bc7981a7bb3bc6447d4340491d1d67ff0f8af448d109bb", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountScreen.kt"},
   {"h": "5a790e5aa766b18e45dffab9907daef8769a88cececfd8303383eef0c134767b", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/RecordListKeeper.kt"},
-  {"h": "8d7ed05aef04bc24170a8dd79e93a5eb0c1e298ce361c2a0c1c99e94052ceb23", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt"},
+  {"h": "c4637889fedb2cb506c778cf481257a32c8243f4a129da84b9ccf159a2e94ea0", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt"},
   {"h": "b1bbd8d54a7e15b04788b9d093f25183193c4cc6afcbef98ecddef4736a778d6", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/StepUpController.kt"},
   {"h": "2d449eab08617bb4b29fc06becd60c78723b9d8fe25f60e0856a2c471589bed3", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/StepUpSheet.kt"},
   {"h": "82b16382249a7866670e6b4d709a09d8086dda3e73ae48af0acee1b16e266a3f", "p": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletController.kt"},
@@ -2262,7 +2262,7 @@
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "021dddca6c17bb899dbcc3cb09c37fbce6687e9d2605962d09e2ca3c25600c21"
+   "h": "1e902c0134f48702afe1c8db3296a75f8e9752afa6c7cef2dee6bd913841da99"
   }
  ],
  "hostSheetCrops": [

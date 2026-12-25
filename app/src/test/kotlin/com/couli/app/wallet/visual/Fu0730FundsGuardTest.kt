@@ -30,8 +30,9 @@ class Fu0730FundsGuardTest {
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawalText.kt" to
                     "d21a60f5a84c2757ddc8607db9e3fa376d16e476a7622fd5bfd0aea6aad88f7e",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY 改收款令牌按业务摘要绑定（提现回到改前行为，WithdrawController 未变）
+                // re-pin（负责人 2026-12-24 同意改提现提交步骤）：10002 / 10402 自动重发用完后改了金额再提交，结束旧键、用新键发新内容（BR-WDR-07）
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt" to
-                    "8d7ed05aef04bc24170a8dd79e93a5eb0c1e298ce361c2a0c1c99e94052ceb23",
+                    "c4637889fedb2cb506c778cf481257a32c8243f4a129da84b9ccf159a2e94ea0",
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletTexts.kt" to
                     "acba4a6c6183795189f800f87c70ba46b0f2d903c195913f4079558db0c87cba",
             )

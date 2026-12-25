@@ -1,7 +1,7 @@
 {
   "base": "6770a580c2c9eac45b47589f2b24e24b2659dbdc",
   "files": {
-    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt": "8d7ed05aef04bc24170a8dd79e93a5eb0c1e298ce361c2a0c1c99e94052ceb23",
+    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt": "c4637889fedb2cb506c778cf481257a32c8243f4a129da84b9ccf159a2e94ea0",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt": "0b92a82b2879d3f86708479a831e11fbb84a88e412e8b809ee6262b11a4a568d",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsController.kt": "3a5186491f9da46544d25822ad36569bf389dfcaa0fa19cdcc3c321cf20e8661",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletController.kt": "82b16382249a7866670e6b4d709a09d8086dda3e73ae48af0acee1b16e266a3f",

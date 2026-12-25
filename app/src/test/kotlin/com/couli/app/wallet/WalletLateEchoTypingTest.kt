@@ -28,8 +28,11 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.ErrorEffect
+import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.PendingKeyRecord
 import com.couli.core.network.PendingTarget
+import com.couli.core.network.ReplayMode
 import com.couli.core.network.SessionIdentity
 import com.couli.core.wallet.PayoutAccountForm
 import com.couli.core.wallet.StepUpTokenCache
@@ -140,6 +143,9 @@ class WalletLateEchoTypingTest {
         /** 非空时带金额的估算停在网络上不回来（真实网络总有这一段；秒回会让页头版本先变，旧按钮靠版本核对就拦下了）。 */
         var slowEstimate: CompletableDeferred<Unit>? = null
 
+        /** 提现提交依次得到的结果；用完之后是本地拒绝（没有发出）。 */
+        val withdrawAnswers = ArrayDeque<ApiResult>()
+
         override fun pendingFor(operationId: String): PendingKeyRecord? = null
 
         override fun restorePending() = true
@@ -161,6 +167,7 @@ class WalletLateEchoTypingTest {
             return when (call.operationId) {
                 WithdrawController.RULES_OPERATION -> ok(RULES_OK)
                 PayoutAccountController.GET_OPERATION -> ok("{}")
+                WithdrawController.OPERATION -> withdrawAnswers.removeFirstOrNull() ?: ApiResult.LocalReject("not_used")
                 else -> ApiResult.LocalReject("not_used")
             }
         }
@@ -178,6 +185,8 @@ class WalletLateEchoTypingTest {
         /** 带金额取 rules 的那些请求（估算）。 */
         fun estimates(): List<String> = calls.filter { it.operationId == WithdrawController.RULES_OPERATION }.mapNotNull { it.query }
     }
+
+    private var keys = 0
 
     /** 实名提交时发出去的姓名与证件号。 */
     private val identities = mutableListOf<Pair<String, String>>()
@@ -203,7 +212,7 @@ class WalletLateEchoTypingTest {
                         }
                     },
                 labor = null,
-                newKey = { "key" },
+                newKey = { "key-${++keys}" },
                 service = scope,
             )
         val config = WalletPageConfig(deps, onBack = {}, hooks = PageHooks(bindSession = { session = it }))
@@ -572,6 +581,37 @@ class WalletLateEchoTypingTest {
         rule.waitForIdle()
         assertEquals(listOf(1020L), amounts())
     }
+
+    // ---------------------------------------------------------------- 上一次没提成，改了金额再点【提交】
+
+    /**
+     * 令牌刷新（10002）、设备重新注册（10402）后的自动重发也用完了：每次都有明确答复，这个键没有结果未知。屏幕上已是 11 元，再点【提交】就用新键发
+     * 11 元，不能按上一次的 10 元发；金额没改才沿用原键原体（BR-ID-10、BR-WDR-07）。
+     */
+    @Test
+    fun aChangedAmountAfterTheAutomaticResendRanOutIsWhatGetsSubmitted() {
+        api.withdrawAnswers += listOf(10002, 10402, 10002).map(::failure)
+        show { WithdrawScreen(it) }
+        listOf("10", "11", "12", "12").forEach { amount ->
+            replaceHeld(WalletTags.WITHDRAW_INPUT, amount)
+            rule.waitForIdle()
+            assertEquals(amount, shown(WalletTags.WITHDRAW_INPUT))
+            click(WalletTags.WITHDRAW_SUBMIT)
+        }
+        assertEquals(listOf(1000L, 1100L, 1200L, 1200L), amounts())
+        val keys = api.calls.filter { it.operationId == WithdrawController.OPERATION }.map { it.idempotencyKey }
+        assertEquals(listOf("key-1", "key-2", "key-3", "key-3"), keys)
+    }
+
+    private fun failure(code: Int): ApiResult =
+        ApiResult.Failure(
+            code,
+            "",
+            JsonObject(emptyMap()),
+            "trace-000123",
+            ErrorEffect(code, ErrorEffectKind.TOAST, ReplayMode.NONE, false),
+            null,
+        )
 
     /** 取屏幕上此刻这个按钮的点击动作：之后同一帧里调用它，等于用户点在还没重画的按钮上。 */
     private fun tap(tag: String): () -> Unit {
