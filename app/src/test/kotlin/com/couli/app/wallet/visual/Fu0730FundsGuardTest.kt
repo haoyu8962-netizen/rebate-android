@@ -19,8 +19,10 @@ class Fu0730FundsGuardTest {
     @Test fun fundsLogicFilesAreByteIdenticalToC1b3c29() {
         val expected =
             mapOf(
+                // 重钉（负责人 2026-12-24 同意改提现提交）：submit 多收一个「画按钮时屏幕上的金额」，与此刻的金额不同就不发；
+                // 金额规则、估算、请求内容没有改。【提交】回调行同时多带 shownFen。旧值 e54e41fb…30ae
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt" to
-                    "e54e41fb030260c1dea3ad7799a9ddf937c65ac25817f1cf45ef7f7da01230ae",
+                    "0b92a82b2879d3f86708479a831e11fbb84a88e412e8b809ee6262b11a4a568d",
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawLogic.kt" to
                     "633e202fb0f5b0a60ef41b70eeb266dd99a34e11da11dca45c1496fa4a14bb8d",
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsController.kt" to
@@ -64,7 +66,7 @@ class Fu0730FundsGuardTest {
         listOf(
             "{ model.fillAll(version, owner) }.tapped(WalletTags.WITHDRAW_ALL)",
             "{ model.fillQuick(version, fen, owner) }.tapped(WalletTags.WITHDRAW_QUICK_PREFIX + fen)",
-            "{ controller.submit(version, owner) }.tapped(WalletTags.WITHDRAW_SUBMIT)",
+            "{ controller.submit(version, owner, shownFen) }.tapped(WalletTags.WITHDRAW_SUBMIT)",
         ).forEach { assertEquals("回调逐字不变：$it", 1, count(s, it)) }
         assertEquals("不新增 controller.setAmount / 直写金额", 0, count(s, "amountText ="))
     }

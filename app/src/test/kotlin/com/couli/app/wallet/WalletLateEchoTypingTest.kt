@@ -49,6 +49,7 @@ import com.couli.feature.wallet.WalletTags
 import com.couli.feature.wallet.WithdrawController
 import com.couli.feature.wallet.WithdrawScreen
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -136,6 +137,9 @@ class WalletLateEchoTypingTest {
     private class FakeApi : WalletApi {
         val calls = mutableListOf<ApiCall>()
 
+        /** 非空时带金额的估算停在网络上不回来（真实网络总有这一段；秒回会让页头版本先变，旧按钮靠版本核对就拦下了）。 */
+        var slowEstimate: CompletableDeferred<Unit>? = null
+
         override fun pendingFor(operationId: String): PendingKeyRecord? = null
 
         override fun restorePending() = true
@@ -153,6 +157,7 @@ class WalletLateEchoTypingTest {
 
         override suspend fun send(call: ApiCall): ApiResult {
             calls += call
+            if (call.operationId == WithdrawController.RULES_OPERATION && call.query != null) slowEstimate?.await()
             return when (call.operationId) {
                 WithdrawController.RULES_OPERATION -> ok(RULES_OK)
                 PayoutAccountController.GET_OPERATION -> ok("{}")
@@ -507,6 +512,76 @@ class WalletLateEchoTypingTest {
         val keyboard = keyboard(WalletTags.WITHDRAW_INPUT)
         rule.runOnUiThread { "1.2.3".forEach { keyboard.commitText(it.toString(), 1) } }
         submitsWhatIsShown()
+    }
+
+    // ---------------------------------------------------------------- 屏幕还没画出最后一次改动就点【提交】
+
+    /** 屏幕上还是 10.2，同一帧里又按了 4、紧接着点【提交】：不发；画出 10.24 之后再点才发，发的就是 10.24。 */
+    @Test
+    fun submitBeforeTheLastKeyIsDrawnSendsNothing() {
+        show { WithdrawScreen(it) }
+        val keyboard = keyboard(WalletTags.WITHDRAW_INPUT)
+        rule.runOnUiThread { keyboard.commitText("10.2", 1) }
+        rule.waitForIdle()
+        assertEquals("10.2", shown(WalletTags.WITHDRAW_INPUT))
+        val submit = tap(WalletTags.WITHDRAW_SUBMIT)
+        rule.runOnUiThread {
+            keyboard.commitText("4", 1)
+            submit()
+        }
+        rule.waitForIdle()
+        assertEquals(emptyList<Long>(), amounts())
+        assertEquals("10.24", shown(WalletTags.WITHDRAW_INPUT))
+        click(WalletTags.WITHDRAW_SUBMIT)
+        assertEquals(listOf(1024L), amounts())
+    }
+
+    /** 【全部提现】、快捷档位改了金额而屏幕还没画出来：同样不发，画出来之后再点才发。 */
+    @Test
+    fun submitBeforeAFilledAmountIsDrawnSendsNothing() {
+        show { WithdrawScreen(it) }
+        typeFast(WalletTags.WITHDRAW_INPUT, "11")
+        api.slowEstimate = CompletableDeferred()
+        listOf(WalletTags.WITHDRAW_ALL, WalletTags.WITHDRAW_QUICK_PREFIX + QUICK_FEN).forEach { fill ->
+            val change = tap(fill)
+            val submit = tap(WalletTags.WITHDRAW_SUBMIT)
+            rule.runOnUiThread {
+                change()
+                submit()
+            }
+            rule.waitForIdle()
+            assertEquals(fill, emptyList<Long>(), amounts())
+        }
+        assertEquals("5", shown(WalletTags.WITHDRAW_INPUT))
+        click(WalletTags.WITHDRAW_SUBMIT)
+        assertEquals(listOf(QUICK_FEN), amounts())
+    }
+
+    /** 比的是金额不是文字：10.2 后面补个 0 还是同一笔钱，照常提交。 */
+    @Test
+    fun aTrailingZeroThatKeepsTheAmountDoesNotBlockSubmit() {
+        show { WithdrawScreen(it) }
+        val keyboard = keyboard(WalletTags.WITHDRAW_INPUT)
+        rule.runOnUiThread { keyboard.commitText("10.2", 1) }
+        rule.waitForIdle()
+        val submit = tap(WalletTags.WITHDRAW_SUBMIT)
+        rule.runOnUiThread {
+            keyboard.commitText("0", 1)
+            submit()
+        }
+        rule.waitForIdle()
+        assertEquals(listOf(1020L), amounts())
+    }
+
+    /** 取屏幕上此刻这个按钮的点击动作：之后同一帧里调用它，等于用户点在还没重画的按钮上。 */
+    private fun tap(tag: String): () -> Unit {
+        val action =
+            rule
+                .onNodeWithTag(tag, useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.OnClick]
+                .action
+        return { requireNotNull(action).invoke() }
     }
 
     private fun submitsWhatIsShown() {

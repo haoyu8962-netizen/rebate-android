@@ -534,6 +534,8 @@ private fun WithdrawContent(
     val version = state.version
     // 渲染这张表单时的身份（共性第 52、63 条）：【提交】回调捕获它
     val owner = flow.owner
+    // 这次画出来的金额：【提交】带着它，控制器此刻的金额不是它就不发
+    val shownFen = state.inputFen
     val guide = state.guide()
     val pending = flow.pending != null || flow.pendingUnreadable
     val editable = display.amountEditable && !pending && flow.phase == FlowState.EDITING
@@ -662,7 +664,7 @@ private fun WithdrawContent(
         val submitting = flow.phase == FlowState.SUBMITTING
         CouliButton(
             text = texts.text(if (submitting) "withdraw.submitting" else "withdraw.submit"),
-            onClick = { controller.submit(version, owner) }.tapped(WalletTags.WITHDRAW_SUBMIT),
+            onClick = { controller.submit(version, owner, shownFen) }.tapped(WalletTags.WITHDRAW_SUBMIT),
             enabled = display.submitEnabled && flow.canSubmit && !submitBlocked && !state.serverBlocked && !state.successPending,
             loading = submitting,
             loadingDescription = texts.text("withdraw.submitting"),
