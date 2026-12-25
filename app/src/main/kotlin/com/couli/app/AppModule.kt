@@ -774,8 +774,10 @@ object AppModule {
      * 强更检查（APP-02c）：UpdateGate（core:config com.couli.core.update；结论 Release 存 couli.update，debug / staging 存
      * couli.update_debug，见各源码集的 variantUpdateStore）+ 检查器（debug / staging 读契约示例的假数据；Release 经 ApiClient 请求
      * GET /v1/app-versions/check 的 [ApiUpdateChecker]，F-X-01；见各源码集的 variantUpdateChecker）+ 本机商店能力。
-     * 只在环境 settled 且已同意隐私政策时发检查（基本模式不发）。回前台复查间隔取当前生效配置的 app_update.recheck_interval_sec。
+     * 只在环境 settled 且已同意隐私政策时发检查（基本模式不发），且等设备注册成功后才发（接口必带 X-Device-Id，BR-ID-09）。
+     * 回前台复查间隔取当前生效配置的 app_update.recheck_interval_sec。
      */
+    @Suppress("LongParameterList") // Hilt 依赖逐项注入
     @Provides
     @Singleton
     fun appUpdate(
@@ -784,6 +786,7 @@ object AppModule {
         privacy: AppPrivacy,
         client: Provider<ApiClient>,
         config: Provider<AppConfig>,
+        device: DeviceRegistry,
     ): AppUpdate {
         // Release：couli.update；debug / staging：couli.update_debug（调试假结果不进 Release 读取的存储，R1-03）
         val store = variantUpdateStore(context)
@@ -807,7 +810,13 @@ object AppModule {
                     .store.snapshots.value.data,
             )
         }
-        val real = ApiUpdateChecker(client = { client.get() }, allowed = canCheck, recheckIntervalSec = configInterval)
+        val real =
+            ApiUpdateChecker(
+                client = { client.get() },
+                allowed = canCheck,
+                recheckIntervalSec = configInterval,
+                deviceRegistered = { device.registered },
+            )
         return AppUpdate(
             gate = gate,
             store = store,
@@ -819,6 +828,9 @@ object AppModule {
         ).also { update ->
             // 同意隐私政策（含基本模式补同意）后才补冷启动检查（BR-ID-11：同意前不发版本检查）
             privacy.onConclusionChanged { update.onCheckAllowedChanged() }
+            // 等过了设备还没注册、检查没发出的：注册成功就补查（注册线程 → 主线程）
+            val main = Handler(Looper.getMainLooper())
+            device.onRegistered = { main.post { update.onDeviceRegistered() } }
         }
     }
 

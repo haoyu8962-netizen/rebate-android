@@ -108,7 +108,7 @@ class FollowupAnd0710UpdateTest {
             pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { 0L },
         )
 
-    private fun checker(client: ApiClient = api()) = ApiUpdateChecker({ client }, { allowed }, { configInterval })
+    private fun checker(client: ApiClient = api()) = ApiUpdateChecker({ client }, { allowed }, { configInterval }) { true }
 
     private fun update(
         checker: ApiUpdateChecker,
@@ -375,7 +375,7 @@ class FollowupAnd0710UpdateTest {
             java.util.concurrent.atomic
                 .AtomicBoolean(true)
         val checker =
-            ApiUpdateChecker({ client }, { live.get() }, { null })
+            ApiUpdateChecker({ client }, { live.get() }, { null }) { true }
         val stores = Stores(setOf("huawei"))
         val store = MemoryUpdateStore()
         val gate =
@@ -504,7 +504,7 @@ class FollowupAnd0710UpdateTest {
                 tokens = MemorySessionTokens(),
                 pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { 0L },
             )
-        val checker = ApiUpdateChecker({ client }, consented, { null })
+        val checker = ApiUpdateChecker({ client }, consented, { null }) { true }
         val store = MemoryUpdateStore()
         val update =
             AppUpdate(

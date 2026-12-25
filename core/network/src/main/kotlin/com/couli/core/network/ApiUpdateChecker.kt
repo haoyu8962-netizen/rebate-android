@@ -5,8 +5,11 @@ import com.couli.core.update.UpdateCheckOutcome
 import com.couli.core.update.UpdateChecker
 import com.couli.core.update.UpdateGate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -17,6 +20,8 @@ import kotlinx.serialization.json.JsonObject
  * - 只在 [allowed] 为真时发：App 接「环境闸门 settled 且已同意当前隐私政策」（基本模式、首启未同意都不发，03 §4.4、BR-ID-11）。
  *   同一条件也作为 [CallOwnership.sendAllowed] 与 [CallOwnership.stillOwned]，在每次实际写出前（含 GET 自动重试）与响应到达时再核对；
  *   网络层本身也在基本模式、未同意时本地拒绝 checkAppVersion（基本模式白名单里没有它）。
+ * - 设备注册成功后才发：X-Device-Id 必带，而首次同意时检查与设备注册同时开始（BR-ID-09、BR-ID-11）。还没注册就最多等 [deviceWaitMillis]
+ *   （与入口等强更检查的上限相同，03 §4.4），到时仍没有 → [UpdateCheckOutcome.DeviceMissing]，不发请求。
  * - 复用在途：已有一次检查没结束时，再次 [check] 等同一个结果，不另发请求（03 §4.2；AppUpdate 层也不重复发）。
  * - 成功（code 0、data 符合契约必填字段）→ [UpdateCheckAdapter] 投影；recheck_interval_sec 不在 check 响应里，取 [recheckIntervalSec]
  *   （App 接 /v1/config.app_update，没有为 null → 包内默认，rule-gaps G01）。
@@ -26,6 +31,9 @@ class ApiUpdateChecker(
     private val client: () -> ApiClient,
     private val allowed: () -> Boolean,
     private val recheckIntervalSec: () -> Int? = { null },
+    private val deviceWaitMillis: Long = DEVICE_WAIT_MILLIS,
+    /** 此刻有可用的 device_id（DeviceRegistry.registered）；在 IO 线程上调用（首次会读安全存储）。 */
+    private val deviceRegistered: () -> Boolean,
 ) : UpdateChecker {
     private val lock = Any()
     private var inFlight: CompletableDeferred<UpdateCheckOutcome>? = null
@@ -48,7 +56,6 @@ class ApiUpdateChecker(
             running = inFlight
             if (running == null && safeAllowed()) {
                 owned = CompletableDeferred<UpdateCheckOutcome>().also { inFlight = it }
-                requests += 1
             }
         }
         val outcome =
@@ -66,7 +73,26 @@ class ApiUpdateChecker(
     private fun deliverable(
         outcome: UpdateCheckOutcome,
         start: CallEpochs,
-    ): UpdateCheckOutcome = if (safeAllowed() && safeEpochs() == start) outcome else UpdateCheckOutcome.Invalidated
+    ): UpdateCheckOutcome = if (owns(start)) outcome else UpdateCheckOutcome.Invalidated
+
+    /** 检查仍允许，且开始之后没有撤回同意、切换环境。 */
+    private fun owns(start: CallEpochs): Boolean = safeAllowed() && safeEpochs() == start
+
+    /** 等到设备已注册、归属失效或到时为止；返回此刻是否已注册。 */
+    private suspend fun awaitDevice(start: CallEpochs): Boolean {
+        withTimeoutOrNull(deviceWaitMillis) {
+            while (owns(start) && !safeRegistered()) delay(DEVICE_POLL_MILLIS)
+        }
+        return safeRegistered()
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // 凭据读不出按没注册
+    private fun safeRegistered(): Boolean =
+        try {
+            deviceRegistered()
+        } catch (error: Exception) {
+            false
+        }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // 取不到客户端按失败
     private fun safeEpochs(): CallEpochs? =
@@ -81,7 +107,8 @@ class ApiUpdateChecker(
         start: CallEpochs,
     ): UpdateCheckOutcome {
         try {
-            owned.complete(run(start))
+            // 等设备与发请求都在 IO 线程，中途不回主线程；结果回到调用方再由 [deliverable] 复核
+            owned.complete(withContext(Dispatchers.IO) { run(start) })
         } finally {
             // 发起方被取消时也要结束在途，复用它的调用方按失败收到结果，下一次检查真正重发
             withContext(NonCancellable) {
@@ -102,6 +129,10 @@ class ApiUpdateChecker(
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException", "ReturnCount") // ApiClient 不抛出、万一抛出按失败；各种失败逐项返回
     private suspend fun run(start: CallEpochs): UpdateCheckOutcome {
+        val registered = awaitDevice(start)
+        if (!owns(start)) return UpdateCheckOutcome.Invalidated
+        if (!registered) return UpdateCheckOutcome.DeviceMissing
+        synchronized(lock) { requests += 1 }
         val result =
             try {
                 val api = client()
@@ -111,7 +142,7 @@ class ApiUpdateChecker(
                 return UpdateCheckOutcome.Failure
             }
         // send 返回之后（挂起恢复）先复核归属：失效的结果不解析、不交付（R1-02）
-        if (!safeAllowed() || safeEpochs() != start) return UpdateCheckOutcome.Invalidated
+        if (!owns(start)) return UpdateCheckOutcome.Invalidated
         val data = (result as? ApiResult.Success)?.data as? JsonObject ?: return UpdateCheckOutcome.Failure
         if (!UpdateCheckAdapter.wellFormed(data)) return UpdateCheckOutcome.Failure
         val interval =
@@ -126,5 +157,10 @@ class ApiUpdateChecker(
     companion object {
         /** 契约 operationId（GET /v1/app-versions/check）。 */
         const val OPERATION: String = "checkAppVersion"
+
+        /** 等设备注册的上限。 */
+        const val DEVICE_WAIT_MILLIS = 5_000L
+
+        private const val DEVICE_POLL_MILLIS = 50L
     }
 }
