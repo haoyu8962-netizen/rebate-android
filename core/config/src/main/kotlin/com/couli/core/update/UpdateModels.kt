@@ -76,6 +76,11 @@ sealed interface UpdateCheckOutcome {
     data object Failure : UpdateCheckOutcome
 
     /**
+     * 等过了设备还没注册成功，检查没有发出（接口必带 X-Device-Id，注册成功前不可用，BR-ID-09、BR-ID-11）。结论按失败处理；设备一注册成功就补查。
+     */
+    data object DeviceMissing : UpdateCheckOutcome
+
+    /**
      * 检查开始后归属已失效（撤回同意、进入基本模式、切换环境；FU-AND-0710 R1-02）：结果作废。调用方什么都不应用——不落盘、不改强更结论、
      * 不选店，只结束「检查中」。
      */

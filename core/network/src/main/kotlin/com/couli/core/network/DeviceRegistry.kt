@@ -173,6 +173,10 @@ class DeviceRegistry(
     @Volatile
     var onCredentialsLost: () -> Unit = {}
 
+    /** 刚注册成功、凭据已存下（冷启动时早已注册的不算）；在注册线程上调用。 */
+    @Volatile
+    var onRegistered: () -> Unit = {}
+
     /** 最近一次注册请求被 42901 限流：不提前重试，照退避等（BR-ID-11）。 */
     @Volatile
     var rateLimited: Boolean = false
@@ -629,7 +633,9 @@ class DeviceRegistry(
                 val data = result.data as? JsonObject ?: return Outcome.Failed
                 val deviceId = data.text("device_id")?.takeIf { it.isNotEmpty() } ?: return Outcome.Failed
                 val secret = data.text("install_secret")?.takeIf { it.length in SECRET_LENGTH } ?: return Outcome.Failed
-                if (save(deviceId, secret, ticket)) Outcome.Saved else Outcome.Failed
+                if (!save(deviceId, secret, ticket)) return Outcome.Failed
+                onRegistered()
+                Outcome.Saved
             }
 
             is ApiResult.Failure -> {

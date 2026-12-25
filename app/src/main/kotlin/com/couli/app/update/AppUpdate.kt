@@ -49,6 +49,7 @@ interface StoreAccess {
  *
  * - 冷启动必查、回前台按间隔复查；检查只在 [canCheck]（环境 settled 且已同意隐私政策）时发：同意前只允许请求协议文本与
  *   /v1/config（BR-ID-11），基本模式不发 check、保留已知强更（rule-gaps G06）。冷启动时还不能查的，等能查了（同意后）再补一次冷启动检查。
+ * - 等过了设备还没注册、检查没发出（[UpdateCheckOutcome.DeviceMissing]）：结论按失败，设备注册成功（[onDeviceRegistered]）就补查。
  * - 检查失败不拦用户自己的操作（Gate 保持上次已知结论或 unknown）。
  * - 10405 入口 [on10405] 给网络层（APP-03）调用：直接进 below_min；服务端已判定强更走 [onServerForced]（闸门落盘）。
  * - 【去更新】按 Gate 选店；都不行 → 强更页显示 unavailable 与【重试】；【重试】重新检查再选。
@@ -106,6 +107,7 @@ class AppUpdate
 
         /**
          * 需要补查（FU-AND-0710 R3-01）：上一次检查结果作废（[UpdateCheckOutcome.Invalidated]：检查开始后撤回同意、进基本模式、切环境），
+         * 或因设备还没注册而没发出（[UpdateCheckOutcome.DeviceMissing]，设备注册成功时也发），
          * 本进程该有的那次检查等于没做。检查重新允许（[onCheckAllowedChanged]：重新同意、环境就绪；或回前台、【重试】）时发一次新检查，
          * 不看冷启动是否已查过、不看复查间隔；新检查真正发出后清掉。
          */
@@ -116,6 +118,9 @@ class AppUpdate
          * 结果）。每发起一次新检查清掉。
          */
         private var allowedAgainWhileInFlight = false
+
+        /** 在途检查期间设备注册成功：这次检查若仍以 [UpdateCheckOutcome.DeviceMissing] 结束，退出后立即补发。每发起一次新检查清掉。 */
+        private var registeredWhileInFlight = false
 
         /**
          * 版本检查轮次（主线程）：每发起一轮检查加 1。桥调用等待之后、导航之前据此判断「检查中」是不是新的一轮（APP-04 共性第 63 条：
@@ -165,7 +170,13 @@ class AppUpdate
             settleOwedCheck()
         }
 
-        /** 作废后欠的那次检查：允许检查且没有在途检查时发出（R3-01）。 */
+        /** 设备刚注册成功（DeviceRegistry.onRegistered）：上一次检查因没有设备号没发出的，现在补查；其余情形什么都不做。 */
+        fun onDeviceRegistered() {
+            if (checkJob?.isActive == true) registeredWhileInFlight = true
+            settleOwedCheck()
+        }
+
+        /** 欠的那次检查（作废，或没有设备号没发出）：允许检查且没有在途检查时发出（R3-01）。 */
         private fun settleOwedCheck() {
             if (!recheckOwed || !canCheck() || checkJob?.isActive == true) return
             if (gate.onColdStart(clock())) runCheck()
@@ -294,6 +305,7 @@ class AppUpdate
             // 新检查真正发出：欠的补查由它承担；在途期间「又被允许」的记录只对上一检查有效
             recheckOwed = false
             allowedAgainWhileInFlight = false
+            registeredWhileInFlight = false
             checkJob =
                 scope.launch {
                     val outcome = checker.check()
@@ -313,7 +325,7 @@ class AppUpdate
                         if (reissue) settleOwedCheck()
                         return@launch
                     }
-                    lastCheckFailed = outcome is UpdateCheckOutcome.Failure
+                    lastCheckFailed = outcome !is UpdateCheckOutcome.Success
                     when (outcome) {
                         is UpdateCheckOutcome.Success -> gate.apply(outcome.result, clock())
                         else -> gate.applyFailure(clock())
@@ -323,6 +335,11 @@ class AppUpdate
                     uiValue = uiValue.copy(working = false, forceUnavailable = false, promptUnavailable = false)
                     publish()
                     if (pick && gate.state(clock()).status == UpdateStatus.BELOW_MIN) goToStore()
+                    if (outcome == UpdateCheckOutcome.DeviceMissing) {
+                        recheckOwed = true
+                        checkJob = null
+                        if (registeredWhileInFlight) settleOwedCheck()
+                    }
                 }
         }
 

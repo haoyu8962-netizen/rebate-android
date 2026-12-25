@@ -1,7 +1,7 @@
 {
  "base": "a9fc8ae19d32fe37643145ef2e2ac5d8bf37208f",
  "files": [
-  {"h": "5e81a1fdf7091d1c2912efe947af9f523663451cc843ff3d9172829282e1355f", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
+  {"h": "d7e280e1ae88ec93a2990fa2bb6e10559490e0e9863d6eda995224efc80a668b", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
   {"h": "a0ad1f6bfcdc30c594fe3a0de17d1c196dd958718804cee28fd4b57db4864d81", "p": "app/src/main/kotlin/com/couli/app/AppStartup.kt"},
   {"h": "88bc1fc1c4d7c7d804a882fddb95a89a4748c8f62a91408af6954697dad1bbe6", "p": "app/src/main/kotlin/com/couli/app/CouliApplication.kt"},
   {"h": "1e0710fd3dde6cc5efbaa7756c29d2065ee3f3b282c10e62d041966842c877ed", "p": "app/src/main/kotlin/com/couli/app/CredentialBarrierWiring.kt"},
@@ -52,7 +52,7 @@
   {"h": "c1a59d014b51b100a6e2c71d3b48403e801427a0cfc68132e76a25b5bfa666b1", "p": "app/src/main/kotlin/com/couli/app/trade/AuthManageRoute.kt"},
   {"h": "b07d87999226dabaaa33108e084a824e2f60d689339f61cbb08f6f279be07b12", "p": "app/src/main/kotlin/com/couli/app/trade/TradeDraftTexts.kt"},
   {"h": "966baeb2f2cba220886a7940efb5c7cf870d2316c011dc57c59d98e2dd280c5d", "p": "app/src/main/kotlin/com/couli/app/update/AndroidStoreAccess.kt"},
-  {"h": "79f53b624d58334147ef09cc5201027be197552d515acf53dd107c7c6aff9f48", "p": "app/src/main/kotlin/com/couli/app/update/AppUpdate.kt"},
+  {"h": "5f6ff38c3dc9499a215c671af3c9c51fcdbd1c343235ffb3d9397bd9f9652092", "p": "app/src/main/kotlin/com/couli/app/update/AppUpdate.kt"},
   {"h": "b4ed68c6346aed427c55e340399dcb635177a24d6005e7ccda44976d132709ba", "p": "app/src/main/kotlin/com/couli/app/update/UpdateDraftTexts.kt"},
   {"h": "c1a3d023f4deff666b084f7035df32db81b629ed945f2dedd282356f8c9cf252", "p": "app/src/main/kotlin/com/couli/app/update/UpdatePages.kt"},
   {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
@@ -1726,7 +1726,7 @@
   {"h": "f7aeb241b53c34ab4234d5bd220aed928d56f85d548869c30b3943df10528135", "p": "core/config/src/main/kotlin/com/couli/core/config/SharedPreferencesNamespaceCleaner.kt"},
   {"h": "050e09d5c69426d77bc08a9d12fa530c50ef6fb0ed677246ff3a4c1f593d32b0", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateCheckAdapter.kt"},
   {"h": "eac71c5a081b1b4c81a049e06ed6747477b4889a50f27d46324aac4acdae2929", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateGate.kt"},
-  {"h": "3afdb76f69939ca4344a916ded7689198fc24470984bcdcbda106279b66212e0", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateModels.kt"},
+  {"h": "f0605acaa7d97538da8fb355ab2d3bf2d195c7b38aea0aa5c7b7b6bf4535b007", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateModels.kt"},
   {"h": "c2eb0aa2e5947b9dc9359045611093d7e6202d7961e952bbe123f15dec539b4a", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateStore.kt"},
   {"h": "c02b82107fefe6773a41fd28cb9d4b02363feb001eaebc871771fe347b352d12", "p": "core/config/src/test/kotlin/com/couli/core/clientcore/ClientCoreReviewR1Test.kt"},
   {"h": "a59003048e612194c1ae2d14f3d66d4d808fd3f9126287cd1822fc4733441c34", "p": "core/config/src/test/kotlin/com/couli/core/clientcore/ClientCoreVectorTest.kt"},
@@ -1911,9 +1911,9 @@
   {"h": "1bf041fa1632163b10c57c5b5483b046479671fcdacd3ae376479df9ca1ab2f0", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiConfigFetcher.kt"},
   {"h": "6b79f18bb13487dfbd9d7f6422bfa6a9a9d8d563ebb6034f92300f8071ab1128", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiModels.kt"},
   {"h": "a4e39b11c86e33c7ef6fe8665c6ed1ab03876ea3661f6dad680663dcd902fcee", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiStream.kt"},
-  {"h": "459ffdcd4dc3877ee4ba274847ce6b446e6fab7390609d1f9d34ddb4741883ae", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiUpdateChecker.kt"},
+  {"h": "d2a5b4af458b3040d8b95b48742ea8eac7395c33983e08c6d40279deb0b1cde3", "p": "core/network/src/main/kotlin/com/couli/core/network/ApiUpdateChecker.kt"},
   {"h": "9c13f9075e41af496b2030790de5d918daa793bf827cca879ed04ca28334cf7b", "p": "core/network/src/main/kotlin/com/couli/core/network/CredentialReadBarrier.kt"},
-  {"h": "51e9bfc8bb8e6635e83cc4bd4693f50c7c529930072faf697f632fef21859d6a", "p": "core/network/src/main/kotlin/com/couli/core/network/DeviceRegistry.kt"},
+  {"h": "37de6c7c4deaf8304eb38cfcaf3c61b7ad12c96ca5673c3dfa4384e2c095b719", "p": "core/network/src/main/kotlin/com/couli/core/network/DeviceRegistry.kt"},
   {"h": "2a90135392b9ebc041f98a7a72d96e45fc36d755ada8cca4c8432fe909a6e2ca", "p": "core/network/src/main/kotlin/com/couli/core/network/ErrorActionMapper.kt"},
   {"h": "ce7a3c2ba62bc3dd8641b3ec7cc70aa7ee6e1d9c3290fd21c8afe0d5957afda0", "p": "core/network/src/main/kotlin/com/couli/core/network/HttpTransport.kt"},
   {"h": "4c016780039625ecab1d125d23225249a25e9eeaf57f77a6b0dfe22c6c97c24e", "p": "core/network/src/main/kotlin/com/couli/core/network/InFlightCalls.kt"},
@@ -2262,7 +2262,7 @@
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "48dbd253ef8be550b01e04a2bb3c3b22138fa733615a67eca2ab61a40c062c1b"
+   "h": "8714cc47650f597ec20e43b4408496dc8db09020f53ec421d32e3fc49eed24f3"
   }
  ],
  "hostSheetCrops": [
