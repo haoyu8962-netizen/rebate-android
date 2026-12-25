@@ -49,7 +49,7 @@ class PendingInviteLogin17cTest {
                 assertEquals("code_error", f.submit().stateRaw)
                 assertEquals("有效调用对照确实进入 ApiClient", 1, f.entries.size)
                 assertEquals("K7M2QX", f.code(0))
-                assertNull("20002 仍清", f.pending.peek())
+                assertEquals("20002 没有建号，放回（BR-INV-04 细则，2026-12-23）", "K7M2QX", f.pending.peek())
             }
         }
 
@@ -80,6 +80,7 @@ class PendingInviteLogin17cTest {
                 assertNull(f.code(0))
                 assertEquals(listOf("K7M2QX"), f.entries)
                 assertEquals("K7M2QX", f.pending.peek())
+                f.answer = { PendingInvite17cFixture.success() }
                 f.submit()
                 assertEquals("K7M2QX", f.code(1))
                 assertNull(f.pending.peek())
@@ -87,7 +88,7 @@ class PendingInviteLogin17cTest {
         }
 
     @Test
-    fun apiLocalRejectIsObservedAndDoesNotRestoreConsumedCode() =
+    fun apiLocalRejectIsObservedAndPutsTheCodeBack() =
         runTest {
             PendingInvite17cFixture(backgroundScope).use { f ->
                 f.pending.set("K7M2QX")
@@ -95,7 +96,7 @@ class PendingInviteLogin17cTest {
                 f.submit()
                 assertEquals("ApiClient 本地拒绝也能在入口观察到", listOf<String?>(null), f.entries)
                 assertEquals(0, f.bodies.size)
-                assertNull("Q4：发送前本地拒绝不放回", f.pending.peek())
+                assertEquals("没写出过，放回（BR-INV-04 细则，2026-12-23）", "K7M2QX", f.pending.peek())
             }
         }
 

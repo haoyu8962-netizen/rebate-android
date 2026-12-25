@@ -27,7 +27,7 @@ class PendingInviteRestricted17cTest {
                 val probe = Shadow.extract<PendingInviteReadShadow17c>(f.pending)
                 probe.reads = 0
                 f.submit(restricted = true)
-                assertEquals("受限登录已结算，peek/state/consume 均未调用", 0, probe.reads)
+                assertEquals("受限登录已结算，peek/state/take 均未调用", 0, probe.reads)
                 assertEquals(null, f.code(0))
                 f.submit()
                 assertTrue("对照：正常登录确实经过同一实例的读入口", probe.reads > 0)
@@ -49,9 +49,9 @@ class PendingInviteReadShadow17c {
     }
 
     @Implementation
-    fun consumeForRequest(): String? {
+    fun takeForRequest(): PendingInviteCode.Taken? {
         reads += 1
-        return Shadow.directlyOn(real, PendingInviteCode::class.java, "consumeForRequest")
+        return Shadow.directlyOn(real, PendingInviteCode::class.java, "takeForRequest")
     }
 
     @Implementation

@@ -32,7 +32,7 @@ class PendingInviteInFlight17cTest {
                         f.answer = { PendingInvite17cFixture.envelope(20002) }
                         f.submit()
                         assertEquals("P8N3RY", f.code(1))
-                        assertNull(f.pending.peek())
+                        assertEquals("20002 没有建号，放回（BR-INV-04 细则，2026-12-23）", "P8N3RY", f.pending.peek())
                     }
                 }
             }
