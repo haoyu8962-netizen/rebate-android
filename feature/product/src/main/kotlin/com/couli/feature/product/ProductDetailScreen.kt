@@ -148,6 +148,8 @@ class ProductPageConfig(
      */
     val seed: JsonObject? = null,
     val feedbackEnabled: () -> Boolean = { true },
+    /** 此刻的登录世代（登录、退出、换号都会变）：反馈草稿只属于打开它的那次登录。 */
+    val loginEpoch: () -> Long = { 0L },
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */

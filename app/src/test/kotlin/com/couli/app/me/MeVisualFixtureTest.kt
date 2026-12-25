@@ -79,7 +79,8 @@ class MeVisualFixtureTest {
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
                 // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一次 AppPrivacy.withdrawConfirmed，埋点与待上报标记当场停下；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
                 // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "c041eb010df4e96241cedef182ead790915c61a9200010245d694b3d6148ec27",
+                // 撤回同意：发撤回请求出错或被取消，本地撤回照样做完；请求内容与先后没有变。旧值 c041eb01…ec27
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "28f1821ebb008b0363e8881bd53276b7642d755c143a17f48f92a0e83238661f",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。

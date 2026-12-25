@@ -46,6 +46,12 @@ class AppPrivacy(
     /** 交给 Router / 启动意图排队器的隐私结论。 */
     val conclusion: PrivacyState get() = state.value.toRouterPrivacy()
 
+    /** 撤回已确认、本地撤回还没做完（[withdrawConfirmed] 到 [withdraw]）。 */
+    @Volatile private var withdrawing = false
+
+    /** 采集方（剪贴板识别）看的结论：撤回一确认就按基本模式算，不等撤回请求返回；其余同 [conclusion]。 */
+    val collectionConclusion: PrivacyState get() = if (withdrawing) PrivacyState.BASIC_MODE else conclusion
+
     /** 首启弹窗 / 二次说明正在显示（含基本模式下补同意）：运行中收到的深链与推送要丢弃（03 §4.4，R1-05）。 */
     val promptShowing: Boolean get() = state.value.mustPrompt
 
@@ -78,7 +84,10 @@ class AppPrivacy(
     }
 
     /** 撤回协调器在确认的同步入口调（AppMe.withdrawConsent）；某一项出错不影响其余项与撤回本身。 */
-    fun withdrawConfirmed() = withdrawListeners.toList().forEach { runCatching(it) }
+    fun withdrawConfirmed() {
+        withdrawing = true
+        withdrawListeners.toList().forEach { runCatching(it) }
+    }
 
     /** 冷启动（Application.onCreate，环境闸门对账之后）。 */
     fun coldStart() = update { gate.coldStart(clock()) }
@@ -118,7 +127,12 @@ class AppPrivacy(
      * 撤回同意（BR-ID-13；隐私中心页面在 APP-12）。清理失败时仍进入基本模式并留下「待清理」标记（下次启动、读凭据前重试，
      * R1-01），错误继续抛给调用方。
      */
-    fun withdraw() = update { gate.withdraw(clock()) }
+    fun withdraw() =
+        try {
+            update { gate.withdraw(clock()) }
+        } finally {
+            withdrawing = false
+        }
 
     /** 本机已同意的隐私政策版本（APP-12 撤回记录的 version）；没有为 null。 */
     fun consentedVersion(): String? = gate.consentedVersion()

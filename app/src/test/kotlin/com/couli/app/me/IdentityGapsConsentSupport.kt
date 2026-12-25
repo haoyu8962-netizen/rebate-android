@@ -10,10 +10,12 @@ import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.me.MeLocalStore
 import com.couli.core.network.ApiClient
+import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.DeviceCredentials
 import com.couli.core.network.MemoryPendingKeyBackend
 import com.couli.core.network.NetworkContext
+import com.couli.core.network.PageApi
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
 import com.couli.core.network.UpdateRaw
@@ -69,7 +71,10 @@ internal class IdentityGapsConsentSupport(
             sleeper = {},
         )
 
-    fun me(push: PushTokenSource = NoPush): AppMe =
+    fun me(
+        push: PushTokenSource = NoPush,
+        api: PageApi = ApiClientPageApi(client),
+    ): AppMe =
         AppMe(
             client = client,
             tokens = tokens,
@@ -87,6 +92,7 @@ internal class IdentityGapsConsentSupport(
             nickname = null,
             notify = null,
             clock = { NOW },
+            api = api,
         )
 
     class Device : DeviceCredentials {

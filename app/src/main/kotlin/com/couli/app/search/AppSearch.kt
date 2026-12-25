@@ -87,6 +87,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -122,6 +123,7 @@ class AppSearch(
     val orders: AppOrders? = null,
     private val enableHotWords: Boolean = false,
     val share: AppShare? = null,
+    private val loginEpoch: () -> Long = { 0L },
 ) {
     /** 回退栈条目 id → 该页的购买执行器（随页面出栈作废）。 */
     private val purchases = mutableMapOf<String, PurchasePage>()
@@ -562,8 +564,11 @@ class AppSearch(
             bindController = { controller -> purchase?.bindProduct(controller) },
             subscribeConfig = { listener ->
                 val unsubscribe = configPort.subscribe(listener)
-                // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭。
-                val watch = CoroutineScope(Dispatchers.Main.immediate).launch { routing.privacy.collect { listener() } }
+                // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭；登录、退出时反馈草稿要当场作废。
+                val watch =
+                    CoroutineScope(Dispatchers.Main.immediate).launch {
+                        merge(routing.privacy, routing.session).collect { listener() }
+                    }
                 val dispose: () -> Unit = {
                     watch.cancel()
                     unsubscribe()
@@ -571,6 +576,7 @@ class AppSearch(
                 dispose
             },
             feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") != false },
+            loginEpoch = loginEpoch,
             restoreGate = ::awaitUpdateCheck,
             // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id
             seed = clipboard?.seeds?.claim(entryId, key),
