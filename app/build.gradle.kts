@@ -42,11 +42,11 @@ android {
     // 生产 kid 与公钥由负责人与 ops 提供，格式 `prod:<kid>:<SPKI DER hex>`，每 env 随包 current + next 两把（契约 Key rotation）；
     // 给到之前为空 → Release 生产可信白名单为空（WebPage 不开），这是正确的保守状态。
     val configSignKeysProd = ""
-    // staging：kid config-staging-2026-11b，couli-runs/NATIVE/N22-VECTORS/es256.pub.pem 的 SPKI DER（sha256 前 16 位 07ba14efc5908e5c；只是公钥）
+    // staging：kid config-staging-2026-12c（2026-12-25 重建 staging 时新生成；旧的 2026-11b 私钥已失，不再随包）。SPKI DER，sha256 前 16 位 16b7b123eafed58f；只是公钥
     val configSignKeysStaging =
-        "staging:config-staging-2026-11b:" +
-            "3059301306072a8648ce3d020106082a8648ce3d03010703420004ae883f464888bece2a33c015a42e897e07672c37b43a244f556678f595417dbc" +
-            "f359128f1ee420e841b4b286d06e487882b7d4a1a92abd5e7e81db5715462af0"
+        "staging:config-staging-2026-12c:" +
+            "3059301306072a8648ce3d020106082a8648ce3d03010703420004c2e4c2d9e5babdeed56bf8f797f3d8c6045a94c94401bb87bbb9049697d9b58f85" +
+            "b930b930a666043b2819ba3a71e1ceed2e023b6ae49040785981d7d2c67ea7"
     val configSignKeysNonRelease = listOf(configSignKeysStaging, configSignKeysProd).filter { it.isNotBlank() }.joinToString(" ")
 
     buildTypes {

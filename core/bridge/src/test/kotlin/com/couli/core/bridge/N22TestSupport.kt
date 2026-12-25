@@ -14,6 +14,7 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * N-22 测试共用：三端共用向量与两把公钥（`src/test/resources/n22/`，原样拷自 couli-runs/NATIVE/N22-VECTORS，classpath `/n22/…`）。
+ * 向量里的 staging 钥是旧的 2026-11b（已停用，不再随包），只用来测验签器；随包的现行 staging 钥由 app 的 N22BridgeOriginsBuildKeysTest 守。
  * 只读公钥；向量测试钥的私钥已删，需要现签时用 [N22TestSigner] 临时生成。
  */
 internal object N22Vectors {
