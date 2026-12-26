@@ -9,7 +9,7 @@
   {"h": "0b90091eb938bc46d04689a93b12b9a35ec8ac0cdcc06229f2404d356fca5152", "p": "AGENTS.md"},
   {"h": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49", "p": "CLAUDE.md"},
   {"h": "568c6d18b552edca4d4584bb53064af70d1b6c8177caf6964e110051cc269052", "p": "README.md"},
-  {"h": "0ecbf6d6ce3050c8317b8bf1c1551f98a3ffcba48f47a0f0b13917cd04143919", "p": "app/build.gradle.kts"},
+  {"h": "8ee574b5385f83df0d96e106cdb7caed128e0969df317eb02bd7b5f917a1b95a", "p": "app/build.gradle.kts"},
   {"h": "9f1b7bce87075be31246796abd90f78b28b466bb25fc79061ec7764d36c49d08", "p": "app/proguard-rules.pro"},
   {"h": "9b3ebf529ca41c4bf9134fb97653f76dddc51788359c6be4895f0a9b725ef392", "p": "app/src/androidTest/kotlin/com/couli/app/RootScreenSmokeTest.kt"},
   {"h": "a333e2ee365dbe3fbd9af2720e70f7e63d04accf80180c12e9ebfdd5c1d06b87", "p": "app/src/debug/AndroidManifest.xml"},
@@ -2992,7 +2992,7 @@
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "fb2d19099af7a85b4fb0a5525f1af6563e4f6bc7cd10dce81b8b0aad368390aa",
+   "h": "8fcd2ca1533db2b18e1fa111527222ba17a02645fb526e735022355a78903bdb",
    "swaps": 1
   }
  ],
