@@ -42,6 +42,14 @@ class N22BridgeOriginsBuildKeysTest {
         assertFalse("构建配置串里没有测试钥", BuildConfig.CONFIG_SIGN_KEYS.contains(testKeyHex))
         assertFalse("构建配置串里没有 n22-vector-test-key-1", BuildConfig.CONFIG_SIGN_KEYS.contains("n22-vector-test-key-1"))
         assertEquals("staging 只带一把钥", listOf("config-staging-2026-12c"), entries.filter { it.env == "staging" }.map { it.kid })
+        assertEquals(
+            "生产钥正好两把：当前 + 备用",
+            listOf(
+                ConfigSignKeys.Entry("prod", "config-prod-2026-12a", "b3ea8331393995fb"),
+                ConfigSignKeys.Entry("prod", "config-prod-2026-12b", "965e55158e64f986"),
+            ),
+            entries.filter { it.env == "prod" },
+        )
         val retiredHex = hex(pemToDer(File(N22TestSigning.root, RETIRED_STAGING_KEY_PEM).readText()))
         assertFalse("构建配置串里没有已停用的旧 staging 钥（向量用的 es256.pub.pem）", BuildConfig.CONFIG_SIGN_KEYS.contains(retiredHex))
     }
