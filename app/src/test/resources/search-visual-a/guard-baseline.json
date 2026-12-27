@@ -666,7 +666,7 @@
       "count": 1
     },
     {
-      "s": "KeyboardActions(onSearch = { submit() })",
+      "s": "KeyboardActions(onSearch = { if (ime.canEnter()) submit() })",
       "count": 1
     },
     {

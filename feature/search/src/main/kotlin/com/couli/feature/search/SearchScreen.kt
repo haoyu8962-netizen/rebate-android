@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -397,6 +398,7 @@ private fun SearchBar(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = editor.focus
+    val ime = remember(editor) { SearchIme() }
     val backOnly = state.phase == SearchPhase.UNAVAILABLE
     // 只在第一次打开（没有路由 q）时自动聚焦；从详情返回不再弹键盘
     LaunchedEffect(Unit) {
@@ -454,22 +456,25 @@ private fun SearchBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    CouliBasicTextField(
-                        value = input,
-                        onValueChange = model::onInput,
-                        singleLine = true,
-                        textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
-                        cursorBrush = SolidColor(CouliColors.textPrimary),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submit() }),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focus)
-                                .onFocusChanged { if (it.isFocused) editor.begin(state) }
-                                .testTag(SearchTags.INPUT)
-                                .semantics { contentDescription = placeholder },
-                    )
+                    SearchImeInput(ime) {
+                        CouliBasicTextField(
+                            value = input,
+                            onValueChange = model::onInput,
+                            singleLine = true,
+                            textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
+                            cursorBrush = SolidColor(CouliColors.textPrimary),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { if (ime.canEnter()) submit() }),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focus)
+                                    .onFocusChanged { if (it.isFocused) editor.begin(state) else ime.blur() }
+                                    .onPreviewKeyEvent(ime::onKey)
+                                    .testTag(SearchTags.INPUT)
+                                    .semantics { contentDescription = placeholder },
+                        )
+                    }
                 }
                 if (input.isNotEmpty()) {
                     val clear = model::onClear
@@ -478,6 +483,7 @@ private fun SearchBar(
                         label = texts.text(SearchKeys.CLEAR),
                         onClick = {
                             editor.begin(state)
+                            ime.clear()
                             clear()
                             focus.requestFocus()
                             keyboard?.show()
@@ -495,7 +501,7 @@ private fun SearchBar(
                 onClick = submit,
                 size = CouliButtonSize.COMPACT,
                 variant = CouliButtonVariant.TEXT,
-                enabled = !state.blocked,
+                enabled = !state.blocked && !ime.composing,
                 textStyle = CouliTextStyles.footnoteSemibold,
                 modifier = Modifier.testTag(SearchTags.SUBMIT),
             )
