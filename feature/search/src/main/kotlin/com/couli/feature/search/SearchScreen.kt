@@ -237,6 +237,9 @@ internal fun SearchScreen(
     val overlay by model.overlay.collectAsStateWithLifecycle()
     val texts = config.texts
     val editor = rememberSearchEditor(state.phase)
+    LaunchedEffect(model, editor) {
+        model.keywordAccepted.collect { editor.finish() }
+    }
     val resultsState = rememberSaveableStateHolder()
     val cancelEdit = {
         model.onInput(state.keyword)
@@ -288,7 +291,7 @@ internal fun SearchScreen(
                     }
                     SearchDivider()
                 }
-                SearchPasteResult(config, model, editor)
+                SearchPasteResult(config, model)
                 val results =
                     SearchResults(cards, rows) {
                         editor.begin(state)
@@ -337,14 +340,13 @@ internal fun SearchScreen(
 private fun SearchPasteResult(
     config: SearchPageConfig,
     model: SearchViewModel,
-    editor: SearchEditor,
 ) {
     config.pasteResult?.let { slot ->
         val fill =
-            remember(model, editor) {
+            remember(model) {
                 { query: String ->
                     model.onInput(query)
-                    if (query.isNotEmpty() && model.onSubmit()) editor.finish()
+                    if (query.isNotEmpty()) model.onSubmit()
                 }
             }
         slot(fill)
@@ -406,10 +408,7 @@ private fun SearchBar(
     val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
     val placeholder = suggestions.placeholder ?: texts.text(SearchKeys.PLACEHOLDER)
     val submit = {
-        if (model.onSubmit()) {
-            editor.finish()
-            keyboard?.hide()
-        }
+        if (model.onSubmit()) keyboard?.hide()
     }
     val shape = RoundedCornerShape(CouliRadius.button)
     // SearchTyping-v2 / Search-v2 头部：左 4、右 16、上下 4（命中 48 比画板 44 高 4，整行仍 56 高）；返回 → 4 → 搜索框 → 8 →【搜索】
@@ -753,21 +752,12 @@ private fun SearchInputOptions(
     val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
     val input by model.input.collectAsStateWithLifecycle()
     val words = if (showHotWords) suggestions.words else emptyList()
-    val keyboard = LocalSoftwareKeyboardController.current
     val historyClick = model::onHistory
     val onWord: (String) -> Unit = { word ->
-        if (!blocked) {
-            historyClick(word)
-            editor.finish()
-            keyboard?.hide()
-        }
+        if (!blocked) historyClick(word)
     }
     val onHotWord: (String) -> Unit = { word ->
-        if (!blocked) {
-            model.onHotWord(word)
-            editor.finish()
-            keyboard?.hide()
-        }
+        if (!blocked) model.onHotWord(word)
     }
     if (input.isNotBlank()) {
         val matches = remember(input, history, words) { prefixMatches(input, history, words) }
@@ -800,11 +790,15 @@ private fun HistoryPanel(
     onClear: () -> Unit,
 ) {
     if (history.isEmpty()) return
-    var confirm by remember { mutableStateOf(false) }
-    if (confirm) {
-        ClearHistoryDialog(texts, onCancel = { confirm = false }) {
-            confirm = false
-            onClear()
+    var pending by remember { mutableStateOf<Any?>(null) }
+    DisposableEffect(Unit) { onDispose { pending = null } }
+    val dialog = pending
+    if (dialog != null) {
+        ClearHistoryDialog(texts, onCancel = { if (pending === dialog) pending = null }) {
+            if (pending === dialog) {
+                pending = null
+                onClear()
+            }
         }
     }
     Column(
@@ -820,7 +814,7 @@ private fun HistoryPanel(
             )
             CouliButton(
                 text = texts.text(SearchKeys.HISTORY_CLEAR),
-                onClick = { confirm = true },
+                onClick = { pending = Any() },
                 variant = CouliButtonVariant.TEXT,
                 size = CouliButtonSize.COMPACT,
                 textStyle = CouliTypography.footnote,

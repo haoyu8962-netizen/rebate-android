@@ -463,7 +463,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "c73a407210cd03e7589b782ae8066fd0a732fd5c2a11ec610797644484223bd7"
+      "h": "51f7db3326cd217e44993d19f6fb468485088a6da1b51c727b5e96ea9709968e"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -662,7 +662,7 @@
       "count": 1
     },
     {
-      "s": "if (model.onSubmit()) { editor.finish() keyboard?.hide() }",
+      "s": "if (model.onSubmit()) keyboard?.hide()",
       "count": 1
     },
     {
@@ -774,6 +774,7 @@
     "model.header",
     "model.history.collectAsStateWithLifecycle",
     "model.input.collectAsStateWithLifecycle",
+    "model.keywordAccepted.collect",
     "model.onHotWord",
     "model.onInput",
     "model.onPageStarted",

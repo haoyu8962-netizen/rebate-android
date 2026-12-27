@@ -11,9 +11,12 @@ import com.couli.core.network.PageApi
 import com.couli.generated.Sort
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 
@@ -262,6 +265,10 @@ class SearchViewModel(
     /** 输入版本：输入框内容每变一次加 1。异步的识别结局（回落、30131 预填）只在版本仍是提交时的才回写输入框（评审 S2-7）。 */
     private var inputVersion = 0L
 
+    // 识别受理不等于新结果已受理。只让提交的那一版输入结束编辑，迟到的回落不能关闭新草稿。
+    private val accepted = Channel<Long>(Channel.CONFLATED)
+    internal val keywordAccepted = accepted.receiveAsFlow().filter { alive && it == inputVersion }
+
     /** 搜索历史：直接显示进程级历史服务（写出通知在那里记账，离页也不漏）。 */
     val history: StateFlow<List<String>> = initial.history.state
 
@@ -454,18 +461,27 @@ class SearchViewModel(
      */
     fun onSubmit(): Boolean {
         val version = inputVersion
-        return controller.submit(mutableInput.value, inputNormalized(version), titlePrefill(version), config.history)
+        return controller.submit(mutableInput.value, inputNormalized(version, fromEditor = true), titlePrefill(version), config.history)
     }
 
     /** 关键词搜索已受理（当场或回落）：输入框只在版本仍是 [version] 时回写规范化后的关键词（历史另由实际写出触发）。 */
-    private fun inputNormalized(version: Long): (String) -> Unit = { normalized -> if (inputVersion == version) saveInput(normalized) }
+    private fun inputNormalized(
+        version: Long,
+        fromEditor: Boolean = false,
+    ): (String) -> Unit =
+        { normalized ->
+            if (inputVersion == version) {
+                saveInput(normalized)
+                if (fromEditor) accepted.trySend(inputVersion)
+            }
+        }
 
     /** 30131 的标题预填（不自动搜）：页面仍在、输入版本仍是 [version] 时才填。 */
     private fun titlePrefill(version: Long): (String) -> Unit = { title -> if (alive && inputVersion == version) saveInput(title) }
 
     internal fun onHotWord(word: String) {
         if (alive && word in suggestions.content.value.words) {
-            controller.searchWord(word, inputNormalized(inputVersion), config.history)
+            controller.searchWord(word, inputNormalized(inputVersion, fromEditor = true), config.history)
         }
     }
 

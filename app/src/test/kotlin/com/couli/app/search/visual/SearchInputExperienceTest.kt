@@ -1,6 +1,7 @@
 package com.couli.app.search.visual
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -21,9 +22,14 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.search.SearchDraftTexts
+import com.couli.core.network.CallOwnership
 import com.couli.core.network.percentEncode
 import com.couli.feature.search.SearchHistory
+import com.couli.feature.search.SearchLinkOutcome
+import com.couli.feature.search.SearchLinkPort
+import com.couli.feature.search.SearchLinkStart
 import com.couli.feature.search.SearchPageConfig
+import com.couli.feature.search.SearchSubmit
 import com.couli.feature.search.SearchTags
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -107,21 +113,54 @@ class SearchInputExperienceTest {
         rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).performClick()
         rule.onNodeWithText("清空搜索历史？").assertExists()
         rule.onNodeWithText("清空后不能恢复").assertExists()
+        val confirm = rule.onNode(hasText("清空") and hasAnyAncestor(isDialog()))
+        val oldClick = checkNotNull(confirm.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         val cancel = ApplicationProvider.getApplicationContext<Application>().getString(android.R.string.cancel)
         rule.onNode(hasText(cancel) and hasAnyAncestor(isDialog())).performClick()
         rule.onNodeWithText("清空搜索历史？").assertDoesNotExist()
         assertEquals(listOf("牛奶", "牛奶糖", "抽纸"), history.items)
         rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).performClick()
-        rule.onNode(hasText("清空") and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle { oldClick() }
+        assertEquals(listOf("牛奶", "牛奶糖", "抽纸"), history.items)
+        confirm.performClick()
         rule.onNodeWithText("抽纸").assertDoesNotExist()
         rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).assertDoesNotExist()
         assertTrue(history.items.isEmpty())
         assertTrue(host.api.calls.isEmpty())
     }
 
-    private fun showEmpty() {
+    private fun showEmpty(linkSubmit: SearchLinkPort? = null) {
         host.api.answer = { SearchVisualApi.success(SearchVisualFixtures.page(items = emptyList())) }
-        host.show(SearchPageConfig(host.api, host.port, SearchDraftTexts, history, query = "牛奶", platform = "jd"))
+        host.show(SearchPageConfig(host.api, host.port, SearchDraftTexts, history, query = "牛奶", platform = "jd", linkSubmit = linkSubmit))
+    }
+
+    @Test fun recognitionPrefillDoesNotCloseTheEditorOrQueryTheTitleAutomatically() {
+        showEmpty(SearchLinkPort { if (it == "待识别") SearchLinkStart.Recognize { PrefillSubmit() } else null })
+        val input = rule.onNodeWithTag(SearchTags.INPUT)
+        input.performClick()
+        input.performTextReplacement("待识别")
+        rule.onNodeWithTag(SearchTags.SUBMIT).performClick()
+        input.assertTextEquals("回填标题")
+        rule.onNodeWithTag(SearchTags.COUPON).assertDoesNotExist()
+        assertEquals(1, host.api.calls.size)
+        rule.onNodeWithTag(SearchTags.SUBMIT).performClick()
+        rule.onNodeWithTag(SearchTags.COUPON).assertExists()
+        assertEquals(2, host.api.calls.size)
+        val request = host.api.calls.last()
+        assertTrue(request.query.orEmpty().startsWith("q=" + percentEncode("回填标题")))
+    }
+
+    @Test fun blockedHistoryItemKeepsEditingAndBackRestoresTheLastKeyword() {
+        history.add("待识别")
+        showEmpty(SearchLinkPort { if (it == "待识别") SearchLinkStart.Blocked else null })
+        rule.onNodeWithTag(SearchTags.CLEAR).performClick()
+        rule.onNodeWithText("待识别").performClick()
+        rule.onNodeWithTag(SearchTags.INPUT).assertTextEquals("待识别")
+        rule.onNodeWithTag(SearchTags.COUPON).assertDoesNotExist()
+        rule.onNodeWithContentDescription("返回").performClick()
+        rule.onNodeWithTag(SearchTags.INPUT).assertTextEquals("牛奶")
+        rule.onNodeWithTag(SearchTags.COUPON).assertExists()
+        assertEquals(1, host.api.calls.size)
     }
 
     @Test fun emptyResultsLetTheUserEditWithoutAnotherRequest() {
@@ -130,6 +169,25 @@ class SearchInputExperienceTest {
         rule.onNodeWithText("重新搜索").performClick()
         rule.onNodeWithTag(SearchTags.INPUT).assertIsFocused()
         assertEquals(1, host.api.calls.size)
+    }
+
+    private class PrefillSubmit : SearchSubmit {
+        private var active = true
+
+        override fun owned() = active
+
+        override fun sameIdentity() = true
+
+        override fun drop() {
+            active = false
+        }
+
+        override suspend fun recognize() = SearchLinkOutcome.Prefill("回填标题")
+
+        override fun ownership(
+            live: () -> Boolean,
+            onWritten: ((Boolean) -> Unit)?,
+        ): CallOwnership = error("标题预填不得同时发出关键词请求")
     }
 
     @Test fun backCancelsEditingAndPreservesTheCurrentResultsAndFilters() {
