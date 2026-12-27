@@ -6,7 +6,7 @@
   {"h": "8a35f2d7f09b9df2c69c476970f424d8a54d5ed2a2a53e575f4b098a8aacd44d", "p": ".github/workflows/ci.yml"},
   {"h": "1f764306288378116bd9c5c4ef9f4ff090b6815b554179b8a07122fe8f40d393", "p": ".gitignore"},
   {"h": "07cfc41593b71228422a6df639931ddd86a4b8f48c275eebd12c4e37e3b57747", "p": ".gitleaks.toml"},
-  {"h": "0b90091eb938bc46d04689a93b12b9a35ec8ac0cdcc06229f2404d356fca5152", "p": "AGENTS.md"},
+  {"h": "6ac09a0a21c17ddbf22ad76de80f37945ae51c2f8258965c87cfb5fe8f1e6f1a", "p": "AGENTS.md"},
   {"h": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49", "p": "CLAUDE.md"},
   {"h": "568c6d18b552edca4d4584bb53064af70d1b6c8177caf6964e110051cc269052", "p": "README.md"},
   {"h": "8ee574b5385f83df0d96e106cdb7caed128e0969df317eb02bd7b5f917a1b95a", "p": "app/build.gradle.kts"},
@@ -2992,7 +2992,7 @@
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "8fcd2ca1533db2b18e1fa111527222ba17a02645fb526e735022355a78903bdb",
+   "h": "a36dcc45bdac93d38e13b674fa28b60c9e9310774c2dda98305ad14bf77640f7",
    "swaps": 1
   }
  ],
