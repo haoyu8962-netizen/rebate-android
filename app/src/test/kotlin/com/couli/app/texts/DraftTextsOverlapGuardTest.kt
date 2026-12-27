@@ -60,7 +60,7 @@ class DraftTextsOverlapGuardTest {
         val found =
             listOf("app", "core", "feature")
                 .flatMap { File(root, it).walkTopDown().onEnter { dir -> dir.name != "build" }.toList() }
-                .filter { it.extension == "kt" && "/src/main/" in it.path && DRAFT_TABLE.containsMatchIn(it.readText()) }
+                .filter { it.extension == "kt" && "/src/main/" in it.invariantSeparatorsPath && DRAFT_TABLE.containsMatchIn(it.readText()) }
                 .map { it.name }
         assertEquals(tables.map { it.file }.sorted(), found.sorted())
     }
