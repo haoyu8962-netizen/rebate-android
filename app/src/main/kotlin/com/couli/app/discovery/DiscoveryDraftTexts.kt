@@ -14,12 +14,26 @@ internal object DiscoveryDraftTexts {
             "discovery.error" to "加载失败，请重试",
             "discovery.expired" to "列表已更新，请重新加载",
             "discovery.refresh" to "重新加载",
-            "discovery.empty_rank" to "暂无上榜商品",
             "discovery.more" to "加载更多",
-            "discovery.end" to "已经到底了",
+            "list.no_more" to "没有更多了",
+            "favorites.unavailable.notice" to "有 {count} 件收藏的商品暂时看不到",
+            "favorites.delete_confirm.title" to "从收藏夹删除选中的 {n} 件商品？",
+            "rank.empty.title" to "这个类目暂无榜单数据",
+            "rank.empty.desc" to "换个类目或平台看看",
+            "rank.empty.all_categories" to "看全部类目",
         )
 
     fun text(key: String): String = SearchDraftTexts.text(key).ifBlank { DRAFTS[key].orEmpty() }
+
+    fun count(
+        key: String,
+        count: Int,
+    ): String {
+        val variable = if (key == "favorites.unavailable.notice") "count" else "n"
+        return SearchDraftTexts.format(key, mapOf(variable to count.toString())).ifBlank {
+            DRAFTS[key].orEmpty().replace("{$variable}", count.toString())
+        }
+    }
 
     fun sales(
         platform: String,

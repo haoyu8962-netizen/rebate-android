@@ -2,7 +2,6 @@ package com.couli.app.discovery
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -20,7 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** 收藏夹与热销榜（design/specs/app-favorites.md、app-hot-rank-list.md）：只读列表，点卡进详情，不在列表里下单。 */
+/** 收藏夹与热销榜（design/specs/app-favorites.md、app-hot-rank-list.md）：浏览时点卡进详情，不在列表里下单。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
 class FavoritesPageTest {
@@ -65,11 +64,14 @@ class FavoritesPageTest {
         rule.onAllNodesWithText("2.34", substring = true).assertCountEquals(0)
     }
 
-    /** 失效的不显示价格、返利，也不能点；平台没开放或维护时打不开。 */
+    /** 查不到的商品和无返利的商品合计一次，不出卡片、空态或原因（D-32）。 */
     @Test fun invalidRowsHaveNoPriceAndNoAction() {
-        show(favorites(DiscoveryItem.Invalid("已经失效的商品", null)))
-        rule.onNodeWithText("已经失效的商品").assertHasNoClickAction()
-        rule.onNodeWithText(DefaultTexts.text("favorite.invalid_desc").orEmpty()).assertExists()
+        show(favorites(DiscoveryItem.Invalid(FavoriteKey("jd", "jd:1")), product("jd:2", "台灯", "no_rebate")))
+        rule.onAllNodesWithText("有 2 件收藏的商品暂时看不到").assertCountEquals(1)
+        rule.onNodeWithText(DefaultTexts.text("favorite.invalid_desc").orEmpty()).assertDoesNotExist()
+        rule.onNodeWithText("台灯", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("管理").assertDoesNotExist()
+        rule.onNodeWithText(DefaultTexts.text("favorites.empty").orEmpty()).assertDoesNotExist()
         rule.onAllNodesWithText("¥", substring = true).assertCountEquals(0)
         rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertDoesNotExist()
     }
@@ -84,7 +86,8 @@ class FavoritesPageTest {
     @Test fun productsWithoutARebateBecomeOneNotice() {
         show(favorites(product("jd:7", "复古蓝牙音箱"), product("jd:8", "没有返利的杯子", "no_rebate")))
         rule.onNodeWithText("没有返利的杯子", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("有 1 件收藏的商品暂无返利").assertExists()
+        rule.onNodeWithText("有 1 件收藏的商品暂时看不到").assertExists()
+        rule.onAllNodesWithText(DefaultTexts.text("rebate_estimate").orEmpty()).assertCountEquals(1)
         rule.onAllNodesWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertCountEquals(1)
     }
 
@@ -95,9 +98,13 @@ class FavoritesPageTest {
     }
 
     @Test fun nothingSavedSaysSo() {
-        show(favorites())
+        var openedHome = false
+        show(favorites(), actions().copy(onHome = { openedHome = true }))
         rule.onNodeWithText(DefaultTexts.text("favorites.empty").orEmpty()).assertExists()
-        rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.end")).assertDoesNotExist()
+        rule.onNodeWithText(DiscoveryDraftTexts.text("list.no_more")).assertDoesNotExist()
+        rule.onNodeWithText("管理").assertDoesNotExist()
+        rule.onNodeWithText("去首页逛逛").performClick()
+        assertTrue(openedHome)
     }
 
     /** 没有榜源就说暂无，不拿搜索或首页商品凑数；换类目从第一页重读。 */
@@ -122,5 +129,15 @@ class FavoritesPageTest {
         rule.onNodeWithText("图书").performClick()
         assertEquals(DiscoverySource.Hot("jd", "books"), loads.single().source)
         assertEquals(null, loads.single().nextCursor)
+    }
+
+    @Test fun anEmptyCategoryCanReturnToAllCategoriesOnTheSamePlatform() {
+        val source = DiscoverySource.Hot("jd", "books")
+        val filters = listOf(RankCategory("books", "图书"))
+        val state = DiscoveryState(source, DiscoveryPhase.READY, categories = filters)
+        rule.setContent { CouliTheme { HotRankPage(state, listOf("jd"), actions()) } }
+        rule.onNodeWithText("这个类目暂无榜单数据").assertExists()
+        rule.onNodeWithText("看全部类目").performClick()
+        assertEquals(DiscoveryState(DiscoverySource.Hot("jd"), categories = filters), loads.single())
     }
 }

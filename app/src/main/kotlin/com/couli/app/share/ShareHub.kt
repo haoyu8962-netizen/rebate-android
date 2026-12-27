@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.clipboard.canViewProduct
-import com.couli.app.discovery.DiscoveryItem
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoveryReader
 import com.couli.app.discovery.DiscoverySource
@@ -83,10 +82,11 @@ internal class ShareHub(
         owner = call
         favorites = before.copy(phase = DiscoveryPhase.LOADING)
         scope.launch {
-            val result = reader.read(before, call)
+            val result = reader.read(before, call) { owner === call && access.allows(HUB) }
             if (owner === call) {
                 owner = null
-                if (call.stillOwned()) favorites = result
+                favorites = result.takeIf { call.stillOwned() && access.allows(HUB) }
+                if (tab == 1 && (favorites == null || favorites?.phase == DiscoveryPhase.EXPIRED)) select(null)
             }
         }
     }
@@ -107,7 +107,7 @@ internal class ShareHub(
             if (tab == 0) {
                 lookup.viewCard(card)
             } else {
-                favorites?.items.orEmpty().any { it is DiscoveryItem.Product && it.card === card } && open(card)
+                favorites?.products.orEmpty().any { it.card === card } && open(card)
             }
         rejected = !valid
     }

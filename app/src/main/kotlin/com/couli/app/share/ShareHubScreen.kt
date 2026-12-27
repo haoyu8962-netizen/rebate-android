@@ -43,10 +43,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.R
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.app.discovery.DiscoveryDraftTexts
 import com.couli.app.discovery.DiscoveryItem
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoveryState
-import com.couli.app.discovery.hasNoRebate
 import com.couli.app.discovery.value
 import com.couli.app.search.SearchDraftTexts
 import com.couli.app.share.ShareDraftTexts.text
@@ -374,12 +374,8 @@ private fun FavoritePanel(
 ) {
     val page = hub.favorites ?: return
     var filter by remember { mutableStateOf("") }
-    val visible = page.items.filterNot { it.hasNoRebate() }
-    val platforms =
-        visible
-            .filterIsInstance<DiscoveryItem.Product>()
-            .mapNotNull { it.card.value("platform") }
-            .distinct()
+    val visible = page.products
+    val platforms = visible.mapNotNull { it.card.value("platform") }.distinct()
     var shop by remember { mutableStateOf<String?>(null) }
     val active = shop?.takeIf { it in platforms && platforms.size > 1 }
     if (platforms.size > 1) {
@@ -388,8 +384,8 @@ private fun FavoritePanel(
             hub.select(null)
         }
     }
-    if (visible.isEmpty() && page.items.isNotEmpty()) {
-        Hint(ShareDraftTexts.format("favorites.no_rebate.notice", mapOf("count" to page.items.size.toString())))
+    if (visible.isEmpty() && page.unavailable.isNotEmpty()) {
+        Hint(DiscoveryDraftTexts.count("favorites.unavailable.notice", page.unavailable.size))
     }
     if (visible.isNotEmpty()) {
         CouliTextField(
@@ -409,7 +405,7 @@ private fun FavoritePanel(
 
 @Composable
 private fun FilteredFavorites(
-    visible: List<DiscoveryItem>,
+    visible: List<DiscoveryItem.Product>,
     filter: String,
     active: String?,
     hub: ShareHub,
@@ -418,27 +414,16 @@ private fun FilteredFavorites(
     if (visible.isNotEmpty() && matches.isEmpty() && filter.isNotBlank()) Hint(text("hub.no_match"))
     matches.forEachIndexed { index, item ->
         if (index > 0) HorizontalDivider(color = CouliColors.borderSubtle)
-        when (item) {
-            is DiscoveryItem.Product -> ProductChoice(item.card, hub)
-            is DiscoveryItem.Invalid -> Hint(listOfNotNull(item.title, text("hub.invalid")).joinToString(" · "))
-        }
+        ProductChoice(item.card, hub)
     }
 }
 
-internal fun DiscoveryItem.matchesFavorite(
+private fun DiscoveryItem.Product.matchesFavorite(
     query: String,
     platform: String?,
 ): Boolean =
-    when (this) {
-        is DiscoveryItem.Invalid -> {
-            platform == null && title.orEmpty().contains(query, ignoreCase = true)
-        }
-
-        is DiscoveryItem.Product -> {
-            (platform == null || card.value("platform") == platform) &&
-                card.value("title").orEmpty().contains(query, ignoreCase = true)
-        }
-    }
+    (platform == null || card.value("platform") == platform) &&
+        card.value("title").orEmpty().contains(query, ignoreCase = true)
 
 /** 只按当前已加载的收藏分组，翻页、搜索或改平台时沿用原商品有效性检查。 */
 @Composable
@@ -463,10 +448,11 @@ private fun FavoriteFooter(
     when (page.phase) {
         DiscoveryPhase.READY -> {
             if (page.items.isEmpty()) Hint(text("share_hub.favorites_empty"))
-            if (page.items.any { it is DiscoveryItem.Product && !it.hasNoRebate() && ProductCardMapper.stale(it.card) }) {
+            if (page.products.any { ProductCardMapper.stale(it.card) }) {
                 Shortcut("hub.refresh") { hub.more(refresh = true) }
             }
             if (page.nextCursor != null) Shortcut("hub.more") { hub.more() }
+            if (page.nextCursor == null && page.products.isNotEmpty()) Hint(text("price_basis.general"))
         }
 
         DiscoveryPhase.LOADING -> {

@@ -30,17 +30,31 @@ internal sealed interface DiscoverySource {
 }
 
 internal sealed interface DiscoveryItem {
+    val favoriteKey: FavoriteKey?
+
     data class Product(
         val card: JsonObject,
         val rank: Int? = null,
         val sales: String? = null,
-    ) : DiscoveryItem
+    ) : DiscoveryItem {
+        override val favoriteKey = card.favoriteKey()
+    }
 
-    // 失效商品只保留标题与图片，不把旧报价或跳转参数交给卡片。
+    // D-32：查不到的收藏只留下汇总、清除所需的标识，不保留旧卡内容。
     data class Invalid(
-        val title: String?,
-        val image: String?,
+        override val favoriteKey: FavoriteKey,
     ) : DiscoveryItem
+}
+
+internal data class FavoriteKey(
+    val platform: String,
+    val productKey: String,
+)
+
+private fun JsonObject.favoriteKey(): FavoriteKey? {
+    val platform = value("platform")
+    val key = value("product_key")
+    return if (platform.isNullOrBlank() || key.isNullOrBlank()) null else FavoriteKey(platform, key)
 }
 
 /** 无返利的商品不出卡（BR-PRICE-08 细则）：收藏里汇总成一条提示，榜单直接略过。 */
@@ -55,7 +69,14 @@ internal data class DiscoveryState(
     val items: List<DiscoveryItem> = emptyList(),
     val nextCursor: String? = null,
     val channel: String? = null,
+    val usedCursors: Set<String> = emptySet(),
 ) {
+    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hasNoRebate() }
+    val unavailable =
+        items
+            .filter { it is DiscoveryItem.Invalid || it.hasNoRebate() }
+            .mapNotNullTo(linkedSetOf()) { it.favoriteKey }
+
     fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED)
 
     fun failed() = copy(phase = DiscoveryPhase.ERROR)
@@ -71,9 +92,16 @@ internal class DiscoveryReader(
     suspend fun read(
         state: DiscoveryState,
         owner: CallOwnership,
+        canRead: () -> Boolean = { true },
     ): DiscoveryState {
-        val call = request(state, owner) ?: return state.expired()
-        return if (gate?.active == true) state.failed() else fetch(state, owner, call)
+        // 没有新增可见商品时接着补页。错误只在用户点重试后续读，不能在这里自动重发。
+        var page = state
+        do {
+            // 自动翻页也必须重新确认当前入口仍可用。不要在网络线程的 ownership 回调中读界面状态。
+            val call = request(page, owner)?.takeIf { canRead() } ?: return page.expired()
+            page = if (gate?.active == true) page.failed() else fetch(page, owner, call)
+        } while (page.phase == DiscoveryPhase.READY && page.nextCursor != null && page.products.size == state.products.size)
+        return page
     }
 
     private suspend fun fetch(
@@ -181,26 +209,24 @@ internal object DiscoveryMapper {
                 state.failed()
             }
 
-            cursor != null && (cursor.isBlank() || cursor == state.nextCursor) -> {
+            cursor != null && (cursor.isBlank() || cursor == state.nextCursor || cursor in state.usedCursors) -> {
                 state.expired()
             }
 
             else -> {
-                val next = state.copy(items = state.items + items, nextCursor = cursor, phase = DiscoveryPhase.READY)
+                val next =
+                    state.copy(
+                        items = state.items + items,
+                        nextCursor = cursor,
+                        phase = DiscoveryPhase.READY,
+                        usedCursors = state.usedCursors + listOfNotNull(state.nextCursor),
+                    )
                 if (next.source == DiscoverySource.Favorites) uniqueFavorites(next) else rankPage(state, next, data)
             }
         }
     }
 
-    private fun uniqueFavorites(state: DiscoveryState): DiscoveryState {
-        val seen = mutableSetOf<Pair<String?, String?>>()
-        return state.copy(
-            items =
-                state.items.filter { item ->
-                    item !is DiscoveryItem.Product || seen.add(item.card.value("platform") to item.card.value("product_key"))
-                },
-        )
-    }
+    private fun uniqueFavorites(state: DiscoveryState) = state.copy(items = state.items.distinctBy { it.favoriteKey })
 
     private fun rankPage(
         state: DiscoveryState,
@@ -246,10 +272,10 @@ internal object DiscoveryMapper {
         raw: JsonObject,
         card: JsonObject,
     ): DiscoveryItem? {
-        val valid = listOf("platform", "product_key").all { !card.value(it).isNullOrBlank() && card.value(it) == raw.value(it) }
+        val key = raw.favoriteKey() ?: return null
         return when ((raw["invalid"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) {
-            true -> DiscoveryItem.Invalid(card.value("title"), card.value("image"))
-            false -> if (valid) DiscoveryItem.Product(card) else null
+            true -> DiscoveryItem.Invalid(key)
+            false -> if (card.favoriteKey() == key) DiscoveryItem.Product(card) else null
             null -> null
         }
     }

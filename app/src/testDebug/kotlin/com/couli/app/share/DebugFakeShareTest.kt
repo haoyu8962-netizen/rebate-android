@@ -5,6 +5,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -90,6 +91,31 @@ class DebugFakeShareTest {
         assertEquals(30101, call("k1")?.first)
         assertEquals(10001, share.answer("POST", "/v1/shares", body, mapOf("Idempotency-Key" to "k"), loggedIn = false) { false }?.first)
         assertNull(share.answer("GET", "/v1/me", body, emptyMap(), loggedIn = true) { false })
+    }
+
+    @Test
+    fun favoriteChangesPersistAcrossReadsInThisFixtureOnly() {
+        val path = "/v1/me/favorites"
+        val endpoint = "$path/batch-delete"
+        val headers = mapOf("Idempotency-Key" to "fixture-batch")
+        val empty = JsonObject(emptyMap())
+
+        fun rows(): JsonArray {
+            val result = checkNotNull(share.answer("GET", path, empty, emptyMap(), true) { false })
+            val data = Json.parseToJsonElement(result.second).jsonObject
+            return data.getValue("items").jsonArray
+        }
+
+        val before = rows()
+        assertEquals(3, before.size)
+        val ref = JsonObject(before.first().jsonObject.filterKeys { it in setOf("platform", "product_key") })
+        val request = JsonObject(mapOf("items" to JsonArray(listOf(ref))))
+        assertEquals(10001, share.answer("POST", endpoint, request, headers, false) { false }?.first)
+        assertEquals(20001, share.answer("POST", endpoint, request, emptyMap(), true) { false }?.first)
+        assertEquals(20001, share.answer("POST", endpoint, empty, headers, true) { false }?.first)
+        assertEquals(before, rows())
+        repeat(2) { assertEquals(0, share.answer("POST", endpoint, request, headers, true) { false }?.first) }
+        assertEquals(before.drop(1), rows().toList())
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.content

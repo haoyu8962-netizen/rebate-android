@@ -56,6 +56,22 @@ internal class DiscoverySession(
         private set
     var generation by mutableStateOf(0)
         private set
+    val favorites =
+        if (initial == DiscoverySource.Favorites) {
+            FavoriteManager(
+                deps,
+                identity,
+                page = { state.takeIf { permitted(it.source) } },
+                removed = { keys -> state = state.copy(items = state.items.filterNot { it.favoriteKey in keys }) },
+                finished = ::afterRemoval,
+            )
+        } else {
+            null
+        }
+
+    private fun afterRemoval() {
+        if (state.phase == DiscoveryPhase.READY && state.products.isEmpty() && state.nextCursor != null) load(state)
+    }
 
     private fun permitted(source: DiscoverySource): Boolean {
         val allowed =
@@ -68,8 +84,10 @@ internal class DiscoverySession(
     }
 
     fun load(next: DiscoveryState) {
-        if (!permitted(next.source)) return
-        if (next.items.isNotEmpty() && next !== state) return
+        val edit = favorites?.edit?.value
+        if (!permitted(next.source) || edit?.locked == true || deps.gates.discovery.active) return
+        val invalid = next !== state && (next.items.isNotEmpty() || next.nextCursor != null || edit?.managing == true)
+        if (invalid || (next === state && state.phase == DiscoveryPhase.LOADING)) return
         cancel()
         state = next.copy(phase = DiscoveryPhase.LOADING)
         generation++
@@ -78,16 +96,18 @@ internal class DiscoverySession(
     suspend fun fetch() {
         val page = state
         if (!permitted(page.source)) {
-            state = page.copy(phase = DiscoveryPhase.UNAVAILABLE, items = emptyList())
+            state = DiscoveryState(page.source, DiscoveryPhase.UNAVAILABLE)
+            favorites?.manage(false)
             return
         }
         val version = generation
         val call = CallOwnership(api.epochs()) { !closed && generation == version && identity.current(deps.env) }
         owner = call
-        val result = reader.read(page, call)
-        if (owner === call && permitted(page.source)) {
+        val result = reader.read(page, call) { owner === call && permitted(page.source) }
+        if (owner === call) {
             owner = null
-            state = result
+            state = if (permitted(page.source)) result else DiscoveryState(page.source, DiscoveryPhase.UNAVAILABLE)
+            if (state.products.isEmpty()) favorites?.manage(false)
         }
     }
 
@@ -95,7 +115,9 @@ internal class DiscoverySession(
         card: JsonObject,
         board: AppClipboard,
     ) {
-        val fromPage = state.items.any { it is DiscoveryItem.Product && it.card === card }
+        val fromPage = state.products.any { it.card === card }
+        val edit = favorites?.edit?.value
+        if (edit?.managing == true || edit?.locked == true) return
         if (fromPage && permitted(state.source) && board.canViewProduct(card)) board.openDetail(card)
     }
 
@@ -153,6 +175,8 @@ internal fun DiscoveryRoute(
                 board.purchaseStatus,
                 hidden,
                 blocked,
+                manager = session.favorites,
+                onHome = { me.deps.env.open("Home") },
             )
         if (page.name == FAVORITES) {
             FavoritesPage(session.state, actions)
