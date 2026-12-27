@@ -32,9 +32,12 @@ import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
+import com.couli.core.network.PageApi
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeGates
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -58,14 +61,22 @@ class FavoriteControlsTest {
     private val env = MeVisualEnv().apply { routes += FAVORITES }
     private var backs = 0
     private lateinit var systemBack: OnBackPressedDispatcher
-    private val deps = MeDeps(api, env, MeGates(scope), service = scope)
     private val version = mutableLongStateOf(0L)
 
     @After fun close() {
         scope.cancel()
     }
 
-    private fun show() {
+    private fun show(deleteReply: CompletableDeferred<Unit>? = null) {
+        val service =
+            object : PageApi by api {
+                override suspend fun send(call: ApiCall): ApiResult {
+                    val response = api.send(call)
+                    if (call.operationId == "batchDeleteFavorites") deleteReply?.await()
+                    return response
+                }
+            }
+        val deps = MeDeps(service, env, MeGates(scope), service = scope)
         val items =
             favorites(
                 favorite("jd:1", "音箱"),
@@ -140,7 +151,8 @@ class FavoriteControlsTest {
     }
 
     @Test fun reloadingPlatformStatusKeepsTheInFlightLockAndTheRetryKey() {
-        show()
+        val response = CompletableDeferred<Unit>()
+        show(response)
         rule.onNodeWithText("管理").performClick()
         rule.onNodeWithText("茶杯", substring = true).performClick()
         rule.onNodeWithText("删除（1）").performClick()
@@ -152,6 +164,16 @@ class FavoriteControlsTest {
         assertEquals(1, api.calls.size)
         api.reply = { ApiResult.TransportFailure("timeout", null, it.idempotencyKey, false) }
         rule.runOnIdle { dispatcher.scheduler.runCurrent() }
+        // 请求已发出但还没回包，再刷新一次配置。不能重读列表、解除删除锁或允许退出。
+        rule.runOnIdle { version.longValue++ }
+        rule.onNodeWithText("完成").assertIsNotEnabled()
+        back()
+        assertEquals(0, backs)
+        assertEquals(listOf("listFavorites", "batchDeleteFavorites"), api.calls.map { it.operationId })
+        rule.runOnIdle {
+            response.complete(Unit)
+            dispatcher.scheduler.runCurrent()
+        }
         rule.runOnIdle { version.longValue++ }
         rule.onNodeWithText("茶杯", substring = true).assertIsOn()
         api.reply = { MeVisualFixtures.ok(json("{}")) }
