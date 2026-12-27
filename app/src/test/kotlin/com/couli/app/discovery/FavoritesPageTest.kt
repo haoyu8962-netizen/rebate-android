@@ -2,10 +2,12 @@ package com.couli.app.discovery
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.json
@@ -91,10 +93,42 @@ class FavoritesPageTest {
         rule.onAllNodesWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertCountEquals(1)
     }
 
-    @Test fun theEmptyPageAndTheNextPageUseTheServerAnswer() {
+    @Test fun shortPageAutomaticallyContinuesWithTheServerCursor() {
         show(favorites(product("jd:7", "复古蓝牙音箱"), cursor = "next"))
-        rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.more")).performClick()
+        rule.onNodeWithText("加载更多").assertDoesNotExist()
+        rule.onNodeWithText(DefaultTexts.text("rebate_estimate").orEmpty()).assertExists()
         assertEquals("next", loads.single().nextCursor)
+    }
+
+    @Test fun paginationWaitsUntilTheFooterIsVisible() {
+        val products = Array(20) { product("jd:$it", "音箱 $it") }
+        show(favorites(*products, cursor = "next"))
+        rule.waitForIdle()
+        assertTrue(loads.isEmpty())
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(products.size)
+        rule.waitForIdle()
+        assertEquals("next", loads.single().nextCursor)
+    }
+
+    @Test fun failedNextPageKeepsTheCardsAndWaitsForAnExplicitRetry() {
+        val page = favorites(product("jd:7", "书桌"), cursor = "next").failed(DiscoveryProblem.OFFLINE)
+        show(page)
+        rule.onNodeWithText("书桌", substring = true).assertExists()
+        rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertExists()
+        rule.onNodeWithText("网络不可用").assertDoesNotExist()
+        assertTrue(loads.isEmpty())
+        rule.onNodeWithText("重试").performClick()
+        assertEquals(page, loads.single())
+    }
+
+    @Test fun offlineFirstPageCanRetryWithoutBeingMistakenForAnEmptyList() {
+        val page = favorites().failed(DiscoveryProblem.OFFLINE)
+        show(page)
+        rule.onNodeWithText("网络不可用").assertExists()
+        rule.onNodeWithText("请检查网络后重试").assertExists()
+        rule.onNodeWithText(DefaultTexts.text("favorites.empty").orEmpty()).assertDoesNotExist()
+        rule.onNodeWithText("重试").performClick()
+        assertEquals(page, loads.single())
     }
 
     @Test fun nothingSavedSaysSo() {
@@ -117,15 +151,27 @@ class FavoritesPageTest {
         assertTrue(details.isEmpty() && loads.isEmpty())
     }
 
+    @Test fun aTemporaryRankFailurePreservesCategoryTabsAndCanRetryTheSameSource() {
+        val state = DiscoveryState(DiscoverySource.Hot("jd", "books"), categories = listOf(RankCategory("books", "图书")))
+        val failed = DiscoveryMapper.failure(state, 50304, json("""{"reason":"rank_unavailable"}"""))
+        rule.setContent { CouliTheme { HotRankPage(failed, listOf("jd", "taobao"), actions()) } }
+        rule.onNodeWithText("图书").assertExists()
+        rule.onNodeWithText("京东热销榜暂不可用").assertExists()
+        rule.onNodeWithText("重试").performClick()
+        assertEquals(failed, loads.single())
+    }
+
     @Test fun changingTheCategoryStartsFromTheFirstPage() {
         val state =
             DiscoveryState(
                 DiscoverySource.Hot("jd"),
                 DiscoveryPhase.READY,
                 categories = listOf(RankCategory("books", "图书")),
+                items = List(20) { product("jd:$it", "榜单商品 $it").copy(rank = it + 1) },
                 nextCursor = "cursor",
             )
         rule.setContent { CouliTheme { HotRankPage(state, listOf("jd"), actions()) } }
+        rule.runOnIdle { assertTrue("未到列表底部不应提前翻页", loads.isEmpty()) }
         rule.onNodeWithText("图书").performClick()
         assertEquals(DiscoverySource.Hot("jd", "books"), loads.single().source)
         assertEquals(null, loads.single().nextCursor)

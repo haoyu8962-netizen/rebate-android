@@ -18,13 +18,18 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
+/** 每次打开确认框创建新实例，即使商品集合完全一样，也不能复用上次的回调。 */
+internal class FavoriteConfirmation(
+    val keys: Set<FavoriteKey>,
+)
+
 internal data class FavoriteEdit(
     val managing: Boolean = false,
     val selected: Set<FavoriteKey> = emptySet(),
-    val confirming: Set<FavoriteKey> = emptySet(),
+    val confirmation: FavoriteConfirmation? = null,
     val deleting: Boolean = false,
 ) {
-    val locked: Boolean get() = deleting || confirming.isNotEmpty()
+    val locked: Boolean get() = deleting || confirmation != null
 }
 
 internal data class FavoriteNotice(
@@ -74,12 +79,15 @@ internal class FavoriteManager(
 
     fun manage(enabled: Boolean) {
         if (edit.value.locked || (enabled && visible.isEmpty())) return
+        // 退出管理、开始另一轮管理或主动刷新后，同一件商品也可能已经重新收藏。
+        pending = null
         mutable.value = FavoriteEdit(managing = enabled)
     }
 
     fun toggle(key: FavoriteKey) {
         val before = edit.value
         if (before.locked || !before.managing || key !in visible) return
+        pending = null
         val selected = if (key in before.selected) before.selected - key else before.selected + key
         mutable.value = before.copy(selected = selected)
     }
@@ -87,6 +95,7 @@ internal class FavoriteManager(
     fun selectAll() {
         val before = edit.value
         if (before.locked || !before.managing) return
+        pending = null
         val keys = visible
         mutable.value = before.copy(selected = if (keys == before.selected) emptySet() else keys)
     }
@@ -103,24 +112,26 @@ internal class FavoriteManager(
         if (before.locked || gate.active || clearUnavailable == before.managing) return
         val phase = page()?.phase
         if (phase == DiscoveryPhase.READY || phase == DiscoveryPhase.ERROR) {
-            mutable.value = before.copy(confirming = targets)
+            val keys = targets
+            if (keys.isNotEmpty()) mutable.value = before.copy(confirmation = FavoriteConfirmation(keys))
         }
     }
 
-    fun dismiss() {
-        if (!edit.value.deleting) mutable.value = edit.value.copy(confirming = emptySet())
+    fun dismiss(dialog: FavoriteConfirmation) {
+        val before = edit.value
+        if (before.confirmation === dialog) mutable.value = before.copy(confirmation = null)
     }
 
-    fun confirm() {
+    fun confirm(dialog: FavoriteConfirmation) {
         val before = edit.value
-        val keys = before.confirming
-        if (keys.isEmpty() || before.deleting) return
+        if (before.confirmation !== dialog) return
+        val keys = dialog.keys
         if (gate.active || keys != targets || !eligible()) {
-            dismiss()
+            dismiss(dialog)
             return
         }
         // 先锁定再派发，即使连续点击确认也只发一次。
-        mutable.value = before.copy(confirming = emptySet(), deleting = true)
+        mutable.value = before.copy(confirmation = null, deleting = true)
         deps.service.launch {
             try {
                 submit(keys)
@@ -135,17 +146,15 @@ internal class FavoriteManager(
             identity.epochs == deps.api.epochs() && deps.env.sessionScope() != "deletion_only"
 
     private suspend fun submit(keys: Set<FavoriteKey>) {
-        val owner = CallOwnership(identity.epochs) { identity.current(deps.env) }
         for (chunk in keys.chunked(BATCH_LIMIT)) {
             if (!eligible() || gate.active) return
+            val probe = gate.probe()
+            val owner = CallOwnership(identity.epochs, sendAllowed = probe::allowed) { identity.current(deps.env) }
             val batch = pending?.takeIf { it.keys == chunk } ?: Batch(chunk, deps.newKey())
             val result = send(batch, owner)
             val current = eligible()
             if (!current || result !is ApiResult.Success) {
-                if (current) {
-                    pending = batch.takeIf { result is ApiResult.TransportFailure }
-                    failure(result)
-                }
+                if (current) failure(result, batch, probe.gated(result))
                 return
             }
             pending = null
@@ -171,7 +180,16 @@ internal class FavoriteManager(
         ),
     )
 
-    private fun failure(result: ApiResult) {
+    private fun failure(
+        result: ApiResult,
+        batch: Batch,
+        gated: Boolean,
+    ) {
+        if (gated) {
+            messages.trySend(FavoriteNotice("error.42901"))
+            return
+        }
+        pending = batch.takeIf { result is ApiResult.TransportFailure }
         val error = WalletErrors.of(result)
         when (error.kind) {
             WalletError.CANCELLED -> return

@@ -8,14 +8,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -41,10 +47,13 @@ import com.couli.core.designsystem.NoticeBar
 import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.ProductCardList
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.designsystem.Skeleton
+import com.couli.core.designsystem.SkeletonProductCard
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.TopTabItem
 import com.couli.core.designsystem.TopTabs
 import com.couli.core.designsystem.rememberProductGridColumns
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonObject
 
 /** onLoad 收到新筛选条件时重读第一页，收到带游标的旧页时翻页。原始卡只传给详情，不触发转链。 */
@@ -104,7 +113,7 @@ private fun DiscoveryPage(
             if (state.phase == DiscoveryPhase.READY) {
                 CouliButton(
                     text("discovery.refresh"),
-                    { actions.onLoad(DiscoveryState(state.source)) },
+                    { actions.onLoad(DiscoveryState(state.source, categories = state.categories)) },
                     enabled = !actions.blocked,
                     variant = CouliButtonVariant.TEXT,
                     size = CouliButtonSize.COMPACT,
@@ -120,6 +129,27 @@ private fun DiscoveryPage(
 
 private const val FAVORITES_MIN_WIDTH = 360
 private const val FAVORITES_MAX_FONT = 1.3f
+private const val PAGE_END = "discovery.pageEnd"
+
+private val DiscoveryState.showFirstPageFailure: Boolean
+    get() = problem == DiscoveryProblem.RANK_UNAVAILABLE || (phase == DiscoveryPhase.ERROR && items.isEmpty())
+
+/** 页脚真正可见才续读；失败后只留手动重试。进入确认框或提交期间停止监听。 */
+@Composable
+private fun LoadVisiblePage(
+    state: DiscoveryState,
+    scroll: LazyGridState,
+    actions: DiscoveryActions,
+    locked: Boolean,
+) {
+    if (state.phase != DiscoveryPhase.READY || state.nextCursor == null) return
+    if (actions.blocked || locked) return
+    val load = rememberUpdatedState(actions.onLoad)
+    LaunchedEffect(scroll, state) {
+        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.any { it.key == PAGE_END } }.first { it }
+        load.value(state)
+    }
+}
 
 @Composable
 internal fun DiscoveryItems(
@@ -130,6 +160,8 @@ internal fun DiscoveryItems(
 ) {
     val rows = state.products
     val favorites = state.source == DiscoverySource.Favorites
+    val scroll = rememberLazyGridState()
+    LoadVisiblePage(state, scroll, actions, edit.locked)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val supportsGrid =
             favorites && !edit.managing && maxWidth >= FAVORITES_MIN_WIDTH.dp &&
@@ -148,6 +180,7 @@ internal fun DiscoveryItems(
             }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
+            state = scroll,
             modifier = modifier.fillMaxSize(),
             contentPadding = PaddingValues(CouliSpacing.space4),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
@@ -169,8 +202,8 @@ internal fun DiscoveryItems(
             ) { _, row ->
                 if (edit.managing) FavoriteSelectionRow(row, actions, edit) else DiscoveryCard(row, actions, grid = columns > 1)
             }
-            item(span = { GridItemSpan(maxLineSpan) }) { DiscoveryFooter(state, actions, edit.locked) }
-            if (rows.isNotEmpty() && state.phase == DiscoveryPhase.READY && state.nextCursor == null) {
+            item(key = PAGE_END, span = { GridItemSpan(maxLineSpan) }) { DiscoveryFooter(state, actions, edit.locked) }
+            if (rows.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
                         Text(text("price_basis.general"), style = CouliTypography.caption, color = CouliColors.textSecondary)
@@ -262,7 +295,14 @@ private fun DiscoveryFooter(
             }
 
             state.phase == DiscoveryPhase.LOADING -> {
-                FooterText("discovery.loading")
+                if (state.source is DiscoverySource.Hot) {
+                    Skeleton(Modifier.fillMaxWidth().height(CouliSpacing.space4))
+                }
+                SkeletonProductCard(text("discovery.loading"))
+            }
+
+            state.showFirstPageFailure -> {
+                FirstPageFailure(state, actions)
             }
 
             state.phase == DiscoveryPhase.UNAVAILABLE -> {
@@ -274,17 +314,13 @@ private fun DiscoveryFooter(
                 CouliButton(text("discovery.refresh"), { actions.onLoad(DiscoveryState(state.source)) })
             }
 
-            state.phase == DiscoveryPhase.ERROR && state.items.isEmpty() -> {
-                ErrorState(text("state.load_failed.title"), StateAction(text("state.retry")) { actions.onLoad(state) })
-            }
-
             state.phase == DiscoveryPhase.ERROR -> {
                 FooterText("state.load_failed.title")
                 CouliButton(text("state.retry"), { actions.onLoad(state) }, enabled = !locked)
             }
 
             state.nextCursor != null -> {
-                CouliButton(text("discovery.more"), { actions.onLoad(state) }, enabled = !locked)
+                FooterText("discovery.loading")
             }
 
             state.products.isNotEmpty() -> {
@@ -305,6 +341,33 @@ private fun DiscoveryFooter(
             }
         }
     }
+}
+
+@Composable
+private fun FirstPageFailure(
+    state: DiscoveryState,
+    actions: DiscoveryActions,
+) {
+    val title =
+        when {
+            state.problem == DiscoveryProblem.OFFLINE -> {
+                text("net.unavailable")
+            }
+
+            state.problem == DiscoveryProblem.RANK_UNAVAILABLE && state.source is DiscoverySource.Hot -> {
+                val name = text(ProductCardKeys.platform(state.source.platform))
+                SearchDraftTexts.format("error.50304.rank_unavailable", mapOf("platform_name" to name))
+            }
+
+            else -> {
+                text("state.load_failed.title")
+            }
+        }
+    ErrorState(
+        title = title,
+        retry = StateAction(text("state.retry")) { actions.onLoad(state) },
+        message = text("net.unavailable.desc").takeIf { state.problem == DiscoveryProblem.OFFLINE },
+    )
 }
 
 @Composable

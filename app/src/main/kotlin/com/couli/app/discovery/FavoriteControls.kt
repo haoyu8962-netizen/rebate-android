@@ -97,14 +97,15 @@ internal fun FavoritesPage(
             SelectionBar(manager, edit, state.products.size, actions.blocked || state.phase == DiscoveryPhase.LOADING)
         }
     }
-    if (edit.confirming.isNotEmpty() && manager != null) {
+    val dialog = edit.confirmation
+    if (dialog != null && manager != null) {
         CouliAlertDialog(
-            title = count("favorites.delete_confirm.title", edit.confirming.size),
+            title = count("favorites.delete_confirm.title", dialog.keys.size),
             confirmText = text("favorites.delete"),
             dismissText = stringResource(android.R.string.cancel),
             destructive = true,
-            onDismissRequest = manager::dismiss,
-            onConfirm = manager::confirm,
+            onDismissRequest = { manager.dismiss(dialog) },
+            onConfirm = { manager.confirm(dialog) },
         )
     }
 }

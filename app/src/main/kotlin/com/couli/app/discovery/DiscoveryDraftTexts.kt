@@ -14,7 +14,6 @@ internal object DiscoveryDraftTexts {
             "discovery.error" to "加载失败，请重试",
             "discovery.expired" to "列表已更新，请重新加载",
             "discovery.refresh" to "重新加载",
-            "discovery.more" to "加载更多",
             "list.no_more" to "没有更多了",
             "favorites.unavailable.notice" to "有 {count} 件收藏的商品暂时看不到",
             "favorites.delete_confirm.title" to "从收藏夹删除选中的 {n} 件商品？",

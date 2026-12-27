@@ -62,6 +62,8 @@ internal fun DiscoveryItem.hasNoRebate(): Boolean = this is DiscoveryItem.Produc
 
 internal enum class DiscoveryPhase { LOADING, READY, ERROR, EXPIRED, UNAVAILABLE }
 
+internal enum class DiscoveryProblem { OFFLINE, RANK_UNAVAILABLE }
+
 internal data class DiscoveryState(
     val source: DiscoverySource,
     val phase: DiscoveryPhase = DiscoveryPhase.LOADING,
@@ -70,6 +72,7 @@ internal data class DiscoveryState(
     val nextCursor: String? = null,
     val channel: String? = null,
     val usedCursors: Set<String> = emptySet(),
+    val problem: DiscoveryProblem? = null,
 ) {
     val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hasNoRebate() }
     val unavailable =
@@ -79,7 +82,7 @@ internal data class DiscoveryState(
 
     fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED)
 
-    fun failed() = copy(phase = DiscoveryPhase.ERROR)
+    fun failed(problem: DiscoveryProblem? = null) = copy(phase = DiscoveryPhase.ERROR, problem = problem)
 }
 
 /** 宿主按身份和配置创建，切换身份、筛选或离页时先撤销 owner 再 cancelOwned。不会主动发起请求。 */
@@ -122,6 +125,10 @@ internal class DiscoveryReader(
             result is ApiResult.Failure -> {
                 if (result.code == LIMITED) gate?.start(ResultSignals.disableMillis(result))
                 DiscoveryMapper.failure(state, result.code, result.data)
+            }
+
+            result is ApiResult.TransportFailure && result.kind == "disconnect" -> {
+                state.failed(DiscoveryProblem.OFFLINE)
             }
 
             else -> {
@@ -186,8 +193,13 @@ internal object DiscoveryMapper {
                 DiscoveryState((state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source, DiscoveryPhase.EXPIRED)
             }
 
-            code == RANK_FAILURE && data.value("reason") == "rank_unavailable" -> {
-                DiscoveryState(state.source, DiscoveryPhase.UNAVAILABLE)
+            code == RANK_FAILURE && data.value("reason") == "rank_unavailable" && state.source is DiscoverySource.Hot -> {
+                // 翻页失败保留当前榜单。首屏失败也要能重试，并保留已取到的类目。
+                if (state.nextCursor != null) {
+                    state.failed()
+                } else {
+                    state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
+                }
             }
 
             else -> {
@@ -219,6 +231,7 @@ internal object DiscoveryMapper {
                         items = state.items + items,
                         nextCursor = cursor,
                         phase = DiscoveryPhase.READY,
+                        problem = null,
                         usedCursors = state.usedCursors + listOfNotNull(state.nextCursor),
                     )
                 if (next.source == DiscoverySource.Favorites) uniqueFavorites(next) else rankPage(state, next, data)

@@ -69,26 +69,55 @@ class FavoriteManagerTest {
         }
     }
 
+    private fun dialog() = checkNotNull(manager.edit.value.confirmation)
+
+    @Test fun cancelledDialogCannotDismissOrConfirmTheNextSelection() =
+        runTest {
+            open()
+            manager.manage(true)
+            manager.toggle(first)
+            manager.ask()
+            val cancelled = dialog()
+            manager.dismiss(cancelled)
+            manager.toggle(first)
+            manager.toggle(second)
+            manager.ask()
+            val current = dialog()
+            manager.confirm(cancelled)
+            manager.dismiss(cancelled)
+            runCurrent()
+            assertEquals(1, api.calls.size)
+            assertEquals(current, dialog())
+            assertEquals(setOf(second), current.keys)
+            manager.confirm(current)
+            runCurrent()
+            assertEquals(listOf(second), api.calls.last().keys())
+        }
+
     @Test fun managementOnlyTargetsVisibleItemsAndLocksBeforeDispatch() =
         runTest {
             open()
             manager.manage(true)
             manager.toggle(FavoriteKey("jd", "jd:3"))
             manager.ask()
-            assertEquals(emptySet<FavoriteKey>(), manager.edit.value.confirming)
+            assertEquals(null, manager.edit.value.confirmation)
             manager.selectAll()
             assertEquals(setOf(first, second), manager.edit.value.selected)
             manager.selectAll()
             assertEquals(emptySet<FavoriteKey>(), manager.edit.value.selected)
             manager.toggle(first)
             manager.ask()
-            manager.dismiss()
-            manager.confirm()
+            val firstDialog = dialog()
+            manager.dismiss(firstDialog)
+            manager.confirm(firstDialog)
             assertEquals(setOf(first), manager.edit.value.selected)
             assertEquals(1, api.calls.size)
             manager.ask()
-            manager.confirm()
-            manager.confirm()
+            val secondDialog = dialog()
+            manager.confirm(firstDialog)
+            assertEquals(secondDialog, dialog())
+            manager.confirm(secondDialog)
+            manager.confirm(secondDialog)
             manager.manage(false)
             manager.selectAll()
             session.load(DiscoveryState(DiscoverySource.Favorites))
@@ -106,13 +135,14 @@ class FavoriteManagerTest {
         runTest {
             open()
             manager.ask(clearUnavailable = true)
-            assertEquals(2, manager.edit.value.confirming.size)
-            manager.dismiss()
-            manager.confirm()
+            val cancelled = dialog()
+            assertEquals(2, cancelled.keys.size)
+            manager.dismiss(cancelled)
+            manager.confirm(cancelled)
             runCurrent()
             assertEquals(1, api.calls.size)
             manager.ask(clearUnavailable = true)
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             val call = api.calls.last()
             assertEquals(listOf(FavoriteKey("jd", "jd:3"), FavoriteKey("jd", "jd:4")), call.keys())
@@ -127,20 +157,53 @@ class FavoriteManagerTest {
             manager.manage(true)
             manager.toggle(second)
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             assertEquals(FavoriteEdit(managing = true, selected = setOf(second)), manager.edit.value)
             assertEquals("state.timeout", manager.notices.first().key)
             assertEquals(2, session.state.products.size)
             api.reply = { MeVisualFixtures.ok(json("{}")) }
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             val (failed, retry) = api.calls.drop(1)
             assertEquals(listOf(second), failed.keys())
             assertEquals(failed.body, retry.body)
             assertEquals(failed.idempotencyKey, retry.idempotencyKey)
             assertEquals(listOf(first), session.state.products.map { it.favoriteKey })
+        }
+
+    @Test fun leavingManagementEndsAnUncertainRemovalEvenIfTheSameProductIsSelectedLater() =
+        runTest {
+            open()
+            api.reply = { MeVisualFixtures.offline() }
+            repeat(2) {
+                manager.manage(true)
+                manager.toggle(first)
+                manager.ask()
+                manager.confirm(dialog())
+                runCurrent()
+                manager.manage(false)
+            }
+            assertEquals(api.calls[1].body, api.calls[2].body)
+            assertNotEquals(api.calls[1].idempotencyKey, api.calls[2].idempotencyKey)
+        }
+
+    @Test fun aNewListAfterRefreshDoesNotReuseThePreviousClearKey() =
+        runTest {
+            open()
+            api.reply = { if (it.operationId == "listFavorites") MeVisualFixtures.ok(mixed()) else MeVisualFixtures.offline() }
+            repeat(2) {
+                manager.ask(clearUnavailable = true)
+                manager.confirm(dialog())
+                runCurrent()
+                session.load(DiscoveryState(DiscoverySource.Favorites))
+                session.fetch()
+            }
+            val writes = api.calls.filter { it.operationId == "batchDeleteFavorites" }
+            assertEquals(2, writes.size)
+            assertEquals(writes.first().body, writes.last().body)
+            assertNotEquals(writes.first().idempotencyKey, writes.last().idempotencyKey)
         }
 
     @Test fun changingTheSelectionAfterTimeoutUsesAnotherKey() =
@@ -150,11 +213,11 @@ class FavoriteManagerTest {
             api.reply = { MeVisualFixtures.offline() }
             manager.toggle(first)
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             manager.toggle(second)
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             val (failed, next) = api.calls.drop(1)
             assertNotEquals(failed.idempotencyKey, next.idempotencyKey)
@@ -168,7 +231,7 @@ class FavoriteManagerTest {
             manager.manage(true)
             manager.selectAll()
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             val (sent, failed) = api.calls.drop(1)
             assertEquals(100, sent.keys().size)
@@ -177,7 +240,7 @@ class FavoriteManagerTest {
             assertEquals(failed.keys().toSet(), manager.edit.value.selected)
             assertEquals(2, session.state.items.size)
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             val retry = api.calls.last()
             assertEquals(failed.body, retry.body)
@@ -190,7 +253,7 @@ class FavoriteManagerTest {
         runTest {
             open()
             manager.ask(clearUnavailable = true)
-            manager.confirm()
+            manager.confirm(dialog())
             env.identityFlow.value = env.identity().copy(epoch = 2)
             runCurrent()
             assertEquals(1, api.calls.size)
@@ -204,7 +267,7 @@ class FavoriteManagerTest {
             manager.selectAll()
             manager.ask()
             env.scope = "deletion_only"
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             assertEquals(1, api.calls.size)
             env.scope = "full"
@@ -213,11 +276,33 @@ class FavoriteManagerTest {
                 MeVisualFixtures.ok(json("{}"))
             }
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             assertEquals(2, api.calls.size)
             assertEquals(2, session.state.products.size)
             assertFalse(manager.edit.value.deleting)
+        }
+
+    @Test fun aRateLimitRaisedWhileQueuedStopsTheWriteEvenIfItExpiresBeforeTheResponse() =
+        runTest {
+            open()
+            manager.manage(true)
+            manager.toggle(first)
+            manager.ask()
+            api.reply = { request ->
+                val allowed = checkNotNull(request.ownership?.sendAllowed)
+                assertTrue(allowed())
+                gates.discovery.start(60_000L)
+                assertFalse(allowed())
+                gates.discovery.reset()
+                ApiResult.LocalReject("call_cancelled")
+            }
+            manager.confirm(dialog())
+            runCurrent()
+            assertEquals("error.42901", manager.notices.first().key)
+            assertEquals(setOf(first), manager.edit.value.selected)
+            assertEquals(2, session.state.products.size)
+            assertFalse(manager.edit.value.locked)
         }
 
     @Test fun rateLimitOnDeleteAlsoBlocksPaginationAndConsecutiveTaps() =
@@ -227,11 +312,11 @@ class FavoriteManagerTest {
             manager.manage(true)
             manager.toggle(first)
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             assertTrue(gates.discovery.active)
             manager.ask()
-            manager.confirm()
+            assertEquals(null, manager.edit.value.confirmation)
             runCurrent()
             assertEquals(2, api.calls.size)
             assertEquals(setOf(first), manager.edit.value.selected)
@@ -262,7 +347,7 @@ class FavoriteManagerTest {
             manager.manage(true)
             manager.selectAll()
             manager.ask()
-            manager.confirm()
+            manager.confirm(dialog())
             runCurrent()
             assertEquals(DiscoveryPhase.LOADING, session.state.phase)
             assertEquals(1, session.generation)

@@ -3,7 +3,7 @@ package com.couli.app.discovery
 import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
@@ -27,10 +27,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.home.HomeVisualApi
 import com.couli.app.me.MeVisualEnv
 import com.couli.app.me.MeVisualFixtures
+import com.couli.app.routing.RouteDestination
 import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.network.ApiResult
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeGates
 import kotlinx.coroutines.CoroutineScope
@@ -56,11 +58,10 @@ class FavoriteControlsTest {
     private val env = MeVisualEnv().apply { routes += FAVORITES }
     private var backs = 0
     private lateinit var systemBack: OnBackPressedDispatcher
-    private val session =
-        DiscoverySession(MeDeps(api, env, MeGates(scope), service = scope), env.identity(), emptyList(), DiscoverySource.Favorites)
+    private val deps = MeDeps(api, env, MeGates(scope), service = scope)
+    private val version = mutableLongStateOf(0L)
 
     @After fun close() {
-        session.close()
         scope.cancel()
     }
 
@@ -73,18 +74,19 @@ class FavoriteControlsTest {
                 favorite("jd:4", "无返利商品", basis = "no_rebate"),
             )
         api.reply = { MeVisualFixtures.ok(if (it.operationId == "listFavorites") items else json("{}")) }
-        val actions =
-            DiscoveryActions(
-                { backs++ },
-                session::load,
-                { error("管理时不应打开详情") },
-                { "on" },
-                amountHidden = true,
-                manager = session.favorites,
-            )
+        val route = RouteDestination(FAVORITES, "{}", false)
         rule.setContent {
             systemBack = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-            LaunchedEffect(session.generation) { session.fetch() }
+            val session = rememberDiscoverySession(route, deps, env.identity(), emptyList(), version.longValue)
+            val actions =
+                DiscoveryActions(
+                    { backs++ },
+                    session::load,
+                    { error("管理时不应打开详情") },
+                    { "on" },
+                    amountHidden = true,
+                    manager = session.favorites,
+                )
             CouliTheme { FavoritesPage(session.state, actions) }
         }
         rule.waitForIdle()
@@ -135,6 +137,32 @@ class FavoriteControlsTest {
         assertEquals(1, api.calls.size)
         back()
         assertEquals(1, backs)
+    }
+
+    @Test fun reloadingPlatformStatusKeepsTheInFlightLockAndTheRetryKey() {
+        show()
+        rule.onNodeWithText("管理").performClick()
+        rule.onNodeWithText("茶杯", substring = true).performClick()
+        rule.onNodeWithText("删除（1）").performClick()
+        dialogButton("删除").performClick()
+        rule.runOnIdle { version.longValue++ }
+        rule.onNodeWithText("完成").assertIsNotEnabled()
+        back()
+        assertEquals(0, backs)
+        assertEquals(1, api.calls.size)
+        api.reply = { ApiResult.TransportFailure("timeout", null, it.idempotencyKey, false) }
+        rule.runOnIdle { dispatcher.scheduler.runCurrent() }
+        rule.runOnIdle { version.longValue++ }
+        rule.onNodeWithText("茶杯", substring = true).assertIsOn()
+        api.reply = { MeVisualFixtures.ok(json("{}")) }
+        rule.onNodeWithText("删除（1）").performClick()
+        dialogButton("删除").performClick()
+        rule.runOnIdle { dispatcher.scheduler.runCurrent() }
+        rule.onNodeWithText("茶杯", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("音箱", substring = true).assertExists()
+        assertEquals(listOf("listFavorites", "batchDeleteFavorites", "batchDeleteFavorites"), api.calls.map { it.operationId })
+        assertEquals(api.calls[1].idempotencyKey, api.calls[2].idempotencyKey)
+        assertEquals(api.calls[1].body, api.calls[2].body)
     }
 
     @Test fun confirmDisablesControlsAndBothBackPathsUntilTheRequestCompletes() {

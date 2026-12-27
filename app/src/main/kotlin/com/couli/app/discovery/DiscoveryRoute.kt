@@ -88,8 +88,9 @@ internal class DiscoverySession(
         if (!permitted(next.source) || edit?.locked == true || deps.gates.discovery.active) return
         val invalid = next !== state && (next.items.isNotEmpty() || next.nextCursor != null || edit?.managing == true)
         if (invalid || (next === state && state.phase == DiscoveryPhase.LOADING)) return
+        if (next !== state) favorites?.manage(false)
         cancel()
-        state = next.copy(phase = DiscoveryPhase.LOADING)
+        state = next.copy(phase = DiscoveryPhase.LOADING, problem = null)
         generation++
     }
 
@@ -149,30 +150,16 @@ internal fun DiscoveryRoute(
             ?.collectAsStateWithLifecycle()
             ?.value ?: false
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
-    val platforms = availableRanks(me.deps.env.configData(), board.purchaseStatus)
-    val requested =
-        remember(page) {
-            runCatching { (Json.parseToJsonElement(page.paramsJson) as? JsonObject)?.value("platform") }.getOrNull()
-        }
-    key(identity, version, platforms, page) {
-        val session =
-            remember {
-                val initial =
-                    if (page.name == FAVORITES) {
-                        DiscoverySource.Favorites
-                    } else {
-                        DiscoverySource.Hot(requested ?: platforms.firstOrNull().orEmpty())
-                    }
-                DiscoverySession(me.deps, identity, platforms, initial)
-            }
-        DisposableEffect(session) { onDispose { session.close() } }
-        LaunchedEffect(session.generation) { session.fetch() }
+    val status = remember(board, version) { { platform: String -> board.purchaseStatus(platform) } }
+    val platforms = if (page.name == HOT_RANK) availableRanks(me.deps.env.configData(), status) else emptyList()
+    val session = rememberDiscoverySession(page, me.deps, identity, platforms, version)
+    key(session) {
         val actions =
             DiscoveryActions(
                 back,
                 session::load,
                 { session.open(it, board) },
-                board.purchaseStatus,
+                status,
                 hidden,
                 blocked,
                 manager = session.favorites,
@@ -184,4 +171,30 @@ internal fun DiscoveryRoute(
             HotRankPage(session.state, platforms, actions)
         }
     }
+}
+
+/** 榜源变化时重读榜单。收藏只更新卡片，不因配置刷新而丢失勾选、删除锁和待重试的批次。 */
+@Composable
+internal fun rememberDiscoverySession(
+    page: RouteDestination,
+    deps: MeDeps,
+    identity: MeIdentity,
+    platforms: List<String>,
+    version: Long,
+): DiscoverySession {
+    val rank = if (page.name == HOT_RANK) version to platforms else null
+    val allowed = page.name in deps.env.availableRoutes() && deps.env.sessionScope() != "deletion_only"
+    val session =
+        remember(page, deps, identity, rank, allowed) {
+            if (rank == null) {
+                DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites)
+            } else {
+                val requested = runCatching { (Json.parseToJsonElement(page.paramsJson) as? JsonObject)?.value("platform") }.getOrNull()
+                val initial = DiscoverySource.Hot(requested ?: platforms.firstOrNull().orEmpty())
+                DiscoverySession(deps, identity, platforms, initial)
+            }
+        }
+    DisposableEffect(session) { onDispose { session.close() } }
+    LaunchedEffect(session, session.generation) { session.fetch() }
+    return session
 }

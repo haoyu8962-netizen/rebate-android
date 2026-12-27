@@ -49,6 +49,7 @@ class DiscoveryPaginationTest {
             }
             val failed = reader.read(saved, owner)
             assertEquals(DiscoveryPhase.ERROR, failed.phase)
+            assertEquals(DiscoveryProblem.OFFLINE, failed.problem)
             assertTrue(failed.products.isEmpty())
             assertEquals(1, failed.unavailable.size)
             assertEquals(2, api.calls.size)
@@ -57,8 +58,18 @@ class DiscoveryPaginationTest {
             assertEquals(listOf(null, "cursor=second", "cursor=second"), api.calls.map { it.query })
             assertEquals(DiscoveryPhase.READY, result.phase)
             assertEquals(1, result.unavailable.size)
+            assertEquals(null, result.problem)
             assertEquals(1, result.products.size)
         }
+
+    @Test fun unavailableRankDuringPaginationRetainsTheSameRankAndCursor() {
+        val first = DiscoveryItem.Product(json("""{"platform":"jd","product_key":"jd:1"}"""), rank = 7)
+        val previous = DiscoveryState(DiscoverySource.Hot("jd"), DiscoveryPhase.LOADING, items = listOf(first), nextCursor = "next")
+        val failed = DiscoveryMapper.failure(previous, 50304, json("""{"reason":"rank_unavailable"}"""))
+        assertEquals(DiscoveryPhase.ERROR, failed.phase)
+        assertEquals(7, failed.products.single().rank)
+        assertEquals("next", failed.nextCursor)
+    }
 
     @Test fun repeatedCursorCannotCreateAnInfiniteReadLoop() =
         runTest {
