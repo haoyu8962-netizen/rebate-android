@@ -97,6 +97,7 @@ internal class DiscoverySession(
     }
 
     suspend fun fetch() {
+        if (closed) return
         val page = state
         if (!permitted(page.source)) {
             state = DiscoveryState(page.source, DiscoveryPhase.UNAVAILABLE)
@@ -122,7 +123,10 @@ internal class DiscoverySession(
         val edit = favorites?.edit?.value
         if (edit?.managing == true || edit?.locked == true) return false
         val available = fromPage && permitted(state.source) && board.canViewProduct(card)
-        return available && board.openDetail(card)
+        val opened = available && board.openDetail(card)
+        // 导航动画还会保留本页几帧。详情已打开时立即作废旧翻页，不让迟到的结果改动返回位置。
+        if (opened) close()
+        return opened
     }
 
     private fun cancel() {

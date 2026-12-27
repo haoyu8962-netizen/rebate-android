@@ -22,9 +22,14 @@ import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeEnv
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,7 +76,7 @@ class DiscoveryReturnTest {
         }
     }
 
-    private fun ranks(query: String): kotlinx.serialization.json.JsonObject {
+    private fun ranks(query: String): JsonObject {
         val prefix = if ("category=books" in query) "图书商品" else "全部商品"
         val rows =
             (1..count).joinToString(",") { rank ->
@@ -115,6 +120,36 @@ class DiscoveryReturnTest {
             host.sent("getHotRank").map { it.query },
         )
     }
+
+    @Test fun openingDetailRevokesThePageRequestBeforeTheTransitionEnds() =
+        runTest {
+            host.env.routes += setOf(FAVORITES, "ProductDetail")
+            host.start(FAVORITES)
+            val route = RouteDestination(FAVORITES, "{}", false)
+            val identity = host.env.identity()
+            val history = DiscoveryReturn()
+            val session = DiscoverySession(host.deps, identity, emptyList(), DiscoverySource.Favorites)
+            val first = JsonObject(favorites(favorite()) + ("next_cursor" to JsonPrimitive("more")))
+            host.api.reply = { MeVisualFixtures.ok(first) }
+            session.fetch()
+            val ready = session.state
+            session.load(ready)
+            host.api.reply = { call ->
+                val owner = checkNotNull(call.ownership)
+                assertTrue(owner.stillOwned())
+                val card = ready.products.single().card
+                assertTrue(session.open(card, host.clipboard.clipboard))
+                assertFalse(owner.stillOwned())
+                assertFalse(session.open(card, host.clipboard.clipboard))
+                history.save(route, identity, session.state)
+                MeVisualFixtures.failure(50304)
+            }
+            session.fetch()
+            session.fetch()
+            assertEquals(2, host.sent("listFavorites").size)
+            assertEquals(1, host.clipboard.navigations.size)
+            assertEquals(ready, history.take(route, host.deps, identity, emptyList()))
+        }
 
     @Test fun changedIdentityRouteScopeOrPlatformCannotRestoreOldCards() {
         val route = RouteDestination(FAVORITES, "{}", false)
