@@ -57,6 +57,36 @@ internal data class SearchWords(
     val words: List<String> = emptyList(),
 )
 
+/** F-PROD-03：匹配只读本机已有的两份词表。保留来源，热词点击只能走关键词检索。 */
+internal data class SearchMatch(
+    val word: String,
+    val fromHistory: Boolean,
+)
+
+internal fun prefixMatches(
+    input: String,
+    history: List<String>,
+    hotWords: List<String>,
+): List<SearchMatch> {
+    val prefix = SearchQuery.normalizeKeyword(input)
+    if (prefix.isEmpty()) return emptyList()
+    val seen = mutableSetOf<String>()
+    return buildList {
+        fun appendMatches(
+            words: List<String>,
+            fromHistory: Boolean,
+        ) {
+            for (word in words) {
+                if (word.startsWith(prefix, ignoreCase = true) && seen.add(word.lowercase())) {
+                    add(SearchMatch(word, fromHistory))
+                }
+            }
+        }
+        appendMatches(history, fromHistory = true)
+        appendMatches(hotWords, fromHistory = false)
+    }
+}
+
 private const val WORD_LIMIT = 20
 private const val CHIP_LIMIT = 10
 

@@ -1,0 +1,138 @@
+package com.couli.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.search.SearchDraftTexts
+import com.couli.core.designsystem.CouliTheme
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.network.CallEpochs
+import com.couli.core.network.CallOwnership
+import com.couli.core.network.PageApi
+import com.couli.core.network.percentEncode
+import com.couli.feature.search.SearchConfigPort
+import com.couli.feature.search.SearchHistory
+import com.couli.feature.search.SearchPageConfig
+import com.couli.feature.search.SearchScreen
+import com.couli.feature.search.SearchTags
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** 设备上的真实输入框、键盘操作和确认框；配置及 API 使用固定样例，不需要账号。 */
+@RunWith(AndroidJUnit4::class)
+class SearchBasicsDeviceTest {
+    @get:Rule val rule = createComposeRule()
+    private val api = DeviceSearch()
+    private val history = SearchHistory()
+
+    private fun show(
+        query: String? = null,
+        narrow: Boolean = false,
+    ) {
+        history.add("抽纸")
+        history.add("牛奶")
+        val config = SearchPageConfig(api, api, SearchDraftTexts, history, query, "jd", showSuggestions = true)
+        rule.setContent {
+            CouliTheme(darkTheme = narrow) {
+                Box(if (narrow) Modifier.widthIn(max = 320.dp) else Modifier) { SearchScreen(config) }
+            }
+        }
+    }
+
+    @Test fun suggestionsAreLocalAndOneTapSubmitsOneQuery() {
+        show()
+        val input = rule.onNodeWithTag(SearchTags.INPUT)
+        input.performTextInput("牛")
+        rule.onAllNodesWithText("牛奶").assertCountEquals(1)
+        rule.onNodeWithText("抽纸").assertDoesNotExist()
+        rule.onNodeWithText("牛肉干").assertIsDisplayed()
+        assertEquals(listOf("getSearchHotWords"), api.calls.map { it.operationId })
+        rule.onNodeWithText("牛肉干").performClick()
+        rule.onNodeWithText("没有找到相关商品").assertIsDisplayed()
+        assertEquals(listOf("getSearchHotWords", "searchProducts"), api.calls.map { it.operationId })
+    }
+
+    @Test fun editingOnANarrowDarkPageCanCancelOrUseTheImeToSearch() {
+        show(query = "牛奶", narrow = true)
+        rule.onNodeWithTag(SearchTags.COUPON).performClick()
+        rule.onNodeWithText("清除筛选条件").performScrollTo().performClick()
+        rule.onNodeWithText("重新搜索").performScrollTo().performClick()
+        val input = rule.onNodeWithTag(SearchTags.INPUT)
+        input.performTextReplacement("咖啡")
+        rule.onNodeWithContentDescription("返回").performClick()
+        input.assertTextEquals("牛奶")
+        assertEquals(3, api.calls.size)
+        rule.onNodeWithTag(SearchTags.CLEAR).performClick()
+        input.performTextInput("咖啡")
+        input.performImeAction()
+        rule.onNodeWithText("没有找到相关商品").assertExists()
+        assertEquals(4, api.calls.size)
+        val last = api.calls.last()
+        assertEquals("q=" + percentEncode("咖啡") + "&platform=jd&sort=relevance", last.query)
+    }
+
+    @Test fun clearingHistoryNeedsConfirmationAndDoesNotSearch() {
+        show()
+        rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).performClick()
+        rule.onNodeWithText("清空搜索历史？").assertIsDisplayed()
+        assertEquals(2, history.items.size)
+        rule.onNode(hasText("清空") and hasAnyAncestor(isDialog())).performClick()
+        rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).assertDoesNotExist()
+        assertEquals(emptyList<String>(), history.items)
+        assertEquals(listOf("getSearchHotWords"), api.calls.map { it.operationId })
+    }
+}
+
+private class DeviceSearch :
+    PageApi,
+    SearchConfigPort {
+    val calls = mutableListOf<ApiCall>()
+
+    override suspend fun send(call: ApiCall): ApiResult {
+        calls += call
+        val data =
+            when (call.operationId) {
+                "getSearchHotWords" -> """{"hot_words":[{"text":"牛奶"},{"text":"牛肉干"}]}"""
+                "searchProducts" -> """{"items":[],"fallback_items":[],"has_more":false,"next_cursor":null}"""
+                else -> error(call.operationId)
+            }
+        return ApiResult.Success(Json.parseToJsonElement(data), "device-search", null)
+    }
+
+    override fun cancelOwned(owner: CallOwnership) = Unit
+
+    override fun epochs() = CallEpochs(0, 0)
+
+    override fun statusLayers() = Json.parseToJsonElement("""{"current":{"taobao":"on","jd":"on","pdd":"on"}}""").jsonObject
+
+    override fun refresh() = Unit
+
+    override fun issuedMark() = 0L
+
+    override fun appliedMark() = 0L
+
+    override fun subscribe(listener: () -> Unit): () -> Unit = {}
+}

@@ -46,6 +46,8 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "search.layout.list.short" to "切换列表",
             "search.history.title" to "搜索历史",
             "search.history.clear" to "清空",
+            "search.history.clear_confirm.title" to "清空搜索历史？",
+            "search.history.clear_confirm.desc" to "清空后不能恢复",
             "search.sort.relevance" to "综合",
             "search.sort.sales_desc" to "销量",
             "search.sort.final_price_asc" to "券后价从低到高",
@@ -63,8 +65,12 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "search.filter.sheet.confirm" to "确定",
             "search.filter.sheet.invalid" to "请输入 0.01–100000 元，最低价不能高于最高价",
             // ---- SearchEmpty
-            "search.empty.title" to "没有找到符合条件的商品",
-            "search.empty.message" to "换个关键词，或放宽价格区间再试试",
+            "search.empty.title" to "没有找到相关商品",
+            "search.empty.desc" to "换个关键词，或换个平台试试",
+            "search.empty_filtered.title" to "没有找到符合条件的商品",
+            "filter.current" to "当前筛选：{conditions}",
+            "filter.separator" to "、",
+            "filter.clear" to "清除筛选条件",
             "search.fallback.title" to "看看{platform_name}的其他商品",
             "search.fallback.note" to "{platform_name}推荐商品，不受当前关键词和价格区间限制",
             // ---- 没有可搜索的平台（BR-PROD-10：search_status 全部不是 on；设计稿没有这一项，措辞待定稿）

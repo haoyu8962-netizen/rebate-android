@@ -48,7 +48,7 @@ class SearchPurchaseSlots(
 )
 
 /**
- * 搜索历史（本进程内，新的在前，最多 [MAX] 条；App 里一份，进程级服务）。TODO(N-27)：是否持久化、条数上限未规定。
+ * 搜索历史（F-PROD-03，本进程内共用，去重后保留最近 [MAX] 条）。
  * 关键词请求的写出通知经 [recorder] 记账（FU-AND-SEARCH-LINK-OWNER）：去重、在主线程（[onMain]，App 给主线程投递）记，不挂在页面作用域上——
  * 已写出的搜索在离页、ViewModel 清理之后照样记下。[add] / [clear] / [items] 只在主线程用。
  */
@@ -92,7 +92,7 @@ class SearchHistory(
     }
 
     private companion object {
-        const val MAX = 10
+        const val MAX = 20
     }
 }
 
