@@ -104,6 +104,43 @@ class ShareHubTest {
         )
     }
 
+    @Test fun favoriteBodyViewsTheProductWithoutSelectingOrGeneratingMaterials() {
+        launch()
+        host.env.routes += "ProductDetail"
+        host.api.reply = { MeVisualFixtures.ok(favorites(favorite("jd:3", "收藏的茶杯"))) }
+        rule.onNodeWithText("从收藏夹选").performClick()
+        rule.onNodeWithTag("hub.detail").performScrollTo().performClick()
+        val (route, args) = host.clipboard.navigations.single()
+        assertEquals("ProductDetail", route)
+        assertEquals(JsonPrimitive("jd:3"), args["product_key"])
+        rule.onNodeWithTag("hub.generate").assertDoesNotExist()
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    @Test fun aFavoriteCanOnlyBeSharedByExplicitlyConfirmingTheSelection() {
+        launch()
+        host.api.reply = { MeVisualFixtures.ok(favorites(favorite("jd:4"))) }
+        rule.onNodeWithText("从收藏夹选").performClick()
+        rule.onNodeWithTag("hub.choice").performScrollTo().performClick()
+        assertTrue(host.clipboard.navigations.isEmpty())
+        rule.onNodeWithText("去分享").performClick()
+        val (route, args) = host.clipboard.navigations.single()
+        assertEquals("ProductShare", route)
+        assertEquals(json("""{"platform":"jd","product_key":"jd:4"}"""), args)
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    @Test fun onlyAnEmptyCollectionOffersTheWayHome() {
+        launch()
+        host.api.reply = { MeVisualFixtures.ok(favorites()) }
+        rule.onNodeWithText("从收藏夹选").performClick()
+        rule.onNodeWithText("收藏夹还没有商品，先去逛逛吧").assertExists()
+        rule.onNodeWithText("去首页逛逛").performScrollTo().performClick()
+        val destination = host.env.opened.single()
+        assertEquals("Home", destination.first)
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
     @Test fun leavingTheEligibleScopeStopsThePickerFromReadingAnotherPage() {
         launch()
         host.api.reply = {
@@ -125,6 +162,7 @@ class ShareHubTest {
         rule.onNodeWithText("从收藏夹选").performClick()
         rule.onNodeWithText("有 2 件收藏的商品暂时看不到").assertExists()
         rule.onNodeWithText("清除").assertDoesNotExist()
+        rule.onNodeWithText("去首页逛逛").assertDoesNotExist()
         rule.onAllNodesWithTag("hub.choice").assertCountEquals(0)
         rule.onNodeWithTag("hub.generate").assertDoesNotExist()
     }

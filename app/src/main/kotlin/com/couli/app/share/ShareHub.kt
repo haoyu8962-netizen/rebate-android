@@ -24,14 +24,9 @@ internal class ShareHub(
     private val scope: CoroutineScope,
     private val share: AppShare,
 ) {
-    private val api = access.deps.api
-    private val source = DiscoverySource.Favorites
-    private val reader = DiscoveryReader(api, emptySet(), access.user.account, access.deps.gates.discovery)
     private val origin = board.currentOrigin()
-    private var owner: CallOwnership? = null
     val lookup = board.shareLookup(scope, ::open)
-    var favorites by mutableStateOf<DiscoveryState?>(null)
-        private set
+    val picker = FavoritePicker()
     var tab by mutableStateOf(0)
         private set
     var selected by mutableStateOf<JsonObject?>(null)
@@ -64,7 +59,7 @@ internal class ShareHub(
         if (index == tab) return
         select(null)
         tab = index
-        if (index == 1 && favorites == null) more()
+        if (index == 1 && picker.page == null) picker.more()
     }
 
     fun submit() {
@@ -73,28 +68,9 @@ internal class ShareHub(
         lookup.submit()
     }
 
-    fun more(refresh: Boolean = false) {
-        if (owner != null || !access.allows(HUB) || tab != 1) return
-        val reset = refresh || favorites?.phase == DiscoveryPhase.EXPIRED
-        val before = favorites?.takeUnless { reset } ?: DiscoveryState(source)
-        if (reset) select(null)
-        val call = CallOwnership(api.epochs()) { access.reading() && board.currentOrigin() == origin }
-        owner = call
-        favorites = before.copy(phase = DiscoveryPhase.LOADING)
-        scope.launch {
-            val result = reader.read(before, call) { owner === call && access.allows(HUB) }
-            if (owner === call) {
-                owner = null
-                favorites = result.takeIf { call.stillOwned() && access.allows(HUB) }
-                if (tab == 1 && (favorites == null || favorites?.phase == DiscoveryPhase.EXPIRED)) select(null)
-            }
-        }
-    }
-
     fun close() {
         lookup.reset()
-        owner?.let(api::cancelOwned)
-        owner = null
+        picker.close()
     }
 
     fun allowed(card: JsonObject): Boolean =
@@ -107,7 +83,7 @@ internal class ShareHub(
             if (tab == 0) {
                 lookup.viewCard(card)
             } else {
-                favorites?.products.orEmpty().any { it.card === card } && open(card)
+                picker.contains(card) && open(card)
             }
         rejected = !valid
     }
@@ -115,6 +91,52 @@ internal class ShareHub(
     private fun open(card: JsonObject): Boolean {
         val live = board.currentOrigin() == origin && access.allows(HUB) && allowed(card)
         return live && share.openFromDetail(card.value("platform").orEmpty(), card.value("product_key").orEmpty(), card)
+    }
+
+    /** 选品与进详情都不生成分享物料。只有当前页实际加载的可见卡可用于下一步。 */
+    inner class FavoritePicker {
+        private val api = access.deps.api
+        private val reader = DiscoveryReader(api, emptySet(), access.user.account, access.deps.gates.discovery)
+        private var owner: CallOwnership? = null
+        var page by mutableStateOf<DiscoveryState?>(null)
+            private set
+
+        private fun current() = tab == 1 && board.currentOrigin() == origin && access.allows(HUB)
+
+        fun contains(card: JsonObject) = page?.products.orEmpty().any { it.card === card }
+
+        fun view(card: JsonObject) {
+            if (current() && contains(card) && board.canViewProduct(card)) board.openDetail(card)
+        }
+
+        fun browse() {
+            val saved = page ?: return
+            if (saved.phase == DiscoveryPhase.READY && saved.items.isEmpty() && current()) access.deps.env.open("Home")
+        }
+
+        fun more(refresh: Boolean = false) {
+            if (owner != null || !current() || access.deps.gates.discovery.active) return
+            val reset = refresh || page?.phase == DiscoveryPhase.EXPIRED
+            val before = page?.takeUnless { reset } ?: DiscoveryState(DiscoverySource.Favorites)
+            if (reset) select(null)
+            val call = CallOwnership(api.epochs()) { access.reading() && board.currentOrigin() == origin }
+            owner = call
+            page = before.copy(phase = DiscoveryPhase.LOADING)
+            scope.launch {
+                val result = reader.read(before, call) { owner === call && access.allows(HUB) }
+                if (owner === call) {
+                    owner = null
+                    page = result.takeIf { call.stillOwned() && access.allows(HUB) }
+                    if (tab == 1 && (page == null || page?.phase == DiscoveryPhase.EXPIRED)) select(null)
+                }
+            }
+        }
+
+        fun close() {
+            val previous = owner
+            owner = null
+            previous?.let(api::cancelOwned)
+        }
     }
 }
 
