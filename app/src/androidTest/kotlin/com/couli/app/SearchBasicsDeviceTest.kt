@@ -1,6 +1,8 @@
 package com.couli.app
 
 import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.compose.foundation.layout.Box
@@ -9,10 +11,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.PlatformTextInputMethodRequest
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
@@ -60,6 +64,7 @@ class SearchBasicsDeviceTest {
     private val api = DeviceSearch()
     private val history = SearchHistory()
     private lateinit var request: PlatformTextInputMethodRequest
+    private lateinit var root: View
 
     // 只有选字测试由测试端担当输入法，直接驱动页面创建的 InputConnection。
     // 不同时挂系统键盘，否则它也会响应选区变化，提前结束测试端正在输入的拼音。
@@ -84,11 +89,55 @@ class SearchBasicsDeviceTest {
         val config = SearchPageConfig(api, api, SearchDraftTexts, history, query, "jd", showSuggestions = true)
         val contents: @Composable () -> Unit =
             {
+                root = LocalView.current
                 CouliTheme(darkTheme = narrow) {
                     Box(if (narrow) Modifier.widthIn(max = 320.dp) else Modifier) { SearchScreen(config) }
                 }
             }
         rule.setContent { if (driveKeyboard) InterceptPlatformTextInput(keyboardDriver, contents) else contents() }
+    }
+
+    @Test fun restartingTheKeyboardRetiresTheOldConnectionWithoutLockingTheNewOne() {
+        show(driveKeyboard = true)
+        val input = rule.onNodeWithTag(SearchTags.INPUT)
+        input.performClick()
+        val first = connection()
+        rule.runOnIdle { assertTrue(first.setComposingText("niu", 1)) }
+        rule.onNodeWithTag(SearchTags.SUBMIT).assertIsNotEnabled()
+
+        val second = connection()
+        rule.runOnIdle {
+            first.commitText("迟到的旧词", 1)
+            first.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+            first.closeConnection()
+        }
+        input.assertTextEquals("niu")
+        rule.onNodeWithTag(SearchTags.SUBMIT).assertIsEnabled()
+        assertEquals(listOf("getSearchHotWords"), api.calls.map { it.operationId })
+        rule.runOnIdle {
+            assertTrue(second.setComposingRegion(0, 3))
+            assertTrue(second.commitText("牛奶", 1))
+        }
+        input.assertTextEquals("牛奶")
+        rule.onNodeWithTag(SearchTags.SUBMIT).performClick()
+        rule.onNodeWithText("没有找到相关商品").assertExists()
+        assertEquals(listOf("getSearchHotWords", "searchProducts"), api.calls.map { it.operationId })
+    }
+
+    @Test fun releasingThePhysicalEnterKeyEndsTheCandidateGuard() {
+        show(driveKeyboard = true)
+        rule.onNodeWithTag(SearchTags.INPUT).performClick()
+        val keyboard = connection()
+        rule.runOnIdle {
+            assertTrue(keyboard.setComposingText("shu", 1))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+            assertTrue(keyboard.commitText("书", 1))
+            root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            keyboard.performEditorAction(EditorInfo.IME_ACTION_SEARCH)
+        }
+        rule.onNodeWithText("没有找到相关商品").assertExists()
+        assertEquals(listOf("getSearchHotWords", "searchProducts"), api.calls.map { it.operationId })
+        assertEquals("q=" + percentEncode("书") + "&platform=jd&sort=relevance", api.calls.last().query)
     }
 
     @Test fun choosingAChineseCandidateDoesNotSubmitUntilTheNextAction() {

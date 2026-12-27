@@ -26,20 +26,21 @@ import androidx.compose.ui.platform.PlatformTextInputInterceptor
  * 界面总则 §3.7：确认候选字的那次回车不能顺带提交，硬键松开或软键的保护期结束后才接收下一次回车。
  */
 internal class SearchIme {
-    private var connection: Any? = null
+    private var connection: InputConnection? = null
     private var ignoreEnterUntil = 0L
     var composing by mutableStateOf(false)
         private set
 
     fun attach(target: InputConnection): InputConnection {
-        val owner = Any()
-        connection = owner
-        return SearchConnection(target, canEnter = { connection === owner && canEnter() }) { active ->
-            if (connection === owner) {
+        // 输入法重启不一定先失焦，必须在交接之前让上一个连接失效。
+        blur()
+        val current =
+            SearchConnection(target, ::canEnter) { active ->
                 if (composing && !active) ignoreEnterUntil = SystemClock.uptimeMillis() + ENTER_GUARD_MS
                 composing = active
             }
-        }
+        connection = current
+        return current
     }
 
     fun clear() {
@@ -48,6 +49,7 @@ internal class SearchIme {
     }
 
     fun blur() {
+        connection?.closeConnection()
         connection = null
         clear()
     }
@@ -85,47 +87,53 @@ private class SearchConnection(
     private val canEnter: () -> Boolean,
     private val composition: (Boolean) -> Unit,
 ) : InputConnectionWrapper(target, false) {
+    private var closed = false
+
     // 在编辑器结束当前组合之前拦住这次搜索键，以免提交候选字时拼音也被留在输入框里。
     override fun performEditorAction(actionCode: Int): Boolean =
-        if (actionCode == EditorInfo.IME_ACTION_SEARCH && !canEnter()) true else super.performEditorAction(actionCode)
+        when {
+            closed -> false
+            actionCode == EditorInfo.IME_ACTION_SEARCH && !canEnter() -> true
+            else -> super.performEditorAction(actionCode)
+        }
 
     override fun setComposingText(
         text: CharSequence?,
         newCursorPosition: Int,
-    ) = super.setComposingText(text, newCursorPosition).notifyComposition(composition, !text.isNullOrEmpty())
+    ) = !closed && super.setComposingText(text, newCursorPosition).notifyComposition(composition, !text.isNullOrEmpty())
 
     override fun setComposingRegion(
         start: Int,
         end: Int,
-    ) = super.setComposingRegion(start, end).notifyComposition(composition, start != end)
+    ) = !closed && super.setComposingRegion(start, end).notifyComposition(composition, start != end)
 
-    override fun finishComposingText() = super.finishComposingText().notifyComposition(composition, false)
+    override fun finishComposingText() = !closed && super.finishComposingText().notifyComposition(composition, false)
 
     override fun commitText(
         text: CharSequence?,
         newCursorPosition: Int,
-    ) = super.commitText(text, newCursorPosition).notifyComposition(composition, false)
+    ) = !closed && super.commitText(text, newCursorPosition).notifyComposition(composition, false)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun setComposingText(
         text: CharSequence,
         newCursorPosition: Int,
         textAttribute: TextAttribute?,
-    ) = super.setComposingText(text, newCursorPosition, textAttribute).notifyComposition(composition, text.isNotEmpty())
+    ) = !closed && super.setComposingText(text, newCursorPosition, textAttribute).notifyComposition(composition, text.isNotEmpty())
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun setComposingRegion(
         start: Int,
         end: Int,
         textAttribute: TextAttribute?,
-    ) = super.setComposingRegion(start, end, textAttribute).notifyComposition(composition, start != end)
+    ) = !closed && super.setComposingRegion(start, end, textAttribute).notifyComposition(composition, start != end)
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun commitText(
         text: CharSequence,
         newCursorPosition: Int,
         textAttribute: TextAttribute?,
-    ) = super.commitText(text, newCursorPosition, textAttribute).notifyComposition(composition, false)
+    ) = !closed && super.commitText(text, newCursorPosition, textAttribute).notifyComposition(composition, false)
 
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     override fun replaceText(
@@ -134,9 +142,11 @@ private class SearchConnection(
         text: CharSequence,
         newCursorPosition: Int,
         textAttribute: TextAttribute?,
-    ) = super.replaceText(start, end, text, newCursorPosition, textAttribute).notifyComposition(composition, false)
+    ) = !closed && super.replaceText(start, end, text, newCursorPosition, textAttribute).notifyComposition(composition, false)
 
     override fun closeConnection() {
+        if (closed) return
+        closed = true
         composition(false)
         super.closeConnection()
     }
