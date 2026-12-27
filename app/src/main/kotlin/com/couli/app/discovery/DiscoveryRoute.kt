@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.canViewProduct
 import com.couli.app.me.AppMe
@@ -44,6 +45,7 @@ internal class DiscoverySession(
     private val identity: MeIdentity,
     private val channels: List<String>,
     initial: DiscoverySource,
+    resumed: DiscoveryState? = null,
 ) {
     private val api = deps.api
     private val reader = DiscoveryReader(api, channels.toSet(), identity.account, deps.gates.discovery)
@@ -52,7 +54,7 @@ internal class DiscoverySession(
     @Volatile private var closed = false
 
     @Volatile private var owner: CallOwnership? = null
-    var state by mutableStateOf(DiscoveryState(initial))
+    var state by mutableStateOf(resumed ?: DiscoveryState(initial))
         private set
     var generation by mutableStateOf(0)
         private set
@@ -115,11 +117,12 @@ internal class DiscoverySession(
     fun open(
         card: JsonObject,
         board: AppClipboard,
-    ) {
+    ): Boolean {
         val fromPage = state.products.any { it.card === card }
         val edit = favorites?.edit?.value
-        if (edit?.managing == true || edit?.locked == true) return
-        if (fromPage && permitted(state.source) && board.canViewProduct(card)) board.openDetail(card)
+        if (edit?.managing == true || edit?.locked == true) return false
+        val available = fromPage && permitted(state.source) && board.canViewProduct(card)
+        return available && board.openDetail(card)
     }
 
     private fun cancel() {
@@ -142,28 +145,42 @@ internal fun DiscoveryRoute(
     back: () -> Unit,
 ) {
     val identity by me.identity.collectAsStateWithLifecycle()
-    val blocked by me.deps.gates.discovery.blocked
-        .collectAsStateWithLifecycle()
     val hidden =
         me.mask
             ?.hidden
             ?.collectAsStateWithLifecycle()
             ?.value ?: false
+    DiscoveryContent(page, me.deps, identity, board, hidden, back)
+}
+
+@Composable
+internal fun DiscoveryContent(
+    page: RouteDestination,
+    deps: MeDeps,
+    identity: MeIdentity,
+    board: AppClipboard,
+    hidden: Boolean,
+    back: () -> Unit,
+) {
+    val blocked by deps.gates.discovery.blocked
+        .collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     val status = remember(board, version) { { platform: String -> board.purchaseStatus(platform) } }
-    val platforms = if (page.name == HOT_RANK) availableRanks(me.deps.env.configData(), status) else emptyList()
-    val session = rememberDiscoverySession(page, me.deps, identity, platforms, version)
-    key(session) {
+    val platforms = if (page.name == HOT_RANK) availableRanks(deps.env.configData(), status) else emptyList()
+    val history = viewModel { DiscoveryReturn() }
+    val session = rememberDiscoverySession(page, deps, identity, platforms, version, history)
+    // 导航恢复 LazyGridState 需要前后相同的组合键。读写会话离页就作废，不能用它做键。
+    key(page, identity) {
         val actions =
             DiscoveryActions(
                 back,
                 session::load,
-                { session.open(it, board) },
+                { card -> if (session.open(card, board)) history.save(page, identity, session.state) },
                 status,
                 hidden,
                 blocked,
                 manager = session.favorites,
-                onHome = { me.deps.env.open("Home") },
+                onHome = { deps.env.open("Home") },
             )
         if (page.name == FAVORITES) {
             FavoritesPage(session.state, actions)
@@ -181,20 +198,24 @@ internal fun rememberDiscoverySession(
     identity: MeIdentity,
     platforms: List<String>,
     version: Long,
+    history: DiscoveryReturn? = null,
 ): DiscoverySession {
     val rank = if (page.name == HOT_RANK) version to platforms else null
     val allowed = page.name in deps.env.availableRoutes() && deps.env.sessionScope() != "deletion_only"
     val session =
-        remember(page, deps, identity, rank, allowed) {
+        remember(page, deps, identity, rank, allowed, history) {
+            val resumed = history?.take(page, deps, identity, platforms)
             if (rank == null) {
-                DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites)
+                DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites, resumed)
             } else {
                 val requested = runCatching { (Json.parseToJsonElement(page.paramsJson) as? JsonObject)?.value("platform") }.getOrNull()
                 val initial = DiscoverySource.Hot(requested ?: platforms.firstOrNull().orEmpty())
-                DiscoverySession(deps, identity, platforms, initial)
+                DiscoverySession(deps, identity, platforms, initial, resumed)
             }
         }
     DisposableEffect(session) { onDispose { session.close() } }
-    LaunchedEffect(session, session.generation) { session.fetch() }
+    LaunchedEffect(session, session.generation) {
+        if (session.state.phase == DiscoveryPhase.LOADING) session.fetch()
+    }
     return session
 }
