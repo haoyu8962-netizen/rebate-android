@@ -17,7 +17,7 @@
 adb -s emulator-5554 install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb -s emulator-5554 install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 work=$(mktemp -d)
-git -C ../rebate-platform archive --format=tar -o "$work/platform.tar" eee3fc4a9652b283b0f928d82b5fc9f323e5d05b
+git -C ../rebate-platform archive --format=tar -o "$work/platform.tar" 354e363400976936395bc8921d1f59b447db3b28
 bash tools/tests/favorites/run-local.sh "$work/platform.tar" emulator-5554
 ```
 

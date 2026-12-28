@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 
-platform=eee3fc4a9652b283b0f928d82b5fc9f323e5d05b
+platform=354e363400976936395bc8921d1f59b447db3b28
 test_class=com.couli.app.FavoritesPlatformDeviceTest
 runner=com.couli.app.test/androidx.test.runner.AndroidJUnitRunner
 base=$(cd "$(dirname "$0")" && pwd -P)
