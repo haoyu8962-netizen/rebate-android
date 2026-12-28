@@ -56,7 +56,12 @@ class Router(
     private val generationCounter = AtomicLong(0L)
 
     /** 只对明确注册的业务待办生效。购买等自行恢复的动作保持原处理路径。 */
-    private val loginActions = mutableMapOf<String, (PendingAction) -> Unit>()
+    private val loginActions = mutableMapOf<String, LoginAction>()
+
+    private class LoginAction(
+        val resume: (PendingAction) -> Unit,
+        val discard: (PendingAction) -> Unit,
+    )
 
     /**
      * 本进程里刚为「基本模式下点受限入口 → 补同意」登记了待办，隐私弹窗还没有结论（只在内存，不落盘）。
@@ -276,10 +281,11 @@ class Router(
     /** 主线程装配。处理器应在核对当前会话和业务参数后，通过 [consumeAction] 领取一次。 */
     fun onLoginAction(
         action: String,
+        onDiscard: (PendingAction) -> Unit = {},
         handler: (PendingAction) -> Unit,
     ) {
         require(action != PendingActionStore.OPEN_ROUTE)
-        loginActions[action] = handler
+        loginActions[action] = LoginAction(handler, onDiscard)
     }
 
     private fun resumeLoginAction(
@@ -288,19 +294,32 @@ class Router(
         enterPrerequisite: Boolean,
     ): GuardDecision? {
         val handler = loginActions[pending.action] ?: return null
-        var decision: GuardDecision? = null
         val consented = current.privacyState == PrivacyState.CONSENTED
-        if (pending.origin != RouteSource.IN_APP.raw || (!consented && !awaitingConsentDecision)) {
-            pendingStore.consume(pending)
-        } else if (consented) {
-            awaitingConsentDecision = false
-            if (current.sessionState != SessionState.GUEST) {
-                handler(pending)
-            } else if (enterPrerequisite) {
-                decision = open(RouteRequest(RouteNames.LOGIN, JsonObject(emptyMap()), RouteSource.IN_APP), current)
+        val invalid = pending.origin != RouteSource.IN_APP.raw || (!consented && !awaitingConsentDecision)
+        if (consented) awaitingConsentDecision = false
+        return when {
+            invalid || current.discardsLoginAction() -> {
+                if (consumeAction(pending)) handler.discard(pending)
+                null
+            }
+
+            !consented || !current.environmentSettled || current.updateState == UpdateState.CHECKING -> {
+                null
+            }
+
+            current.sessionState != SessionState.GUEST -> {
+                handler.resume(pending)
+                null
+            }
+
+            enterPrerequisite -> {
+                open(RouteRequest(RouteNames.LOGIN, JsonObject(emptyMap()), RouteSource.IN_APP), current)
+            }
+
+            else -> {
+                null
             }
         }
-        return decision
     }
 
     fun consumeAction(pending: PendingAction): Boolean = !pendingHeld && pending.action in loginActions && pendingStore.consume(pending)
@@ -435,6 +454,10 @@ class Router(
         private val KEEP_PENDING_KINDS = PREREQUISITE_KINDS + setOf(GuardKind.REQUIRE_CONSENT, GuardKind.DEFER)
     }
 }
+
+/** 03 §4.4：恢复以队列放行时的版本结论为准。基本模式不做版本检查，等待补同意时的 UNKNOWN 不丢弃刚登记的动作。 */
+private fun GuardState.discardsLoginAction(): Boolean =
+    updateState == UpdateState.BELOW_MIN || (privacyState == PrivacyState.CONSENTED && updateState == UpdateState.UNKNOWN)
 
 /** 仍在检查而排队器已等满（[releasedUpdate] 非空）时，强更状态换成交出时的状态（F-ALL-03）；否则原样。 */
 private fun GuardState.afterQueueWait(releasedUpdate: UpdateState?): GuardState =

@@ -39,7 +39,14 @@ internal class AppProductFavorites(
     val revision = changes.asStateFlow()
 
     init {
-        access.router.onLoginAction(ADD_FAVORITE_ACTION, ::resume)
+        access.router.onLoginAction(
+            ADD_FAVORITE_ACTION,
+            // 启动队列可能自己等到超时，实时版本状态没变也要解除页面等待。
+            onDiscard = { pending ->
+                pending.params.pendingFavoriteKey()?.let { key -> forKey(key) { it.refresh() } }
+            },
+            handler = ::resume,
+        )
     }
 
     fun page(

@@ -12,6 +12,7 @@ import com.couli.core.router.PrivacyState
 import com.couli.core.router.RouteCatalog
 import com.couli.core.router.RouteParams
 import com.couli.core.router.SessionState
+import com.couli.core.router.UpdateCheck
 import com.couli.core.router.UpdateState
 import com.couli.feature.product.FavoriteNotice as DetailNotice
 import com.couli.generated.DefaultTexts
@@ -79,11 +80,12 @@ internal class DetailFavoriteAccess(
     val member: Boolean get() = routing.session.value in FULL_SESSIONS
     val basic: Boolean get() = routing.privacy.value == PrivacyState.BASIC_MODE
 
+    /** 03 §4.1：原生手动操作只拦已确定的强更，自动恢复另由 Router 按 §4.4 收紧。 */
     val canLogin: Boolean
         get() {
             val state = routing.guardState()
             val guest = state.sessionState == SessionState.GUEST && routing.session.value == SessionState.GUEST
-            return state.environmentSettled && (basic || guest) && state.updateState in SUPPORTED
+            return state.environmentSettled && (basic || guest) && state.updateState != UpdateState.BELOW_MIN
         }
 
     fun login(key: FavoriteKey): Boolean {
@@ -94,7 +96,7 @@ internal class DetailFavoriteAccess(
     fun owner(): FavoriteOwner? {
         val state = routing.guardState()
         val full = state.sessionState in FULL_SESSIONS && state.privacyState == PrivacyState.CONSENTED
-        if (!full || !state.environmentSettled || state.updateState !in SUPPORTED) return null
+        if (!full || !state.environmentSettled || state.updateState == UpdateState.BELOW_MIN) return null
         val id = client.sessionIdentity()
         val account = id.account?.takeIf { it.isNotBlank() && id.known }
         val valid = account != null && client.activeSessionScope() == "full" && id.loginEpoch == loginEpoch()
@@ -103,13 +105,13 @@ internal class DetailFavoriteAccess(
 
     fun owns(who: FavoriteOwner): Boolean {
         val consent = routing.privacy.value == PrivacyState.CONSENTED && member
-        return consent && router.generation == who.generation && loginEpoch() == who.login
+        val allowed = consent && routing.update.value != UpdateCheck.BELOW_MIN
+        return allowed && router.generation == who.generation && loginEpoch() == who.login
     }
 
     fun ticket(who: FavoriteOwner): CallOwnership = CallOwnership(who.epochs) { owns(who) && !router.pendingHeld }
 
     private companion object {
         val FULL_SESSIONS = setOf(SessionState.PHONE_BOUND, SessionState.LOGGED_IN)
-        val SUPPORTED = setOf(UpdateState.OK, UpdateState.BELOW_RECOMMENDED)
     }
 }

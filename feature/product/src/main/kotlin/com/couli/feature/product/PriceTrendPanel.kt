@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.Icon
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonVariant
@@ -39,6 +41,7 @@ import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.network.ResultSignals
 import java.math.BigInteger
@@ -197,7 +200,13 @@ private fun PriceBlock(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         TrendNote(label)
-        Text(CouliFormat.money(fen), style = CouliTypography.title, color = CouliColors.textPrimary)
+        val spoken = CouliFormat.moneySpoken(fen)
+        WholeNumberText(
+            text = CouliFormat.money(fen),
+            style = CouliTypography.title,
+            color = CouliColors.textPrimary,
+            textModifier = Modifier.semantics { contentDescription = spoken },
+        )
     }
 }
 
@@ -217,11 +226,21 @@ private fun TrendPlot(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
             val flat = trend.highFen == trend.lowFen
-            Column(Modifier.height(height), verticalArrangement = if (flat) Arrangement.Center else Arrangement.SpaceBetween) {
+            // 纵轴再长也只占一个图高的宽度，数字整段可滑，给折线留出绘图空间。
+            Column(
+                Modifier.height(height).widthIn(max = height),
+                verticalArrangement = if (flat) Arrangement.Center else Arrangement.SpaceBetween,
+            ) {
                 AxisLabel(CouliFormat.money(trend.highFen))
                 if (!flat) AxisLabel(CouliFormat.money(trend.lowFen))
             }
-            Canvas(Modifier.weight(1f).height(height).padding(horizontal = CouliSpacing.space1, vertical = CouliSpacing.space3)) {
+            Canvas(
+                Modifier
+                    .weight(1f)
+                    .height(height)
+                    .padding(horizontal = CouliSpacing.space1, vertical = CouliSpacing.space3)
+                    .testTag("product_price_curve"),
+            ) {
                 val stroke = thickness.toPx()
                 for (row in 0..2) {
                     val y = size.height * row / 2
@@ -239,7 +258,7 @@ private fun TrendPlot(
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             AxisLabel(CouliFormat.dateOnly(trend.start.toString(), now))
             AxisLabel(CouliFormat.dateOnly(trend.end.toString(), now))
         }
@@ -248,7 +267,7 @@ private fun TrendPlot(
 
 @Composable
 private fun AxisLabel(text: String) {
-    Text(text, style = CouliTypography.caption, color = CouliColors.textSecondary)
+    WholeNumberText(text, style = CouliTypography.caption, color = CouliColors.textSecondary)
 }
 
 /** 先以整数计算归一化纵坐标，避免大额相乘溢出。只将绘图坐标转为 Float。 */
