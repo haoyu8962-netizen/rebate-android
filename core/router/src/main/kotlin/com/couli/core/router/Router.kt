@@ -80,7 +80,7 @@ class Router(
 
     /**
      * 待办暂缓（APP-05b 共性第 3、9 条）：第三方登录后等绑手机引导结束 / phone_bound 查清期间为 true。这是持续状态：所有自动恢复入口
-     * （会话同步、版本检查完成、启动队列、受限会话升级）经 [resumePending] 时都只保留记录、不执行；只有调用方明确 [releaseHeldPending]
+     * （会话同步、版本检查完成、启动队列、受限会话升级）经 [resumePending] 时均不执行。版本已拒绝的登录写动作作废，其余记录只有明确 [releaseHeldPending]
      * （引导跳过、关闭、绑定完成、查清）后才恢复。会话结束、切换环境、丢弃待办时一并解除。只在内存（进程重启后由冷启动的 phone_bound
      * 核对兜底，共性第 8 条）。
      */
@@ -194,8 +194,11 @@ class Router(
     ): GuardDecision? {
         val current = guardState
         dropAgentPendingIfPrivacyBlocked(current)
-        // 待办暂缓期间：任何恢复入口都只保留记录（共性第 9 条）
-        if (pendingHeld) return null
+        // 暂缓不执行或打开任何入口。业务写动作一旦过不了版本检查，也不能等引导结束后补写。
+        if (pendingHeld) {
+            if (current.discardsLoginAction()) pendingStore.load()?.let(::discardLoginAction)
+            return null
+        }
         val pending = pendingStore.load() ?: return null
         if (pending.action != PendingActionStore.OPEN_ROUTE) return resumeLoginAction(pending, current, enterPrerequisite)
         val route = (pending.params[KEY_ROUTE] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -299,7 +302,7 @@ class Router(
         if (consented) awaitingConsentDecision = false
         return when {
             invalid || current.discardsLoginAction() -> {
-                if (consumeAction(pending)) handler.discard(pending)
+                discardLoginAction(pending)
                 null
             }
 
@@ -320,6 +323,12 @@ class Router(
                 null
             }
         }
+    }
+
+    /** 只作废已注册的登录写动作。普通路由、购买和绑手机引导自己的暂缓状态保持不变。 */
+    private fun discardLoginAction(pending: PendingAction) {
+        val handler = loginActions[pending.action] ?: return
+        if (pendingStore.consume(pending)) handler.discard(pending)
     }
 
     fun consumeAction(pending: PendingAction): Boolean = !pendingHeld && pending.action in loginActions && pendingStore.consume(pending)
