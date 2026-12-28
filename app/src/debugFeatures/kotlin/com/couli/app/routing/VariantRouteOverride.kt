@@ -2,6 +2,8 @@ package com.couli.app.routing
 
 import android.content.Context
 import com.couli.app.DebugMockGate
+import com.couli.app.DebugRankPreview
+import com.couli.app.discovery.HOT_RANK
 import java.io.File
 
 /**
@@ -15,17 +17,12 @@ internal fun variantRouteOverrides(context: Context): () -> Set<String> {
     val gate = DebugMockGate.of(app)
     return {
         runCatching {
+            val preview = DebugRankPreview.current(app)
             if (!gate()) return@runCatching emptySet()
             val file = File(DebugMockGate.stateDir(app), ROUTE_OVERRIDE_FILE)
-            if (!file.isFile) {
-                emptySet()
-            } else {
-                file
-                    .readLines()
-                    .map(String::trim)
-                    .filter { it.isNotEmpty() && !it.startsWith("#") }
-                    .toSet()
-            }
+            val lines = if (file.isFile) file.readLines() else emptyList()
+            val routes = lines.map(String::trim).filter { it.isNotEmpty() && !it.startsWith("#") && it != HOT_RANK }.toSet()
+            if (preview != null) routes + HOT_RANK else routes
         }.getOrDefault(emptySet())
     }
 }

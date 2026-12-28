@@ -3,8 +3,10 @@ package com.couli.app.search.visual
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText as textMatcher
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -53,6 +55,9 @@ class SearchVisualRedLineTest {
         host.launch()
         rule.onNodeWithTag(SearchTags.INPUT).performTextInput("样例")
         rule.onNodeWithTag(SearchTags.CLEAR).performClick()
+        rule.onNodeWithTag(SearchTags.PRICE).assertDoesNotExist()
+        host.back()
+        assertEquals(0, host.backs)
         host.openPrice()
         rule.onNodeWithTag(SearchTags.PRICE_RESET).performClick()
         host.back()
@@ -65,6 +70,8 @@ class SearchVisualRedLineTest {
     @Test fun redLine3SubmitKeywordOnceAndClearHistoryNeverSearches() {
         host.launch("history")
         rule.onNodeWithTag(SearchTags.HISTORY_CLEAR).performClick()
+        rule.onNode(textMatcher("清空") and hasAnyAncestor(isDialog())).performClick()
+        rule.onNodeWithTag(SearchTags.HISTORY_PREFIX + "抽纸").assertDoesNotExist()
         assertEquals(0, host.api.calls.size)
         rule.onNodeWithTag(SearchTags.INPUT).performTextInput("样例商品")
         rule.onNodeWithTag(SearchTags.SUBMIT).performClick()

@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "4f26f2f50076c9dc1f04b7c8564e9fc35cb637e9b4b0802c20f9ae27763f6728"
+      "h": "bf98523cbc6c37bd2b996b09e5e476179fefb78dcce4cc832f3de119a56ff8f4"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -319,7 +319,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt",
-      "h": "dea4fbea321e6134821f9000aaea9a18a9a4d75dc520aa416306d359a8ce4dc6"
+      "h": "d70ee9c823a413de3068c03d1347c2a62a446f0225b8f69a25286c1cc3eb5346"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/OAuthAssets.kt",
@@ -343,7 +343,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "983806d6d9f700a2b4a9b69e1ef1e612ec94adc91d5aee20959a089bd8f9b38a"
+      "h": "7fd6d740c6b94a2ed20f962d0f4cc867d23973811fbd29f81ec5cf379c1b49b0"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
@@ -395,7 +395,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PendingActionStore.kt",
-      "h": "22d50f4e40765be448828e0c25d68ecc97f62952df1f723ada9c60de3dbf26ea"
+      "h": "99c8fb77b10f0dfea94c36c9ce9b6d5d2255dc271be9b3f827358ae7d751ece9"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PendingRegistration.kt",
@@ -431,7 +431,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/Router.kt",
-      "h": "3fcccbe4509f7f3434d376adb592fba2a531d3a41efc937057e014de40e0a8a7"
+      "h": "e28072107afcefea290d58a6da1c2bfb50afd8c8647f40ff31935412487efe72"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/SharedPreferencesPendingBackend.kt",
@@ -451,7 +451,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "6913e73485acd4400e603dbc45ab9300d9c5247189b6ee2a90afeef5f2e41444"
+      "h": "55a190df747f7d239872823efb017b2d5c7a20d5cd8ea155a044c8e81660c89f"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -463,7 +463,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "69eabd87dd483df7072b949bc6a0cd4f0803395862a5f8f336fe1be6c0f9ecf9"
+      "h": "51f7db3326cd217e44993d19f6fb468485088a6da1b51c727b5e96ea9709968e"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -607,7 +607,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun ColumnScope.ResultItems(",
       "end": "/**\n * 结果区底部常驻",
-      "h": "1f82ae5a8adaa084df3828c3d5e424a9f32a0ca4c41ee4f0e376ed56cf73fa3c"
+      "h": "4f31f294a681ea03d6f236725e44a0c50014c4d528689af7abeb78dd50cc109b"
     },
     {
       "n": "footer-reservation",
@@ -666,7 +666,7 @@
       "count": 1
     },
     {
-      "s": "KeyboardActions(onSearch = { submit() })",
+      "s": "KeyboardActions(onSearch = { if (ime.canEnter()) submit() })",
       "count": 1
     },
     {
@@ -768,11 +768,13 @@
     "model.config.texts",
     "model.controller.loadMore",
     "model.controller.retry",
+    "model.controller.setFilters",
     "model.controller::selectSort",
     "model.controller::selectTab",
     "model.header",
     "model.history.collectAsStateWithLifecycle",
     "model.input.collectAsStateWithLifecycle",
+    "model.keywordAccepted.collect",
     "model.onHotWord",
     "model.onInput",
     "model.onPageStarted",
@@ -806,7 +808,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "619dbf9f97dc3d293c28873e491d7b41498ad9981eba80b54beb00a79e361a11",
+  "appSearchQ11Normalized": "767b8e75f1b108ce7f6206a50105ccfee127f4c62cdd80078e6976cb0f14f720",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",
@@ -816,6 +818,10 @@
     "card.price_stale",
     "card.price_unavailable",
     "card.retry_later",
+    "favorite.added.hint",
+    "filter.clear",
+    "filter.current",
+    "filter.separator",
     "platform.douyin",
     "platform.eleme",
     "platform.jd",
@@ -825,6 +831,9 @@
     "platform.suning",
     "platform.taobao",
     "platform.vip",
+    "price_trend.collapse",
+    "price_trend.expand",
+    "price_trend.summary",
     "product.ask_ai",
     "product.back",
     "product.credit_note",
@@ -837,8 +846,9 @@
     "product.title",
     "search.back",
     "search.clear",
-    "search.empty.message",
+    "search.empty.desc",
     "search.empty.title",
+    "search.empty_filtered.title",
     "search.end",
     "search.fallback.note",
     "search.fallback.title",
@@ -854,6 +864,8 @@
     "search.filter.sheet.note",
     "search.filter.sheet.reset",
     "search.history.clear",
+    "search.history.clear_confirm.desc",
+    "search.history.clear_confirm.title",
     "search.history.title",
     "search.hot_words",
     "search.layout.grid",

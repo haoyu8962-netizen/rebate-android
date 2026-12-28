@@ -31,14 +31,9 @@ import androidx.compose.ui.unit.dp
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.HomeClipboardPaste
 import com.couli.app.clipboard.HomeClipboardTop
-import com.couli.app.discovery.DiscoveryDraftTexts
-import com.couli.app.discovery.HOT_RANK
-import com.couli.app.discovery.availableRanks
 import com.couli.app.me.AppMe
 import com.couli.app.share.HomePromotions
 import com.couli.app.share.homeBenefitsOpen
-import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
@@ -92,24 +87,11 @@ internal fun rememberHomeNativeHeader(
                 item(key = HomeListKeys.header("rebate"), contentType = "home_native") {
                     NativeItem { RebateHome(clipboard) { orders?.invoke() } }
                 }
-                // 会员首页的两项都随各自的路由开放：路由打不开时（正式包）不加进列表，首页和原来一样，也不为它们多取资料
+                // 会员推广随路由开放。热销榜只从首页配置卡片或 nav.open 进，不加固定入口（F-PROD-13 ⑦）。
                 val env = member?.takeUnless { guest }?.deps?.env
                 if (member != null && env != null && homeBenefitsOpen(env.availableRoutes())) {
                     item(key = HomeListKeys.header("promotions"), contentType = "home_native") {
                         NativeItem { HomePromotions(member) { orders?.invoke() } }
-                    }
-                }
-                if (env != null && HOT_RANK in env.availableRoutes()) {
-                    item(key = HomeListKeys.header("discovery"), contentType = "home_native") {
-                        if (HOT_RANK in env.availableRoutes() && availableRanks(env.configData(), clipboard.purchaseStatus).isNotEmpty()) {
-                            NativeItem {
-                                CouliButton(
-                                    DiscoveryDraftTexts.text("discovery.hot"),
-                                    { if (HOT_RANK in env.availableRoutes()) env.open(HOT_RANK) },
-                                    variant = CouliButtonVariant.TEXT,
-                                )
-                            }
-                        }
                     }
                 }
             } else if (clipboard != null) {

@@ -428,7 +428,16 @@ class SearchController(
         val normalized = SearchQuery.normalizeKeyword(keyword)
         val previous = s
         refreshTabs(s.platform)
-        update { it.copy(keyword = normalized, keywordFromRecognition = submit != null) }
+        // 换词沿用平台，但不把上一轮的排序或价格条件带到新商品上。无效提交仍恢复原状态。
+        update {
+            val base =
+                if (normalized == previous.keyword) {
+                    it
+                } else {
+                    it.copy(sort = Sort.RELEVANCE.raw, hasCoupon = false, priceMinFen = null, priceMaxFen = null)
+                }
+            base.copy(keyword = normalized, keywordFromRecognition = submit != null)
+        }
         if (!keywordRun(submit, record)) {
             mutableState.value = previous
             return false

@@ -4,11 +4,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -43,10 +45,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.R
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.app.discovery.DiscoveryDraftTexts
 import com.couli.app.discovery.DiscoveryItem
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoveryState
-import com.couli.app.discovery.hasNoRebate
 import com.couli.app.discovery.value
 import com.couli.app.search.SearchDraftTexts
 import com.couli.app.share.ShareDraftTexts.text
@@ -120,7 +122,7 @@ internal fun ShareHubRoute(
             {
                 if (hub.selected != null) {
                     CouliButton(
-                        text("hub.generate"),
+                        text(if (hub.tab == 1) "share_hub.go_share" else "hub.generate"),
                         hub::generate,
                         Modifier.fillMaxWidth().testTag("hub.generate"),
                         enabled = hub.selected?.let(hub::allowed) == true,
@@ -372,14 +374,14 @@ private fun FavoritePanel(
     hub: ShareHub,
     limited: Boolean,
 ) {
-    val page = hub.favorites ?: return
+    val page = hub.picker.page
+    if (page == null) {
+        if (limited) Hint(text("error.42901")) else Shortcut("hub.retry") { hub.picker.more() }
+        return
+    }
     var filter by remember { mutableStateOf("") }
-    val visible = page.items.filterNot { it.hasNoRebate() }
-    val platforms =
-        visible
-            .filterIsInstance<DiscoveryItem.Product>()
-            .mapNotNull { it.card.value("platform") }
-            .distinct()
+    val visible = page.products
+    val platforms = visible.mapNotNull { it.card.value("platform") }.distinct()
     var shop by remember { mutableStateOf<String?>(null) }
     val active = shop?.takeIf { it in platforms && platforms.size > 1 }
     if (platforms.size > 1) {
@@ -388,8 +390,8 @@ private fun FavoritePanel(
             hub.select(null)
         }
     }
-    if (visible.isEmpty() && page.items.isNotEmpty()) {
-        Hint(ShareDraftTexts.format("favorites.no_rebate.notice", mapOf("count" to page.items.size.toString())))
+    if (visible.isEmpty() && page.unavailable.isNotEmpty()) {
+        Hint(DiscoveryDraftTexts.count("favorites.unavailable.notice", page.unavailable.size))
     }
     if (visible.isNotEmpty()) {
         CouliTextField(
@@ -409,7 +411,7 @@ private fun FavoritePanel(
 
 @Composable
 private fun FilteredFavorites(
-    visible: List<DiscoveryItem>,
+    visible: List<DiscoveryItem.Product>,
     filter: String,
     active: String?,
     hub: ShareHub,
@@ -418,27 +420,16 @@ private fun FilteredFavorites(
     if (visible.isNotEmpty() && matches.isEmpty() && filter.isNotBlank()) Hint(text("hub.no_match"))
     matches.forEachIndexed { index, item ->
         if (index > 0) HorizontalDivider(color = CouliColors.borderSubtle)
-        when (item) {
-            is DiscoveryItem.Product -> ProductChoice(item.card, hub)
-            is DiscoveryItem.Invalid -> Hint(listOfNotNull(item.title, text("hub.invalid")).joinToString(" · "))
-        }
+        ProductChoice(item.card, hub)
     }
 }
 
-internal fun DiscoveryItem.matchesFavorite(
+private fun DiscoveryItem.Product.matchesFavorite(
     query: String,
     platform: String?,
 ): Boolean =
-    when (this) {
-        is DiscoveryItem.Invalid -> {
-            platform == null && title.orEmpty().contains(query, ignoreCase = true)
-        }
-
-        is DiscoveryItem.Product -> {
-            (platform == null || card.value("platform") == platform) &&
-                card.value("title").orEmpty().contains(query, ignoreCase = true)
-        }
-    }
+    (platform == null || card.value("platform") == platform) &&
+        card.value("title").orEmpty().contains(query, ignoreCase = true)
 
 /** 只按当前已加载的收藏分组，翻页、搜索或改平台时沿用原商品有效性检查。 */
 @Composable
@@ -462,11 +453,15 @@ private fun FavoriteFooter(
 ) {
     when (page.phase) {
         DiscoveryPhase.READY -> {
-            if (page.items.isEmpty()) Hint(text("share_hub.favorites_empty"))
-            if (page.items.any { it is DiscoveryItem.Product && !it.hasNoRebate() && ProductCardMapper.stale(it.card) }) {
-                Shortcut("hub.refresh") { hub.more(refresh = true) }
+            if (page.items.isEmpty()) {
+                Hint(text("share_hub.favorites_empty"))
+                Shortcut("favorites.go_home", hub.picker::browse)
             }
-            if (page.nextCursor != null) Shortcut("hub.more") { hub.more() }
+            if (page.products.any { ProductCardMapper.stale(it.card) }) {
+                Shortcut("hub.refresh") { hub.picker.more(refresh = true) }
+            }
+            if (page.nextCursor != null) Shortcut("hub.more") { hub.picker.more() }
+            if (page.nextCursor == null && page.products.isNotEmpty()) Hint(text("price_basis.general"))
         }
 
         DiscoveryPhase.LOADING -> {
@@ -475,7 +470,7 @@ private fun FavoriteFooter(
 
         else -> {
             Hint(text("hub.error"))
-            Shortcut("hub.retry") { hub.more() }
+            Shortcut("hub.retry") { hub.picker.more() }
         }
     }
 }
@@ -488,36 +483,60 @@ private fun ProductChoice(
     val selected = hub.selected === card
     val enabled = hub.allowed(card)
     val data = ProductCardMapper.map(card, SearchDraftTexts).data
+    val favorite = hub.tab == 1
+    val choice = Modifier.testTag("hub.choice").selectable(selected, enabled, Role.RadioButton) { hub.select(card) }
     Row(
         Modifier
             .fillMaxWidth()
-            .testTag("hub.choice")
-            .selectable(selected, enabled, Role.RadioButton) { hub.select(card) }
+            .then(if (favorite) Modifier else choice)
             .padding(vertical = CouliSpacing.space2),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        ProductThumbnail(label = data.imageLabel, size = CouliSpacing.space16, imageUrl = data.imageUrl)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            BadgedTitle(data.platformName, data.title, style = CouliTextStyles.footnoteSemibold, platformCode = data.platformCode)
-            when {
-                ProductCardMapper.stale(card) -> Hint(data.staleNote ?: text("hub.stale"))
-                !enabled -> Hint(text("hub.invalid"))
-                data.price != null -> data.price?.let { PriceTagMain(it, size = PriceTagSize.AI) }
-                else -> data.priceUnavailableText?.let { Hint(it) }
+        val detail =
+            if (favorite) {
+                Modifier.testTag("hub.detail").clickable(enabled = enabled, role = Role.Button) { hub.picker.view(card) }
+            } else {
+                Modifier
+            }
+        Row(
+            Modifier.weight(1f).then(detail),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+        ) {
+            ProductThumbnail(label = data.imageLabel, size = CouliSpacing.space16, imageUrl = data.imageUrl)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                BadgedTitle(data.platformName, data.title, style = CouliTextStyles.footnoteSemibold, platformCode = data.platformCode)
+                when {
+                    ProductCardMapper.stale(card) -> Hint(data.staleNote ?: text("hub.stale"))
+                    !enabled -> Hint(text("hub.invalid"))
+                    data.price != null -> data.price?.let { PriceTagMain(it, size = PriceTagSize.AI) }
+                    else -> data.priceUnavailableText?.let { Hint(it) }
+                }
             }
         }
-        if (enabled) {
-            Text(
-                text(if (selected) "hub.picked" else "hub.pick"),
-                Modifier
-                    .background(
-                        if (selected) CouliColors.buttonPrimaryDefaultBackground else CouliColors.brandSubtle,
-                        RoundedCornerShape(CouliRadius.pill),
-                    ).padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
-                style = CouliTextStyles.footnoteMedium,
-                color = if (selected) CouliColors.buttonPrimaryDefaultText else CouliColors.brandEmphasis,
-            )
-        }
+        if (enabled) ChoicePill(selected, if (favorite) choice else Modifier)
+    }
+}
+
+@Composable
+private fun ChoicePill(
+    selected: Boolean,
+    modifier: Modifier,
+) {
+    Box(
+        modifier.heightIn(min = CouliSizes.touchTarget).widthIn(min = CouliSizes.touchTarget),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text(if (selected) "hub.picked" else "hub.pick"),
+            Modifier
+                .background(
+                    if (selected) CouliColors.buttonPrimaryDefaultBackground else CouliColors.brandSubtle,
+                    RoundedCornerShape(CouliRadius.pill),
+                ).padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
+            style = CouliTextStyles.footnoteMedium,
+            color = if (selected) CouliColors.buttonPrimaryDefaultText else CouliColors.brandEmphasis,
+        )
     }
 }

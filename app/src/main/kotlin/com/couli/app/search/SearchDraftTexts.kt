@@ -46,6 +46,8 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "search.layout.list.short" to "切换列表",
             "search.history.title" to "搜索历史",
             "search.history.clear" to "清空",
+            "search.history.clear_confirm.title" to "清空搜索历史？",
+            "search.history.clear_confirm.desc" to "清空后不能恢复",
             "search.sort.relevance" to "综合",
             "search.sort.sales_desc" to "销量",
             "search.sort.final_price_asc" to "券后价从低到高",
@@ -63,8 +65,12 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "search.filter.sheet.confirm" to "确定",
             "search.filter.sheet.invalid" to "请输入 0.01–100000 元，最低价不能高于最高价",
             // ---- SearchEmpty
-            "search.empty.title" to "没有找到符合条件的商品",
-            "search.empty.message" to "换个关键词，或放宽价格区间再试试",
+            "search.empty.title" to "没有找到相关商品",
+            "search.empty.desc" to "换个关键词，或换个平台试试",
+            "search.empty_filtered.title" to "没有找到符合条件的商品",
+            "filter.current" to "当前筛选：{conditions}",
+            "filter.separator" to "、",
+            "filter.clear" to "清除筛选条件",
             "search.fallback.title" to "看看{platform_name}的其他商品",
             "search.fallback.note" to "{platform_name}推荐商品，不受当前关键词和价格区间限制",
             // ---- 没有可搜索的平台（BR-PROD-10：search_status 全部不是 on；设计稿没有这一项，措辞待定稿）
@@ -89,6 +95,12 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "btn.search_by_name" to "用商品名搜索",
             // 入账说明（BR-TEXT-04「ProductDetail『确认收货后随联盟月度结算入账』文案（texts，无变量）」、F-PROD-05；契约字典未入键）
             "product.credit_note" to "确认收货后随联盟月度结算入账",
+            // BR-TEXT-13 价格历史的读屏模板；接口已有标题、来源和口径，模板与折叠状态暂缺。
+            "price_trend.summary" to "自 {start_date} 以来我们记录到的价格：当前 {current}，曾为 {low}",
+            "price_trend.expand" to "展开价格走势",
+            "price_trend.collapse" to "收起价格走势",
+            // BR-TEXT-14 仅向确实可进入收藏夹的用户提示入口。按钮保留短标签。
+            "favorite.added.hint" to "已收藏，可在「我的 - 收藏夹」查看",
         )
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")

@@ -87,10 +87,28 @@ class DiscoveryReaderTest {
     fun invalidFavoriteRetainsNoPriceOrAction() {
         val payload =
             data(
-                """{"items":[{"invalid":true,"product_card":{"title":"old","image":null,"price_fen":500,"link_id":"unsafe"}}],
+                """{"items":[{"platform":"jd","product_key":"jd:1","invalid":true,
+                    "product_card":{"title":"old","image":null,"price_fen":500,"link_id":"unsafe"}}],
                     "next_cursor":null}""",
             )
-        assertEquals(DiscoveryItem.Invalid("old", null), DiscoveryMapper.page(favorites, payload).items.single())
+        val page = DiscoveryMapper.page(favorites, payload)
+        assertEquals(DiscoveryItem.Invalid(FavoriteKey("jd", "jd:1")), page.items.single())
+        assertEquals(emptyList<DiscoveryItem.Product>(), page.products)
+    }
+
+    @Test
+    fun missingOrContradictoryDeletionReferencesCannotProduceAnAction() {
+        val malformed = data("""{"items":[{"invalid":true,"product_card":{"title":"old"}}],"next_cursor":null}""")
+        val mismatch =
+            data(
+                """{"items":[{"platform":"jd","product_key":"jd:1","invalid":false,
+                    "product_card":{"platform":"jd","product_key":"jd:2"}}],"next_cursor":null}""",
+            )
+        for (payload in listOf(malformed, mismatch)) {
+            val page = DiscoveryMapper.page(favorites, payload)
+            assertEquals(DiscoveryPhase.ERROR, page.phase)
+            assertEquals(emptyList<DiscoveryItem>(), page.items)
+        }
     }
 
     @Test

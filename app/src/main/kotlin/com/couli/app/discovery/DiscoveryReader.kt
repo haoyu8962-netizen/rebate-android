@@ -30,23 +30,39 @@ internal sealed interface DiscoverySource {
 }
 
 internal sealed interface DiscoveryItem {
+    val favoriteKey: FavoriteKey?
+
     data class Product(
         val card: JsonObject,
         val rank: Int? = null,
         val sales: String? = null,
-    ) : DiscoveryItem
+    ) : DiscoveryItem {
+        override val favoriteKey = card.favoriteKey()
+    }
 
-    // 失效商品只保留标题与图片，不把旧报价或跳转参数交给卡片。
+    // D-32：查不到的收藏只留下汇总、清除所需的标识，不保留旧卡内容。
     data class Invalid(
-        val title: String?,
-        val image: String?,
+        override val favoriteKey: FavoriteKey,
     ) : DiscoveryItem
 }
 
-/** 无返利的商品不出卡（BR-PRICE-08 细则）：收藏里汇总成一条提示，榜单直接略过。 */
-internal fun DiscoveryItem.hasNoRebate(): Boolean = this is DiscoveryItem.Product && card.value("rebate_basis") == "no_rebate"
+internal data class FavoriteKey(
+    val platform: String,
+    val productKey: String,
+)
+
+private fun JsonObject.favoriteKey(): FavoriteKey? {
+    val platform = value("platform")
+    val key = value("product_key")
+    return if (platform.isNullOrBlank() || key.isNullOrBlank()) null else FavoriteKey(platform, key)
+}
+
+/** BR-PRICE-08：收藏里汇总为数量，榜单略过且不改后续名次。 */
+private fun DiscoveryItem.Product.hidden(): Boolean = card.value("rebate_basis") == "no_rebate" || card.value("availability") == "off_shelf"
 
 internal enum class DiscoveryPhase { LOADING, READY, ERROR, EXPIRED, UNAVAILABLE }
+
+internal enum class DiscoveryProblem { OFFLINE, RANK_UNAVAILABLE }
 
 internal data class DiscoveryState(
     val source: DiscoverySource,
@@ -55,10 +71,19 @@ internal data class DiscoveryState(
     val items: List<DiscoveryItem> = emptyList(),
     val nextCursor: String? = null,
     val channel: String? = null,
+    val usedCursors: Set<String> = emptySet(),
+    val problem: DiscoveryProblem? = null,
+    val withdrawnRanks: Set<String> = emptySet(),
 ) {
-    fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED)
+    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hidden() }
+    val unavailable =
+        items
+            .filter { it is DiscoveryItem.Invalid || (it is DiscoveryItem.Product && it.hidden()) }
+            .mapNotNullTo(linkedSetOf()) { it.favoriteKey }
 
-    fun failed() = copy(phase = DiscoveryPhase.ERROR)
+    fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED, withdrawnRanks = withdrawnRanks)
+
+    fun failed(problem: DiscoveryProblem? = null) = copy(phase = DiscoveryPhase.ERROR, problem = problem)
 }
 
 /** 宿主按身份和配置创建，切换身份、筛选或离页时先撤销 owner 再 cancelOwned。不会主动发起请求。 */
@@ -71,19 +96,27 @@ internal class DiscoveryReader(
     suspend fun read(
         state: DiscoveryState,
         owner: CallOwnership,
+        canRead: () -> Boolean = { true },
     ): DiscoveryState {
-        val call = request(state, owner) ?: return state.expired()
-        return if (gate?.active == true) state.failed() else fetch(state, owner, call)
+        // 没有新增可见商品时接着补页。错误只在用户点重试后续读，不能在这里自动重发。
+        var page = state
+        do {
+            // 自动翻页也必须重新确认当前入口仍可用。不要在网络线程的 ownership 回调中读界面状态。
+            val call = request(page, owner)?.takeIf { canRead() } ?: return page.expired()
+            page = if (gate?.active == true) page.failed() else fetch(page, owner, call, canRead)
+        } while (page.phase == DiscoveryPhase.READY && page.nextCursor != null && page.products.size == state.products.size)
+        return page
     }
 
     private suspend fun fetch(
         state: DiscoveryState,
         owner: CallOwnership,
         call: ApiCall,
+        canRead: () -> Boolean,
     ): DiscoveryState {
         val result = api.send(call)
         return when {
-            !owner.stillOwned() || owner.epochs != api.epochs() -> {
+            !owner.stillOwned() || owner.epochs != api.epochs() || !canRead() -> {
                 state.expired()
             }
 
@@ -94,6 +127,10 @@ internal class DiscoveryReader(
             result is ApiResult.Failure -> {
                 if (result.code == LIMITED) gate?.start(ResultSignals.disableMillis(result))
                 DiscoveryMapper.failure(state, result.code, result.data)
+            }
+
+            result is ApiResult.TransportFailure && result.kind == "disconnect" -> {
+                state.failed(DiscoveryProblem.OFFLINE)
             }
 
             else -> {
@@ -110,7 +147,7 @@ internal class DiscoveryReader(
         val more = state.items.isEmpty() || state.nextCursor != null
         val permitted =
             when (val source = state.source) {
-                is DiscoverySource.Hot -> source.platform in rankPlatforms
+                is DiscoverySource.Hot -> source.platform in rankPlatforms && source.platform !in state.withdrawnRanks
                 DiscoverySource.Favorites -> !account.isNullOrBlank()
             }
         if (!current || !more || !permitted) return null
@@ -155,15 +192,43 @@ internal object DiscoveryMapper {
             }
 
             code == BAD_QUERY && fields?.contains(JsonPrimitive("category")) == true -> {
-                DiscoveryState((state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source, DiscoveryPhase.EXPIRED)
+                state.expired().copy(source = (state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source)
             }
 
-            code == RANK_FAILURE && data.value("reason") == "rank_unavailable" -> {
-                DiscoveryState(state.source, DiscoveryPhase.UNAVAILABLE)
+            code == RANK_FAILURE && state.source is DiscoverySource.Hot -> {
+                rankFailure(state, state.source, data)
             }
 
             else -> {
                 state.failed()
+            }
+        }
+    }
+
+    private fun rankFailure(
+        state: DiscoveryState,
+        source: DiscoverySource.Hot,
+        data: JsonObject,
+    ): DiscoveryState {
+        val platform = data.value("platform")
+        val withdrawn = data.value("reason") == "rank_unavailable"
+        return when {
+            // 仅按服务端明确指明的当前平台撤下频道。清掉其旧页和类目，当前会话不再请求。
+            withdrawn && platform == source.platform -> {
+                DiscoveryState(source, DiscoveryPhase.UNAVAILABLE, withdrawnRanks = state.withdrawnRanks + source.platform)
+            }
+
+            state.nextCursor != null || (platform != null && platform != source.platform) -> {
+                state.failed()
+            }
+
+            // 旧响应缺少平台，不能据此撤下某一频道。
+            withdrawn -> {
+                state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
+            }
+
+            else -> {
+                state.failed(DiscoveryProblem.RANK_UNAVAILABLE)
             }
         }
     }
@@ -181,26 +246,25 @@ internal object DiscoveryMapper {
                 state.failed()
             }
 
-            cursor != null && (cursor.isBlank() || cursor == state.nextCursor) -> {
+            cursor != null && (cursor.isBlank() || cursor == state.nextCursor || cursor in state.usedCursors) -> {
                 state.expired()
             }
 
             else -> {
-                val next = state.copy(items = state.items + items, nextCursor = cursor, phase = DiscoveryPhase.READY)
+                val next =
+                    state.copy(
+                        items = state.items + items,
+                        nextCursor = cursor,
+                        phase = DiscoveryPhase.READY,
+                        problem = null,
+                        usedCursors = state.usedCursors + listOfNotNull(state.nextCursor),
+                    )
                 if (next.source == DiscoverySource.Favorites) uniqueFavorites(next) else rankPage(state, next, data)
             }
         }
     }
 
-    private fun uniqueFavorites(state: DiscoveryState): DiscoveryState {
-        val seen = mutableSetOf<Pair<String?, String?>>()
-        return state.copy(
-            items =
-                state.items.filter { item ->
-                    item !is DiscoveryItem.Product || seen.add(item.card.value("platform") to item.card.value("product_key"))
-                },
-        )
-    }
+    private fun uniqueFavorites(state: DiscoveryState) = state.copy(items = state.items.distinctBy { it.favoriteKey })
 
     private fun rankPage(
         state: DiscoveryState,
@@ -211,7 +275,7 @@ internal object DiscoveryMapper {
         val categories = data["categories"] as? JsonArray
         val filters = categories.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::category)
         return when {
-            data.value("notice_key") != "rank.notice" || channel == null -> state.failed()
+            data.value("notice_key") != "rank.notice" || channel.isNullOrBlank() -> state.failed()
             state.channel != null && channel != state.channel -> state.expired()
             categories == null || filters.size != categories.size -> state.failed()
             else -> next.copy(channel = channel, categories = filters)
@@ -221,7 +285,7 @@ internal object DiscoveryMapper {
     private fun category(entry: JsonObject): RankCategory? {
         val id = entry.value("category_id")
         val name = entry.value("name")
-        return if (id == null || name == null) null else RankCategory(id, name)
+        return if (id.isNullOrBlank() || name.isNullOrBlank()) null else RankCategory(id, name)
     }
 
     private fun item(
@@ -246,11 +310,23 @@ internal object DiscoveryMapper {
         raw: JsonObject,
         card: JsonObject,
     ): DiscoveryItem? {
-        val valid = listOf("platform", "product_key").all { !card.value(it).isNullOrBlank() && card.value(it) == raw.value(it) }
+        val key = raw.favoriteKey() ?: return null
         return when ((raw["invalid"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) {
-            true -> DiscoveryItem.Invalid(card.value("title"), card.value("image"))
-            false -> if (valid) DiscoveryItem.Product(card) else null
-            null -> null
+            true -> {
+                DiscoveryItem.Invalid(key)
+            }
+
+            false -> {
+                when {
+                    card.favoriteKey() != key -> null
+                    card.value("availability") == "off_shelf" -> DiscoveryItem.Invalid(key)
+                    else -> DiscoveryItem.Product(card)
+                }
+            }
+
+            null -> {
+                null
+            }
         }
     }
 }

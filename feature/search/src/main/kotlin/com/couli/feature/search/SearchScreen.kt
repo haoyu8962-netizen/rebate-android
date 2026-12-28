@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -56,7 +57,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -171,6 +174,8 @@ internal object SearchKeys {
     const val LAYOUT_LIST_SHORT = "search.layout.list.short"
     const val HISTORY_TITLE = "search.history.title"
     const val HISTORY_CLEAR = "search.history.clear"
+    const val CLEAR_TITLE = "search.history.clear_confirm.title"
+    const val CLEAR_DESCRIPTION = "search.history.clear_confirm.desc"
     const val COUPON = "search.filter.coupon"
     const val PRICE = "search.filter.price"
     const val PRICE_RANGE = "search.filter.price_range"
@@ -183,7 +188,12 @@ internal object SearchKeys {
     const val SHEET_CONFIRM = "search.filter.sheet.confirm"
     const val SHEET_INVALID = "search.filter.sheet.invalid"
     const val EMPTY_TITLE = "search.empty.title"
-    const val EMPTY_MESSAGE = "search.empty.message"
+    const val EMPTY_MESSAGE = "search.empty.desc"
+    const val EMPTY_FILTERED = "search.empty_filtered.title"
+    const val FILTER_CURRENT = "filter.current"
+    const val FILTER_SEPARATOR = "filter.separator"
+    const val FILTER_CLEAR = "filter.clear"
+    const val SEARCH_AGAIN = "product.research"
     const val FALLBACK_TITLE = "search.fallback.title"
     const val FALLBACK_NOTE = "search.fallback.note"
     const val LOAD_MORE = "search.load_more"
@@ -227,6 +237,16 @@ internal fun SearchScreen(
     val history by model.history.collectAsStateWithLifecycle()
     val overlay by model.overlay.collectAsStateWithLifecycle()
     val texts = config.texts
+    val editor = rememberSearchEditor(state.phase)
+    LaunchedEffect(model, editor) {
+        model.keywordAccepted.collect { editor.finish() }
+    }
+    val resultsState = rememberSaveableStateHolder()
+    val cancelEdit = {
+        model.onInput(state.keyword)
+        editor.finish()
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
     var preferGrid by rememberSaveable { mutableStateOf(false) }
     val cards = rememberSearchCards(model, state, texts)
     // 每张卡 i 的焦点目标（口径说明弹层关闭后把焦点还给它）；不是界面状态，不触发重组
@@ -234,6 +254,7 @@ internal fun SearchScreen(
     // 【价格区间】胶囊的焦点目标（价格半屏关闭后把焦点还给它，SearchFilterPrice-v2）
     val priceFocus = remember { FocusRequester() }
     BackHandler { config.actions.onBack() }
+    BackHandler(enabled = editor.active, onBack = cancelEdit)
     Column(
         modifier =
             Modifier
@@ -253,8 +274,8 @@ internal fun SearchScreen(
                 Column(modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundSurface)) {
                     // Q10（SearchDisabled）：三家都关时头部只留返回；Q09（SearchTyping-v2）：输入态不画平台 Tab / 排序 / 筛选，进结果态即出现
                     val backOnly = state.phase == SearchPhase.UNAVAILABLE
-                    SearchBar(model, input, state, texts, autoFocus = config.query.isNullOrEmpty(), backOnly = backOnly)
-                    if (state.phase != SearchPhase.IDLE && !backOnly) {
+                    SearchBar(model, input, state, texts, editor, cancelEdit, autoFocus = config.query.isNullOrEmpty())
+                    if (!editor.active && state.phase != SearchPhase.IDLE && !backOnly) {
                         if (state.tabs.isNotEmpty()) PlatformTabs(state, texts, model.controller::selectTab)
                         SortRow(state, texts, model.controller::selectSort)
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -271,18 +292,21 @@ internal fun SearchScreen(
                     }
                     SearchDivider()
                 }
-                // 粘贴结果（APP-07，30132）：不依赖搜索阶段，粘贴后用户已开始关键词搜索也照样显示（A-R2-02）
-                config.pasteResult?.let { slot ->
-                    val fill =
-                        remember(model) {
-                            { query: String ->
-                                model.onInput(query)
-                                if (query.isNotEmpty()) model.onSubmit()
-                            }
-                        }
-                    slot(fill)
+                SearchPasteResult(config, model)
+                val results =
+                    SearchResults(cards, rows) {
+                        editor.begin(state)
+                        editor.focus.requestFocus()
+                        keyboard?.show()
+                    }
+                if (editor.active || state.phase == SearchPhase.IDLE) {
+                    SearchInputPage(model, state, history, texts, editor)
+                } else {
+                    // 改词时保留结果列表的滚动位置，隐藏期间不运行自动翻页。
+                    resultsState.SaveableStateProvider("results") {
+                        SearchBody(model, state, texts, infoFocus, results)
+                    }
                 }
-                SearchBody(model, state, history, texts, infoFocus, SearchResults(cards, rows))
             }
         }
     }
@@ -312,9 +336,28 @@ internal fun SearchScreen(
     }
 }
 
+// 粘贴结果（APP-07，30132）：不依赖搜索阶段，粘贴后用户已开始关键词搜索也照样显示（A-R2-02）
+@Composable
+private fun SearchPasteResult(
+    config: SearchPageConfig,
+    model: SearchViewModel,
+) {
+    config.pasteResult?.let { slot ->
+        val fill =
+            remember(model) {
+                { query: String ->
+                    model.onInput(query)
+                    if (query.isNotEmpty()) model.onSubmit()
+                }
+            }
+        slot(fill)
+    }
+}
+
 private data class SearchResults(
     val cards: List<Pair<JsonObject, MappedProductCard>>,
     val rows: SearchResultRows,
+    val editQuery: () -> Unit,
 )
 
 @Composable
@@ -349,16 +392,19 @@ private fun SearchBar(
     input: String,
     state: SearchSnapshot,
     texts: SearchTexts,
+    editor: SearchEditor,
+    cancelEdit: () -> Unit,
     autoFocus: Boolean,
-    backOnly: Boolean,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val focus = remember { FocusRequester() }
+    val focus = editor.focus
+    val ime = remember(editor) { SearchIme() }
+    val backOnly = state.phase == SearchPhase.UNAVAILABLE
     // 只在第一次打开（没有路由 q）时自动聚焦；从详情返回不再弹键盘
     LaunchedEffect(Unit) {
         // 等输入框挂上焦点节点（首帧之后）再聚焦
         withFrameNanos { }
-        if (autoFocus && !model.autoFocused) runCatching { focus.requestFocus() }
+        if (editor.active || (autoFocus && !model.autoFocused)) runCatching { focus.requestFocus() }
         model.autoFocused = true
     }
     val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
@@ -378,7 +424,8 @@ private fun SearchBar(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CouliIconButton(icon = CouliIcons.back, label = texts.text(SearchKeys.BACK), onClick = model.config.actions.onBack)
+        val back = if (editor.active) cancelEdit else model.config.actions.onBack
+        CouliIconButton(icon = CouliIcons.back, label = texts.text(SearchKeys.BACK), onClick = back)
         if (!backOnly) {
             Spacer(Modifier.size(CouliSpacing.space1))
             Row(
@@ -409,27 +456,38 @@ private fun SearchBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    CouliBasicTextField(
-                        value = input,
-                        onValueChange = model::onInput,
-                        singleLine = true,
-                        textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
-                        cursorBrush = SolidColor(CouliColors.textPrimary),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { submit() }),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focus)
-                                .testTag(SearchTags.INPUT)
-                                .semantics { contentDescription = placeholder },
-                    )
+                    SearchImeInput(ime) {
+                        CouliBasicTextField(
+                            value = input,
+                            onValueChange = model::onInput,
+                            singleLine = true,
+                            textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
+                            cursorBrush = SolidColor(CouliColors.textPrimary),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { if (ime.canEnter()) submit() }),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focus)
+                                    .onFocusChanged { if (it.isFocused) editor.begin(state) else ime.blur() }
+                                    .onPreviewKeyEvent(ime::onKey)
+                                    .testTag(SearchTags.INPUT)
+                                    .semantics { contentDescription = placeholder },
+                        )
+                    }
                 }
                 if (input.isNotEmpty()) {
+                    val clear = model::onClear
                     CouliIconButton(
                         icon = CouliIcons.close,
                         label = texts.text(SearchKeys.CLEAR),
-                        onClick = model::onClear,
+                        onClick = {
+                            editor.begin(state)
+                            ime.clear()
+                            clear()
+                            focus.requestFocus()
+                            keyboard?.show()
+                        },
                         tint = CouliColors.textSecondary,
                         iconSize = CouliSizes.iconSmall,
                         modifier = Modifier.testTag(SearchTags.CLEAR),
@@ -443,7 +501,7 @@ private fun SearchBar(
                 onClick = submit,
                 size = CouliButtonSize.COMPACT,
                 variant = CouliButtonVariant.TEXT,
-                enabled = !state.blocked,
+                enabled = !state.blocked && !ime.composing,
                 textStyle = CouliTextStyles.footnoteSemibold,
                 modifier = Modifier.testTag(SearchTags.SUBMIT),
             )
@@ -571,25 +629,31 @@ private fun priceChipLabel(
 
 /** 筛选胶囊、历史胶囊、Tab、排序项、提示条外观在 SearchVisualParts.kt（只收显示值与 lambda）。下面是按阶段的页面主体。 */
 @Composable
-private fun SearchBody(
+private fun SearchInputPage(
     model: SearchViewModel,
     state: SearchSnapshot,
     history: List<String>,
+    texts: SearchTexts,
+    editor: SearchEditor,
+) {
+    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        val showNotice = !editor.active && state.notice != null
+        if (showNotice) Column(Modifier.padding(CouliSpacing.space4)) { Notices(state, texts) }
+        PasteSlot(model, top = !showNotice)
+        SearchInputOptions(model, history, texts, editor, blocked = state.blocked)
+    }
+}
+
+@Composable
+private fun SearchBody(
+    model: SearchViewModel,
+    state: SearchSnapshot,
     texts: SearchTexts,
     infoFocus: MutableMap<String, FocusRequester>,
     results: SearchResults,
 ) {
     when (state.phase) {
-        SearchPhase.IDLE -> {
-            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                // 配置恢复了本轮已关闭的平台、等用户触发下一次搜索时（A-R1-01），search_disabled 的提示仍在
-                if (state.notice != null) Column(Modifier.padding(CouliSpacing.space4)) { Notices(state, texts) }
-                // SearchTyping「粘贴查返利」（APP-07）
-                PasteSlot(model, top = state.notice == null)
-                HistoryPanel(history, texts, onWord = model::onHistory, onClear = model::onClearHistory)
-                if (model.config.showSuggestions) HotWordPanel(model, texts)
-            }
-        }
+        SearchPhase.IDLE -> {}
 
         SearchPhase.LOADING -> {
             Column(
@@ -682,13 +746,32 @@ private fun DisabledPasteSlot(
 }
 
 @Composable
-private fun HotWordPanel(
+private fun SearchInputOptions(
     model: SearchViewModel,
+    history: List<String>,
     texts: SearchTexts,
+    editor: SearchEditor,
+    blocked: Boolean,
 ) {
-    LaunchedEffect(model) { model.suggestions.load() }
+    val showHotWords = model.config.showSuggestions
+    if (showHotWords && !editor.active) LaunchedEffect(model) { model.suggestions.load() }
     val suggestions by model.suggestions.content.collectAsStateWithLifecycle()
-    if (suggestions.words.isEmpty()) return
+    val input by model.input.collectAsStateWithLifecycle()
+    val words = if (showHotWords) suggestions.words else emptyList()
+    val historyClick = model::onHistory
+    val onWord: (String) -> Unit = { word ->
+        if (!blocked) historyClick(word)
+    }
+    val onHotWord: (String) -> Unit = { word ->
+        if (!blocked) model.onHotWord(word)
+    }
+    if (input.isNotBlank()) {
+        val matches = remember(input, history, words) { prefixMatches(input, history, words) }
+        SearchMatchList(matches, blocked, onWord, onHotWord)
+        return
+    }
+    HistoryPanel(history, texts, onWord, onClear = model::onClearHistory)
+    if (words.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)) {
         Text(
             texts.text("search.hot_words"),
@@ -697,8 +780,8 @@ private fun HotWordPanel(
             modifier = Modifier.semantics { heading() },
         )
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-            suggestions.words.forEachIndexed { index, word ->
-                SearchHistoryCapsule(word, { model.onHotWord(word) }, Modifier.testTag("search.hot.$index"))
+            words.forEachIndexed { index, word ->
+                SearchHistoryCapsule(word, { onHotWord(word) }, Modifier.testTag("search.hot.$index"))
             }
         }
     }
@@ -713,6 +796,17 @@ private fun HistoryPanel(
     onClear: () -> Unit,
 ) {
     if (history.isEmpty()) return
+    var pending by remember { mutableStateOf<Any?>(null) }
+    DisposableEffect(Unit) { onDispose { pending = null } }
+    val dialog = pending
+    if (dialog != null) {
+        ClearHistoryDialog(texts, onCancel = { if (pending === dialog) pending = null }) {
+            if (pending === dialog) {
+                pending = null
+                onClear()
+            }
+        }
+    }
     Column(
         modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
@@ -726,7 +820,7 @@ private fun HistoryPanel(
             )
             CouliButton(
                 text = texts.text(SearchKeys.HISTORY_CLEAR),
-                onClick = onClear,
+                onClick = { pending = Any() },
                 variant = CouliButtonVariant.TEXT,
                 size = CouliButtonSize.COMPACT,
                 textStyle = CouliTypography.footnote,
@@ -741,6 +835,50 @@ private fun HistoryPanel(
                     modifier = Modifier.testTag(SearchTags.HISTORY_PREFIX + word),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun EmptySearchResults(
+    state: SearchSnapshot,
+    texts: SearchTexts,
+    onEdit: () -> Unit,
+    onClearFilters: () -> Unit,
+) {
+    val conditions =
+        buildList {
+            if (state.hasCoupon) add(texts.text(SearchKeys.COUPON))
+            if (state.priceMinFen != null || state.priceMaxFen != null) add(priceChipLabel(state, texts))
+        }
+    val filtered = conditions.isNotEmpty()
+    val title = texts.text(if (filtered) SearchKeys.EMPTY_FILTERED else SearchKeys.EMPTY_TITLE)
+    val message =
+        if (filtered) {
+            val selected = conditions.joinToString(texts.text(SearchKeys.FILTER_SEPARATOR))
+            texts.format(SearchKeys.FILTER_CURRENT, mapOf("conditions" to selected))
+        } else {
+            texts.text(SearchKeys.EMPTY_MESSAGE)
+        }
+    val action =
+        if (filtered) {
+            StateAction(texts.text(SearchKeys.FILTER_CLEAR), enabled = !state.blocked, onClick = onClearFilters)
+        } else {
+            StateAction(texts.text(SearchKeys.SEARCH_AGAIN), onClick = onEdit)
+        }
+    val modifier = Modifier.testTag(SearchTags.EMPTY)
+    if (state.fallbackItems.isEmpty()) {
+        EmptyState(title = title, message = message, action = action, modifier = modifier)
+    } else {
+        // 推荐区与空结果共用首屏，省去空态插图，让首行两张商品卡的操作都可见。
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        ) {
+            Text(title, Modifier.semantics { heading() }, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+            Text(message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            CouliButton(action.label, action.onClick, enabled = action.enabled, variant = CouliButtonVariant.SECONDARY)
         }
     }
 }
@@ -1190,11 +1328,9 @@ private fun ColumnScope.ResultItems(
         }
         if (state.phase == SearchPhase.EMPTY) {
             item(key = "empty") {
-                EmptyState(
-                    title = texts.text(SearchKeys.EMPTY_TITLE),
-                    message = texts.text(SearchKeys.EMPTY_MESSAGE),
-                    modifier = Modifier.testTag(SearchTags.EMPTY),
-                )
+                EmptySearchResults(state, texts, results.editQuery) {
+                    model.controller.setFilters(hasCoupon = false, minFen = null, maxFen = null)
+                }
             }
             if (cards.isNotEmpty()) {
                 item(key = "fallback_title") { FallbackHeader(state, texts) }

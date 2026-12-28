@@ -150,6 +150,8 @@ class ProductPageConfig(
     val feedbackEnabled: () -> Boolean = { true },
     /** 此刻的登录世代（登录、退出、换号都会变）：反馈草稿只属于打开它的那次登录。 */
     val loginEpoch: () -> Long = { 0L },
+    val favorite: (() -> ProductFavoriteControl)? = null,
+    val priceTrend: TrendAccess? = null,
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */
@@ -194,6 +196,8 @@ class ProductDetailViewModel(
     val controller = ProductDetailController(initial.api, initial.context, viewModelScope, initial.clock)
 
     internal val feedback = ProductFeedbackController(controller, viewModelScope) { config }
+    internal val favorite = initial.favorite?.invoke()
+    internal val trend = initial.priceTrend?.let { PriceTrendController(viewModelScope, initial, it) }
 
     /** 本 ViewModel 是进程被回收后按保存状态重建的（同一回退栈条目第二次建 ViewModel）。 */
     val restored: Boolean = saved.contains(K_CREATED)
@@ -201,13 +205,9 @@ class ProductDetailViewModel(
 
     init {
         saved[K_CREATED] = true
-        initial.bindLeave {
-            gone = true
-            feedback.leave()
-            controller.leave()
-        }
+        initial.bindLeave(::leave)
         initial.bindController(controller)
-        viewModelScope.launch { controller.state.collect { feedback.syncAccess() } }
+        viewModelScope.launch { controller.state.collect { syncAccess() } }
         val gate = initial.restoreGate
         if (restored && gate != null) {
             viewModelScope.launch {
@@ -225,10 +225,25 @@ class ProductDetailViewModel(
         config = next
     }
 
-    override fun onCleared() {
+    fun syncAccess() {
+        if (gone) return
+        val snapshot = controller.state.value
+        feedback.syncAccess()
+        favorite?.sync(snapshot)
+        trend?.sync(snapshot)
+    }
+
+    private fun leave() {
+        if (gone) return
         gone = true
         feedback.leave()
+        favorite?.leave()
+        trend?.leave()
         controller.leave()
+    }
+
+    override fun onCleared() {
+        leave()
         super.onCleared()
     }
 
@@ -289,18 +304,21 @@ fun ProductDetailScreen(
     BackHandler { config.actions.onBack() }
     // 配置变化（platform_status）时重新判定按钮（APP-06a 共性第 27 条）
     DisposableEffect(model) {
-        model.feedback.syncAccess()
+        model.syncAccess()
         val unsubscribe =
             config.subscribeConfig {
                 model.controller.refreshView()
-                model.feedback.syncAccess()
+                model.syncAccess()
             }
         onDispose(unsubscribe)
     }
     val buyFocus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize()) {
         DetailPage(state, model, config, buyFocus, canShare)
-        if (state.phase == ProductPhase.CONTENT) ProductFeedbackOverlay(model.feedback, texts)
+        if (state.phase == ProductPhase.CONTENT) {
+            model.favorite?.let { FavoriteToast(it, texts, Modifier.align(Alignment.Center)) }
+            ProductFeedbackOverlay(model.feedback, texts)
+        }
     }
     if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
 }
@@ -540,6 +558,7 @@ private fun ColumnScope.Content(
                         data = card.data.copy(specNote = specNote(product, texts)),
                         rebateOverride = compareReason,
                     )
+                    model.trend?.let { PriceTrendPanel(it, model.config, product) }
                     ProductFeedbackEntry(model.feedback, texts)
                 }
             }
@@ -598,19 +617,12 @@ private fun BottomBar(
     val buyState = override?.state ?: cardState
     val retryLater = override?.text?.takeIf { buyState == BuyButtonState.RETRY_LATER } ?: card.retryLaterText
     val base = override?.text?.takeIf { buyState == BuyButtonState.NORMAL } ?: card.data.buyBase
-    val ask = model.config.actions.onAskAi
-    val askShown by (model.config.actions.askAiVisible ?: ASK_AI_ALWAYS).collectAsStateWithLifecycle()
+    val entries = bottomEntries(model, texts, product)
     val shareGuard = remember(model) { ShareEntryGuard(model.config.clock) }
     BottomBarFrame { inner ->
         BottomBarLayout(
             modifier = inner,
-            // 入口关闭（agent.entry.visible=false、Agent 不可用）时不绘制、不回退成打开 AgentChat（R1-04、G56）
-            entries =
-                if (ask != null && askShown) {
-                    { BottomEntry(label = texts.text(ProductKeys.ASK_AI), onClick = ask, modifier = Modifier.testTag(ProductTags.ASK_AI)) }
-                } else {
-                    null
-                },
+            entries = entries,
         ) {
             if (product.textOf("availability") == OFF_SHELF) {
                 CouliButton(
@@ -643,6 +655,27 @@ private fun BottomBar(
                     )
                 }
             }
+        }
+    }
+}
+
+/** 入口关闭时不绘制、不回退成打开 AgentChat（R1-04、G56）。下架后不出收藏。 */
+@Composable
+private fun bottomEntries(
+    model: ProductDetailViewModel,
+    texts: ProductTexts,
+    product: JsonObject,
+): (@Composable () -> Unit)? {
+    val askShown by (model.config.actions.askAiVisible ?: ASK_AI_ALWAYS).collectAsStateWithLifecycle()
+    val ask =
+        model.config.actions.onAskAi
+            ?.takeIf { askShown }
+    val favorite = model.favorite?.takeUnless { product.textOf("availability") == OFF_SHELF }
+    if (ask == null && favorite == null) return null
+    return {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            if (ask != null) BottomEntry(texts.text(ProductKeys.ASK_AI), ask, Modifier.testTag(ProductTags.ASK_AI))
+            if (favorite != null) FavoriteEntry(favorite, texts)
         }
     }
 }

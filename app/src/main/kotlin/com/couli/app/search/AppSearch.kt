@@ -24,6 +24,8 @@ import com.couli.app.clipboard.SearchSubmitCandidate
 import com.couli.app.clipboard.SearchSubmitShown
 import com.couli.app.clipboard.SearchTypingPasteEntry
 import com.couli.app.clipboard.SearchTypingPasteResult
+import com.couli.app.discovery.AppProductFavorites
+import com.couli.app.discovery.FavoriteKey
 import com.couli.app.home.AppHome
 import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
@@ -55,6 +57,7 @@ import com.couli.feature.product.ProductPageActions
 import com.couli.feature.product.ProductPageConfig
 import com.couli.feature.product.ProductPhase
 import com.couli.feature.product.ProductPurchaseSlots
+import com.couli.feature.product.TrendAccess
 import com.couli.feature.search.SearchConfigPort
 import com.couli.feature.search.SearchController
 import com.couli.feature.search.SearchHistory
@@ -85,6 +88,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -125,6 +129,8 @@ class AppSearch(
     val share: AppShare? = null,
     private val loginEpoch: () -> Long = { 0L },
 ) {
+    internal val favorites = AppProductFavorites(client, routing, loginEpoch, api)
+
     /** 回退栈条目 id → 该页的购买执行器（随页面出栈作废）。 */
     private val purchases = mutableMapOf<String, PurchasePage>()
 
@@ -528,6 +534,7 @@ class AppSearch(
     fun productConfig(
         destination: RouteDestination,
         entryId: String?,
+        me: AppMe? = null,
         onBack: () -> Unit,
     ): ProductPageConfig? {
         val params = params(destination)
@@ -567,7 +574,15 @@ class AppSearch(
                 // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭；登录、退出时反馈草稿要当场作废。
                 val watch =
                     CoroutineScope(Dispatchers.Main.immediate).launch {
-                        merge(routing.privacy, routing.session).collect { listener() }
+                        // 同级账号切换不会改变 session 枚举。Me 身份还包含账号和登录世代。
+                        val identities = me?.identity ?: emptyFlow()
+                        merge(
+                            routing.privacy,
+                            routing.session,
+                            routing.update,
+                            routing.router.heldReleases,
+                            identities,
+                        ).collect { listener() }
                     }
                 val dispose: () -> Unit = {
                     watch.cancel()
@@ -575,6 +590,8 @@ class AppSearch(
                 }
                 dispose
             },
+            favorite = { favorites.page(FavoriteKey(platform, key), params.text("item_ref")) },
+            priceTrend = TrendAccess({ privacy() == PrivacyState.CONSENTED }, { trade?.requestConsent() }),
             feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") != false },
             loginEpoch = loginEpoch,
             restoreGate = ::awaitUpdateCheck,
@@ -746,7 +763,7 @@ fun ProductDetailRoute(
     onBack: () -> Unit,
 ) {
     val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
-    val config = search.productConfig(destination, entryId, onBack)
+    val config = search.productConfig(destination, entryId, me, onBack)
     if (config == null) {
         LaunchedEffect(Unit) { onBack() }
         return

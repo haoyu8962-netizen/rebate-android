@@ -93,6 +93,10 @@ class PendingActionStore(
         return backend.write(encode(current.copy(timerStartedAtMillis = now)))
     }
 
+    /** 仅领取刚核对的那一条。过期、被别的动作替换或删除未落盘时都不允许执行写操作。 */
+    @Synchronized
+    fun consume(expected: PendingAction): Boolean = load() == expected && backend.delete()
+
     @Synchronized
     fun clear() {
         backend.delete()

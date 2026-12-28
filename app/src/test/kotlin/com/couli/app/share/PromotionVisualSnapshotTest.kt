@@ -19,6 +19,8 @@ import com.couli.app.discovery.DiscoveryItem
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoverySource
 import com.couli.app.discovery.DiscoveryState
+import com.couli.app.discovery.FavoriteKey
+import com.couli.app.discovery.FavoriteManager
 import com.couli.app.discovery.FavoritesPage
 import com.couli.app.me.MeVisualFixtures
 import com.couli.app.routing.RouteDestination
@@ -162,10 +164,11 @@ class PromotionVisualSnapshotTest {
                     listOf(
                         DiscoveryItem.Product(json(card())),
                         DiscoveryItem.Product(json(card("jd:8", "不含返利的杯子", "no_rebate"))),
-                        DiscoveryItem.Invalid("旧款台灯", null),
+                        DiscoveryItem.Invalid(FavoriteKey("jd", "jd:9")),
                     ),
             )
-        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { "on" }, false)) }
+        val manager = FavoriteManager(host.deps, host.env.identity(), { state }, {}, {})
+        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { "on" }, false, manager = manager)) }
         capture(name)
     }
 
