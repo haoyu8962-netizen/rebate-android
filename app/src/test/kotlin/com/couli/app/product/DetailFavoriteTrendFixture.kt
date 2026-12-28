@@ -118,7 +118,10 @@ internal class DetailFavoriteTrendFixture(
         calls += call
         val body =
             when (call.operationId) {
-                "getProduct" -> JsonObject(ProductVisualFixtures.card() + ("favorited" to JsonPrimitive(saved)))
+                "getProduct" -> {
+                    JsonObject(ProductVisualFixtures.card() + ("favorited" to JsonPrimitive(saved)))
+                }
+
                 "addFavorite" -> {
                     saved = true
                     val record = """{"platform":"taobao","product_key":"tb:visual-milk","favorited_at":"2026-10-22T09:10:00+08:00"}"""
@@ -130,8 +133,13 @@ internal class DetailFavoriteTrendFixture(
                     JsonObject(emptyMap())
                 }
 
-                "getProductPriceTrend" -> Json.parseToJsonElement(TREND).jsonObject
-                else -> error("未预期的请求：${call.operationId}")
+                "getProductPriceTrend" -> {
+                    Json.parseToJsonElement(TREND).jsonObject
+                }
+
+                else -> {
+                    error("未预期的请求：${call.operationId}")
+                }
             }
         return ApiResult.Success(body, ProductVisualApi.TRACE, null)
     }

@@ -174,6 +174,9 @@ class DetailFavoriteTrendAcceptanceTest {
             .fetchSemanticsNodes()
             .flatMap { node ->
                 node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
-                    node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
+                    node.config
+                        .getOrNull(SemanticsProperties.Text)
+                        .orEmpty()
+                        .map { it.text }
             }
 }
