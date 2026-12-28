@@ -21,7 +21,6 @@ import {
   detailCacheDropper,
   PRODUCT_CACHE_NAMESPACE,
 } from '../../../../apps/api/src/modules/catalog/infra/product-cache.ts';
-import { enabled, reference, setup } from '../base/kit.ts';
 
 const host = '127.0.0.1';
 const appId = 'couli';
@@ -181,7 +180,6 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
       'X-Device-Id': randomUUID(),
     };
     const keys: string[] = [];
-    const refs = setup(db);
     const rawIds = new Map<string, string>();
     let cursor: string | null = null;
     const seen = new Set<string>();
@@ -197,7 +195,7 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
         data: {
           fields?: string[];
           reason?: string;
-          items: { link_id: string; product_key: string; title: string }[];
+          items: { link_id: string; product_key: string; item_ref: string }[];
           next_cursor: string | null;
         };
       };
@@ -207,8 +205,8 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
       ).toBe(0);
       for (const item of body.data.items) {
         if (keys.includes(item.product_key)) continue;
-        // Search need not prefill product_refs. The list has no item_ref, so use the platform's
-        // own fallback test setup with raw identifiers produced by the demo adapter.
+        // The synthetic off-shelf event later needs the source identifier. Read it from
+        // the search link without supplying it to the detail or favorites handlers.
         const link = await db
           .selectFrom('links')
           .select('raw_item_id')
@@ -217,21 +215,28 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
           .executeTakeFirstOrThrow();
         if (!link.raw_item_id) throw new Error('Demo item has no identifier');
         const productKey = item.product_key;
-        const time = clock.now();
-        refs.clock.set(time);
-        await refs.catalog.registerProductRef(
-          reference({
-            appId,
-            productKey,
-            platform: 'taobao',
-            rawItemId: link.raw_item_id,
-            receivedAt: time.toISOString(),
-            rawFetchedAt: time.toISOString(),
-            title: item.title,
-            shopId: null,
-          }),
-          enabled,
+        if (!item.item_ref) throw new Error('Demo search card has no item_ref');
+        // The first detail access must resolve the item_ref from the public search API.
+        // Drop its cache entry so subsequent key-only reads exercise product_refs fallback.
+        const query = new URLSearchParams({ item_ref: item.item_ref });
+        const detailResponse = await fetch(
+          'http://' +
+            host +
+            ':' +
+            apiPort +
+            '/v1/products/' +
+            encodeURIComponent(productKey) +
+            '?' +
+            query,
+          { headers: { ...headers, 'X-Trace-Id': randomUUID() } },
         );
+        const detail = (await detailResponse.json()) as { code: number };
+        expect(detail.code, 'search card to guest detail').toBe(0);
+        expect(detailResponse.status).toBe(200);
+        await detailCacheDropper(
+          app.get<RedisHandle>(REDIS).namespace(PRODUCT_CACHE_NAMESPACE),
+          memoryLogger().logger,
+        )(appId, productKey);
         rawIds.set(productKey, link.raw_item_id);
         keys.push(productKey);
       }
@@ -240,6 +245,9 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
       if (cursor) seen.add(cursor);
     } while (cursor && keys.length < 21);
     expect(keys.length, 'demo products').toBeGreaterThanOrEqual(5);
+    const initialDetails = stats.detail;
+    expect(initialDetails).toBe(keys.length);
+    console.log(`API search to detail OK (${initialDetails} items)`);
     // Historical list includes some references no longer listed by the demo union.
     while (keys.length < 21) keys.splice(4, 0, 'tb:historical-' + keys.length);
     let first: string;
@@ -393,7 +401,14 @@ it('AC-S1-139 Android → API → disposable PostgreSQL', async () => {
     timer = setTimeout(() => fail(new Error('No completion from device')), 480_000);
     await result;
     expect(events).toEqual(sequence);
-    expect(stats).toEqual({ put: 6, del: 1, list: 6, batch: 4, detail: 7, full: 1 });
+    expect(stats).toEqual({
+      put: 6,
+      del: 1,
+      list: 6,
+      batch: 4,
+      detail: initialDetails + 7,
+      full: 1,
+    });
     console.log('HTTP totals', JSON.stringify(stats));
   } finally {
     clearTimeout(timer);

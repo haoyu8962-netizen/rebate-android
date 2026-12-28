@@ -96,11 +96,13 @@ device reverse --no-rebind tcp:18632 "tcp:$fixture" >/dev/null
 control_bound=1
 device shell am instrument -w -r -e couliFavoritesLocal 1 -e class "$test_class" "$runner" > "$work/device.log"
 grep -q '^OK (1 test)' "$work/device.log" || die "Android instrumentation failed."
+grep -q '^INSTRUMENTATION_STATUS_CODE: 0' "$work/device.log" || die "Android test did not run."
 wait "$job" || die "Platform or PostgreSQL assertions failed."
 job=
 # Vitest can prepend terminal colors to console output even while redirected.
-grep -oE 'Android fixture check [a-z-]+ OK|HTTP totals \{[a-z0-9":,]+\}' "$work/server.log" > "$work/checks" ||
+grep -oE 'API search to detail OK \([0-9]+ items\)|Android fixture check [a-z-]+ OK|HTTP totals \{[a-z0-9":,]+\}' "$work/server.log" > "$work/checks" ||
   die "No verification summary from the platform."
+grep -q '^API search to detail OK ' "$work/checks" || die "Missing API search checks."
 [[ $(grep -c '^Android fixture check ' "$work/checks") == 15 ]] || die "Incomplete verification output."
 grep -q '^HTTP totals ' "$work/checks" || die "Missing HTTP totals."
 cat "$work/checks"
