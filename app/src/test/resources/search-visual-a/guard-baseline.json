@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "4e5d229e19d3781a2c4eb0cdd2102acbb8ecfb2448e6227c6dba62a852abfef0"
+      "h": "bf98523cbc6c37bd2b996b09e5e476179fefb78dcce4cc832f3de119a56ff8f4"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
@@ -395,7 +395,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PendingActionStore.kt",
-      "h": "22d50f4e40765be448828e0c25d68ecc97f62952df1f723ada9c60de3dbf26ea"
+      "h": "99c8fb77b10f0dfea94c36c9ce9b6d5d2255dc271be9b3f827358ae7d751ece9"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PendingRegistration.kt",
@@ -431,7 +431,7 @@
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/Router.kt",
-      "h": "3fcccbe4509f7f3434d376adb592fba2a531d3a41efc937057e014de40e0a8a7"
+      "h": "e7f718a12683ea1f4076f2b226911333fe8a815187a6a39bdd6956b5d02c0898"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/SharedPreferencesPendingBackend.kt",
@@ -808,7 +808,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "619dbf9f97dc3d293c28873e491d7b41498ad9981eba80b54beb00a79e361a11",
+  "appSearchQ11Normalized": "767b8e75f1b108ce7f6206a50105ccfee127f4c62cdd80078e6976cb0f14f720",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",
@@ -818,6 +818,7 @@
     "card.price_stale",
     "card.price_unavailable",
     "card.retry_later",
+    "favorite.added.hint",
     "filter.clear",
     "filter.current",
     "filter.separator",
@@ -830,6 +831,9 @@
     "platform.suning",
     "platform.taobao",
     "platform.vip",
+    "price_trend.collapse",
+    "price_trend.expand",
+    "price_trend.summary",
     "product.ask_ai",
     "product.back",
     "product.credit_note",

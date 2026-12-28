@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -116,6 +117,37 @@ class DebugFakeShareTest {
         assertEquals(before, rows())
         repeat(2) { assertEquals(0, share.answer("POST", endpoint, request, headers, true) { false }?.first) }
         assertEquals(before.drop(1), rows().toList())
+    }
+
+    @Test
+    fun addingTwiceAndSwitchingUsersKeepTheSameReferenceInExactlyOneAccount() {
+        var user = "first"
+        val server = DebugFakeShare(state, log) { user }
+        val path = "/v1/me/favorites/taobao/tb%3Amilk2"
+        val empty = JsonObject(emptyMap())
+        val headers = mapOf("Idempotency-Key" to "fixture-one")
+
+        fun send(method: String) = checkNotNull(server.answer(method, path, empty, headers, true) { false })
+        assertEquals(10001, server.answer("PUT", path, empty, headers, false) { false }?.first)
+        assertEquals(20001, server.answer("PUT", path, empty, emptyMap(), true) { false }?.first)
+        val added = send("PUT")
+        assertEquals(0, added.first)
+        assertEquals(added.second, send("PUT").second)
+        assertTrue(server.favorites.contains("taobao", "tb:milk2"))
+        val rows =
+            Json
+                .parseToJsonElement(server.favorites.page())
+                .jsonObject
+                .getValue("items")
+                .jsonArray
+        assertEquals(1, rows.count { it.jsonObject.text("product_key") == "tb:milk2" })
+        assertEquals("tb:milk2", rows.first().jsonObject.text("product_key"))
+        user = "other"
+        assertFalse(server.favorites.contains("taobao", "tb:milk2"))
+        user = "first"
+        assertTrue(server.favorites.contains("taobao", "tb:milk2"))
+        repeat(2) { assertEquals(0, send("DELETE").first) }
+        assertFalse(server.favorites.contains("taobao", "tb:milk2"))
     }
 
     private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.content

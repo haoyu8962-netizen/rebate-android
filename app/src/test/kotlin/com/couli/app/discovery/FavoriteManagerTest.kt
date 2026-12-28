@@ -94,6 +94,33 @@ class FavoriteManagerTest {
             assertEquals(listOf(second), api.calls.last().keys())
         }
 
+    @Test fun lateDetailChangeWaitsForConfirmationAndDeletionWithoutReplacingTheManager() =
+        runTest {
+            open()
+            manager.manage(true)
+            manager.toggle(second)
+            manager.ask()
+            session.refreshFavorites(1L)
+            assertTrue(manager.edit.value.locked)
+            assertEquals(0L, session.listRevision)
+            manager.confirm(dialog())
+            session.refreshFavorites(1L)
+            assertTrue(session.favorites === manager)
+            assertTrue(manager.edit.value.deleting)
+            assertEquals(DiscoveryPhase.READY, session.state.phase)
+            assertEquals(0L, session.listRevision)
+            runCurrent()
+            assertEquals(listOf(second), api.calls.last().keys())
+            assertFalse(manager.edit.value.locked)
+            assertFalse(session.state.products.any { it.favoriteKey == second })
+            session.refreshFavorites(1L)
+            assertEquals(1L, session.listRevision)
+            assertEquals(DiscoveryPhase.LOADING, session.state.phase)
+            val generation = session.generation
+            session.refreshFavorites(1L)
+            assertEquals(generation, session.generation)
+        }
+
     @Test fun managementOnlyTargetsVisibleItemsAndLocksBeforeDispatch() =
         runTest {
             open()

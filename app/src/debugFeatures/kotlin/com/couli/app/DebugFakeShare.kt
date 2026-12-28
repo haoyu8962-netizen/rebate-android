@@ -8,6 +8,7 @@ import com.couli.core.designsystem.CouliFormat
 import com.couli.generated.DefaultTexts
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.OffsetDateTime
 import java.util.concurrent.ConcurrentHashMap
@@ -40,12 +41,14 @@ import kotlinx.serialization.json.longOrNull
 internal class DebugFakeShare(
     private val stateFile: File,
     private val logFile: File,
+    private val user: () -> String = { "fixture" },
 ) {
     private val stored = ConcurrentHashMap<String, String>()
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val links = AtomicInteger(0)
     private val droppedOnce = AtomicBoolean(false)
-    private val favorites = DebugFavoriteStore()
+    private val favoriteStores = ConcurrentHashMap<String, DebugFavoriteStore>()
+    val favorites: DebugFavoriteStore get() = favoriteStores.computeIfAbsent(user()) { DebugFavoriteStore() }
 
     /** 收藏夹和分享选品共用本地样例；其他路径让给后续服务。分享已存物料后可模拟丢回包。 */
     @Suppress("ReturnCount", "LongParameterList") // 未登录、缺键、注入错误、重放、在途、新建逐项；方法、路径、请求体、请求头、登录态与取消逐项
@@ -93,14 +96,34 @@ internal class DebugFakeShare(
         // 未带会话的静态走查仍交给 DebugFakeSearch 的原始样例，不能看到本次会话的编辑结果。
         val list = loggedIn && path == FAVORITES && method == "GET"
         val delete = path == "$FAVORITES/batch-delete" && method == "POST"
-        if (!list && !delete) return null
-        val keyed = headers.any { it.key.equals(IDEMPOTENCY_KEY, ignoreCase = true) && it.value.isNotBlank() }
+        val single = singleRequest(path, method)
+        if (!list && !delete && !single) return null
+        val keyed = headers.hasIdempotencyKey()
         return when {
             !loggedIn -> fail(LOGIN_REQUIRED)
             list -> ok(favorites.page())
-            keyed && favorites.remove(body) -> ok("{}")
+            !keyed -> fail(PARAM_INVALID)
+            single -> singleFavorite(path, method == "PUT")?.let(::ok) ?: fail(PARAM_INVALID)
+            favorites.remove(body) -> ok("{}")
             else -> fail(PARAM_INVALID)
         }
+    }
+
+    private fun Map<String, String>.hasIdempotencyKey() = any { it.key.equals(IDEMPOTENCY_KEY, ignoreCase = true) && it.value.isNotBlank() }
+
+    private fun singleRequest(
+        path: String,
+        method: String,
+    ) = method in setOf("PUT", "DELETE") && path.startsWith("$FAVORITES/")
+
+    private fun singleFavorite(
+        path: String,
+        add: Boolean,
+    ): String? {
+        val ref = path.removePrefix("$FAVORITES/").split('/')
+        if (ref.size != 2) return null
+        val productKey = URLDecoder.decode(ref.last(), "UTF-8")
+        return favorites.update(ref.first(), productKey, if (add) card(productKey) else null, add)
     }
 
     private fun drop(mode: String?): Boolean =

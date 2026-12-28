@@ -14,6 +14,7 @@ internal class DiscoveryReturn : ViewModel() {
         val page: RouteDestination,
         val identity: MeIdentity,
         val state: DiscoveryState,
+        val revision: Long,
     )
 
     private var pending: Entry? = null
@@ -22,10 +23,11 @@ internal class DiscoveryReturn : ViewModel() {
         page: RouteDestination,
         identity: MeIdentity,
         state: DiscoveryState,
+        revision: Long = 0L,
     ) {
         // 进详情时若正在翻页，原请求会随页面销毁取消。返回后由页脚决定是否继续。
         val visible = if (state.phase == DiscoveryPhase.LOADING) state.copy(phase = DiscoveryPhase.READY) else state
-        pending = Entry(page, identity, visible)
+        pending = Entry(page, identity, visible, revision)
     }
 
     fun take(
@@ -33,6 +35,7 @@ internal class DiscoveryReturn : ViewModel() {
         deps: MeDeps,
         identity: MeIdentity,
         platforms: List<String>,
+        revision: Long = 0L,
     ): DiscoveryState? {
         val entry = pending ?: return null
         pending = null
@@ -40,7 +43,7 @@ internal class DiscoveryReturn : ViewModel() {
         val allowed = entry.page == page && page.name in deps.env.availableRoutes() && deps.env.sessionScope() != "deletion_only"
         val valid =
             when (val source = entry.state.source) {
-                DiscoverySource.Favorites -> page.name == FAVORITES && identity.member
+                DiscoverySource.Favorites -> page.name == FAVORITES && identity.member && revision == entry.revision
                 is DiscoverySource.Hot -> page.name == HOT_RANK && source.platform in platforms
             }
         return entry.state.takeIf { current && allowed && valid }

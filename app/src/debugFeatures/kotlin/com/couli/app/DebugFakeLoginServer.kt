@@ -76,15 +76,15 @@ internal class DebugFakeLoginServer(
     /** 订单（APP-08，[DebugFakeOrders]）；状态开关文件与开关文件同目录。订单申诉提交后，详情的「申诉中」跟着假「我的」服务走。 */
     private val orders = DebugFakeOrders(File(stateDir, FAKE_ORDERS_STATE_FILE), me::orderAppealing)
 
-    /** 分享商品页的 createShare（APP-13s，[DebugFakeShare]）；状态开关文件与记录文件与开关文件同目录。 */
-    private val share = DebugFakeShare(File(stateDir, FAKE_SHARE_STATE_FILE), File(stateDir, FAKE_SHARE_LOG_FILE))
-
     /** 注销、换号、BindPhone 待确认（APP-13a，[DebugFakeAccount]，进程内唯一）；排在钱包之前应答。 */
     private val account = DebugFakeAccount.of(File(stateDir, FAKE_ACCOUNT_STATE_FILE)).also { it.switchOn = gate }
 
     /** 本服务按会话记下的账号（短信登录 fake-user-0001，第三方新号 fake-user-0002）：假账号服务的状态按它保存。 */
     @Volatile
     private var currentUser = "fake-user-0001"
+
+    /** 分享物料与收藏使用本机假服务。不同登录样例的收藏不能互相读写。 */
+    private val share = DebugFakeShare(File(stateDir, FAKE_SHARE_STATE_FILE), File(stateDir, FAKE_SHARE_LOG_FILE)) { currentUser }
 
     init {
         account.onBound = { phoneBound = true }
@@ -155,6 +155,7 @@ internal class DebugFakeLoginServer(
                     request.url.encodedPath,
                     request.url.encodedQuery,
                     trade.platformStatus(),
+                    favorites = share.favorites.takeIf { loggedIn },
                 ) { chain.call().isCanceled() }
                 ?: answer(request.url.encodedPath, body)
         // 交付前复核（F-X-02 等待期）：模拟耗时期间切到 prod / 开始切换环境的，不交出假回答

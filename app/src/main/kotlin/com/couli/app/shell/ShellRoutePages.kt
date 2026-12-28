@@ -112,7 +112,7 @@ internal fun shellRoutePages(
         },
         FAVORITES to { page ->
             if (me != null && clipboard != null) {
-                DiscoveryRoute(page, me, clipboard) { navController.popBackStack() }
+                DiscoveryRoute(page, me, clipboard, search?.favorites) { navController.popBackStack() }
             } else {
                 PlaceholderRoutePage(page)
             }

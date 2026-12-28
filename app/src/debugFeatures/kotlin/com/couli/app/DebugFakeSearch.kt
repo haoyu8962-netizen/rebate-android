@@ -35,6 +35,7 @@ internal object DebugFakeSearch {
         path: String,
         query: String?,
         platformStatus: Map<String, String> = emptyMap(),
+        favorites: DebugFavoriteStore? = null,
         canceled: () -> Boolean,
     ): Triple<Int, String, Map<String, String>>? {
         val params = parse(query)
@@ -42,7 +43,8 @@ internal object DebugFakeSearch {
             path == "/v1/config" -> ok(config(platformStatus))
             path == "/v1/products/search" -> search(params, canceled)
             path == "/v1/me/favorites" -> ok(sampleFavorites())
-            path.startsWith(PRODUCT_PREFIX) -> detail(URLDecoder.decode(path.removePrefix(PRODUCT_PREFIX), "UTF-8"))
+            path.startsWith(PRODUCT_PREFIX) && path.endsWith(TREND_SUFFIX) -> trend(path, params["platform"])
+            path.startsWith(PRODUCT_PREFIX) -> detail(URLDecoder.decode(path.removePrefix(PRODUCT_PREFIX), "UTF-8"), favorites)
             else -> null
         }
     }
@@ -146,14 +148,41 @@ internal object DebugFakeSearch {
         return ok(page(cards, cursor = if (more) CURSOR else null, fallback = emptyList()))
     }
 
-    private fun detail(key: String): Triple<Int, String, Map<String, String>> {
+    private fun trend(
+        path: String,
+        platform: String?,
+    ): Triple<Int, String, Map<String, String>> {
+        val key = URLDecoder.decode(path.removePrefix(PRODUCT_PREFIX).removeSuffix(TREND_SUFFIX), "UTF-8")
+        val id = key.substringAfter(':')
+        val prefix = key.substringBefore(':')
+        return when {
+            platform == null || PREFIX[platform] != prefix -> fail(PARAM_INVALID)
+            id == "p2b" -> fail(UPSTREAM_TIMEOUT)
+            else -> ok(DebugPriceTrend.sample(card(prefix, id, platform), platform, id))
+        }
+    }
+
+    private fun detail(
+        key: String,
+        favorites: DebugFavoriteStore?,
+    ): Triple<Int, String, Map<String, String>> {
         val prefix = key.substringBefore(':')
         val id = key.substringAfter(':')
         val platform = PREFIX.entries.firstOrNull { it.value == prefix }?.key ?: "taobao"
         return when (id) {
-            "offshelf" -> fail(OFF_SHELF)
-            "expired" -> fail(REF_EXPIRED)
-            else -> ok(withImages(card(prefix, id, platform)).toString())
+            "offshelf" -> {
+                fail(OFF_SHELF)
+            }
+
+            "expired" -> {
+                fail(REF_EXPIRED)
+            }
+
+            else -> {
+                val saved = favorites?.contains(platform, key) == true
+                val sample = withImages(card(prefix, id, platform))
+                ok(JsonObject(sample + ("favorited" to JsonPrimitive(saved))).toString())
+            }
         }
     }
 
@@ -392,6 +421,8 @@ internal object DebugFakeSearch {
             "pdd" to listOf("t-compare", "t-compareprice", "t-pdd"),
         )
     private const val PRODUCT_PREFIX = "/v1/products/"
+    private const val TREND_SUFFIX = "/price-trend"
+    private const val PARAM_INVALID = 20001
     private const val CURSOR = "p2"
     private const val QUOTED_AT = "2026-10-07T10:00:00+08:00"
     private const val FRESH_AGE = 12

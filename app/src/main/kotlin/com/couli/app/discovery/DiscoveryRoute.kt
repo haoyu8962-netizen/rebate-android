@@ -46,6 +46,7 @@ internal class DiscoverySession(
     private val channels: List<String>,
     initial: DiscoverySource,
     resumed: DiscoveryState? = null,
+    details: AppProductFavorites? = null,
 ) {
     private val api = deps.api
     private val reader = DiscoveryReader(api, channels.toSet(), identity.account, deps.gates.discovery)
@@ -58,18 +59,31 @@ internal class DiscoverySession(
         private set
     var generation by mutableStateOf(0)
         private set
+    var listRevision = details?.revision?.value ?: 0L
+        private set
     val favorites =
         if (initial == DiscoverySource.Favorites) {
             FavoriteManager(
                 deps,
                 identity,
                 page = { state.takeIf { permitted(it.source) } },
-                removed = { keys -> state = state.copy(items = state.items.filterNot { it.favoriteKey in keys }) },
+                removed = { keys ->
+                    state = state.copy(items = state.items.filterNot { it.favoriteKey in keys })
+                    details?.removed(keys)
+                },
                 finished = ::afterRemoval,
             )
         } else {
             null
         }
+
+    /** 只重读列表，不替换管理器。确认框、删除在途、选中态或限流结束后再处理晚到的详情变更。 */
+    fun refreshFavorites(revision: Long) {
+        if (favorites == null || revision == listRevision) return
+        val before = generation
+        load(DiscoveryState(DiscoverySource.Favorites))
+        if (generation != before) listRevision = revision
+    }
 
     private fun afterRemoval() {
         if (state.phase == DiscoveryPhase.READY && state.products.isEmpty() && state.nextCursor != null) load(state)
@@ -146,6 +160,7 @@ internal fun DiscoveryRoute(
     page: RouteDestination,
     me: AppMe,
     board: AppClipboard,
+    details: AppProductFavorites? = null,
     back: () -> Unit,
 ) {
     val identity by me.identity.collectAsStateWithLifecycle()
@@ -154,7 +169,7 @@ internal fun DiscoveryRoute(
             ?.hidden
             ?.collectAsStateWithLifecycle()
             ?.value ?: false
-    DiscoveryContent(page, me.deps, identity, board, hidden, back)
+    DiscoveryContent(page, me.deps, identity, board, hidden, details, back)
 }
 
 @Composable
@@ -164,6 +179,7 @@ internal fun DiscoveryContent(
     identity: MeIdentity,
     board: AppClipboard,
     hidden: Boolean,
+    details: AppProductFavorites? = null,
     back: () -> Unit,
 ) {
     val blocked by deps.gates.discovery.blocked
@@ -172,14 +188,24 @@ internal fun DiscoveryContent(
     val status = remember(board, version) { { platform: String -> board.purchaseStatus(platform) } }
     val platforms = if (page.name == HOT_RANK) availableRanks(deps.env.configData(), status) else emptyList()
     val history = viewModel { DiscoveryReturn() }
-    val session = rememberDiscoverySession(page, deps, identity, platforms, version, history)
+    // 从详情返回时，只有收藏记录实际变动才放弃旧列表。浏览、登录取消和请求失败不跳回页首。
+    val revision = details?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
+    val session = rememberDiscoverySession(page, deps, identity, platforms, version, history, details, revision)
+    val edit =
+        session.favorites
+            ?.edit
+            ?.collectAsStateWithLifecycle()
+            ?.value
+    LaunchedEffect(session, revision, edit?.locked, edit?.managing, blocked) {
+        session.refreshFavorites(revision)
+    }
     // 导航恢复 LazyGridState 需要前后相同的组合键。读写会话离页就作废，不能用它做键。
     key(page, identity) {
         val actions =
             DiscoveryActions(
                 back,
                 session::load,
-                { card -> if (session.open(card, board)) history.save(page, identity, session.state) },
+                { card -> if (session.open(card, board)) history.save(page, identity, session.state, session.listRevision) },
                 status,
                 hidden,
                 blocked,
@@ -203,14 +229,16 @@ internal fun rememberDiscoverySession(
     platforms: List<String>,
     version: Long,
     history: DiscoveryReturn? = null,
+    details: AppProductFavorites? = null,
+    revision: Long = 0L,
 ): DiscoverySession {
     val rank = if (page.name == HOT_RANK) version to platforms else null
     val allowed = page.name in deps.env.availableRoutes() && deps.env.sessionScope() != "deletion_only"
     val session =
-        remember(page, deps, identity, rank, allowed, history) {
-            val resumed = history?.take(page, deps, identity, platforms)
+        remember(page, deps, identity, rank, allowed, history, details) {
+            val resumed = history?.take(page, deps, identity, platforms, revision)
             if (rank == null) {
-                DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites, resumed)
+                DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites, resumed, details)
             } else {
                 val requested = runCatching { (Json.parseToJsonElement(page.paramsJson) as? JsonObject)?.value("platform") }.getOrNull()
                 val initial = DiscoverySource.Hot(requested ?: platforms.firstOrNull().orEmpty())

@@ -151,6 +151,19 @@ class DiscoveryReturnTest {
             assertEquals(ready, history.take(route, host.deps, identity, emptyList()))
         }
 
+    @Test fun changedFavoritesAreReadAgainButUnchangedMembershipPreservesTheReturnPosition() {
+        val route = RouteDestination(FAVORITES, "{}", false)
+        val history = DiscoveryReturn()
+        val identity = host.env.identity()
+        val state = DiscoveryState(DiscoverySource.Favorites, DiscoveryPhase.READY)
+        host.env.routes += FAVORITES
+        history.save(route, identity, state, revision = 3L)
+        assertEquals(state, history.take(route, host.deps, identity, emptyList(), revision = 3L))
+        history.save(route, identity, state, revision = 3L)
+        assertNull(history.take(route, host.deps, identity, emptyList(), revision = 4L))
+        assertNull(history.take(route, host.deps, identity, emptyList(), revision = 3L))
+    }
+
     @Test fun changedIdentityRouteScopeOrPlatformCannotRestoreOldCards() {
         val route = RouteDestination(FAVORITES, "{}", false)
         val history = DiscoveryReturn()

@@ -95,6 +95,12 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "btn.search_by_name" to "用商品名搜索",
             // 入账说明（BR-TEXT-04「ProductDetail『确认收货后随联盟月度结算入账』文案（texts，无变量）」、F-PROD-05；契约字典未入键）
             "product.credit_note" to "确认收货后随联盟月度结算入账",
+            // BR-TEXT-13 价格历史的读屏模板；接口已有标题、来源和口径，模板与折叠状态暂缺。
+            "price_trend.summary" to "自 {start_date} 以来我们记录到的价格：当前 {current}，曾为 {low}",
+            "price_trend.expand" to "展开价格走势",
+            "price_trend.collapse" to "收起价格走势",
+            // BR-TEXT-14 仅向确实可进入收藏夹的用户提示入口。按钮保留短标签。
+            "favorite.added.hint" to "已收藏，可在「我的 - 收藏夹」查看",
         )
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
