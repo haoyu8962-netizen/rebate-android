@@ -93,7 +93,7 @@ internal class DiscoverySession(
         val allowed =
             when (source) {
                 DiscoverySource.Favorites -> route == FAVORITES && identity.member
-                is DiscoverySource.Hot -> route == HOT_RANK && source.platform in channels
+                is DiscoverySource.Hot -> route == HOT_RANK && source.platform in channels && source.platform !in state.withdrawnRanks
             }
         return !closed && allowed && identity.current(deps.env) && deps.env.sessionScope() != "deletion_only" &&
             route in deps.env.availableRoutes()
@@ -106,7 +106,7 @@ internal class DiscoverySession(
         if (invalid || (next === state && state.phase == DiscoveryPhase.LOADING)) return
         if (next !== state) favorites?.manage(false)
         cancel()
-        state = next.copy(phase = DiscoveryPhase.LOADING, problem = null)
+        state = next.copy(phase = DiscoveryPhase.LOADING, problem = null, withdrawnRanks = state.withdrawnRanks)
         generation++
     }
 

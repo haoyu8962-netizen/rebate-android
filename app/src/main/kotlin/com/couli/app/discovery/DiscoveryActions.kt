@@ -75,9 +75,13 @@ internal fun HotRankPage(
     actions: DiscoveryActions,
 ) {
     val source = state.source as DiscoverySource.Hot
-    val platforms = rankPlatforms.distinct()
-    val eligible = source.platform in platforms
-    val current = if (eligible) state else DiscoveryState(source, DiscoveryPhase.UNAVAILABLE)
+    val platforms = rankPlatforms.distinct() - state.withdrawnRanks
+    val current =
+        if (source.platform in platforms) {
+            state
+        } else {
+            DiscoveryState(source, DiscoveryPhase.UNAVAILABLE, withdrawnRanks = state.withdrawnRanks)
+        }
     DiscoveryPage(current, actions, "discovery.hot") {
         if (platforms.isNotEmpty()) {
             TopTabs(
@@ -306,7 +310,12 @@ private fun DiscoveryFooter(
             }
 
             state.phase == DiscoveryPhase.UNAVAILABLE -> {
-                FooterText(if (state.source is DiscoverySource.Hot) "discovery.unavailable" else "state.load_failed.title")
+                val source = state.source
+                if (source is DiscoverySource.Hot && source.platform in state.withdrawnRanks) {
+                    EmptyState(rankUnavailable(source))
+                } else {
+                    FooterText(if (source is DiscoverySource.Hot) "discovery.unavailable" else "state.load_failed.title")
+                }
             }
 
             state.phase == DiscoveryPhase.EXPIRED -> {
@@ -355,8 +364,7 @@ private fun FirstPageFailure(
             }
 
             state.problem == DiscoveryProblem.RANK_UNAVAILABLE && state.source is DiscoverySource.Hot -> {
-                val name = text(ProductCardKeys.platform(state.source.platform))
-                SearchDraftTexts.format("error.50304.rank_unavailable", mapOf("platform_name" to name))
+                rankUnavailable(state.source)
             }
 
             else -> {
@@ -369,6 +377,9 @@ private fun FirstPageFailure(
         message = text("net.unavailable.desc").takeIf { state.problem == DiscoveryProblem.OFFLINE },
     )
 }
+
+private fun rankUnavailable(source: DiscoverySource.Hot): String =
+    SearchDraftTexts.format("error.50304.rank_unavailable", mapOf("platform_name" to text(ProductCardKeys.platform(source.platform))))
 
 @Composable
 private fun FooterText(key: String) {

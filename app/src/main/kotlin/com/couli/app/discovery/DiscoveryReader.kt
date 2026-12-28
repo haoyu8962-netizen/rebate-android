@@ -57,8 +57,9 @@ private fun JsonObject.favoriteKey(): FavoriteKey? {
     return if (platform.isNullOrBlank() || key.isNullOrBlank()) null else FavoriteKey(platform, key)
 }
 
-/** 无返利的商品不出卡（BR-PRICE-08 细则）：收藏里汇总成一条提示，榜单直接略过。 */
-internal fun DiscoveryItem.hasNoRebate(): Boolean = this is DiscoveryItem.Product && card.value("rebate_basis") == "no_rebate"
+/** BR-PRICE-08：收藏里汇总为数量，榜单略过且不改后续名次。 */
+private fun DiscoveryItem.Product.hidden(): Boolean =
+    card.value("rebate_basis") == "no_rebate" || card.value("availability") == "off_shelf"
 
 internal enum class DiscoveryPhase { LOADING, READY, ERROR, EXPIRED, UNAVAILABLE }
 
@@ -73,14 +74,15 @@ internal data class DiscoveryState(
     val channel: String? = null,
     val usedCursors: Set<String> = emptySet(),
     val problem: DiscoveryProblem? = null,
+    val withdrawnRanks: Set<String> = emptySet(),
 ) {
-    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hasNoRebate() }
+    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hidden() }
     val unavailable =
         items
-            .filter { it is DiscoveryItem.Invalid || it.hasNoRebate() }
+            .filter { it is DiscoveryItem.Invalid || (it is DiscoveryItem.Product && it.hidden()) }
             .mapNotNullTo(linkedSetOf()) { it.favoriteKey }
 
-    fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED)
+    fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED, withdrawnRanks = withdrawnRanks)
 
     fun failed(problem: DiscoveryProblem? = null) = copy(phase = DiscoveryPhase.ERROR, problem = problem)
 }
@@ -145,7 +147,7 @@ internal class DiscoveryReader(
         val more = state.items.isEmpty() || state.nextCursor != null
         val permitted =
             when (val source = state.source) {
-                is DiscoverySource.Hot -> source.platform in rankPlatforms
+                is DiscoverySource.Hot -> source.platform in rankPlatforms && source.platform !in state.withdrawnRanks
                 DiscoverySource.Favorites -> !account.isNullOrBlank()
             }
         if (!current || !more || !permitted) return null
@@ -190,21 +192,34 @@ internal object DiscoveryMapper {
             }
 
             code == BAD_QUERY && fields?.contains(JsonPrimitive("category")) == true -> {
-                DiscoveryState((state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source, DiscoveryPhase.EXPIRED)
+                state.expired().copy(source = (state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source)
             }
 
-            code == RANK_FAILURE && data.value("reason") == "rank_unavailable" && state.source is DiscoverySource.Hot -> {
-                // 翻页失败保留当前榜单。首屏失败也要能重试，并保留已取到的类目。
-                if (state.nextCursor != null) {
-                    state.failed()
-                } else {
-                    state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
-                }
-            }
+            code == RANK_FAILURE && state.source is DiscoverySource.Hot -> rankFailure(state, state.source, data)
 
             else -> {
                 state.failed()
             }
+        }
+    }
+
+    private fun rankFailure(
+        state: DiscoveryState,
+        source: DiscoverySource.Hot,
+        data: JsonObject,
+    ): DiscoveryState {
+        val platform = data.value("platform")
+        val withdrawn = data.value("reason") == "rank_unavailable"
+        return when {
+            // 仅按服务端明确指明的当前平台撤下频道。清掉其旧页和类目，当前会话不再请求。
+            withdrawn && platform == source.platform -> {
+                DiscoveryState(source, DiscoveryPhase.UNAVAILABLE, withdrawnRanks = state.withdrawnRanks + source.platform)
+            }
+
+            state.nextCursor != null || (platform != null && platform != source.platform) -> state.failed()
+            // 旧响应缺少平台，不能据此撤下某一频道。
+            withdrawn -> state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
+            else -> state.failed(DiscoveryProblem.RANK_UNAVAILABLE)
         }
     }
 
@@ -250,7 +265,7 @@ internal object DiscoveryMapper {
         val categories = data["categories"] as? JsonArray
         val filters = categories.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::category)
         return when {
-            data.value("notice_key") != "rank.notice" || channel == null -> state.failed()
+            data.value("notice_key") != "rank.notice" || channel.isNullOrBlank() -> state.failed()
             state.channel != null && channel != state.channel -> state.expired()
             categories == null || filters.size != categories.size -> state.failed()
             else -> next.copy(channel = channel, categories = filters)
@@ -260,7 +275,7 @@ internal object DiscoveryMapper {
     private fun category(entry: JsonObject): RankCategory? {
         val id = entry.value("category_id")
         val name = entry.value("name")
-        return if (id == null || name == null) null else RankCategory(id, name)
+        return if (id.isNullOrBlank() || name.isNullOrBlank()) null else RankCategory(id, name)
     }
 
     private fun item(
@@ -288,7 +303,13 @@ internal object DiscoveryMapper {
         val key = raw.favoriteKey() ?: return null
         return when ((raw["invalid"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) {
             true -> DiscoveryItem.Invalid(key)
-            false -> if (card.favoriteKey() == key) DiscoveryItem.Product(card) else null
+            false -> {
+                when {
+                    card.favoriteKey() != key -> null
+                    card.value("availability") == "off_shelf" -> DiscoveryItem.Invalid(key)
+                    else -> DiscoveryItem.Product(card)
+                }
+            }
             null -> null
         }
     }
