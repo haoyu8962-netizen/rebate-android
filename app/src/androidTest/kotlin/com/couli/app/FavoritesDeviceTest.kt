@@ -183,7 +183,7 @@ private class DeviceFavoritesApi : PageApi {
     override fun cancelOwned(owner: CallOwnership) = Unit
 }
 
-private class DeviceFavoritesEnv : MeEnv {
+internal class DeviceFavoritesEnv : MeEnv {
     override val identityFlow = MutableStateFlow(MeIdentity(MeLevel.MEMBER, "device-favorites", 1, CallEpochs(0, 0)))
     override val withdrawing = MutableStateFlow(false)
 
