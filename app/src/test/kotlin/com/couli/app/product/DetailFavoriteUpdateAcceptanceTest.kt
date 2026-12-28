@@ -12,9 +12,13 @@ import com.couli.app.privacy.ConsentEvent
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.router.PrivacyState
+import com.couli.core.router.RouteRequest
+import com.couli.core.router.RouteSource
 import com.couli.core.router.UpdateCheck
 import com.couli.core.router.UpdateState
 import com.couli.feature.product.ProductDetailScreen
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -101,6 +105,82 @@ class DetailFavoriteUpdateAcceptanceTest {
         }
         rule.waitForIdle()
         assertDiscarded()
+    }
+
+    @Test
+    fun heldFavoriteCannotOutliveAQueueTimeoutWhileTheLiveCheckContinues() {
+        holdFavoriteThroughLogin()
+        setVersion(UpdateCheck.CHECKING)
+        rule.runOnIdle {
+            assertEquals(UpdateState.CHECKING, routing.guardState().updateState)
+            routing.router.resumePending(routing.guardState(UpdateState.UNKNOWN), enterPrerequisite = false)
+        }
+        assertNoWriteAfterRelease()
+    }
+
+    @Test
+    fun heldFavoriteCannotOutliveAnExplicitMinimumVersionFailure() {
+        holdFavoriteThroughLogin()
+        setVersion(UpdateCheck.BELOW_MIN)
+        assertNoWriteAfterRelease()
+    }
+
+    @Test
+    fun heldFavoriteWithoutARejectedCheckStillResumesOnceAfterRelease() {
+        holdFavoriteThroughLogin()
+        setVersion(UpdateCheck.CHECKING)
+        releaseWhenSupported()
+        assertOneAdd()
+    }
+
+    @Test
+    fun versionChangesDoNotConsumeAnUnrelatedHeldRoute() {
+        launch(UpdateCheck.OK)
+        val params = JsonObject(mapOf("order_id" to JsonPrimitive("o-1")))
+        rule.runOnIdle { routing.router.open(RouteRequest("OrderDetail", params, RouteSource.IN_APP)) }
+        holdThroughLogin()
+        setVersion(UpdateCheck.UNKNOWN)
+        setVersion(UpdateCheck.BELOW_MIN)
+        assertTrue(routing.router.hasPendingAction)
+        assertFalse("OrderDetail" in fixture.navigations)
+        releaseWhenSupported()
+        assertEquals(1, fixture.navigations.count { it == "OrderDetail" })
+        assertFalse(routing.router.hasPendingAction)
+    }
+
+    private fun holdFavoriteThroughLogin() {
+        launch(UpdateCheck.OK)
+        tap()
+        holdThroughLogin()
+    }
+
+    private fun holdThroughLogin() {
+        assertEquals(listOf("Login"), fixture.navigations)
+        assertTrue(routing.router.hasPendingAction)
+        rule.runOnIdle {
+            routing.router.holdPending()
+            fixture.finishLogin()
+        }
+        rule.waitForIdle()
+        assertTrue(routing.router.hasPendingAction)
+        assertTrue(fixture.writes.isEmpty())
+    }
+
+    private fun releaseWhenSupported() {
+        setVersion(UpdateCheck.OK)
+        assertTrue("版本变化不能提前解除登录引导的暂缓", routing.router.pendingHeld)
+        assertTrue(fixture.writes.isEmpty())
+        rule.runOnIdle {
+            routing.router.releaseHeldPending()
+            routing.router.resumePending()
+        }
+        rule.waitForIdle()
+    }
+
+    private fun assertNoWriteAfterRelease() {
+        releaseWhenSupported()
+        assertTrue("暂缓期间已遇不可恢复的版本结果，释放后不能补写收藏", fixture.writes.isEmpty())
+        assertFalse(routing.router.hasPendingAction)
     }
 
     private fun launch(
