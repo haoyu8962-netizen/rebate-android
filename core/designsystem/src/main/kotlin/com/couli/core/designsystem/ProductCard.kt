@@ -148,6 +148,14 @@ data class ProductCardData(
     val showsDisclaimerButton: Boolean get() = price != null && disclaimer.isNotEmpty() && !priceUnavailable
 }
 
+/** 排名和销量由榜单给出，缺少销量时不留空行。 */
+@Immutable
+data class ProductRank(
+    val number: Int,
+    val spoken: String,
+    val sales: String?,
+)
+
 /** 列表卡的两种用处：搜索卡（主价 22，底行左侧口径说明）与 AI 卡（主价 17，口径按钮在右上角）。 */
 enum class ProductCardVariant {
     SEARCH,
@@ -194,6 +202,7 @@ fun ProductCardList(
     grid: Boolean = false,
     /** 收藏、榜单等整卡打开详情的列表：金额写在同一处，没有下单按钮。 */
     detailOnly: Boolean = false,
+    rank: ProductRank? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggleInfo: () -> Unit = onInfo ?: { expanded = !expanded }
@@ -228,7 +237,7 @@ fun ProductCardList(
             Column(Modifier.padding(inset), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 if (!grid && statusLabel != null) StatusCapsule(text = statusLabel, politeStatus = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3), verticalAlignment = Alignment.Top) {
-                    if (!grid) ProductThumbnail(label = shown.imageLabel, size = CouliSizes.listThumbnail, imageUrl = shown.imageUrl)
+                    if (!grid) ListThumbnail(shown, rank)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
                         BadgedTitle(
                             platformName = shown.platformName,
@@ -236,6 +245,9 @@ fun ProductCardList(
                             style = if (quoted) CouliTextStyles.footnoteSemibold else CouliTypography.footnote,
                             modifier = if (ai && !grid) Modifier.padding(end = CouliSpacing.space8 - CouliSpacing.space1) else Modifier,
                         )
+                        rank?.sales?.takeIf(String::isNotBlank)?.let {
+                            Text(it, style = CouliTextStyles.footnoteMedium, color = CouliColors.textSecondary)
+                        }
                         val benefits =
                             if (quoted && shown.price?.couponAmount != null) {
                                 shown.benefitTags.filterNot { it.text == PriceTerms.HAS_COUPON }
@@ -296,6 +308,35 @@ fun ProductCardList(
                 modifier = Modifier.align(Alignment.TopEnd).then(infoFocus?.let { Modifier.couliFocusTarget(it) } ?: Modifier),
             )
         }
+    }
+}
+
+private const val TOP_RANKS = 3
+
+@Composable
+private fun ListThumbnail(
+    data: ProductCardData,
+    rank: ProductRank?,
+) {
+    if (rank == null) {
+        ProductThumbnail(label = data.imageLabel, size = CouliSizes.listThumbnail, imageUrl = data.imageUrl)
+        return
+    }
+    val top = rank.number in 1..TOP_RANKS
+    Box(Modifier.width(CouliSizes.listThumbnail)) {
+        ProductThumbnail(label = data.imageLabel, size = CouliSizes.listThumbnail, imageUrl = data.imageUrl)
+        Text(
+            text = rank.number.toString(),
+            style = CouliTextStyles.footnoteSemibold,
+            color = if (top) CouliColors.textInverse else CouliColors.textPrimary,
+            modifier =
+                Modifier
+                    .background(
+                        if (top) CouliColors.brandPrimary else CouliColors.backgroundMuted,
+                        RoundedCornerShape(topStart = CouliRadius.small, bottomEnd = CouliRadius.small),
+                    ).padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
+                    .semantics { contentDescription = rank.spoken },
+        )
     }
 }
 

@@ -254,6 +254,11 @@ internal object DebugFakeSearch {
             ),
         ).toString()
 
+    internal fun rankCard(
+        platform: String,
+        id: String,
+    ): JsonObject = card(PREFIX.getValue(platform), id, platform)
+
     @Suppress("LongMethod", "CyclomaticComplexMethod") // 画板样例逐张
     private fun card(
         prefix: String,

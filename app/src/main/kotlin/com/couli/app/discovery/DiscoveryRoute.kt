@@ -124,9 +124,19 @@ internal class DiscoverySession(
         val result = reader.read(page, call) { owner === call && permitted(page.source) }
         if (owner === call) {
             owner = null
-            state = if (permitted(page.source)) result else DiscoveryState(page.source, DiscoveryPhase.UNAVAILABLE)
+            state = if (permitted(page.source)) afterWithdrawal(result) else DiscoveryState(page.source, DiscoveryPhase.UNAVAILABLE)
             if (state.products.isEmpty()) favorites?.manage(false)
         }
+    }
+
+    /** 服务端撤掉当前频道时，连同旧类目、游标一起丢弃。所有频道都撤掉就停在不可用态。 */
+    private fun afterWithdrawal(result: DiscoveryState): DiscoveryState {
+        val source = result.source
+        if (source !is DiscoverySource.Hot || source.platform !in result.withdrawnRanks) return result
+        return channels.firstOrNull { it !in result.withdrawnRanks }?.let { next ->
+            generation++
+            DiscoveryState(DiscoverySource.Hot(next), withdrawnRanks = result.withdrawnRanks)
+        } ?: result
     }
 
     fun open(
@@ -186,7 +196,7 @@ internal fun DiscoveryContent(
         .collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     val status = remember(board, version) { { platform: String -> board.purchaseStatus(platform) } }
-    val platforms = if (page.name == HOT_RANK) availableRanks(deps.env.configData(), status) else emptyList()
+    val platforms = if (page.name == HOT_RANK) currentRankPlatforms(deps.env.configData(), status) else emptyList()
     val history = viewModel { DiscoveryReturn() }
     // 从详情返回时，只有收藏记录实际变动才放弃旧列表。浏览、登录取消和请求失败不跳回页首。
     val revision = details?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
@@ -241,7 +251,7 @@ internal fun rememberDiscoverySession(
                 DiscoverySession(deps, identity, emptyList(), DiscoverySource.Favorites, resumed, details)
             } else {
                 val requested = runCatching { (Json.parseToJsonElement(page.paramsJson) as? JsonObject)?.value("platform") }.getOrNull()
-                val initial = DiscoverySource.Hot(requested ?: platforms.firstOrNull().orEmpty())
+                val initial = DiscoverySource.Hot(requested?.takeIf { it in platforms } ?: platforms.firstOrNull().orEmpty())
                 DiscoverySession(deps, identity, platforms, initial, resumed)
             }
         }

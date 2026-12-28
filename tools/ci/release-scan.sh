@@ -28,6 +28,7 @@
 #         - Agent 流 fixture 文件（assets/agent-streams/*.ndjson；APP-10 A02：只挂 debug / staging 的 assets，Release 不得带）
 #         - Debug 本机假账号服务的标记 COULI_FAKE_ACCOUNT_SERVER_APP13A（app/src/debugFeatures 的 DebugFakeAccount.kt；APP-13a）
 #         - Debug 路由可用性覆盖开关的标记 COULI_ROUTE_OVERRIDE_APP13A（app/src/debugFeatures/routing 的 VariantRouteOverride.kt；APP-13a G01）
+#         - Debug 本地热销榜预览标记 COULI_HOT_RANK_PREVIEW_APP16（APP-16，仅 TEST 环境）
 #         - 首页草稿预览 HomePreview 的标记 COULI_HOME_PREVIEW_APP11（app/src/debugFeatures/home 的 HomePreviewPage.kt；APP-11，路由名另按 debug_only 检查）
 #         - Debug 模拟安装状态 / 假授权码的外跳与授权端口 debug-web-code（app/src/debugFeatures 的 trade/VariantTrade.kt；APP-06b 共性第 42 条：
 #           开关与执行分支都只在调试编译单元，Release 制品里不得出现）
@@ -173,7 +174,7 @@ scan_apk() {
 
   : > "$out/hits"
   local pattern label
-  for pattern in 'COULI_AGENT_VECTOR_PROBE_TESTONLY_APP10B' 'local\.couli\.invalid' 'test\.couli\.invalid' 'staging\.couli\.invalid' 'api-stg\.couliapp\.cn' 'stream-stg\.couliapp\.cn' 'h5-stg\.couliapp\.cn' 'l-stg\.couliapp\.cn' 's-stg\.couliapp\.cn' 'COULI_DEBUG_PANEL' "$marker" "$catalog_marker" "$update_marker" "$conformance_marker" "$LOOPBACK_PATTERN" 'conformance-harness' 'couli\.conformance' 'example\.test' 'COULI_FAKE_LOGIN_SERVER_APP05A' 'COULI_FAKE_SEARCH_SERVER_APP06A' 'COULI_FAKE_WECHAT_ADAPTER_APP05B' 'COULI_FAKE_TRADE_SERVER_APP06B' 'COULI_FAKE_ORDERS_SERVER_APP08' 'COULI_FAKE_WALLET_SERVER_APP09' 'COULI_FAKE_ME_SERVER_APP12' 'COULI_FAKE_HOME_SERVER_APP11' 'COULI_FAKE_AGENT_SERVER_APP10' 'COULI_FAKE_ACCOUNT_SERVER_APP13A' 'COULI_ROUTE_OVERRIDE_APP13A' 'COULI_HOME_PREVIEW_APP11' 'debug-web-code'; do
+  for pattern in 'COULI_AGENT_VECTOR_PROBE_TESTONLY_APP10B' 'local\.couli\.invalid' 'test\.couli\.invalid' 'staging\.couli\.invalid' 'api-stg\.couliapp\.cn' 'stream-stg\.couliapp\.cn' 'h5-stg\.couliapp\.cn' 'l-stg\.couliapp\.cn' 's-stg\.couliapp\.cn' 'COULI_DEBUG_PANEL' "$marker" "$catalog_marker" "$update_marker" "$conformance_marker" "$LOOPBACK_PATTERN" 'conformance-harness' 'couli\.conformance' 'example\.test' 'COULI_FAKE_LOGIN_SERVER_APP05A' 'COULI_FAKE_SEARCH_SERVER_APP06A' 'COULI_FAKE_WECHAT_ADAPTER_APP05B' 'COULI_FAKE_TRADE_SERVER_APP06B' 'COULI_FAKE_ORDERS_SERVER_APP08' 'COULI_FAKE_WALLET_SERVER_APP09' 'COULI_FAKE_ME_SERVER_APP12' 'COULI_FAKE_HOME_SERVER_APP11' 'COULI_FAKE_AGENT_SERVER_APP10' 'COULI_FAKE_ACCOUNT_SERVER_APP13A' 'COULI_ROUTE_OVERRIDE_APP13A' 'COULI_HOT_RANK_PREVIEW_APP16' 'COULI_HOME_PREVIEW_APP11' 'debug-web-code'; do
     case "$pattern" in
       COULI_AGENT_VECTOR_PROBE_TESTONLY_APP10B) label="agent_test_probe" ;;
       'api-stg\.couliapp\.cn' | 'stream-stg\.couliapp\.cn' | 'h5-stg\.couliapp\.cn' | 'l-stg\.couliapp\.cn' | 's-stg\.couliapp\.cn') label="staging_host" ;;
@@ -193,6 +194,7 @@ scan_apk() {
       COULI_FAKE_AGENT_SERVER_APP10) label="fake_agent_server" ;;
       COULI_FAKE_ACCOUNT_SERVER_APP13A) label="fake_account_server" ;;
       COULI_ROUTE_OVERRIDE_APP13A) label="route_override" ;;
+      COULI_HOT_RANK_PREVIEW_APP16) label="rank_preview" ;;
       COULI_HOME_PREVIEW_APP11) label="home_preview" ;;
       debug-web-code) label="fake_trade_ports" ;;
       "$marker") label="debug_routes_marker" ;;
@@ -308,6 +310,7 @@ if [ "${1:-}" = "--self-test" ]; then
   require_label "debug" "fake_agent_server"
   require_label "debug" "fake_account_server"
   require_label "debug" "route_override"
+  require_label "debug" "rank_preview"
   require_label "debug" "home_preview"
   require_label "debug" "fake_trade_ports"
   require_label "debug" "agent_fixtures"
@@ -337,6 +340,7 @@ if [ "${1:-}" = "--self-test" ]; then
   require_label "staging" "fake_agent_server"
   require_label "staging" "fake_account_server"
   require_label "staging" "route_override"
+  require_label "staging" "rank_preview"
   require_label "staging" "home_preview"
   require_label "staging" "fake_trade_ports"
   require_label "staging" "agent_fixtures"

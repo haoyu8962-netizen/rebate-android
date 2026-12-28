@@ -335,6 +335,7 @@ internal class DebugFakeLoginServer(
 internal fun variantHttpClient(context: Context): OkHttpClient =
     OkHttpClient
         .Builder()
+        .addInterceptor(DebugRankInterceptor(context))
         .addInterceptor(
             DebugFakeLoginServer(
                 DebugMockGate.stateDir(context),

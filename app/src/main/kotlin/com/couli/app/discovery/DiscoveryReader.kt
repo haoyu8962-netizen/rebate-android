@@ -58,8 +58,7 @@ private fun JsonObject.favoriteKey(): FavoriteKey? {
 }
 
 /** BR-PRICE-08：收藏里汇总为数量，榜单略过且不改后续名次。 */
-private fun DiscoveryItem.Product.hidden(): Boolean =
-    card.value("rebate_basis") == "no_rebate" || card.value("availability") == "off_shelf"
+private fun DiscoveryItem.Product.hidden(): Boolean = card.value("rebate_basis") == "no_rebate" || card.value("availability") == "off_shelf"
 
 internal enum class DiscoveryPhase { LOADING, READY, ERROR, EXPIRED, UNAVAILABLE }
 
@@ -104,7 +103,7 @@ internal class DiscoveryReader(
         do {
             // 自动翻页也必须重新确认当前入口仍可用。不要在网络线程的 ownership 回调中读界面状态。
             val call = request(page, owner)?.takeIf { canRead() } ?: return page.expired()
-            page = if (gate?.active == true) page.failed() else fetch(page, owner, call)
+            page = if (gate?.active == true) page.failed() else fetch(page, owner, call, canRead)
         } while (page.phase == DiscoveryPhase.READY && page.nextCursor != null && page.products.size == state.products.size)
         return page
     }
@@ -113,10 +112,11 @@ internal class DiscoveryReader(
         state: DiscoveryState,
         owner: CallOwnership,
         call: ApiCall,
+        canRead: () -> Boolean,
     ): DiscoveryState {
         val result = api.send(call)
         return when {
-            !owner.stillOwned() || owner.epochs != api.epochs() -> {
+            !owner.stillOwned() || owner.epochs != api.epochs() || !canRead() -> {
                 state.expired()
             }
 
@@ -195,7 +195,9 @@ internal object DiscoveryMapper {
                 state.expired().copy(source = (state.source as? DiscoverySource.Hot)?.copy(category = null) ?: state.source)
             }
 
-            code == RANK_FAILURE && state.source is DiscoverySource.Hot -> rankFailure(state, state.source, data)
+            code == RANK_FAILURE && state.source is DiscoverySource.Hot -> {
+                rankFailure(state, state.source, data)
+            }
 
             else -> {
                 state.failed()
@@ -216,10 +218,18 @@ internal object DiscoveryMapper {
                 DiscoveryState(source, DiscoveryPhase.UNAVAILABLE, withdrawnRanks = state.withdrawnRanks + source.platform)
             }
 
-            state.nextCursor != null || (platform != null && platform != source.platform) -> state.failed()
+            state.nextCursor != null || (platform != null && platform != source.platform) -> {
+                state.failed()
+            }
+
             // 旧响应缺少平台，不能据此撤下某一频道。
-            withdrawn -> state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
-            else -> state.failed(DiscoveryProblem.RANK_UNAVAILABLE)
+            withdrawn -> {
+                state.copy(phase = DiscoveryPhase.UNAVAILABLE, problem = DiscoveryProblem.RANK_UNAVAILABLE)
+            }
+
+            else -> {
+                state.failed(DiscoveryProblem.RANK_UNAVAILABLE)
+            }
         }
     }
 
@@ -302,7 +312,10 @@ internal object DiscoveryMapper {
     ): DiscoveryItem? {
         val key = raw.favoriteKey() ?: return null
         return when ((raw["invalid"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull) {
-            true -> DiscoveryItem.Invalid(key)
+            true -> {
+                DiscoveryItem.Invalid(key)
+            }
+
             false -> {
                 when {
                     card.favoriteKey() != key -> null
@@ -310,7 +323,10 @@ internal object DiscoveryMapper {
                     else -> DiscoveryItem.Product(card)
                 }
             }
-            null -> null
+
+            null -> {
+                null
+            }
         }
     }
 }

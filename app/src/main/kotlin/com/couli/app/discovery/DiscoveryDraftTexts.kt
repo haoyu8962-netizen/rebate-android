@@ -17,6 +17,7 @@ internal object DiscoveryDraftTexts {
             "list.no_more" to "没有更多了",
             "favorites.unavailable.notice" to "有 {count} 件收藏的商品暂时看不到",
             "favorites.delete_confirm.title" to "从收藏夹删除选中的 {n} 件商品？",
+            "rank.position" to "第 {n} 名",
             "rank.empty.title" to "这个类目暂无榜单数据",
             "rank.empty.desc" to "换个类目或平台看看",
             "rank.empty.all_categories" to "看全部类目",

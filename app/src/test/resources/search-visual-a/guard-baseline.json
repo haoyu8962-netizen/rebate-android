@@ -319,7 +319,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt",
-      "h": "dea4fbea321e6134821f9000aaea9a18a9a4d75dc520aa416306d359a8ce4dc6"
+      "h": "d70ee9c823a413de3068c03d1347c2a62a446f0225b8f69a25286c1cc3eb5346"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/OAuthAssets.kt",
@@ -343,7 +343,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "983806d6d9f700a2b4a9b69e1ef1e612ec94adc91d5aee20959a089bd8f9b38a"
+      "h": "7fd6d740c6b94a2ed20f962d0f4cc867d23973811fbd29f81ec5cf379c1b49b0"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",

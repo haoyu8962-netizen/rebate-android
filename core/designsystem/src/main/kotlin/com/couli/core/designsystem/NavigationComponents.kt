@@ -1,8 +1,10 @@
 package com.couli.core.designsystem
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,6 +33,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -162,6 +165,8 @@ private fun TopBarFrame(
 @Immutable
 data class TopTabItem(
     val label: String,
+    /** 榜单等平台标签复用内置图标，文字仍是唯一读屏标签。 */
+    val platformCode: String? = null,
 )
 
 /**
@@ -195,16 +200,24 @@ fun TopTabs(
                 unselectedContentColor = CouliColors.textSecondary,
             ) {
                 // 用内容版 Tab：文字版固定 48 高，200% 字号会裁字；这里最小 48、随字号长高
-                Text(
-                    text = item.label,
-                    style = if (selected) CouliTextStyles.bodySemibold else CouliTypography.body,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier
-                            .heightIn(min = CouliSizes.touchTarget)
-                            .wrapContentHeight()
-                            .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
-                )
+                val style = if (selected) CouliTextStyles.bodySemibold else CouliTypography.body
+                val padding =
+                    Modifier
+                        .heightIn(min = CouliSizes.touchTarget)
+                        .wrapContentHeight()
+                        .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)
+                if (item.platformCode == null) {
+                    Text(text = item.label, style = style, textAlign = TextAlign.Center, modifier = padding)
+                } else {
+                    Row(
+                        modifier = padding,
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+                    ) {
+                        PlatformIcon(item.platformCode, size = PlatformIconSize.SELECT)
+                        Text(text = item.label, style = style, textAlign = TextAlign.Center)
+                    }
+                }
             }
         }
     }

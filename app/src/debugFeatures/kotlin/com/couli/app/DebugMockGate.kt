@@ -69,6 +69,7 @@ internal object DebugMockGate {
         on: Boolean,
     ): Boolean {
         val file = switchFile(context.applicationContext)
+        if (!on) DebugRankPreview.stop()
         if (on) runCatching { file.createNewFile() } else file.delete()
         return file.exists()
     }

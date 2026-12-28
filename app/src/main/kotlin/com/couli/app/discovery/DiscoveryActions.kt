@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,6 +46,7 @@ import com.couli.core.designsystem.NoticeBar
 import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.ProductCardList
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.designsystem.ProductRank
 import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.SkeletonProductCard
 import com.couli.core.designsystem.StateAction
@@ -85,7 +85,7 @@ internal fun HotRankPage(
     DiscoveryPage(current, actions, "discovery.hot") {
         if (platforms.isNotEmpty()) {
             TopTabs(
-                items = platforms.map { TopTabItem(text(ProductCardKeys.platform(it))) },
+                items = platforms.map { TopTabItem(text(ProductCardKeys.platform(it)), platformCode = it) },
                 selectedIndex = platforms.indexOf(source.platform).coerceAtLeast(0),
                 onSelect = { actions.onLoad(DiscoveryState(DiscoverySource.Hot(platforms[it]))) },
                 scrollable = true,
@@ -133,7 +133,9 @@ private fun DiscoveryPage(
 
 private const val FAVORITES_MIN_WIDTH = 360
 private const val FAVORITES_MAX_FONT = 1.3f
-private const val PAGE_END = "discovery.pageEnd"
+
+// 列表变长后，旧的占位页脚既不能充当滚动锚点，也不能触发新一页的续读。
+private val DiscoveryState.pageEndKey: String get() = "discovery.pageEnd:${items.size}"
 
 private val DiscoveryState.showFirstPageFailure: Boolean
     get() = problem == DiscoveryProblem.RANK_UNAVAILABLE || (phase == DiscoveryPhase.ERROR && items.isEmpty())
@@ -150,7 +152,8 @@ private fun LoadVisiblePage(
     if (actions.blocked || locked) return
     val load = rememberUpdatedState(actions.onLoad)
     LaunchedEffect(scroll, state) {
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.any { it.key == PAGE_END } }.first { it }
+        val footer = state.pageEndKey
+        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.any { it.key == footer } }.first { it }
         load.value(state)
     }
 }
@@ -206,7 +209,7 @@ internal fun DiscoveryItems(
             ) { _, row ->
                 if (edit.managing) FavoriteSelectionRow(row, actions, edit) else DiscoveryCard(row, actions, grid = columns > 1)
             }
-            item(key = PAGE_END, span = { GridItemSpan(maxLineSpan) }) { DiscoveryFooter(state, actions, edit.locked) }
+            item(key = state.pageEndKey, span = { GridItemSpan(maxLineSpan) }) { DiscoveryFooter(state, actions, edit.locked) }
             if (rows.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
@@ -258,17 +261,6 @@ internal fun DiscoveryCard(
         modifier = if (canOpen) Modifier.clickable(role = Role.Button, onClick = open) else Modifier,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        product.rank?.let { rank ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-            ) {
-                Text(rank.toString(), color = CouliColors.brandPrimary, style = CouliTextStyles.amountList)
-                product.sales?.takeIf { it.isNotBlank() }?.let {
-                    Text(DiscoveryDraftTexts.sales(platform, it), style = CouliTextStyles.footnoteMedium, color = CouliColors.textSecondary)
-                }
-            }
-        }
         ProductCardList(
             data = mapped.data,
             onBuy = open,
@@ -277,6 +269,14 @@ internal fun DiscoveryCard(
             amountHidden = actions.amountHidden || mapped.data.amountHidden,
             grid = grid,
             detailOnly = canOpen,
+            rank =
+                product.rank?.let { number ->
+                    ProductRank(
+                        number = number,
+                        spoken = DiscoveryDraftTexts.count("rank.position", number),
+                        sales = product.sales?.takeIf(String::isNotBlank)?.let { DiscoveryDraftTexts.sales(platform, it) },
+                    )
+                },
             statusLabel = text("error.30141").takeIf { product.card.value("availability") == "off_shelf" },
         )
     }
@@ -310,12 +310,7 @@ private fun DiscoveryFooter(
             }
 
             state.phase == DiscoveryPhase.UNAVAILABLE -> {
-                val source = state.source
-                if (source is DiscoverySource.Hot && source.platform in state.withdrawnRanks) {
-                    EmptyState(rankUnavailable(source))
-                } else {
-                    FooterText(if (source is DiscoverySource.Hot) "discovery.unavailable" else "state.load_failed.title")
-                }
+                FooterText(if (state.source is DiscoverySource.Hot) "discovery.unavailable" else "state.load_failed.title")
             }
 
             state.phase == DiscoveryPhase.EXPIRED -> {

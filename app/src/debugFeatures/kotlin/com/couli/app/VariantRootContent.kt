@@ -165,6 +165,7 @@ internal fun VariantRootContent(trace: RoutingTrace? = null) {
                 )
             }
             // 分享商品页（APP-13s）：ProductShare 路由可用性覆盖与假分享服务的「丢回包」开关
+            DebugRankSection(fakeOn && environment == com.couli.core.config.AppEnvironment.TEST)
             DebugShareSection()
             TextButton(onClick = { catalog = CatalogPage.INDEX }) {
                 Text(text = "Component catalog")
@@ -177,7 +178,10 @@ internal fun VariantRootContent(trace: RoutingTrace? = null) {
             DebugPanel(
                 switcher = switcher,
                 current = environment,
-                onSwitched = { environment = it },
+                onSwitched = {
+                    DebugRankPreview.stop()
+                    environment = it
+                },
             )
             // 版本检查假数据（APP-02c）：正常 / 建议更新 / 强制更新 / 商店都不可用 / 请求失败
             DebugUpdateSection()

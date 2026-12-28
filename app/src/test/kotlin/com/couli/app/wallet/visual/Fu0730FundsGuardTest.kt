@@ -108,7 +108,9 @@ class Fu0730FundsGuardTest {
         // ProductCard.kt 去掉 estNet / visibleEstNet；ProductCardMapper.kt 不再读 est_net_price_fen。文件数不变。旧值 9391b857…96dc
         // 快速输入错位修正后重钉：只改 CouliInputs.kt，输入框自己拿着正在编辑的文字，外部值晚到不再覆盖新输入。钱包二次验证的六格
         // 验证码用同一个 CodeInput，随之修正；金额输入框、请求和提交都不经过这里。文件数不变。旧值 a4280738…d58b
-        const val DESIGN_SYSTEM_DIGEST = "bfa86921847fd9fd8dbcea867e3f083721f1fe02c77db3b442017ab80e888f0a"
+        // APP-16 榜单展示重钉：只为 ProductCard.kt 加可选 rank，为 NavigationComponents.kt 的顶部标签加可选平台图。
+        // 默认都为空，钱包和提现不使用这两处功能。仍核对全部 48 个文件。旧值 bfa86921…8f0a
+        const val DESIGN_SYSTEM_DIGEST = "f51d3112e810dc28e7d16a762e57b47ea7d77ac59346205eb8236475d6490b50"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }
