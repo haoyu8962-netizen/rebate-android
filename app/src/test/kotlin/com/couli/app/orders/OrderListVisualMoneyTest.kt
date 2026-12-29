@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** O12/G-O02：列表没有实返/扣回/区间字段；非零 est 是反推算哨兵，null 不是0。 */
+/** O12/G-O02：样例行不带实返/扣回（列表可缺）与区间字段；非零 est 是反推算哨兵，null 不是0。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1000dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
