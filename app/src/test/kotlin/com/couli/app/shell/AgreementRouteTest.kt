@@ -896,7 +896,7 @@ class AgreementRouteTest {
         val VERSIONS = mapOf("privacy" to PRIVACY, "agreement" to AGREEMENT, "sdk_list" to 5, "collect_list" to 4)
         const val LINKS =
             """{"version":"t","rules":[{"platform":"jd","category":"product",""" +
-                """"hosts":["item.jd.example.test"],"path_patterns":["^/item/"]}]}"""
+                """"hosts":["item.jd.example.test"],"path_patterns":["/item/**"]}]}"""
         val OFFLINE get() = MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
 
         fun envelope(

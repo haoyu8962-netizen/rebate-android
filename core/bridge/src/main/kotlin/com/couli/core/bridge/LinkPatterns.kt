@@ -119,12 +119,41 @@ data class NormalizedUrl(
 }
 
 /**
+ * 路径模式（specs/link-patterns.yaml 文件头「结构」）：`**` 匹配任意字符（含 `/` 与换行），`*` 匹配不含 `/` 的任意字符，其余字符
+ * 按字面、区分大小写；与路径整条匹配（调用方用 [Regex.matches]）。
+ */
+internal object PathPattern {
+    private val TOKEN = Regex("\\*\\*|\\*|[^*]+")
+
+    /** 与契约检查同一条件：以 `/` 开头，不含 `?`、`#`、`%` 与空白。 */
+    private fun isValid(pattern: String): Boolean = pattern.startsWith('/') && pattern.none { it in "?#%" || it.isPatternSpace() }
+
+    /** JS `\s` 的取值范围（契约检查用它）：Kotlin 的 isWhitespace 另含几个控制字符、不含 U+FEFF。 */
+    private fun Char.isPatternSpace(): Boolean = this in '\t'..'\r' || this == '\uFEFF' || Character.isSpaceChar(this)
+
+    /** 模式不合写法时为 null。 */
+    fun compile(pattern: String): Regex? {
+        if (!isValid(pattern)) return null
+        val source =
+            TOKEN.findAll(pattern).joinToString("") { token ->
+                when (token.value) {
+                    "**" -> "[\\s\\S]*"
+                    "*" -> "[^/]*"
+                    else -> Regex.escape(token.value)
+                }
+            }
+        return Regex(source)
+    }
+}
+
+/**
  * 链接形态表（/v1/config.link_patterns：`{version, rules:[{platform, category, hosts, path_patterns}]}`）。
  * 主机按「整域含子域」匹配：主机等于规则主机，或以「.规则主机」结尾（有点边界，不按字符串前后缀猜）。
  * - union_host：整域阻断，不看 path_patterns（APP-04 三端共性第 18 条：不因路径规则失效而放行）；
- * - product、promo：path_patterns 为空表示整域命中；非空时路径（规范化、解码一次后）命中其中任一正则才算。
+ * - product、promo：path_patterns 为空表示整域命中；非空时路径（规范化、解码一次后）与其中任一模式整条匹配才算。
+ * path_patterns 是通配符，不是正则（写法见 rebate-platform specs/link-patterns.yaml 文件头，与服务端同一解释）：见 [PathPattern]。
  * 整表完整校验（第 18、40 条）：任何一条缺字段、类别不在契约枚举里、主机不是合法主机名（为空、不是字符串、带协议 / 路径 / 端口）、
- * 正则写错，整张表都算坏表，[parse] 返回 null，
+ * 路径模式不合写法，整张表都算坏表，[parse] 返回 null，
  * 由调用方整表回落到上一层（当前 → 有效的 LKG → 包内），不逐条跳过、不与其他层合并。
  */
 class LinkPatterns private constructor(
@@ -149,7 +178,7 @@ class LinkPatterns private constructor(
     private fun pathMatches(
         rule: Rule,
         path: String,
-    ): Boolean = rule.category == LinkCategory.UNION_HOST || rule.paths.isEmpty() || rule.paths.any { it.containsMatchIn(path) }
+    ): Boolean = rule.category == LinkCategory.UNION_HOST || rule.paths.isEmpty() || rule.paths.any { it.matches(path) }
 
     companion object {
         val EMPTY = LinkPatterns(emptyList())
@@ -202,7 +231,7 @@ class LinkPatterns private constructor(
             val paths =
                 pathItems.map { element ->
                     val source = (element as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
-                    runCatching { Regex(source) }.getOrNull() ?: return null
+                    PathPattern.compile(source) ?: return null
                 }
             return Rule(platform, category, hosts, paths)
         }
