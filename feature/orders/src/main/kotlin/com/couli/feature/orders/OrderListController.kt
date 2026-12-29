@@ -779,13 +779,14 @@ class OrderListController(
 
     /**
      * 详情请求成功（G17）：用详情响应里与 OrderSummary 同名的字段替换列表中同 order_id 的那一行；其余行、筛选、搜索词、滚动位置不动，不额外请求列表。
-     * 显示的是缓存时不动（缓存只在刷新成功后更新）。
+     * 实返与扣回同样取自详情；扣回 0 按没有扣回（列表接口此时不带这个键），与列表直接下发的那一行相同。
+     * 显示缓存时也替换屏幕上的对应行，不写入磁盘缓存。
      */
     @Suppress("ReturnCount") // 离开、行不在、单号种类不同逐项
     fun patch(detail: OrderDetail) {
         // 已显示的数据不属于当前会话（换代通知还没到）：不把新会话的详情接进旧列表
         if (left || entryVerdict(env.identity()) != IdentityVerdict.SAME) return
-        val fresh = detail.summary.copy(actualFen = null, clawbackFen = null)
+        val fresh = detail.summary.copy(clawbackFen = detail.summary.clawbackFen?.takeIf { it != 0L })
         val index = s.items.indexOfFirst { it.orderId == fresh.orderId }
         if (index < 0) return
         val old = s.items[index]
@@ -794,10 +795,7 @@ class OrderListController(
         update {
             it.copy(
                 items =
-                    it.items.toMutableList().also { list ->
-                        list[index] =
-                            fresh.copy(actualFen = old.actualFen, clawbackFen = old.clawbackFen)
-                    },
+                    it.items.toMutableList().also { list -> list[index] = fresh },
             )
         }
     }

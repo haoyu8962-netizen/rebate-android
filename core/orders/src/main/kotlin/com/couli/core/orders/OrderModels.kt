@@ -14,7 +14,7 @@ import kotlinx.serialization.json.longOrNull
  * 订单列表的一行（openapi OrderSummary；订单详情在它之上加 [OrderDetail] 的字段）。金额一律可空的整数分（NullableFen：null 为未知，
  * 不显示、不补 0、不由别的字段推算）。[orderNo] 与 [maskedOrderNo] 恰好一个（自购单完整、分享单脱敏，BR-TEXT-02 细则「订单号的显示」）。
  * [displayStatusRaw] 原样保留，显示一律经 [displayStatus]（客户端外的编码按 UNKNOWN）。
- * [actualFen] / [clawbackFen] 只在详情响应里有（锁定契约的 OrderSummary 没有这两个字段，rule-gaps Android A01）。
+ * [actualFen] / [clawbackFen]：详情里两个键都在（没有时为 null 或扣回 0）；列表里可缺（只在已入账 / 有扣回时带，取值与详情相同），缺失按 null。
  */
 data class OrderSummary(
     val orderId: String,
