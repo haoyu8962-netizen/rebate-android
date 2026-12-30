@@ -593,7 +593,7 @@ class WebContainersReviewR1Test {
                     """
                     {"version":"instrumented","rules":[
                       {"platform":"taobao","category":"union_host","hosts":["taobao.example.test"],"path_patterns":[]},
-                      {"platform":"taobao","category":"product","hosts":["item.taobao.example.test"],"path_patterns":["^/item$"]}
+                      {"platform":"taobao","category":"product","hosts":["item.taobao.example.test"],"path_patterns":["/item"]}
                     ]}
                     """.trimIndent(),
                 ).jsonObject

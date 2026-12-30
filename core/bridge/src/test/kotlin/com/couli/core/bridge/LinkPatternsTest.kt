@@ -12,7 +12,7 @@ import org.junit.Test
 /**
  * APP-04 三端共性第 17、18 条的判定层：
  * - 17：URL 先按浏览器方式规范化（消除点段，含编码过的点段与反斜杠变体），再按 BR-ATTR-29 解码一次去匹配；
- * - 18：规则表完整校验，坏正则等任何一条不合格即坏表，整表回落到下一层；都不可用时拒绝加载；union_host 整域阻断，不看路径规则。
+ * - 18：规则表完整校验，坏模式等任何一条不合格即坏表，整表回落到下一层；都不可用时拒绝加载；union_host 整域阻断，不看路径规则。
  * 夹具只用保留测试域。
  */
 class LinkPatternsTest {
@@ -31,8 +31,8 @@ class LinkPatternsTest {
         table(
             """
             {"version":"current","rules":[
-              {"platform":"jd","category":"union_host","hosts":["jd.example.test"],"path_patterns":["^/never$"]},
-              {"platform":"jd","category":"product","hosts":["item.jd.example.test"],"path_patterns":["^/item/[0-9]+$"]}
+              {"platform":"jd","category":"union_host","hosts":["jd.example.test"],"path_patterns":["/never"]},
+              {"platform":"jd","category":"product","hosts":["item.jd.example.test"],"path_patterns":["/item/*"]}
             ]}
             """.trimIndent(),
         )
