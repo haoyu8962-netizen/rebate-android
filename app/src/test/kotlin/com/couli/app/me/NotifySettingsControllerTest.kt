@@ -122,6 +122,56 @@ class NotifySettingsControllerTest {
         assertEquals(false, controller.state.value.service)
     }
 
+    /** 设置页读到、改了的值马上给两处开启通知的引导用；保存失败不改。 */
+    @Test
+    fun guidesFollowTheSavedServiceSwitch() {
+        val feed = deps.servicePush
+        assertNull("还没读到", feed.of(env.identity()))
+        controller.load()
+        assertEquals(true, feed.of(env.identity()))
+        controller.toggle(false)
+        assertEquals(false, feed.of(env.identity()))
+        backend.write = { SettingsVisualFixtures.failure() }
+        controller.toggle(true)
+        assertEquals("没保存成功仍按关着", false, feed.of(env.identity()))
+    }
+
+    /** 引导读开关：同一账号不重复发，换号后旧账号的值与迟到的结果都不作数。 */
+    @Test
+    fun guideReadIsBoundToTheAccount() {
+        val feed = deps.servicePush
+        val first = env.identity()
+        val hold = CompletableDeferred<Unit>()
+        backend.holdRead = hold
+        feed.load(first)
+        feed.load(first)
+        assertEquals("在途时不重复发", 1, backend.gets.size)
+        val second = first.copy(account = "settings-visual-b", epoch = first.epoch + 1)
+        env.identityFlow.value = second
+        hold.complete(Unit)
+        assertNull("迟到的旧账号结果丢弃", feed.of(first))
+        assertNull(feed.of(second))
+        backend.holdRead = null
+        feed.load(second)
+        assertEquals(listOf(first.account, second.account), backend.gets)
+        assertEquals(true, feed.of(second))
+        backend.read = SettingsVisualFixtures.failure()
+        feed.load(second)
+        assertEquals("重读失败保留读到过的值", true, feed.of(second))
+    }
+
+    /** 设置页保存之前发出的读取晚到，不能把刚关掉的开关改回去。 */
+    @Test
+    fun aLateGuideReadDoesNotOverrideTheSavedSwitch() {
+        controller.load()
+        val hold = CompletableDeferred<Unit>()
+        backend.holdRead = hold
+        deps.servicePush.load(env.identity())
+        controller.toggle(false)
+        hold.complete(Unit)
+        assertEquals(false, deps.servicePush.of(env.identity()))
+    }
+
     /** 保存成功以服务端返回的「已保存的设置」为准：下一次整体替换带的也是它。 */
     @Test
     fun theSavedAnswerBecomesTheNextBase() {

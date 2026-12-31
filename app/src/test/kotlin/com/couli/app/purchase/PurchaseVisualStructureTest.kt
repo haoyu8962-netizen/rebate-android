@@ -95,10 +95,10 @@ class PurchaseVisualStructureTest {
         )
     }
 
-    @Test fun pendingClaimAddsChevronAndNotificationKeepsDividerAndSecondaryStyle() {
+    @Test fun pendingClaimAddsChevronAndNotificationKeepsDividerAndTonalButton() {
         val pending = source("core/orders").substringAfter("private fun PendingTrackCard(")
         assertTrue("帮助入口需要尾部箭头", pending.substringBefore("private fun NotificationRow").contains("CouliIcons.chevron"))
         assertTrue(pending.contains("CouliSizes.hairline"))
-        assertTrue(pending.contains("CouliButtonVariant.SECONDARY"))
+        assertTrue("通知行用浅色按钮", pending.contains("FilledTonalButton("))
     }
 }

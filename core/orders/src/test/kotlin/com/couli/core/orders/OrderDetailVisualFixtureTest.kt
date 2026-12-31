@@ -111,7 +111,7 @@ class OrderDetailVisualFixtureTest {
                 count++
             }
         }
-        assertEquals("原17组241条向量，不因未知状态新红灯停止后续组", 241, count)
+        assertEquals("原17组244条向量，不因未知状态新红灯停止后续组", 244, count)
     }
 
     @Test fun addedUnknownVectorsSuppressEveryReasonActionAndKeepProgressFlag() {

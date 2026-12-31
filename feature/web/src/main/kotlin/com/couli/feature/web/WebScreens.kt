@@ -94,6 +94,7 @@ private const val MAX_TITLE_LINES = 3
 private fun text(key: String): String = DefaultTexts.text(key).orEmpty()
 
 /** 可信容器一个路由实例保留的状态（[WebContainerHolder]）。 */
+@Suppress("TooManyFunctions") // 加载、失败、返回、切号、重建与维护各一个入口
 internal class TrustedWebHolder : WebContainerHolder() {
     /** ui.setNavBar 的全部参数（第 23 条）；H5 设过标题后不再用页面 <title> 覆盖。 */
     val navBar = NavBarState()
@@ -113,6 +114,7 @@ internal class TrustedWebHolder : WebContainerHolder() {
 
     /** 页面级维护开关已关掉这个页面：显示维护页，不加载 H5。 */
     var maintenance by mutableStateOf(false)
+        private set
 
     /** 失败态此刻是否显示：退回上一页、上一页已在加载时让给骨架。 */
     val showsFailure: Boolean get() = failed && !(leavingFailed && documentLoading)
@@ -171,6 +173,8 @@ internal class TrustedWebHolder : WebContainerHolder() {
 
     /** 主文档加载失败（错误正文随后仍会提交，不收回失败态）。 */
     fun onLoadFailed() {
+        // 切号没换成（旧文档已隔离）：标题栏不能留着上一个账号的标题
+        if (page?.authBlocked == true) forgetDocument()
         leavingFailed = false
         offline = isOffline()
         failed = true
@@ -191,10 +195,27 @@ internal class TrustedWebHolder : WebContainerHolder() {
         if (!failed) pageTitle = title
     }
 
-    /** 槽位换了 WebView（切号新建、拆除）：控制器跟着换，界面按新代次重挂；旧文档叫出的加载层随它消失。 */
+    /** 旧文档已不在：它叫出的加载层、设过的标题栏和网页标题都不留给下一份（切号后不能还显示上一个账号的标题）。 */
+    private fun forgetDocument() {
+        h5Loading = null
+        pageTitle = ""
+        navBar.reset()
+    }
+
+    /** 页面在维护（第一次进入与【重试】时各判一次）：拆掉已建的页面并注销登记，切号时不会在后台又加载它。 */
+    fun checkMaintenance(now: Boolean): Boolean {
+        if (now && !maintenance) {
+            maintenance = true
+            documentLoading = false
+            if (page != null) dropPage()
+        }
+        return maintenance
+    }
+
+    /** 槽位换了 WebView（切号新建、拆除）：控制器跟着换，界面按新代次重挂；旧文档留下的东西随它消失。 */
     fun onPageChanged(current: TrustedWebPage) {
         if (page !== current) return
-        h5Loading = null
+        forgetDocument()
         controller = current.controller
         if (!creating) generation += 1
     }
@@ -202,6 +223,11 @@ internal class TrustedWebHolder : WebContainerHolder() {
     /** 换一份 [fresh] 目标重建页面（拆掉旧的；不是出栈拆除，容器实例仍在）。 */
     fun rebuild(fresh: TrustedWebTarget) {
         target = fresh
+        dropPage()
+    }
+
+    private fun dropPage() {
+        forgetDocument()
         controller = null
         loaded = false
         replaceWebView()
@@ -241,7 +267,7 @@ fun TrustedWebScreen(
      */
     retarget: (() -> TrustedWebTarget)? = null,
     /**
-     * 切号协调器（F-X-25）：页面槽位建好即登记（被盖住、退出组合不注销，随容器出栈拆除才注销）。生产的可信会话容器必须传 App 的那一份；
+     * 切号协调器（F-X-25）：页面槽位建好即登记（被盖住、退出组合不注销，页面拆掉——出栈、重建、进入维护——才注销）。生产的可信会话容器必须传 App 的那一份；
      * 身份未比对或存在待清理时首次加载由它在存储就绪后发起，补清失败显示错误页，【重试】先补清再加载。
      */
     authSync: TrustedAuthSync? = null,
@@ -260,7 +286,7 @@ fun TrustedWebScreen(
     val holder: TrustedWebHolder = viewModel(key = TRUSTED_HOLDER_KEY)
     if (holder.target == null) {
         holder.target = TrustedWebTarget(url, config)
-        holder.maintenance = underMaintenance()
+        holder.checkMaintenance(underMaintenance())
     }
     BindToBackStackEntry(holder)
     holder.onClose = onClose
@@ -312,7 +338,7 @@ fun TrustedWebScreen(
 
                 holder.showsFailure -> {
                     FailureCover(offline = holder.offline) {
-                        if (underMaintenance()) holder.maintenance = true else retry(holder, retarget)
+                        if (!holder.checkMaintenance(underMaintenance())) retry(holder, retarget)
                     }
                 }
 

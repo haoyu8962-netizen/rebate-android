@@ -128,7 +128,7 @@ class TrustedWebViewController(
                     view: WebView,
                     title: String?,
                 ) {
-                    title?.let { callbacks.onTitle(documentTitle(it, view.url)) }
+                    title?.takeUnless { isolated || destroyed }?.let { callbacks.onTitle(documentTitle(it, view.url)) }
                 }
             }
         bridgeInstalled = transport?.install(config.originRules) == true
