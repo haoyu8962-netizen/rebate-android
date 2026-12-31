@@ -44,6 +44,9 @@ internal class PriceTrendController(
     private var available = false
     private var closed = false
 
+    /** 正在限流的那次失败。换了身份、刚补同意后展开走势也照它显示，到期给【重试】，不停在加载中。 */
+    private var limited: TrendContent.Failed? = null
+
     @Volatile private var owner: CallOwnership? = null
 
     fun sync(snapshot: ProductSnapshot) {
@@ -96,9 +99,22 @@ internal class PriceTrendController(
         previous?.let(api::cancelOwned)
     }
 
+    /** 限流的禁用期里展开时的样子：给出失败和点不了的【重试】，不停在加载中。 */
+    private val limitedState: TrendState
+        get() =
+            TrendState(
+                expanded = true,
+                content = state.value.content as? TrendContent.Failed ?: limited ?: TrendContent.Failed(),
+                blocked = true,
+            )
+
     private fun fetch() {
         val allowed = !closed && access.consented() && epochs == api.epochs()
-        if (!allowed || owner != null || gate.active) return
+        if (!allowed || owner != null) return
+        if (gate.active) {
+            mutable.value = limitedState
+            return
+        }
         lateinit var ticket: CallOwnership
         ticket = CallOwnership(epochs) { owner === ticket }
         owner = ticket
@@ -128,7 +144,10 @@ internal class PriceTrendController(
                 return@launch
             }
             mutable.value = TrendState(expanded = true, content = answer, blocked = timeout > 0L)
-            if (timeout > 0L) block(timeout)
+            if (timeout > 0L) {
+                limited = (answer as? TrendContent.Failed)?.copy(traceId = null)
+                block(timeout)
+            }
         }
     }
 

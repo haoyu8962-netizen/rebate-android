@@ -105,7 +105,7 @@ internal fun PriceTrendPanel(
                         val selected = state.selected ?: content.trend.points.lastIndex
                         TrendDetails(
                             content.trend,
-                            content.detailFen ?: product.amountFen("final_price_fen"),
+                            content.currentFen(product, config.seed),
                             config,
                             selected,
                             controller::select,

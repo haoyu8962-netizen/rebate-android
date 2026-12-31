@@ -237,6 +237,52 @@ class PriceTrendTest {
             assertEquals(TrendContent.Empty, controller.state.value.content)
         }
 
+    /** 限流期间换了登录身份再展开：说明原因、到期能重试，不停在加载中。 */
+    @Test
+    fun expandingForAnotherAccountWhileRateLimitedStillOffersARetry() =
+        runTest {
+            val controller = controller()
+            controller.sync(visible)
+            controller.toggle()
+            runCurrent()
+            val effect = ErrorEffect(42901, ErrorEffectKind.DISABLE_BUTTON, ReplayMode.NONE, registerPending = false, disableMillis = 4000L)
+            api.calls
+                .single()
+                .result
+                .complete(ApiResult.Failure(42901, "", json("{}"), "trace", effect, null))
+            runCurrent()
+            api.epoch = CallEpochs(0, 1)
+            controller.sync(visible)
+            controller.toggle()
+            runCurrent()
+            val shown = controller.state.value
+            assertEquals("只说限流，不带上一个账号的编号", TrendContent.Failed("error.42901"), shown.content)
+            assertTrue(shown.blocked)
+            assertEquals(1, api.calls.size)
+            advanceTimeBy(4000L)
+            runCurrent()
+            assertFalse(controller.state.value.blocked)
+            controller.retry()
+            runCurrent()
+            assertEquals(2, api.calls.size)
+            api.success(1, json("""{"status":"no_data"}"""))
+            runCurrent()
+            assertEquals(TrendContent.Empty, controller.state.value.content)
+        }
+
+    /** 购买复核换了价：走势里的「当前」跟着页面，不停在先前补查的价，也不被晚到的补查盖回去。 */
+    @Test
+    fun theCurrentPriceFollowsThePageOnceItIsRequoted() {
+        val seed = json("""{"final_price_fen":99999,"quoted_at":"2026-12-30T10:00:00+08:00"}""")
+        val ready = (decodeTrend(data) as TrendContent.Ready).copy(detailFen = 2100L)
+        assertEquals("还是进来时的卡，用补查的详情价", 2100L, ready.currentFen(seed, seed))
+        val requoted = json("""{"final_price_fen":1900,"quoted_at":"2026-12-30T10:05:00+08:00"}""")
+        assertEquals(1900L, ready.currentFen(requoted, seed))
+        val samePrice = json("""{"final_price_fen":99999,"quoted_at":"2026-12-30T10:05:00+08:00"}""")
+        assertEquals("复核后价格没变也以复核为准", 99999L, ready.currentFen(samePrice, seed))
+        assertEquals("不是带着卡片进来的，本来就用页面的价", 1900L, ready.copy(detailFen = null).currentFen(requoted, null))
+    }
+
     @Test fun seededPriceIsNeverTheDetailPriceAndOriginalPurchaseLinkDoesNotChange() =
         runTest {
             val seed = json("""{"final_price_fen":99999,"link_id":"original"}""")
