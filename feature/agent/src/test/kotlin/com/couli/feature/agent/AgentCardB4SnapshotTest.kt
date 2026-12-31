@@ -17,6 +17,7 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,7 +69,10 @@ class AgentCardB4SnapshotTest(
 
     @Test
     fun products() {
-        show(listOf(AgentUiKit.constructed("coupon_gone").take(CARD_LINES) + DONE), lateMs = LATE_MS)
+        // 取价超过 60 秒：画面上要有「价格更新于」那一行
+        val lines = AgentUiKit.constructed("coupon_gone").take(CARD_LINES).map { it.replace(AGE, "\"age_sec\":300") }
+        assertTrue(lines.any { "\"age_sec\":300" in it })
+        show(listOf(lines + DONE), lateMs = LATE_MS)
         shot("products")
     }
 
@@ -114,6 +118,7 @@ class AgentCardB4SnapshotTest(
         private const val CARD_LINES = 6
         private const val DONE = """{"event":"done","id":6,"data":{"finish_reason":"stop","quota_left":20}}"""
         private const val LATE_MS = 180_000L
+        private val AGE = Regex("\"age_sec\":\\d+")
 
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")

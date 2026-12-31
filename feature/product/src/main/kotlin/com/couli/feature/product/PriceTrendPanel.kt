@@ -165,8 +165,8 @@ private fun TrendSkeleton(description: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space6)) {
             repeat(2) {
                 Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                    LineBlock(description, CouliTypography.footnote)
-                    LineBlock(description, CouliTypography.title)
+                    LineBlock(description, CouliTypography.footnote, Modifier.width(CouliSpacing.space16))
+                    LineBlock(description, CouliTypography.title, Modifier.width(CouliSpacing.space16))
                 }
             }
         }
@@ -183,7 +183,7 @@ private fun TrendSkeleton(description: String) {
 private fun LineBlock(
     sample: String,
     style: TextStyle,
-    modifier: Modifier = Modifier.width(CouliSpacing.space16),
+    modifier: Modifier = Modifier,
 ) {
     // 用同一字样的透明文字撑高，字号放大时也与真正的文字一致
     Text(

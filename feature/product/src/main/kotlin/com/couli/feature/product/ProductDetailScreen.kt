@@ -480,6 +480,41 @@ private fun ColumnScope.NoRebateContent(
     }
 }
 
+/** 停在页面上时商品下架：提示读完后把焦点移到底部按钮。 */
+@Composable
+private fun OffShelfFocus(
+    offShelfLabel: String?,
+    buyEnabled: Boolean,
+    buyFocus: FocusRequester,
+) {
+    var wasBuyable by remember { mutableStateOf(false) }
+    LaunchedEffect(offShelfLabel, buyEnabled) {
+        val previousBuyable = wasBuyable
+        wasBuyable = offShelfLabel == null && buyEnabled
+        if (previousBuyable && offShelfLabel != null) {
+            // 沿用错误态的播报等待时间，给下架提示留出读完的时间。
+            delay(ErrorStateFocus.focusDelayMillis(offShelfLabel))
+            runCatching { buyFocus.requestFocus() }
+        }
+    }
+}
+
+/** 比价无返利（open 复核后卡片的 no_rebate_cause=price_compare）：原因行 +【看看相似商品】在价格卡内（ProductPriceCompareCancelled-v2，BR-PRICE-08，D5）。 */
+private fun compareReason(
+    product: JsonObject,
+    model: ProductDetailViewModel,
+    texts: ProductTexts,
+): (@Composable () -> Unit)? =
+    if (product.textOf("no_rebate_cause") == PRICE_COMPARE) {
+        {
+            CompareReasonRow(texts.text(ProductKeys.COMPARE_REASON), texts.text(ProductKeys.COMPARE_SIMILAR)) {
+                model.config.actions.onSimilar(product)
+            }
+        }
+    } else {
+        null
+    }
+
 @Composable
 private fun ColumnScope.Content(
     state: ProductSnapshot,
@@ -500,27 +535,7 @@ private fun ColumnScope.Content(
         )
     // BR-PRICE-08：已下架的详情只保留标题与状态提示。
     val offShelfLabel = if (product.textOf("availability") == OFF_SHELF) texts.text(ProductKeys.OFF_SHELF) else null
-    var wasBuyable by remember { mutableStateOf(false) }
-    LaunchedEffect(offShelfLabel, view.buyEnabled) {
-        val previousBuyable = wasBuyable
-        wasBuyable = offShelfLabel == null && view.buyEnabled
-        if (previousBuyable && offShelfLabel != null) {
-            // 沿用错误态的播报等待时间，给下架提示留出读完的时间。
-            delay(ErrorStateFocus.focusDelayMillis(offShelfLabel))
-            runCatching { buyFocus.requestFocus() }
-        }
-    }
-    // 比价无返利（open 复核后卡片的 no_rebate_cause=price_compare）：原因行 +【看看相似商品】在价格卡内（ProductPriceCompareCancelled-v2，BR-PRICE-08，D5）
-    val compareReason: (@Composable () -> Unit)? =
-        if (product.textOf("no_rebate_cause") == PRICE_COMPARE) {
-            {
-                CompareReasonRow(texts.text(ProductKeys.COMPARE_REASON), texts.text(ProductKeys.COMPARE_SIMILAR)) {
-                    model.config.actions.onSimilar(product)
-                }
-            }
-        } else {
-            null
-        }
+    OffShelfFocus(offShelfLabel, view.buyEnabled, buyFocus)
     val scroll = rememberScrollState()
     val anchors = remember(scroll) { DetailAnchors(scroll) }
     if (offShelfLabel == null) {
@@ -579,12 +594,12 @@ private fun ColumnScope.Content(
                             now = model.config.displayClock(),
                             plusNote = model.config.jdPlusNote(),
                             onCustomerService = model.config.actions.onCustomerService,
-                            compareReason = compareReason,
+                            compareReason = compareReason(product, model, texts),
                         )
                     ProductPriceCard(card.data, product, texts, extras)
-                    model.trend?.let { PriceTrendPanel(it, model.config, product, anchors.section(DetailSection.TREND)) }
+                    model.trend?.let { PriceTrendPanel(it, model.config, product, with(anchors) { Modifier.section(DetailSection.TREND) }) }
                     ProductFeedbackEntry(model.feedback, texts)
-                    ProductStoreCard(product, texts, anchors.section(DetailSection.SHOP))
+                    ProductStoreCard(product, texts, with(anchors) { Modifier.section(DetailSection.SHOP) })
                 }
             }
         }

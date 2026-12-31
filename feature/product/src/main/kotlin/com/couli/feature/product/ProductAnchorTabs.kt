@@ -55,8 +55,8 @@ internal class DetailAnchors(
 
     val contentModifier: Modifier = Modifier.onPlaced { content = it }
 
-    fun section(section: DetailSection): Modifier =
-        Modifier.onGloballyPositioned { place ->
+    fun Modifier.section(section: DetailSection): Modifier =
+        onGloballyPositioned { place ->
             content?.takeIf { it.isAttached }?.let { tops[section] = it.localPositionOf(place, Offset.Zero).y.roundToInt() }
         }
 
