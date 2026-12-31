@@ -39,6 +39,7 @@ enum class NotifyTemplateCode(
     UNION_AUTH_EXPIRED("UNION_AUTH_EXPIRED"),
     DATA_COPY_READY("DATA_COPY_READY"),
     DATA_COPY_CODE("DATA_COPY_CODE"),
+    CAMPAIGN_STARTING("CAMPAIGN_STARTING"),
     UNKNOWN("__unknown__"),
     ;
 
@@ -66,6 +67,7 @@ enum class NotifyTemplateCode(
                 UNION_AUTH_EXPIRED,
                 DATA_COPY_READY,
                 DATA_COPY_CODE,
+                CAMPAIGN_STARTING,
             )
 
         private val byRaw: kotlin.collections.Map<kotlin.String, NotifyTemplateCode> = known.associateBy { it.raw }
@@ -506,6 +508,141 @@ object WatchEventStatusSerializer : KSerializer<WatchEventStatus> {
     override fun serialize(
         encoder: Encoder,
         value: WatchEventStatus,
+    ) {
+        encoder.encodeString(value.raw)
+    }
+}
+
+/**
+ * 契约枚举 `campaign_phase`（contracts/enums/ops.yaml）。
+ * 营销活动所处阶段，由服务端时钟现算，不落库
+ *
+ * 未知取值解码为 [CampaignPhase.UNKNOWN]，不抛错。
+ */
+@Serializable(with = CampaignPhaseSerializer::class)
+enum class CampaignPhase(
+    val raw: kotlin.String,
+) {
+    UPCOMING("upcoming"),
+    ONGOING("ongoing"),
+    ENDED("ended"),
+    UNKNOWN("__unknown__"),
+    ;
+
+    companion object {
+        /** 契约顺序的全部已知取值，不含 [UNKNOWN]。 */
+        val known: kotlin.collections.List<CampaignPhase> =
+            listOf(
+                UPCOMING,
+                ONGOING,
+                ENDED,
+            )
+
+        private val byRaw: kotlin.collections.Map<kotlin.String, CampaignPhase> = known.associateBy { it.raw }
+
+        /** 未知取值返回 [UNKNOWN]。 */
+        fun fromRaw(raw: kotlin.String): CampaignPhase = byRaw[raw] ?: UNKNOWN
+    }
+}
+
+/** [CampaignPhase] 的序列化器：未知字符串得 [CampaignPhase.UNKNOWN]；序列化写 raw。 */
+object CampaignPhaseSerializer : KSerializer<CampaignPhase> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("com.couli.generated.CampaignPhase", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): CampaignPhase = CampaignPhase.fromRaw(decoder.decodeString())
+
+    override fun serialize(
+        encoder: Encoder,
+        value: CampaignPhase,
+    ) {
+        encoder.encodeString(value.raw)
+    }
+}
+
+/**
+ * 契约枚举 `campaign_source`（contracts/enums/ops.yaml）。
+ *
+ * 未知取值解码为 [CampaignSource.UNKNOWN]，不抛错。
+ */
+@Serializable(with = CampaignSourceSerializer::class)
+enum class CampaignSource(
+    val raw: kotlin.String,
+) {
+    API("api"),
+    MANUAL("manual"),
+    UNKNOWN("__unknown__"),
+    ;
+
+    companion object {
+        /** 契约顺序的全部已知取值，不含 [UNKNOWN]。 */
+        val known: kotlin.collections.List<CampaignSource> =
+            listOf(
+                API,
+                MANUAL,
+            )
+
+        private val byRaw: kotlin.collections.Map<kotlin.String, CampaignSource> = known.associateBy { it.raw }
+
+        /** 未知取值返回 [UNKNOWN]。 */
+        fun fromRaw(raw: kotlin.String): CampaignSource = byRaw[raw] ?: UNKNOWN
+    }
+}
+
+/** [CampaignSource] 的序列化器：未知字符串得 [CampaignSource.UNKNOWN]；序列化写 raw。 */
+object CampaignSourceSerializer : KSerializer<CampaignSource> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("com.couli.generated.CampaignSource", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): CampaignSource = CampaignSource.fromRaw(decoder.decodeString())
+
+    override fun serialize(
+        encoder: Encoder,
+        value: CampaignSource,
+    ) {
+        encoder.encodeString(value.raw)
+    }
+}
+
+/**
+ * 契约枚举 `campaign_hidden_reason`（contracts/enums/ops.yaml）。
+ *
+ * 未知取值解码为 [CampaignHiddenReason.UNKNOWN]，不抛错。
+ */
+@Serializable(with = CampaignHiddenReasonSerializer::class)
+enum class CampaignHiddenReason(
+    val raw: kotlin.String,
+) {
+    TEXT_BLOCKED("text_blocked"),
+    ADMIN("admin"),
+    UNKNOWN("__unknown__"),
+    ;
+
+    companion object {
+        /** 契约顺序的全部已知取值，不含 [UNKNOWN]。 */
+        val known: kotlin.collections.List<CampaignHiddenReason> =
+            listOf(
+                TEXT_BLOCKED,
+                ADMIN,
+            )
+
+        private val byRaw: kotlin.collections.Map<kotlin.String, CampaignHiddenReason> = known.associateBy { it.raw }
+
+        /** 未知取值返回 [UNKNOWN]。 */
+        fun fromRaw(raw: kotlin.String): CampaignHiddenReason = byRaw[raw] ?: UNKNOWN
+    }
+}
+
+/** [CampaignHiddenReason] 的序列化器：未知字符串得 [CampaignHiddenReason.UNKNOWN]；序列化写 raw。 */
+object CampaignHiddenReasonSerializer : KSerializer<CampaignHiddenReason> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("com.couli.generated.CampaignHiddenReason", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): CampaignHiddenReason = CampaignHiddenReason.fromRaw(decoder.decodeString())
+
+    override fun serialize(
+        encoder: Encoder,
+        value: CampaignHiddenReason,
     ) {
         encoder.encodeString(value.raw)
     }

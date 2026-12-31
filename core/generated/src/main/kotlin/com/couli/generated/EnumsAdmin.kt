@@ -264,7 +264,7 @@ object AdminStepUpMethodSerializer : KSerializer<AdminStepUpMethod> {
 
 /**
  * 契约枚举 `admin_login_step`（contracts/enums/admin.yaml）。
- * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；两步都完成才签发 admin_token
+ * 后台登录第一步通过后的下一步，凭中间凭证 login_ticket 完成；完成这一步才签发 admin_token（change_password 之后还有下一步）
  *
  * 未知取值解码为 [AdminLoginStep.UNKNOWN]，不抛错。
  */
@@ -275,6 +275,7 @@ enum class AdminLoginStep(
     TOTP("totp"),
     CHANGE_PASSWORD("change_password"),
     BIND_TOTP("bind_totp"),
+    SESSION("session"),
     UNKNOWN("__unknown__"),
     ;
 
@@ -285,6 +286,7 @@ enum class AdminLoginStep(
                 TOTP,
                 CHANGE_PASSWORD,
                 BIND_TOTP,
+                SESSION,
             )
 
         private val byRaw: kotlin.collections.Map<kotlin.String, AdminLoginStep> = known.associateBy { it.raw }
