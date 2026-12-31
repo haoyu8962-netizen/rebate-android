@@ -222,8 +222,7 @@ class AgentVectorTest {
             put("mark", mark?.let { AgentJson.obj("tag" to it.tag, "textKey" to it.textKey, "spec" to it.spec) } ?: JsonNull)
         }
         "quotedTime" -> buildJsonObject {
-            val arrived = row.optionalText("arrivedAt")?.let { OffsetDateTime.parse(it).toInstant().toEpochMilli() }
-            put("time", AgentQuotedTime.of(row.optionalText("quotedAt"), arrived))
+            put("time", AgentQuotedTime.of(row.optionalText("quotedAt"), AgentJson.intOf(row["ageSec"])))
         }
         "disclaimers" -> buildJsonObject {
             val products = row.rows("products")

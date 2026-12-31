@@ -269,14 +269,15 @@
     {"name":"认不出的标记不画","product":{"match_tag":"future_tag","spec_text":null},"expect":{"mark":null}}
   ],
   "quotedTime": [
-    {"name":"BR_AI_04_早59秒不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:00:59+08:00","expect":{"time":null}},
-    {"name":"BR_AI_04_正好60秒不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:01:00+08:00","expect":{"time":null}},
-    {"name":"BR_AI_04_早61秒写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:01:01+08:00","expect":{"time":"10:00"}},
-    {"name":"BR_AI_04_跨零点写取价的那个时刻","quotedAt":"2026-10-06T23:58:30+08:00","arrivedAt":"2026-10-07T00:03:00+08:00","expect":{"time":"23:58"}},
-    {"name":"取价时间是别的时区时换成北京时间","quotedAt":"2026-10-06T02:05:00Z","arrivedAt":"2026-10-06T10:10:00+08:00","expect":{"time":"10:05"}},
-    {"name":"购买复核后的新报价晚于到达时刻不写","quotedAt":"2026-10-06T10:05:00+08:00","arrivedAt":"2026-10-06T10:01:00+08:00","expect":{"time":null}},
-    {"name":"没有取价时间不写","quotedAt":null,"arrivedAt":"2026-10-06T10:01:01+08:00","expect":{"time":null}},
-    {"name":"历史里重建的卡没有到达时刻不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":null,"expect":{"time":null}}
+    {"name":"BR_AI_04_早59秒不写","quotedAt":"2026-10-06T10:00:00+08:00","ageSec":59,"expect":{"time":null}},
+    {"name":"BR_AI_04_正好60秒不写","quotedAt":"2026-10-06T10:00:00+08:00","ageSec":60,"expect":{"time":null}},
+    {"name":"BR_AI_04_早61秒写","quotedAt":"2026-10-06T10:00:00+08:00","ageSec":61,"expect":{"time":"10:00"}},
+    {"name":"BR_AI_04_跨零点写取价的那个时刻","quotedAt":"2026-10-06T23:58:30+08:00","ageSec":270,"expect":{"time":"23:58"}},
+    {"name":"取价时间是别的时区时换成北京时间","quotedAt":"2026-10-06T02:05:00Z","ageSec":290,"expect":{"time":"10:05"}},
+    {"name":"实时取到的不写","quotedAt":"2026-10-06T10:00:00+08:00","ageSec":0,"expect":{"time":null}},
+    {"name":"没有取价时间不写","quotedAt":null,"ageSec":61,"expect":{"time":null}},
+    {"name":"认不出的取价时间不写","quotedAt":"10:00","ageSec":61,"expect":{"time":null}},
+    {"name":"没有年龄不写（历史里重建的卡、购买复核换过新报价的卡）","quotedAt":"2026-10-06T10:00:00+08:00","ageSec":null,"expect":{"time":null}}
   ],
   "disclaimers": [
     {"name":"BR_AI_10_推荐单卡","recommended":true,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
@@ -285,6 +286,8 @@
     {"name":"BR_AI_10_用户粘贴的链接不加佣金句","recommended":false,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate","material_ref","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","material_ref"]],"group":["price_basis","rebate_estimate"]}},
     {"name":"BR_AI_10_游客卡不带返利那句","recommended":true,"products":[{"rebate_basis":"login_required","disclaimer_keys":["price_basis","rebate_estimate","rebate_compare","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","agent.disclaimer.commission"]],"group":["price_basis","agent.disclaimer.commission"]}},
     {"name":"游客卡与普通卡混排时返利那句仍出一次","recommended":true,"products":[{"rebate_basis":"login_required","disclaimer_keys":["price_basis","rebate_estimate"]},{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate"]}],"expect":{"cards":[["price_basis","agent.disclaimer.commission"],["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"BR_PRICE_17_复核后返利从看不到变成有金额就补上预估那句","recommended":true,"products":[{"rebate_basis":null,"client_rebate_provisional":true,"disclaimer_keys":["price_basis","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"BR_PRICE_03_复核后券额未知改用通用句","recommended":true,"products":[{"rebate_basis":"normal","coupon_fen":null,"disclaimer_keys":["price_basis","rebate_estimate"]}],"expect":{"cards":[["price_basis.general","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis.general","rebate_estimate","agent.disclaimer.commission"]}},
     {"name":"空列表什么都不写","recommended":true,"products":[],"expect":{"cards":[],"group":[]}}
   ],
   "authCard": [

@@ -1,11 +1,12 @@
 package com.couli.core.agent
 
 import com.couli.core.designsystem.DisclaimerKeys
-import java.time.Instant
+import com.couli.core.designsystem.ProductCardMapper
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 // AI 卡片上的标记、取价时间、口径说明与登录卡文字怎么选（向量 specs/agent-vectors.json 的 matchMark、quotedTime、disclaimers、authCard）。
@@ -40,23 +41,22 @@ data class AgentMatchMark(
 
 /** 缓存取来的价格要写明取价时间（BR-AI-04 细则「搜索缓存」②）。 */
 object AgentQuotedTime {
-    private const val FRESH_MS = 60_000L
+    private const val FRESH_SEC = 60L
     private val ZONE = ZoneId.of("Asia/Shanghai")
     private val FORMAT = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
     /**
-     * 到达时已经取了超过 60 秒的价格 → 北京时间「HH:mm」，其余为 null。[arrivedAtMs] 是这张卡到达本机的时刻，历史里重建的卡没有（null，不写）；
-     * 购买复核换成新报价后 quoted_at 晚于到达时刻，同一条判断自然不再写。
+     * 出卡时已经取了超过 60 秒的价格 → 北京时间「HH:mm」，其余为 null。[ageSec] 用服务端随卡给的 age_sec，不拿手机时间去减（手机时钟会不准）；
+     * 没有就不写：历史里重建的卡不传（X-54 未定），购买复核换成新报价的卡已去掉旧的 age_sec。
      */
-    @Suppress("ReturnCount") // 没有到达时刻、时间认不出、还新鲜，逐条提前返回
+    @Suppress("ReturnCount") // 没有年龄、还新鲜、时间认不出，逐条提前返回
     fun of(
         quotedAt: String?,
-        arrivedAtMs: Long?,
+        ageSec: Long?,
     ): String? {
-        if (quotedAt == null || arrivedAtMs == null) return null
-        val quoted = runCatching { OffsetDateTime.parse(quotedAt).toInstant().toEpochMilli() }.getOrNull() ?: return null
-        if (arrivedAtMs - quoted <= FRESH_MS) return null
-        return Instant.ofEpochMilli(quoted).atZone(ZONE).format(FORMAT)
+        if (quotedAt == null || ageSec == null || ageSec <= FRESH_SEC) return null
+        val quoted = runCatching { OffsetDateTime.parse(quotedAt).toInstant() }.getOrNull() ?: return null
+        return quoted.atZone(ZONE).format(FORMAT)
     }
 }
 
@@ -89,14 +89,24 @@ object AgentDisclaimers {
         )
     }
 
+    /**
+     * 服务端随卡给的键；点购买复核后卡上只换了金额、没有新的键，按此刻显示的状态对上（BR-PRICE-03、BR-PRICE-17）：
+     * 券额变成未知就不能再说「券后价」，改用通用句；返利从看不到变成有金额就补上返利是预估的那一句。
+     */
     private fun keysOf(product: JsonObject): List<String> {
         val guest = AgentJson.stringOf(product["rebate_basis"]) == LOGIN_REQUIRED
-        return AgentJson
-            .arrayOf(product["disclaimer_keys"])
-            .orEmpty()
-            .mapNotNull { AgentJson.stringOf(it) }
-            .distinct()
-            .filterNot { guest && it in REBATE_KEYS }
+        val couponUnknown = product["coupon_fen"] is JsonNull
+        val keys =
+            AgentJson
+                .arrayOf(product["disclaimer_keys"])
+                .orEmpty()
+                .mapNotNull { AgentJson.stringOf(it) }
+                .map { if (couponUnknown && it == DisclaimerKeys.PRICE_BASIS) DisclaimerKeys.PRICE_BASIS_GENERAL else it }
+                .distinct()
+                .filterNot { guest && it in REBATE_KEYS }
+        if (!ProductCardMapper.provisionalRebate(product) || keys.any { it in REBATE_KEYS }) return keys
+        val price = keys.indexOfLast { it == DisclaimerKeys.PRICE_BASIS || it == DisclaimerKeys.PRICE_BASIS_GENERAL }
+        return keys.take(price + 1) + DisclaimerKeys.REBATE_ESTIMATE + keys.drop(price + 1)
     }
 }
 

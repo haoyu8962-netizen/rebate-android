@@ -166,9 +166,6 @@ private class Turn(
     /** 购买结果对商品卡的更新（card_id#item_card_id → 新卡）。 */
     val products = mutableMapOf<String, JsonObject>()
 
-    /** 流里每张卡到达本机的时刻（判断价格是不是缓存里取来的）；历史里重建的卡没有。 */
-    val cardArrivedAt = mutableMapOf<String, Long>()
-
     val stopping: Boolean get() = stopFlowRef?.phase == AgentStopPhase.STOPPING
 }
 
@@ -1066,7 +1063,6 @@ class AgentController(
                     if (!before && turn.state.metaSeen) trustMeta(turn)
                 }
                 if (turn.state.metaSeen) turn.phase = AgentTurnPhase.STREAMING
-                if (frame.event == AgentEvent.CARD) turn.state.cards.forEach { turn.cardArrivedAt.putIfAbsent(it.cardId, deps.clock()) }
                 afterFrame(turn)
             }
 
@@ -2576,7 +2572,10 @@ class AgentController(
         val turn = cardTurnOf(ref.controller, ref.conversation, ref.run, ref.epoch) ?: return
         val card = cardIn(turn, ref.cardId) ?: return
         val p = productsOf(turn, card).firstOrNull { AgentJson.stringOf(it["card_id"]) == ref.itemCardId } ?: return
-        turn.products["${ref.cardId}#${ref.itemCardId}"] = transform(p)
+        val next = transform(p)
+        // 换成新报价后，旧报价的 age_sec 不再成立：不留着让卡片继续说价格是早先取的
+        val requoted = next["quoted_at"] != p["quoted_at"]
+        turn.products["${ref.cardId}#${ref.itemCardId}"] = if (requoted) JsonObject(next - "age_sec") else next
         publish()
     }
 
@@ -3182,9 +3181,9 @@ class AgentController(
         val key = AgentJson.stringOf(p["product_key"])
         val availability = AgentJson.stringOf(p["availability"]) ?: AVAILABILITY_OK
         val couponGone = availability == AVAILABILITY_COUPON_GONE
-        val arrivedAt = if (t.history) null else t.cardArrivedAt[cardId]
+        val ageSec = if (t.history) null else AgentJson.intOf(p["age_sec"])
         val quotedNote =
-            AgentQuotedTime.of(AgentJson.stringOf(p["quoted_at"]), arrivedAt)?.let {
+            AgentQuotedTime.of(AgentJson.stringOf(p["quoted_at"]), ageSec)?.let {
                 AgentDraftTexts.format("agent.card.quoted_at", mapOf("time" to it))
             }
 

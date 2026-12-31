@@ -92,7 +92,7 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.route.Wallet" to "钱包",
             "agent.draft.route.WithdrawRecords" to "提现记录",
             "agent.draft.route.AuthManage" to "授权管理",
-            "agent.draft.route.OrderList" to "订单",
+            "agent.draft.route.OrderList" to "我的订单",
             "agent.draft.route.InviteShare" to "邀请好友",
             "agent.draft.route.Messages" to "消息中心",
             // ---- APP-10b（TODO(N-38)，G30）：契约 texts.default.json 没有这些键。照 AgentResult / AgentReport / AgentReported 稿与 flow-map 23.2.22

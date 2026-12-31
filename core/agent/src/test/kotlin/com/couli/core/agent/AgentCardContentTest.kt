@@ -3,6 +3,7 @@ package com.couli.core.agent
 import com.couli.core.agent.AgentTestKit.Companion.META
 import com.couli.core.agent.AgentTestKit.Companion.frameLine
 import com.couli.core.agent.AgentTestKit.Companion.ok
+import com.couli.core.designsystem.ProductCardMapper
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -52,6 +53,14 @@ class AgentCardContentTest {
 
     private fun product(vararg changes: Pair<String, Any?>) = JsonObject(UnknownFieldsSamples.product() + AgentJson.obj(*changes))
 
+    private fun playQuoted(
+        agoMs: Long,
+        ageSec: Int,
+    ): AgentController {
+        val quoted = product("quoted_at" to quotedAt(agoMs), "age_sec" to ageSec)
+        return play(AgentCardType.PRODUCT_LIST, UnknownFieldsSamples.productList(listOf(quoted)))
+    }
+
     private fun quotedAt(agoMs: Long): String =
         java.time.Instant
             .ofEpochMilli(kit.now - agoMs)
@@ -60,7 +69,7 @@ class AgentCardContentTest {
 
     @Test
     fun cachedPriceSaysWhenItWasQuotedAndTheLineGoesAwayAfterRepricing() {
-        val c = play(AgentCardType.PRODUCT_LIST, UnknownFieldsSamples.productList(listOf(product("quoted_at" to quotedAt(300_000)))))
+        val c = playQuoted(agoMs = 300_000, ageSec = 300)
         val shown = c.card().products.single()
         assertEquals("价格更新于 ${quotedAt(300_000).substringAfter('T').take(5)}", shown.quotedNote)
         // 点购买复核换成新报价
@@ -79,7 +88,7 @@ class AgentCardContentTest {
 
     @Test
     fun aFreshPriceNeverStartsSayingItIsOldWhileThePageStaysOpen() {
-        val c = play(AgentCardType.PRODUCT_LIST, UnknownFieldsSamples.productList(listOf(product("quoted_at" to quotedAt(10_000)))))
+        val c = playQuoted(agoMs = 3_600_000, ageSec = 10)
         assertNull(
             c
                 .card()
@@ -95,6 +104,50 @@ class AgentCardContentTest {
                 .products
                 .single()
                 .quotedNote,
+        )
+    }
+
+    /** 点购买复核后卡上只换了金额：说明跟着此刻显示的状态走，单卡 ⓘ 和组底同一口径。 */
+    @Test
+    fun disclaimersFollowTheCardAfterRepricing() {
+        val guest =
+            product(
+                "rebate_basis" to "login_required",
+                "rebate_min_fen" to JsonNull,
+                "rebate_max_fen" to JsonNull,
+                "est_net_price_fen" to JsonNull,
+                "disclaimer_keys" to listOf("price_basis"),
+            )
+        val c = play(AgentCardType.PRODUCT_LIST, UnknownFieldsSamples.productList(listOf(guest)))
+        assertEquals(listOf("price_basis", AgentDisclaimers.COMMISSION), c.card().footerKeys)
+        c.buy(
+            c
+                .card()
+                .products
+                .single()
+                .buy!!,
+        )
+        c.updateProduct(kit.buys.single().second) {
+            JsonObject(
+                it +
+                    AgentJson.obj(
+                        "coupon_fen" to JsonNull,
+                        "rebate_basis" to JsonNull,
+                        "rebate_min_fen" to 120,
+                        "rebate_max_fen" to 120,
+                        ProductCardMapper.PROVISIONAL_REBATE to true,
+                    ),
+            )
+        }
+        val expected = listOf("price_basis.general", "rebate_estimate", AgentDisclaimers.COMMISSION)
+        assertEquals(expected, c.card().footerKeys)
+        assertEquals(
+            expected,
+            c
+                .card()
+                .products
+                .single()
+                .infoKeys,
         )
     }
 
@@ -114,7 +167,8 @@ class AgentCardContentTest {
 
     @Test
     fun historyKeepsAllItemsOfAnOldGridCardAndNeverGuessesThePriceAge() {
-        val items = (1..4).map { JsonObject(product("quoted_at" to quotedAt(86_400_000)) + ("card_id" to JsonPrimitive("c1$it"))) }
+        val quoted = product("quoted_at" to quotedAt(86_400_000), "age_sec" to 300)
+        val items = (1..4).map { JsonObject(quoted + ("card_id" to JsonPrimitive("c1$it"))) }
         val data = JsonObject(UnknownFieldsSamples.productList(items) + ("layout" to JsonPrimitive("grid")))
         kit.port.currentReply = { ok(AgentJson.obj("session" to AgentJson.obj("session_id" to "s1"))) }
         val message =
