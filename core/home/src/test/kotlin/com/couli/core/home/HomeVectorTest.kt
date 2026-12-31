@@ -17,6 +17,8 @@
  * - NoticeFilter.visible(sectionId: String, itemsJson: List<JsonObject>,
  *   closedKeys: List<String>, nowMs: Long): JsonObject；
  *   closeKey(sectionId: String, itemId: String, contentVersion: Int): String。
+ * - HomeJson.schedule(json: JsonObject).liveAt / nextChangeMs(nowMs)：
+ *   json 只有 start_at / end_at，section 与条目同形（BR-TEXT-29）。
  * - PopupPolicy.decide(popupJson, level: String, nowMs: Long, shownToday: Int,
  *   coldStartShown: Boolean, blockers: List<String>, imageLoaded: Boolean): JsonObject。
  *   popupJson 是完整 section。
@@ -71,7 +73,7 @@ import org.junit.Test
 class HomeVectorTest {
     private val groups = listOf(
         "pageDecode", "minAppVersion", "sourcePolicy", "lkgScope",
-        "localDataClear", "notice", "noticeCloseKey", "popup",
+        "localDataClear", "notice", "schedule", "noticeCloseKey", "popup",
         "action", "spm", "adLabel", "exposure", "cardErrorDedupe", "preview",
     )
 
@@ -230,6 +232,25 @@ class HomeVectorTest {
                 wanted["nextExpiryMs"] = expected.optionalText("nextExpiryIso")
                     ?.let { JsonPrimitive(milliseconds(it)) } ?: JsonNull
                 match(actual, JsonObject(wanted), label)
+            }
+
+            "schedule" -> {
+                val now = milliseconds(row.text("nowIso"))
+                val schedule = HomeJson.schedule(row.getValue("json").jsonObject)
+                match(
+                    buildJsonObject {
+                        put("live", schedule.liveAt(now))
+                        put("nextChangeMs", schedule.nextChangeMs(now)?.let { JsonPrimitive(it) } ?: JsonNull)
+                    },
+                    buildJsonObject {
+                        put("live", expected.getValue("live"))
+                        put(
+                            "nextChangeMs",
+                            expected.optionalText("nextChangeIso")?.let { JsonPrimitive(milliseconds(it)) } ?: JsonNull,
+                        )
+                    },
+                    label,
+                )
             }
 
             "popup" -> match(

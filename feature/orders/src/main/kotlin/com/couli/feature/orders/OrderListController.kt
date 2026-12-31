@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /** 列表的阶段。 */
 object OrderListPhase {
@@ -85,6 +86,8 @@ data class OrderListSnapshot(
      * 不用本机时钟推算、不发额外请求。
      */
     val claimPinned: Boolean = false,
+    /** 金额全部缺失、正在单独重取的那几笔（order_id）。 */
+    val retryingRows: Set<String> = emptySet(),
 ) {
     val scope: String get() = conditions.scope
     val filtered: Boolean get() =
@@ -158,6 +161,9 @@ class OrderListController(
     private var openDeferred: String? = null
     private var openDeferredSet = false
     private val owners = mutableListOf<CallOwnership>()
+
+    /** 单独重取某一笔的请求（order_id → 归属）；与 [owners] 分开：翻页不打断它，换条件、列表换成新结果、离开时一起取消。 */
+    private val rowOwners = mutableMapOf<String, CallOwnership>()
     private val gate = rateGate ?: OrderRateGate(scope, clock)
     private var nextCursor: String? = null
     private var toastSerial = 0L
@@ -358,6 +364,16 @@ class OrderListController(
         return true
     }
 
+    /** 【清除筛选条件】：状态、平台、月份一次复位，只重查一次；子 Tab 与搜索词不动。 */
+    fun clearFilters(): Boolean {
+        val active = s.conditions.let { it.group != OrderQuery.ALL || it.platform != null || it.month != null }
+        if (invalidatedStale() || blockedOrLeft() || !active) return false
+        takeOver()
+        query.clearFilters()
+        load(newRound = true)
+        return true
+    }
+
     /** 搜索框提交或清空（G11：只去首尾空白，客户端不做任何匹配，结果只按服务端返回显示）。 */
     fun submitQuery(text: String?): Boolean {
         if (left || invalidatedStale() || blockedOrLeft()) return false
@@ -491,6 +507,7 @@ class OrderListController(
         val previousCursor = nextCursor
         nextCursor = null
         if (left) return
+        cancelRows()
         if (!env.loggedIn()) {
             // 订单页 auth=login：游客不发请求（Router 守卫负责去登录）；旧轮次照样作废
             begin()
@@ -577,6 +594,7 @@ class OrderListController(
         data: OrderListData,
     ) {
         nextCursor = data.nextCursor
+        cancelRows()
         update {
             it.copy(
                 phase = if (data.items.isEmpty()) OrderListPhase.EMPTY else OrderListPhase.CONTENT,
@@ -608,6 +626,7 @@ class OrderListController(
         when (view.actionRaw) {
             OrderErrorKind.SHOW_STALE -> {
                 val data = cached?.data ?: return
+                cancelRows()
                 update {
                     it.copy(
                         phase = if (data.items.isEmpty()) OrderListPhase.EMPTY else OrderListPhase.CONTENT,
@@ -628,6 +647,7 @@ class OrderListController(
             }
 
             else -> {
+                if (!s.refreshing) cancelRows()
                 update {
                     if (it.refreshing && it.items.isNotEmpty()) {
                         // 下拉刷新失败：保留已显示的结果（含缓存提示）与旧轮次的游标（还能继续翻页），轻提示错误；提示正文经统一的错误消息
@@ -766,11 +786,69 @@ class OrderListController(
         if (left || invalidatedStale() || s.items.none { it.orderId == orderId }) return false
         env.open(
             OrderRoutes.ORDER_DETAIL,
-            kotlinx.serialization.json.JsonObject(
+            JsonObject(
                 mapOf("order_id" to kotlinx.serialization.json.JsonPrimitive(orderId)),
             ),
         )
         return true
+    }
+
+    /**
+     * 金额全部缺失的那张卡的【重试】（BR-TEXT-10 细则「金额缺失」）：只重取这一笔——列表接口不能按单取，用订单详情接口取回后替换那一行（[patch]），
+     * 其余行、筛选与滚动位置不动。[round] 与 [identity] 是渲染时的查询轮次与已显示数据的身份，不再是当前就不发；换条件、刷新、离开后结果只丢弃。
+     */
+    @Suppress("ReturnCount") // 页面、会话、禁用期、轮次、行、进行中逐项拦截
+    fun retryAmounts(
+        orderId: String,
+        round: Long,
+        identity: OrderListIdentity?,
+    ): Boolean {
+        if (left || invalidatedStale() || blockedOrLeft()) return false
+        val shown = s.identity ?: return false
+        if (identity != shown || round != s.round) return false
+        if (orderId in s.retryingRows || s.items.none { it.orderId == orderId }) return false
+        fetchRow(orderId, round, shown)
+        return true
+    }
+
+    /** 发出这一笔的重取：等待期间换了条件、身份或另有新的重取，结果丢弃。 */
+    private fun fetchRow(
+        orderId: String,
+        round: Long,
+        shown: OrderListIdentity,
+    ) {
+        lateinit var owner: CallOwnership
+        val current = {
+            !left && rowOwners[orderId] === owner && s.round == round && s.identity == shown && env.sessionEpoch() == shown.epoch
+        }
+        owner = CallOwnership(api.epochs(), sendAllowed = { !gate.active }, stillOwned = current)
+        rowOwners[orderId] = owner
+        update { it.copy(retryingRows = it.retryingRows + orderId) }
+        scope.launch {
+            val result =
+                api.send(
+                    ApiCall(OrderDetailController.GET_OPERATION, pathParams = mapOf("order_id" to orderId), ownership = owner),
+                )
+            if (!current()) return@launch
+            rowEnded(orderId)
+            val detail = ((result as? ApiResult.Success)?.data as? JsonObject)?.let(OrderJson::detail)
+            if (detail?.summary?.orderId == orderId) patch(detail) else rowFailed(result)
+        }
+    }
+
+    /** 这一笔的重取结束或作废：去掉登记，【重试】恢复。 */
+    private fun rowEnded(orderId: String): CallOwnership? {
+        val owner = rowOwners.remove(orderId)
+        if (orderId in s.retryingRows) update { it.copy(retryingRows = it.retryingRows - orderId) }
+        return owner
+    }
+
+    /** 单独重取失败：卡上的【重试】还在，另给一次轻提示；禁用期内被网络层结束的、作废的不提示。 */
+    private fun rowFailed(result: ApiResult) {
+        if (rateLimitedInFlight(result) || ignorable(result)) return
+        val view = errorView(OrderErrorAction.DETAIL, result, hasCache = false)
+        update { it.copy(toast = OrderToast(view.textKey ?: OrderErrorAction.NETWORK_KEY, ++toastSerial, error = true, view = view)) }
+        react(view)
     }
 
     fun consumeToast(id: Long) {
@@ -792,6 +870,8 @@ class OrderListController(
         val old = s.items[index]
         // 单号种类（自购 / 分享）不同的不替换：不让分享行出现完整单号
         if ((old.orderNo == null) != (fresh.orderNo == null)) return
+        // 详情页先给了这一笔的新结果：还在路上的单独重取作废，不让更早的内容盖回来
+        rowEnded(fresh.orderId)?.let(api::cancelOwned)
         update {
             it.copy(
                 items =
@@ -939,6 +1019,7 @@ class OrderListController(
         left = true
         current = -1
         cancelAll()
+        cancelRows()
         if (s.refreshing || s.loadingMore) mutableState.value = s.copy(refreshing = false, loadingMore = false)
     }
 
@@ -995,6 +1076,13 @@ class OrderListController(
         cancelled.forEach(api::cancelOwned)
     }
 
+    private fun cancelRows() {
+        val cancelled = rowOwners.values.toList()
+        rowOwners.clear()
+        cancelled.forEach(api::cancelOwned)
+        if (s.retryingRows.isNotEmpty()) mutableState.value = s.copy(retryingRows = emptySet())
+    }
+
     private fun nextRound(
         snapshot: OrderListSnapshot,
         newRound: Boolean,
@@ -1014,6 +1102,7 @@ class OrderListController(
             shownSeq = null,
             identity = null,
             claimPinned = false,
+            retryingRows = emptySet(),
         )
 
     private inline fun update(change: (OrderListSnapshot) -> OrderListSnapshot) {

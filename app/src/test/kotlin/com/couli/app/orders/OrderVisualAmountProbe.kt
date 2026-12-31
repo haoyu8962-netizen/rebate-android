@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import com.couli.feature.orders.OrderTags
 import org.junit.Assert.assertEquals
@@ -29,9 +30,25 @@ internal fun ComposeContentTestRule.orderAmount(
     text: String,
     id: String = "A",
 ): OrderDrawnText {
-    val matches = orderDrawnTexts(id).filter { it.result.layoutInput.text.text == text }
+    val matches =
+        orderDrawnTexts(id).filter {
+            it.result.layoutInput.text.text
+                .isAmount(text)
+        }
     assertEquals("真实绘制文字应恰好一份：$text；实际=${orderDrawnTexts(id).map { it.result.layoutInput.text.text }}", 1, matches.size)
     return matches.single().also { assertTrue("$text 应可见", it.bounds.width > 0 && it.bounds.height > 0) }
+}
+
+/** 列表卡把「标签 金额」画成一段：金额是整段或末尾那一截（「预估返 ¥1.23」），不会把 ¥11.23 认成 ¥1.23。 */
+private fun String.isAmount(text: String): Boolean = this == text || endsWith(" $text")
+
+/** 这段文字里金额那一截的字号与字重（没有单独样式时是整段的）。 */
+internal fun OrderDrawnText.amountStyle(): SpanStyle {
+    val text = result.layoutInput.text
+    val span = text.spanStyles.lastOrNull { it.end == text.length }?.item ?: SpanStyle()
+    return result.layoutInput.style
+        .toSpanStyle()
+        .merge(span)
 }
 
 /** Compose 版本由本仓锁定；反射仅越过内部可见性读取布局，不改节点或语义。版本不兼容直接失败，不静默跳过。 */

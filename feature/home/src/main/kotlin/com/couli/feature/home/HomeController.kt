@@ -2,7 +2,9 @@ package com.couli.feature.home
 
 import androidx.compose.ui.graphics.ImageBitmap
 import com.couli.core.designsystem.DisclaimerKeys
+import com.couli.core.designsystem.ProductCardData
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.designsystem.RebateKind
 import com.couli.core.home.HomeAdLabel
 import com.couli.core.home.HomeBadge
 import com.couli.core.home.HomeCall
@@ -15,6 +17,7 @@ import com.couli.core.home.HomeIdentity
 import com.couli.core.home.HomeJson
 import com.couli.core.home.HomeLevel
 import com.couli.core.home.HomePage
+import com.couli.core.home.HomeSchedule
 import com.couli.core.home.HomeShowing
 import com.couli.core.home.HomeSourceEvent
 import com.couli.core.home.HomeSourcePolicy
@@ -28,7 +31,9 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.ResultSignals
+import com.couli.core.router.RouteParams
 import com.couli.core.wallet.SendProbe
+import com.couli.generated.Routes
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +105,7 @@ class HomeController(
     private var coldTimer: (() -> Unit)? = null
     private var noticeTimer: (() -> Unit)? = null
     private var badgeTimer: (() -> Unit)? = null
+    private var windowTimer: (() -> Unit)? = null
     private var popupTimer: (() -> Unit)? = null
     private val products = mutableMapOf<String, ProductState>()
     private val cardSeq = mutableMapOf<String, Long>()
@@ -131,6 +137,8 @@ class HomeController(
         /** 实际失败（错误码与 trace_id，R2-04）；没失败为 null。 */
         val error: HomeFailure? = null,
         val loaded: Boolean = false,
+        /** 因为没有网络一件都没取到；重试进行中保持为真，结果回来再定（断网块不闪）。 */
+        val offline: Boolean = false,
     ) {
         val failed: Boolean get() = error != null
     }
@@ -145,6 +153,9 @@ class HomeController(
     private val resumeProducts = mutableMapOf<String, PendingLoad>()
     private val resumeNotices = mutableSetOf<String>()
 
+    /** 本渲染世代已经发过首次请求的公告卡。 */
+    private val startedNotices = mutableSetOf<String>()
+
     /** 尚未取得商品的加载链被 42901 拦下的那次请求：[cursor] 原游标（首取为 null），[emptyRefetches] 这次请求已占用的空页续取次数。 */
     private class PendingLoad(
         val cursor: String?,
@@ -157,6 +168,9 @@ class HomeController(
 
     /** 触发 StateLoadFailed 的那次页面失败（R2-04）。 */
     private var pageFailure: HomeFailure? = null
+
+    /** 断网块的【重试】正在重取整页：仍然断网时不再另弹提示（那一块已经说了）。 */
+    private var retryingOffline = false
 
     /** 候选与图片可以复用；[shownSerial] 是当前这一次显示申请的实例编号（每次重新申请都换新的，R1-06），没有显示中的为 0。 */
     private class PopupCandidate(
@@ -172,7 +186,11 @@ class HomeController(
         scope.launch {
             deps.signals.visible
                 .drop(1)
-                .collect { onSignals() }
+                .collect { visible ->
+                    // 退到后台时计时会停、系统时间也可能改过：回来先按此刻重算起止时间
+                    if (visible) recompute()
+                    onSignals()
+                }
         }
         scope.launch {
             deps.signals.blockerChanges
@@ -239,7 +257,7 @@ class HomeController(
             val text = withContext(deps.io) { runCatching { deps.lkg?.read(identity.scope) }.getOrNull() }
             if (!owned()) return@launch
             val lkgPage = text?.let { HomeJson.parseText(it, deps.platform, deps.appVersion) }
-            apply(policy.on(HomeSourceEvent.ColdStart(hasLkg = text != null)), lkgPage, null)
+            apply(policy.on(HomeSourceEvent.ColdStart(hasLkg = text != null)), lkgPage)
             if (text != null && lkgPage?.renderable != true) {
                 // LKG 文件损坏：当作没有 LKG（G16），删掉。只删读到的这一份，带票据与接受顺序（R2-01：期间落盘的较新结果不被删）
                 val store = deps.lkg
@@ -249,17 +267,17 @@ class HomeController(
                     withContext(deps.io) { runCatching { store.discard(ticket, order, text) } }
                 }
                 if (!owned()) return@launch
-                apply(policy.on(HomeSourceEvent.LkgLoaded(valid = false)), null, null)
+                apply(policy.on(HomeSourceEvent.LkgLoaded(valid = false)), null)
             }
             if (deps.port == null) {
                 // Release 没有网络来源（G02）：不白等 1.5 秒（H03 同口径）
-                apply(policy.on(HomeSourceEvent.Timer1500), null, null)
+                apply(policy.on(HomeSourceEvent.Timer1500), null)
                 return@launch
             }
             if (policy.showing == HomeShowing.NONE) {
                 coldTimer =
                     deps.timers.after(COLD_WAIT_MS) {
-                        if (owned()) apply(policy.on(HomeSourceEvent.Timer1500), null, null)
+                        if (owned()) apply(policy.on(HomeSourceEvent.Timer1500), null)
                     }
             }
             fetchPage(pull = false)
@@ -322,7 +340,7 @@ class HomeController(
             return
         }
         if (pull) mutable.value = mutable.value.copy(refreshing = false)
-        if (parsed?.renderable != true) pageFailure = HomeErrors.failure(result, probe.gated(result))
+        pageFailure = if (parsed?.renderable == true) null else HomeErrors.failure(result, probe.gated(result))
         val event =
             when {
                 parsed?.renderable == true -> HomeSourceEvent.NetworkOk(valid = true)
@@ -336,7 +354,10 @@ class HomeController(
                 else -> HomeSourceEvent.NetworkFail(failKind(result), (disable / MILLIS).takeIf { it > 0 }?.toString())
             }
         val step = policy.on(event)
-        apply(step, parsed, result, seq)
+        apply(step, parsed, seq)
+        retryingOffline = false
+        // 有没有网络的结论变了：断网块跟着出现或收起
+        publish()
     }
 
     private fun failKind(result: ApiResult): String =
@@ -359,12 +380,11 @@ class HomeController(
             }
         }
 
-    /** 执行策略的动作（[candidatePage] 是这一步可能要显示的页面，[result] 是触发这一步的结果）。 */
+    /** 执行策略的动作（[candidatePage] 是这一步可能要显示的页面）。 */
     @Suppress("CyclomaticComplexMethod") // 动作逐项
     private fun apply(
         step: HomeSourceStep,
         candidatePage: HomePage?,
-        result: ApiResult?,
         seq: Long = 0L,
     ) {
         for (action in step.actions) {
@@ -396,7 +416,7 @@ class HomeController(
                 // HomeSourcePolicy.FORCE_UPDATE（10405）：页面不再自己进强更，只认网络层 Update.on10405 的结论（D10-618，03 §4.2 一处结算）
 
                 action.startsWith(HomeSourcePolicy.TOAST_ERROR) -> {
-                    toast(result)
+                    toastRefreshFailed()
                 }
             }
         }
@@ -407,7 +427,7 @@ class HomeController(
         if (bundled?.renderable == true) {
             render(bundled, HomeShowing.DEFAULT)
         } else {
-            apply(policy.on(HomeSourceEvent.DefaultLoaded(valid = false)), null, null)
+            apply(policy.on(HomeSourceEvent.DefaultLoaded(valid = false)), null)
         }
     }
 
@@ -435,6 +455,7 @@ class HomeController(
         target: HomePage,
         level: String,
     ) {
+        val since = deps.clock()
         renderGen += 1
         page = target
         clearSectionState()
@@ -443,20 +464,37 @@ class HomeController(
         bannerFrames.clear()
         // 替换页面：清掉旧的候选弹窗与图片就绪状态；只在冷启动阶段安排新的（共性第 2 条）
         closePopupUi()
-        candidate = target.popup?.takeIf { coldPhase && !shownThisColdStart }?.let { PopupCandidate(it, renderGen) }
+        candidate = target.popup?.takeIf { coldPhase && !shownThisColdStart && live(it) }?.let { PopupCandidate(it, renderGen) }
         reportDropped(target)
         publish(showing = level)
-        target.cards.forEach { card ->
-            when (card) {
-                is HomeCard.ProductScroll, is HomeCard.ProductGrid, is HomeCard.FeedInfinite -> loadProducts(card.id, cursor = null)
-                is HomeCard.NoticeBar -> if (card.apiSource) loadNotices(card.id)
-                else -> Unit
-            }
-        }
+        loadSections()
         scheduleNoticeExpiry()
         scheduleBadgeExpiry()
+        scheduleWindows(since)
         preparePopup()
     }
+
+    /** 在起止时间内的卡各自取首屏数据；已经取过（或在途）的不重取。没到开始时刻的到点再取。 */
+    private fun loadSections() {
+        val now = deps.clock()
+        page?.cards.orEmpty().filter { live(it.schedule, now) }.forEach { card ->
+            when {
+                card.isProducts -> if (card.id !in products) loadProducts(card.id, cursor = null)
+                card is HomeCard.NoticeBar && card.apiSource -> if (startedNotices.add(card.id)) loadNotices(card.id)
+            }
+        }
+    }
+
+    private val HomeCard.isProducts: Boolean
+        get() = this is HomeCard.ProductScroll || this is HomeCard.ProductGrid || this is HomeCard.FeedInfinite
+
+    /** 按本机时刻过滤（BR-TEXT-29）；预览要能看到还没到时间的草稿，不过滤。 */
+    private fun live(
+        schedule: HomeSchedule,
+        now: Long,
+    ): Boolean = preview || schedule.liveAt(now)
+
+    private fun live(popup: HomeCard.Popup): Boolean = preview || popup.liveAt(deps.clock())
 
     /** 换页（或进 StateLoadFailed）：各卡的数据、失败与待恢复的加载都属于旧渲染世代，一并清掉。 */
     private fun clearSectionState() {
@@ -466,6 +504,7 @@ class HomeController(
         noticeErrors.clear()
         resumeProducts.clear()
         resumeNotices.clear()
+        startedNotices.clear()
     }
 
     private fun reportDropped(target: HomePage) {
@@ -480,7 +519,7 @@ class HomeController(
     private fun publish(showing: String = mutable.value.showing) {
         val ticket = HomeRenderTicket(id, renderGen)
         val current = page
-        val cards = if (current == null) emptyList() else cardsUi(current, ticket)
+        val cards = if (current == null) emptyList() else cardsUi(current, ticket, showing)
         val productKeys = cards.flatMap { ui -> productsOf(ui).map { it.data.disclaimerKeys } }
         val errors = products.mapNotNull { (id, data) -> data.error?.let { id to it } }.toMap() + noticeErrors
         mutable.value =
@@ -525,145 +564,187 @@ class HomeController(
             HomeTap(ticket, id, slot, target)
         }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod") // 8 种卡逐项映射
     private fun cardsUi(
         target: HomePage,
         ticket: HomeRenderTicket,
+        showing: String,
     ): List<HomeCardUi> {
         val now = deps.clock()
-        val closed = closedKeys()
-        return target.cards.mapNotNull { card ->
-            when (card) {
-                is HomeCard.Banner -> {
-                    card.items.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.Banner(
-                            card.id,
-                            card.heightRatio.toFloat(),
-                            card.autoplayMs,
-                            items.mapIndexed { index, item ->
-                                val tap = entryTap(ticket, card.id, index + 1, item.action)
-                                HomeBannerFrame(
-                                    image = item.image,
-                                    adLabel = HomeAdLabel.of(card.adLabel, item.adLabel),
-                                    description =
-                                        tap.titleOverride ?: item.alt?.takeIf { it.isNotEmpty() }
-                                            ?: HomeDraftTexts.text(HomeDraftTexts.BANNER_IMAGE),
-                                    tap = tap,
-                                )
-                            },
-                        )
-                    }
-                }
-
-                is HomeCard.IconGrid -> {
-                    card.items.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.IconGrid(
-                            card.id,
-                            card.columns,
-                            items.mapIndexed { index, item ->
-                                val tap = entryTap(ticket, card.id, index + 1, item.action)
-                                HomeIconCell(
-                                    item.icon,
-                                    tap.titleOverride ?: item.title,
-                                    badgeText(item.badge, now),
-                                    tap,
-                                    HomeAdLabel.of(card.adLabel, item.adLabel),
-                                )
-                            },
-                        )
-                    }
-                }
-
-                is HomeCard.ActivityEntry -> {
-                    card.items.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.Activity(
-                            card.id,
-                            items.mapIndexed { index, item ->
-                                val tap = entryTap(ticket, card.id, index + 1, item.action)
-                                HomeActivityCell(
-                                    item.image,
-                                    tap.titleOverride ?: item.title,
-                                    item.subtitle.takeIf { tap.titleOverride == null },
-                                    tap,
-                                    HomeAdLabel.of(card.adLabel, item.adLabel),
-                                )
-                            },
-                        )
-                    }
-                }
-
-                is HomeCard.NoticeBar -> {
-                    val items = if (card.apiSource) apiNotices[card.id].orEmpty() else card.items
-                    val view = NoticeFilter.view(card.id, items, closed, now)
-                    if (view.hidden) {
-                        null
-                    } else {
-                        HomeCardUi.Notice(
-                            card.id,
-                            card.scroll,
-                            view.items.mapIndexed { index, item ->
-                                val tap = item.target?.let { entryTap(ticket, card.id, index + 1, it) }
-                                HomeNoticeLine(
-                                    itemId = item.itemId,
-                                    text = tap?.titleOverride ?: item.text,
-                                    close =
-                                        if (item.closable) {
-                                            HomeNoticeClose(
-                                                ticket,
-                                                card.id,
-                                                item.itemId,
-                                                item.contentVersion,
-                                                identity.epochs,
-                                                persistCloses(),
-                                            )
-                                        } else {
-                                            null
-                                        },
-                                    tap = tap,
-                                )
-                            },
-                            card.adLabel,
-                        )
-                    }
-                }
-
-                is HomeCard.ProductScroll -> {
-                    products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.ProductScroll(card.id, card.title, card.moreAction?.let { entryTap(ticket, card.id, 0, it) }, items)
-                    }
-                }
-
-                is HomeCard.ProductGrid -> {
-                    products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
-                        HomeCardUi.ProductGrid(card.id, card.title, card.columns, items)
-                    }
-                }
-
-                is HomeCard.FeedInfinite -> {
-                    val data = products[card.id]
-                    if (data == null || (data.items.isEmpty() && !data.failed)) {
-                        null
-                    } else {
-                        HomeCardUi.Feed(
-                            card.id,
-                            data.items,
-                            data.failed,
-                            data.loading,
-                            data.cursor != null,
-                            HomeFeedTicket(ticket, card.id),
-                            error = data.error?.message,
-                            rateLimited = rateLimited,
-                            wake = wake,
-                        )
-                    }
-                }
-
-                is HomeCard.Popup -> {
-                    null
-                }
+        val cards = target.cards.filter { live(it.schedule, now) }
+        val shelves = cards.filter { it.isProducts }
+        val states = shelves.map { products[it.id] }
+        val canRetry = !rateLimited && !mutable.value.refreshing && states.none { it?.loading == true }
+        if (!searchTop && shelves.isNotEmpty() && states.all { it?.offline == true }) {
+            // 商品全都因为断网没取到：在第一块商品的位置说一次，别的商品块不再各说各的
+            val block = HomeCardUi.Offline(shelves.first().id, ticket, canRetry)
+            return cards.mapNotNull { card ->
+                if (card.isProducts) block.takeIf { card === shelves.first() } else cardUi(card, ticket, now)
             }
         }
+        val shown = cards.mapNotNull { cardUi(it, ticket, now) }
+        // 第一次打开就没有网络：包内默认首页没有商品块，在最后说明，不让整页只剩入口
+        val unreachable = !searchTop && shelves.isEmpty() && pageOffline(showing)
+        return if (unreachable) shown + HomeCardUi.Offline(HomeListKeys.OFFLINE, ticket, canRetry) else shown
     }
+
+    /** 正显示包内默认首页，而且是因为没有网络。 */
+    private fun pageOffline(showing: String): Boolean = showing == HomeShowing.DEFAULT && pageFailure?.offline == true
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod") // 8 种卡逐项映射
+    private fun cardUi(
+        card: HomeCard,
+        ticket: HomeRenderTicket,
+        now: Long,
+    ): HomeCardUi? =
+        when (card) {
+            is HomeCard.Banner -> {
+                liveItems(card.items, now) { it.schedule }.takeIf { it.isNotEmpty() }?.let { items ->
+                    HomeCardUi.Banner(
+                        card.id,
+                        card.heightRatio.toFloat(),
+                        card.autoplayMs,
+                        items.map { (index, item) ->
+                            val tap = entryTap(ticket, card.id, index + 1, item.action)
+                            HomeBannerFrame(
+                                image = item.image,
+                                adLabel = HomeAdLabel.of(card.adLabel, item.adLabel),
+                                description =
+                                    tap.titleOverride ?: item.alt?.takeIf { it.isNotEmpty() }
+                                        ?: HomeDraftTexts.text(HomeDraftTexts.BANNER_IMAGE),
+                                tap = tap,
+                            )
+                        },
+                    )
+                }
+            }
+
+            is HomeCard.IconGrid -> {
+                liveItems(card.items, now) { it.schedule }.takeIf { it.isNotEmpty() }?.let { items ->
+                    HomeCardUi.IconGrid(
+                        card.id,
+                        card.columns,
+                        items.map { (index, item) ->
+                            val tap = entryTap(ticket, card.id, index + 1, item.action)
+                            HomeIconCell(
+                                item.icon,
+                                tap.titleOverride ?: item.title,
+                                badgeText(item.badge, now),
+                                tap,
+                                HomeAdLabel.of(card.adLabel, item.adLabel),
+                            )
+                        },
+                    )
+                }
+            }
+
+            is HomeCard.ActivityEntry -> {
+                liveItems(card.items, now) { it.schedule }.takeIf { it.isNotEmpty() }?.let { items ->
+                    HomeCardUi.Activity(
+                        card.id,
+                        items.map { (index, item) ->
+                            val tap = entryTap(ticket, card.id, index + 1, item.action)
+                            HomeActivityCell(
+                                item.image,
+                                tap.titleOverride ?: item.title,
+                                item.subtitle.takeIf { tap.titleOverride == null },
+                                tap,
+                                HomeAdLabel.of(card.adLabel, item.adLabel),
+                            )
+                        },
+                    )
+                }
+            }
+
+            is HomeCard.NoticeBar -> {
+                val items = if (card.apiSource) apiNotices[card.id].orEmpty() else card.items
+                val view = NoticeFilter.view(card.id, items, closedKeys(), now)
+                if (view.hidden) {
+                    null
+                } else {
+                    HomeCardUi.Notice(
+                        card.id,
+                        card.scroll,
+                        view.items.mapIndexed { index, item ->
+                            val tap = item.target?.let { entryTap(ticket, card.id, index + 1, it) }
+                            HomeNoticeLine(
+                                itemId = item.itemId,
+                                text = tap?.titleOverride ?: item.text,
+                                close =
+                                    if (item.closable) {
+                                        HomeNoticeClose(
+                                            ticket,
+                                            card.id,
+                                            item.itemId,
+                                            item.contentVersion,
+                                            identity.epochs,
+                                            persistCloses(),
+                                        )
+                                    } else {
+                                        null
+                                    },
+                                tap = tap,
+                            )
+                        },
+                        card.adLabel,
+                    )
+                }
+            }
+
+            is HomeCard.ProductScroll -> {
+                products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
+                    val more = card.moreAction?.let { entryTap(ticket, card.id, 0, it) }?.takeIf { routable(it.target) }
+                    HomeCardUi.ProductScroll(card.id, card.title, more, items)
+                }
+            }
+
+            is HomeCard.ProductGrid -> {
+                products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
+                    HomeCardUi.ProductGrid(card.id, card.title, card.columns, items)
+                }
+            }
+
+            is HomeCard.FeedInfinite -> {
+                val data = products[card.id]
+                if (data == null || (data.items.isEmpty() && !data.failed)) {
+                    null
+                } else {
+                    HomeCardUi.Feed(
+                        card.id,
+                        data.items,
+                        data.failed,
+                        data.loading,
+                        data.cursor != null,
+                        HomeFeedTicket(ticket, card.id),
+                        error = data.error?.message,
+                        rateLimited = rateLimited,
+                        wake = wake,
+                    )
+                }
+            }
+
+            is HomeCard.Popup -> {
+                null
+            }
+        }
+
+    /** 还在起止时间内的条目，带原来的序号（坑位不因前面的过期而变）。 */
+    private fun <T> liveItems(
+        items: List<T>,
+        now: Long,
+        schedule: (T) -> HomeSchedule,
+    ): List<IndexedValue<T>> = items.withIndex().filter { live(schedule(it.value), now) }
+
+    /**
+     * 【更多】能不能打开（契约 section_product_scroll：去不了的 more_action 客户端不显示）：路由在本端可用，参数合生成的 schema。
+     * 只管【更多】：金刚区、轮播、说明卡指向没放行的页面时照常显示，点了由 Router 进「请升级」页（03 §4.4）。
+     */
+    private fun routable(target: RouteTarget): Boolean =
+        target.route in deps.routes() &&
+            // 这两类页面不收参数，Router 丢掉后照常打开
+            (
+                target.route in RouteParams.dropAllParamsRoutes || target.route in RouteParams.silentDropRoutes ||
+                    Routes.spec(target.route)?.let { RouteParams.isValid(it, target.routeParams) } == true
+            )
 
     /** 关闭记录只在完整模式的正式首页落盘；基本模式（只读）与预览只在本次页面内存里隐藏（H10 同口径）。 */
     private fun persistCloses(): Boolean = !preview && !identity.basic
@@ -691,7 +772,13 @@ class HomeController(
         val gen = renderGen
         resumeProducts.remove(sectionId)
         products[sectionId] =
-            ProductState(previous?.items.orEmpty(), previous?.cursor, loading = true, loaded = previous?.loaded == true)
+            ProductState(
+                previous?.items.orEmpty(),
+                previous?.cursor,
+                loading = true,
+                loaded = previous?.loaded == true,
+                offline = previous?.offline == true,
+            )
         val probe = deps.gate.probe()
         val call = homeCall(probe)
         scope.launch {
@@ -709,19 +796,18 @@ class HomeController(
             products[sectionId] =
                 when {
                     items != null -> {
-                        val mapped =
-                            items.mapIndexedNotNull { index, element ->
-                                product(
-                                    sectionId,
-                                    element,
-                                    (previous?.items?.size ?: 0) + index + 1,
-                                )
-                            }
+                        // 坑位按画出来的顺序连着编：残缺卡不占坑位
+                        val mapped = mutableListOf<HomeProductUi>()
+                        items.forEach { element ->
+                            product(sectionId, element, (previous?.items?.size ?: 0) + mapped.size + 1)?.let(mapped::add)
+                        }
                         val next = (data[NEXT_CURSOR] as? JsonPrimitive)?.takeIf { it.isString }?.content
                         val all = previous?.items.orEmpty() + mapped
                         // D10-607 D4：这张卡还没有任何商品、这页空但带游标 → 不等触底接着取，最多 EMPTY_PAGE_REFETCH_MAX 次（之后按空卡隐藏）；
                         // 已有商品时照常等触底。商品池卡同样适用，取到一页商品后不翻页（D6）。
-                        if (all.isEmpty() && next != null && emptyRefetches < EMPTY_PAGE_REFETCH_MAX) {
+                        // 有商品但整页都被滤掉的也接着取（含翻页）：画面没变，触底项不会再触发一次
+                        val nothing = all.isEmpty() || (items.isNotEmpty() && mapped.isEmpty())
+                        if (nothing && next != null && emptyRefetches < EMPTY_PAGE_REFETCH_MAX) {
                             loadProducts(sectionId, next, emptyRefetches + 1)
                             return@launch
                         }
@@ -731,7 +817,12 @@ class HomeController(
                     gated -> {
                         // 被本地限流拦下（没有发出，R2-03）：不算失败、不显示错误；首屏到期由控制器重做，翻页保留游标，到期由仍在组合中的触底项再试
                         if (chain) resumeProducts[sectionId] = PendingLoad(cursor, emptyRefetches)
-                        ProductState(previous?.items.orEmpty(), previous?.cursor, loaded = previous?.loaded == true)
+                        ProductState(
+                            previous?.items.orEmpty(),
+                            previous?.cursor,
+                            loaded = previous?.loaded == true,
+                            offline = previous?.offline == true,
+                        )
                     }
 
                     else -> {
@@ -742,7 +833,8 @@ class HomeController(
                         val resume = refetch || (chain && failure.rateLimited && !isFeed(sectionId))
                         if (resume) resumeProducts[sectionId] = PendingLoad(cursor, emptyRefetches)
                         val shown = failure.takeUnless { refetch && isFeed(sectionId) }
-                        ProductState(previous?.items.orEmpty(), cursor, error = shown, loaded = true)
+                        val kept = previous?.items.orEmpty()
+                        ProductState(kept, cursor, error = shown, loaded = true, offline = failure.offline && kept.isEmpty())
                     }
                 }
             publish()
@@ -771,7 +863,7 @@ class HomeController(
         publish()
     }
 
-    @Suppress("ReturnCount") // 形状与金额未知卡
+    @Suppress("ReturnCount") // 形状与残缺卡
     private fun product(
         sectionId: String,
         element: kotlinx.serialization.json.JsonElement,
@@ -779,7 +871,9 @@ class HomeController(
     ): HomeProductUi? {
         val json = element as? JsonObject ?: return null
         val platform = (json["platform"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
-        val mapped = ProductCardMapper.map(json, deps.cardTexts, deps.clock(), purchaseStatus = deps.purchaseStatus(platform))
+        val status = deps.purchaseStatus(platform)
+        val mapped = ProductCardMapper.map(json, deps.cardTexts, deps.clock(), purchaseStatus = status)
+        if (incomplete(json, mapped.data, status)) return null
         val key = (json["product_key"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val itemRef = (json["item_ref"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val card = page?.cards?.firstOrNull { it.id == sectionId } ?: return null
@@ -796,6 +890,44 @@ class HomeController(
             }
         val stable = key ?: (json["link_id"] as? JsonPrimitive)?.content ?: "$sectionId-$slot"
         return HomeProductUi(stable, mapped.data, HomeAdLabel.of(card.adLabel, itemLabel), tap)
+    }
+
+    /**
+     * 残缺卡（BR-PRICE-08 细则「残缺卡不出」）：没有价格、没有返利金额（含暂无返利），或标题和主图都没有的不画，也不补降级卡。
+     * 返利是登录后才看得到的（游客卡）、平台还没开放返利而不显示金额的，不是没取到，照常画。
+     */
+    private fun incomplete(
+        json: JsonObject,
+        data: ProductCardData,
+        status: String?,
+    ): Boolean {
+        val rebate =
+            if (status == ProductCardMapper.PURCHASE_NOT_LAUNCHED) {
+                ProductCardMapper.map(json, deps.cardTexts, deps.clock()).data.rebate
+            } else {
+                data.rebate
+            }
+        val noRebate = rebate.kind == RebateKind.NONE || rebate.kind == RebateKind.UNKNOWN
+        return data.price == null || noRebate || (data.title.isBlank() && data.imageUrl == null)
+    }
+
+    /**
+     * 断网块的【重试】：第一次打开就没有网络（显示的是包内默认首页）时重取整页，否则把因为断网没取到的商品块一起重取。
+     */
+    @Suppress("ReturnCount") // 条件依次提前返回
+    fun retryOffline(ticket: HomeRenderTicket) {
+        if (!current(ticket) || mutable.value.refreshing) return
+        if (deps.gate.active) {
+            showToast(HomeErrors.message(HomeErrors.RATE_LIMITED, null))
+            return
+        }
+        if (pageOffline(mutable.value.showing)) {
+            retryingOffline = true
+            pullPage()
+            return
+        }
+        products.filterValues { it.offline && !it.loading }.keys.forEach { loadProducts(it, cursor = null) }
+        publish()
     }
 
     /** 信息流触底：加载下一页（一页失败只停在【重试】）。 */
@@ -931,12 +1063,48 @@ class HomeController(
             }
     }
 
-    /** 测试与时钟推进后的立即重算（例如页面恢复可见）。 */
-    fun recomputeNotices() {
-        if (!alive) return
+    /**
+     * 区块、条目、弹窗的起止时间（BR-TEXT-29）：停留在首页跨过最近的一个时刻时重算一次，不轮询网络。[since] 是这一轮开始算的时刻：
+     * 算到一半跨过的时刻也排上，立刻再算一次。首页看不见时不算，回来会重算。
+     */
+    private fun scheduleWindows(since: Long) {
+        windowTimer?.invoke()
+        windowTimer = null
+        if (preview) return
+        val next = page?.nextChangeMs(since) ?: return
+        val gen = renderGen
+        windowTimer =
+            deps.timers.after((next - deps.clock()).coerceAtLeast(0L)) {
+                if (owned() && gen == renderGen && deps.signals.visible.value) recompute()
+            }
+    }
+
+    /** 按此刻重算所有随时间变的内容：到点的收起、开始的出现（并取数），显示中的弹窗过期就关。 */
+    private fun recompute() {
+        if (!owned() || page == null) return
+        val since = deps.clock()
+        loadSections()
         publish()
+        expirePopup()
         scheduleNoticeExpiry()
         scheduleBadgeExpiry()
+        scheduleWindows(since)
+    }
+
+    private fun expirePopup() {
+        val c = candidate ?: return
+        if (!live(c.card)) {
+            closePopupUi()
+            candidate = null
+        } else {
+            mutable.value.popup?.let { mutable.value = mutable.value.copy(popup = it.copy(tap = popupTap(c.card))) }
+        }
+    }
+
+    /** 点弹窗图片去哪；预览按第一个条目。 */
+    private fun popupTap(card: HomeCard.Popup): HomeTap? {
+        val action = if (preview) card.items.firstOrNull()?.action else card.actionAt(deps.clock())
+        return action?.let { entryTap(HomeRenderTicket(id, renderGen), card.id, 1, it) }
     }
 
     // ---------------------------------------------------------------- 弹窗（G14）
@@ -996,6 +1164,11 @@ class HomeController(
         val c = candidate ?: return
         val image = c.image ?: return
         if (mutable.value.popup != null || !owned() || c.renderGen != renderGen) return
+        if (!live(c.card)) {
+            // 等图片或等阻挡结束的这段时间里过期了
+            candidate = null
+            return
+        }
         val blockers = blockersNow()
         val now = deps.clock()
         val decision =
@@ -1025,8 +1198,9 @@ class HomeController(
                         HomePopupUi(
                             HomePopupTicket(HomeRenderTicket(id, renderGen), popupSerial, c.card.id),
                             image,
-                            c.card.action?.let { entryTap(HomeRenderTicket(id, renderGen), c.card.id, 1, it) },
+                            popupTap(c.card),
                             c.card.adLabel,
+                            c.card.alt,
                         ),
                 )
             return
@@ -1123,14 +1297,22 @@ class HomeController(
             showToast(HomeErrors.message(HomeErrors.RATE_LIMITED, null))
             return
         }
+        pullPage()
+    }
+
+    private fun pullPage() {
         coldPhase = false
         policy.on(HomeSourceEvent.PullRefresh)
         mutable.value = mutable.value.copy(refreshing = true)
+        publish()
         fetchPage(pull = true)
     }
 
-    private fun toast(result: ApiResult?) {
-        showToast(HomeErrors.failure(result).message)
+    /** 刷新失败（X-26）：限流说限流那一句，其余只说网络不稳定；已显示的内容不动。 */
+    private fun toastRefreshFailed() {
+        val failure = pageFailure
+        if (retryingOffline && failure?.offline == true) return
+        showToast(if (failure?.rateLimited == true) failure.message else HomeDraftTexts.text(HomeDraftTexts.TIMEOUT))
     }
 
     private fun showToast(message: String) {
@@ -1169,6 +1351,7 @@ class HomeController(
         coldTimer?.invoke()
         noticeTimer?.invoke()
         badgeTimer?.invoke()
+        windowTimer?.invoke()
         popupTimer?.invoke()
         candidate = null
         owners.toList().forEach { deps.api.cancelOwned(it) }

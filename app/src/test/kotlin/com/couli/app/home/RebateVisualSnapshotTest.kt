@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -55,11 +54,44 @@ class RebateVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h3000dp-xhdpi")
     fun guideFont200() = guide("Guide-font200-w390", fontScale = 2f)
 
-    @Test fun lessonLight() {
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun guideNarrow() = guide("Guide-light-w320")
+
+    @Test fun guideStarted() {
         launch()
-        rule.onNodeWithTag("rebate.shop.taobao").performClick()
-        capture("Lesson-light")
+        val desk = host.clipboard.rebateLookup
+        rule.runOnUiThread {
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(0)
+            desk.advance(RebateLessons.chapters.size)
+            desk.back()
+        }
+        host.idle()
+        capture("Guide-started")
     }
+
+    @Test fun chapterLight() = chapter("Chapter-light")
+
+    @Test fun chapterDark() = chapter("Chapter-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2400dp-xhdpi")
+    fun chapterFont200() = chapter("Chapter-font200-w390", fontScale = 2f)
+
+    @Test fun chapterOrders() = chapter("Chapter-orders", index = 3)
+
+    @Test fun lessonLight() = lesson("Lesson-light", "taobao")
+
+    @Test fun lessonJd() = lesson("Lesson-jd", "jd")
+
+    @Test fun lessonPdd() = lesson("Lesson-pdd", "pdd")
+
+    @Test fun lessonDark() = lesson("Lesson-dark", "taobao", dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h2400dp-xhdpi")
+    fun lessonFont200() = lesson("Lesson-font200-w390", "pdd", fontScale = 2f)
 
     private fun launch(
         dark: Boolean = false,
@@ -104,7 +136,33 @@ class RebateVisualSnapshotTest {
     ) {
         launch(dark, fontScale)
         rule.runOnUiThread { host.clipboard.rebateLookup.show(RebatePage.GUIDE) }
-        rule.onNodeWithText(RebateCopy.START).performClick()
+        host.idle()
+        capture(name)
+    }
+
+    private fun chapter(
+        name: String,
+        index: Int = 0,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        launch(dark, fontScale)
+        rule.runOnUiThread {
+            host.clipboard.rebateLookup.show(RebatePage.GUIDE)
+            host.clipboard.rebateLookup.openChapter(index)
+        }
+        host.idle()
+        capture(name)
+    }
+
+    private fun lesson(
+        name: String,
+        shop: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        launch(dark, fontScale)
+        rule.runOnUiThread { host.clipboard.rebateLookup.show(RebatePage.LESSON, shop) }
         host.idle()
         capture(name)
     }

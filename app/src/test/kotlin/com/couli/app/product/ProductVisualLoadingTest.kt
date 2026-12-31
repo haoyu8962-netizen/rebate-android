@@ -4,12 +4,18 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.feature.product.ProductTags
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -27,7 +33,7 @@ class ProductVisualLoadingTest {
 
     @After fun close() = host.close()
 
-    @Test fun skeletonContainsHeroPriceRebateTwoTitleLinesAndBottomButton() {
+    @Test fun skeletonContainsHeroPriceLabelsTwoTitleLinesAndTheRealBottomBar() {
         host.api.hold = CompletableDeferred()
         host.launch()
         val root = rule.onRoot().fetchSemanticsNode()
@@ -39,7 +45,7 @@ class ProductVisualLoadingTest {
             } finally {
                 pixels.recycle()
             }
-        assertTrue("头图、40%价格、返利、两行标题、底栏按钮：实际 $blocks", blocks.size >= 6)
+        assertTrue("头图、40%价格、券标签、两行标题：实际 $blocks", blocks.size >= 5)
         val hero = blocks.maxBy { it.width * it.height }
         // B4 定稿头图改成 1:1，骨架跟着同一比例，加载完不跳
         assertTrue("头图骨架同比例", abs(hero.width / hero.height - 1f) < .02f)
@@ -47,7 +53,17 @@ class ProductVisualLoadingTest {
         assertTrue("40%价格行", blocks.any { abs(it.width - priceCardWidth * .4f) < 4 * density })
         assertTrue("70%标题行", blocks.any { abs(it.width - priceCardWidth * .7f) < 4 * density })
         assertTrue("100%标题行", blocks.any { abs(it.width - priceCardWidth) < 4 * density })
-        assertTrue("底栏按钮骨架", blocks.any { it.top > root.boundsInRoot.bottom - 120 * density && it.height >= 48 * density })
+        val button =
+            rule
+                .onNode(hasText("加载中") and hasClickAction())
+                .assertIsNotEnabled()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue("底栏一开始就在", button.top > root.boundsInRoot.bottom - 120 * density && button.height >= 48 * density)
+        checkNotNull(host.api.hold).complete(Unit)
+        rule.waitForIdle()
+        val buy = rule.onNodeWithTag(ProductTags.BUY).fetchSemanticsNode().boundsInRoot
+        assertEquals("加载完按钮的高度和位置不跳", listOf(button.top, button.bottom), listOf(buy.top, buy.bottom))
     }
 }
 

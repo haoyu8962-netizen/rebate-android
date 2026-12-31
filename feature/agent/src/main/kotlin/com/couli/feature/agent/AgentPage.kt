@@ -77,6 +77,9 @@ object AgentTags {
         itemCardId: String,
     ): String = "agent_refresh_${cardId}_$itemCardId"
 
+    /** 一组商品卡下面的口径与披露。 */
+    fun disclaimer(cardId: String): String = "agent_disclaimer_$cardId"
+
     fun rule(cardId: String): String = "agent_rule_$cardId"
 
     fun order(cardId: String): String = "agent_order_$cardId"
@@ -207,7 +210,7 @@ data class AgentToast(
  * - [mapCard]：接口商品卡 → DesignSystem 卡片数据（与搜索列表同一个映射，带此刻的平台购买状态，F-AGENT-11）；
  * - [buyButton]：本页购买执行器给这张卡的按钮状态（加载、42901 置灰；按渲染时的购买票据认逻辑卡片，不按 card_id，Android R2-01）；[purchaseOverlay]：购买流程的弹层（确认框、AuthSheet、JumpTip……）；
  *   [purchaseBanner]：购买超时提示条（输入区上方，【重试】沿用原幂等键）；
- * - [paste]：「粘贴查返利」：用户点击时读一次剪贴板文字（FU-CLIP 已有的读取接口与敏感页规则；没读到为 null），填进输入框，由用户点发送（G29）；
+ * - [paste]：「让 AI 查返利」：用户点击时读一次剪贴板文字（FU-CLIP 已有的读取接口与敏感页规则；没读到为 null），填进输入框，由用户点发送（G29）；
  * - [visible] / [blocked] / [screenReader]：同步更新过的页面可见性、阻挡层、读屏状态（APP-11 第 18、20–22 条）；
  * - [toast] / [consumeToast]：轻提示；[memory]：草稿与滚动位置（只在内存）；[readonly]：只读打开（不发起写请求或授权）。
  */

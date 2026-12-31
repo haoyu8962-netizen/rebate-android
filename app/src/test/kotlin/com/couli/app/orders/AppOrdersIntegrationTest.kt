@@ -70,6 +70,7 @@ import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
+import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.DeviceCredentials
@@ -83,6 +84,8 @@ import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
 import com.couli.core.network.SecretCipher
 import com.couli.core.network.UpdateRaw
+import com.couli.core.orders.OrderAppealLookup
+import com.couli.core.orders.OrderAppealResult
 import com.couli.core.orders.OrderRestoreRecord
 import com.couli.core.orders.OrderRestoreStore
 import com.couli.core.orders.OrderStaleCache
@@ -605,14 +608,20 @@ class AppOrdersIntegrationTest {
         settle()
     }
 
+    /** 状态筛选：点开半屏选一组。 */
+    private fun chooseStatus(group: String) {
+        composeRule.chooseStatus(group)
+        settle()
+    }
+
     private fun scrollTo(tag: String) {
         composeRule.onNodeWithTag(OrderTags.LIST).performScrollToNode(hasTestTag(tag))
         settle()
     }
 
     private fun search(text: String) {
-        composeRule.onNodeWithTag(OrderTags.SEARCH).performTextReplacement(text)
-        composeRule.onNodeWithTag(OrderTags.SEARCH).performImeAction()
+        composeRule.searchInput().performTextReplacement(text)
+        composeRule.searchInput().performImeAction()
         settle()
     }
 
@@ -625,11 +634,11 @@ class AppOrdersIntegrationTest {
         assertEquals(mapOf("scope" to "self"), listRequests().last())
         // 分组只传 status_group，客户端不过滤：假服务故意回一张「预估中」的卡，页面照样显示
         synchronized(answers) { answers[LIST_PATH] = { envelope(listData(listOf(self1()))) } }
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         ordersCallsSettled()
         assertEquals(mapOf("scope" to "self", "status_group" to "credited"), listRequests().last())
         composeRule.onNodeWithTag(OrderTags.CARD_PREFIX + "ord-self-1").assertExists()
-        composeRule.onNodeWithTag(OrderTags.GROUP_PREFIX + "credited").assertIsSelected()
+        composeRule.onNodeWithTag(OrderTags.FILTER_STATUS).assert(hasTextInside("已结算"))
         synchronized(answers) { answers.remove(LIST_PATH) }
         // 平台 + 月份叠加
         click(OrderTags.FILTER_PLATFORM)
@@ -650,12 +659,13 @@ class AppOrdersIntegrationTest {
         val sent = listRequests().drop(before).map { it["q"] }
         assertEquals(listOf("3741234567890123456", "3741234567", "纯牛奶"), sent)
         // 切到分享：分组回到全部、其余条件清空，搜索框提示为「搜商品名」
-        click(OrderTags.TAB_SHARE)
+        composeRule.scopeTab("分享订单").performClick()
+        settle()
         ordersCallsSettled()
         assertEquals(mapOf("scope" to "share"), listRequests().last())
-        composeRule.onNodeWithTag(OrderTags.GROUP_PREFIX + "all").assertIsSelected()
+        composeRule.onNodeWithTag(OrderTags.FILTER_STATUS).assert(hasTextInside("全部状态"))
         composeRule.onNodeWithText("搜商品名").assertExists()
-        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).assertIsSelected()
+        composeRule.scopeTab("分享订单").assertIsSelected()
     }
 
     @Test
@@ -843,7 +853,7 @@ class AppOrdersIntegrationTest {
         scrollTo(OrderTags.HISTORY_HINT)
         composeRule.onNodeWithText("只显示 2025-10-12 之后的订单，更早的订单请联系客服").assertExists()
         synchronized(answers) { answers[LIST_PATH] = { envelope(listData(listOf(self1()))) } }
-        click(OrderTags.GROUP_PREFIX + "estimating")
+        chooseStatus("estimating")
         // FU-AND-0716 窄修六：提示是否出现由这次列表应答决定；等它结算再核对「不显示」
         ordersCallsSettled()
         assertEquals(0, composeRule.onAllNodesWithTag(OrderTags.HISTORY_HINT).fetchSemanticsNodes().size)
@@ -884,7 +894,7 @@ class AppOrdersIntegrationTest {
         synchronized(answers) { answers[LIST_PATH] = { envelope(listData(listOf(presale(3000), presale(null, "ord-presale-null")))) } }
         openOrders()
         composeRule.onNodeWithTag(OrderTags.CARD_PREFIX + "ord-presale").assert(hasTextInside("已付定金，30 元"))
-        composeRule.onNodeWithTag(OrderTags.CARD_PREFIX + "ord-presale-null").assert(hasTextInside("已付定金"))
+        composeRule.onNodeWithTag(OrderTags.CARD_PREFIX + "ord-presale-null").assert(!hasTextInside("已付定金，"))
         assertFalse(
             "pay_amount_fen 为 null 不显示金额",
             composeRule
@@ -1007,9 +1017,9 @@ class AppOrdersIntegrationTest {
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
         assertEquals("点了才弹 1 次", 1, host.requests)
         // 之后再拉卡也不再出现
-        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        composeRule.scopeTab("分享订单").performClick()
         settle()
-        composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
+        composeRule.scopeTab("自购订单").performClick()
         settle()
         // FU-AND-0716 窄修六：再拉卡的应答还在途；等它结算再核对「不再出现」
         ordersCallsSettled()
@@ -1027,9 +1037,9 @@ class AppOrdersIntegrationTest {
         ordersCallsSettled()
         assertEquals(0, composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size)
         declared = true
-        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        composeRule.scopeTab("分享订单").performClick()
         settle()
-        composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
+        composeRule.scopeTab("自购订单").performClick()
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("不点不弹系统框", 0, host.requests)
     }
@@ -1190,12 +1200,12 @@ class AppOrdersIntegrationTest {
         launch()
         openOrders()
         synchronized(answers) { answers[LIST_PATH] = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) } }
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         idleUntil { composeRule.onAllNodesWithTag(OrderTags.ERROR).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(0, composeRule.onAllNodesWithTag(OrderTags.STALE).fetchSemanticsNodes().size)
         assertTrue(texts("网络不可用，请检查网络后重试") > 0)
         synchronized(answers) { answers[LIST_PATH] = { envelope("null", code = 50001, trace = "trace-00a1b2c3") } }
-        click(OrderTags.GROUP_PREFIX + "all")
+        chooseStatus("all")
         idleUntil { texts("出了点问题，请稍后再试（a1b2c3）") > 0 }
         assertEquals("5xxxx 不用缓存冒充", 0, composeRule.onAllNodesWithTag(OrderTags.STALE).fetchSemanticsNodes().size)
     }
@@ -1259,10 +1269,10 @@ class AppOrdersIntegrationTest {
         openOrders()
         hold = CountDownLatch(1)
         synchronized(answers) { answers[LIST_PATH] = { envelope(listData(listOf(self1("ord-late")))) } }
-        composeRule.onNodeWithTag(OrderTags.GROUP_PREFIX + "credited").performClick()
+        composeRule.chooseStatus("credited")
         Thread.sleep(LATE_MS)
         synchronized(answers) { answers[LIST_PATH] = { envelope(listData(listOf(share1()))) } }
-        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        composeRule.scopeTab("分享订单").performClick()
         hold?.countDown()
         hold = null
         settle()
@@ -1307,12 +1317,12 @@ class AppOrdersIntegrationTest {
         synchronized(
             answers,
         ) { answers[LIST_PATH] = { envelope("null", code = 42901).setResponseCode(429).setHeader("Retry-After", "60") } }
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         idleUntil { texts("操作太频繁，请稍后再试") > 0 }
         val sent = listRequests().size
-        composeRule.onNodeWithTag(OrderTags.GROUP_PREFIX + "estimating").assertIsNotEnabled()
+        composeRule.onNodeWithTag(OrderTags.FILTER_STATUS).assertIsNotEnabled()
         composeRule.onNodeWithTag(OrderTags.FILTER_PLATFORM).assertIsNotEnabled()
-        composeRule.onNodeWithTag(OrderTags.SEARCH).assertIsNotEnabled()
+        composeRule.searchInput().assertIsNotEnabled()
         // 执行层也拦：直接调用刷新入口不发请求
         refreshList()
         settle()
@@ -1404,9 +1414,9 @@ class AppOrdersIntegrationTest {
         ordersCallsSettled()
         val sentList = listRequests().size
         val sentPending = count(PENDING_PATH)
-        composeRule.onNodeWithTag(OrderTags.GROUP_PREFIX + "credited").assertIsNotEnabled()
+        composeRule.onNodeWithTag(OrderTags.FILTER_STATUS).assertIsNotEnabled()
         composeRule.onNodeWithTag(OrderTags.FILTER_PLATFORM).assertIsNotEnabled()
-        composeRule.onNodeWithTag(OrderTags.SEARCH).assertIsNotEnabled()
+        composeRule.searchInput().assertIsNotEnabled()
         // 执行层：下拉刷新的入口不发列表与待跟单请求
         refreshList()
         assertEquals("列表不发", sentList, listRequests().size)
@@ -1434,7 +1444,7 @@ class AppOrdersIntegrationTest {
             answers[LIST_PATH] = { envelope("null", code = 42901).setResponseCode(429).setHeader("Retry-After", "60") }
             answers[DISMISS_PREFIX] = { envelope("{}") }
         }
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         idleUntil { composeRule.onAllNodesWithTag(OrderTags.ERROR).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNode(hasText("重试") and hasClickAction()).assertIsNotEnabled()
         composeRule.onNodeWithTag(PendingTrackTags.CLOSE).assertIsNotEnabled()
@@ -1461,7 +1471,7 @@ class AppOrdersIntegrationTest {
         openOrders()
         // 只有一张卡：第一屏就触底，自动翻第二页（被假服务挡住，在途）
         idleUntil { listRequests().any { it["cursor"] == "c2" } }
-        composeRule.onNodeWithText("加载中").assertExists()
+        composeRule.onNodeWithTag(OrderTags.LOAD_MORE).assertExists()
         // 下拉刷新，刷新失败（50001）
         synchronized(answers) {
             val paging = answers.getValue(LIST_PATH)
@@ -1485,8 +1495,9 @@ class AppOrdersIntegrationTest {
         ordersCallsSettled()
         composeRule.onNodeWithTag(OrderTags.CARD_PREFIX + "ord-self-1").assertExists()
         assertEquals("旧轮次的第二页不追加", 0, composeRule.onAllNodesWithTag(OrderTags.CARD_PREFIX + "ord-page2").fetchSemanticsNodes().size)
-        assertEquals("不再卡在「加载中」", 0, texts("加载中"))
-        composeRule.onNodeWithTag(OrderTags.LOAD_MORE).assertExists()
+        // 翻页中的骨架卡收起（不写「上拉加载更多」）
+        composeRule.onNodeWithTag(OrderTags.LOAD_MORE).assertDoesNotExist()
+        composeRule.onNodeWithTag(OrderTags.END).assertDoesNotExist()
         // 还能继续翻页：页面的加载更多入口带着恢复的游标发出第二页
         val before = listRequests().count { it["cursor"] == "c2" }
         var started = false
@@ -1629,7 +1640,7 @@ class AppOrdersIntegrationTest {
         assertTrue("眼睛按钮高 ${mask.height} ≥ 48dp", mask.height >= min - 1f)
         assertTrue("眼睛按钮在屏内", mask.right <= root.right + 1f)
         for (button in listOf(month, platform)) {
-            assertTrue("筛选按钮不压住眼睛按钮", button.right <= mask.left + 1f || button.bottom <= mask.top + 1f)
+            assertTrue("筛选按钮不压住眼睛按钮", button.right <= mask.left + 1f || mask.bottom <= button.top + 1f)
             assertTrue("筛选按钮在屏内", button.right <= root.right + 1f)
         }
         composeRule.onNodeWithText("拼多多").assertExists()
@@ -1770,7 +1781,7 @@ class AppOrdersIntegrationTest {
             }
             answers["$LIST_PATH/ord-limit"] = { envelope("null", code = 42901).setResponseCode(429).setHeader("Retry-After", "60") }
         }
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         idleUntil { listRequests().count { it["status_group"] == "credited" } == 1 }
         // 列表请求在途时，详情请求收到 42901：会话级禁用期开始
         open("OrderDetail", mapOf("order_id" to "ord-limit"))
@@ -2272,7 +2283,7 @@ class AppOrdersIntegrationTest {
         idleUntil { listRequests().any { it["cursor"] == "c2" } }
         settle()
         val model = orders.listHandle() as com.couli.feature.orders.OrderListViewModel
-        click(OrderTags.GROUP_PREFIX + "credited")
+        chooseStatus("credited")
         pageTwo.countDown()
         settle()
         Thread.sleep(LATE_MS)
@@ -2804,7 +2815,7 @@ class AppOrdersIntegrationTest {
                 .single()
         // 组合时取出的那份票据（PendingTrackCards 交给回调的普通值）
         val oldTicket = service.state.value.ticket
-        composeRule.onNodeWithTag(OrderTags.TAB_SHARE).performClick()
+        composeRule.scopeTab("分享订单").performClick()
         settle()
         // FU-AND-0716 窄修六：切到分享后的读取还在途；等它结算再核对旧回调的效果
         ordersCallsSettled()
@@ -2813,7 +2824,7 @@ class AppOrdersIntegrationTest {
             service.state.value.cards
                 .isEmpty(),
         )
-        composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
+        composeRule.scopeTab("自购订单").performClick()
         settle()
         idleUntil {
             service.state.value.cards
@@ -3307,7 +3318,7 @@ class AppOrdersIntegrationTest {
     /** 搜索框里显示的文字。 */
     private fun searchText(): String =
         composeRule
-            .onNodeWithTag(OrderTags.SEARCH)
+            .searchInput()
             .fetchSemanticsNode()
             .config
             .getOrNull(SemanticsProperties.EditableText)
@@ -3737,6 +3748,67 @@ class AppOrdersIntegrationTest {
         closed: Boolean,
     ) = """{"link_id":"$link","attempt_id":"$attempt","platform":"$platform","jumped_at":"2026-10-09T09:00:00+08:00",""" +
         """"show_claim_entry":$claim,"dismissed":$closed}"""
+
+    // ---------------------------------------------------------------- 给详情页用的接口：最近一次申诉、路由可用性
+
+    private fun detailEnv() =
+        orders.detailConfig(RouteDestination("OrderDetail", """{"order_id":"ord-o7"}""", false), "appeal-lookup") {}!!.env
+
+    /** 依次回 [pages]（null 为失败）；返回结论与发出的查询。 */
+    private fun lookupAppeal(vararg pages: String?): Pair<OrderAppealLookup, List<String?>> {
+        val sent = mutableListOf<String?>()
+        val found =
+            kotlinx.coroutines.runBlocking {
+                detailEnv().latestAppeal("ord-o7") { call ->
+                    assertEquals("listAppeals", call.operationId)
+                    val body = pages[sent.size.coerceAtMost(pages.size - 1)]
+                    sent += call.query
+                    if (body == null) {
+                        ApiResult.TransportFailure("disconnect", null, null, false)
+                    } else {
+                        ApiResult.Success(Json.parseToJsonElement(body), "trace-000123", null)
+                    }
+                }
+            }
+        return found to sent
+    }
+
+    private fun appeal(
+        order: String,
+        status: String,
+        again: Boolean = false,
+    ) = """{"appeal_id":"ap-$order-$status","target_type":"order","target_id":"$order","status":"$status",""" +
+        """"content":"样例说明","created_at":"2026-10-08T09:05:00+08:00","closed_at":"2026-10-09T09:05:00+08:00","can_resubmit":$again}"""
+
+    @Test
+    fun latestAppealPagesUntilTheOrderIsFoundAndNeverGuessesAfterAFailure() {
+        launch()
+        val other = appeal("ord-other", "upheld")
+        val (paged, queries) =
+            lookupAppeal(
+                """{"items":[$other],"next_cursor":"c+2"}""",
+                """{"items":[${appeal("ord-o7", "upheld", again = true)},${appeal("ord-o7", "revoked")}],"next_cursor":"c3"}""",
+            )
+        val record = (paged as OrderAppealLookup.Loaded).latest!!
+        assertEquals("取最新的一条", OrderAppealResult.UPHELD, record.result)
+        assertTrue(record.canResubmit)
+        assertEquals("2026-10-09T09:05:00+08:00", record.closedAt)
+        assertEquals("找到就停；游标要编码", listOf(null, "cursor=c%2B2"), queries)
+        assertEquals(OrderAppealLookup.Loaded(null), lookupAppeal("""{"items":[$other],"next_cursor":null}""").first)
+        assertEquals("第二页失败不当成没有", OrderAppealLookup.Unknown, lookupAppeal("""{"items":[],"next_cursor":"c2"}""", null).first)
+        val (limited, limitedQueries) = lookupAppeal("""{"items":[],"next_cursor":"more"}""")
+        assertEquals("到上限仍没找到不当成没有", OrderAppealLookup.Unknown, limited)
+        assertEquals(5, limitedQueries.size)
+    }
+
+    @Test
+    fun routeAvailabilityFollowsTheRouter() {
+        launch()
+        val env = detailEnv()
+        listOf("Help", "Appeal", "OrderList").forEach { assertTrue(it, env.routeAvailable(it)) }
+        // 契约里安卓还没有起始版本的入口一律不可用
+        listOf("Earnings", "ShareHub", "ProductShare").forEach { assertFalse(it, env.routeAvailable(it)) }
+    }
 
     /** 两个平台两项，京东那项已关闭：只显示淘宝一张。 */
     private fun pendingTwo() =

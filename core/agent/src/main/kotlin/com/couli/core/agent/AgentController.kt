@@ -7,6 +7,7 @@ import com.couli.core.designsystem.CouliFormat
 import com.couli.core.orders.CreditPeriodText
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderStatusText
+import com.couli.core.orders.OrderTitleImage
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.wallet.WalletRateGate
@@ -1289,7 +1290,7 @@ class AgentController(
                     if (q !=
                         null
                     ) {
-                        AgentDraftTexts.format("agent.draft.search_q", mapOf("q" to q))
+                        AgentDraftTexts.format("agent.search_q", mapOf("q" to q))
                     } else {
                         AgentDraftTexts.text(SEARCH_KEY)
                     }
@@ -1312,7 +1313,7 @@ class AgentController(
             text = errorText(v.code, turn.traceId),
             retry = retry,
             search = search,
-            searchHint = if (search != null && v.prefillQ != null) AgentDraftTexts.text("agent.draft.search_hint") else "",
+            searchHint = if (search != null && v.prefillQ != null) AgentDraftTexts.text("agent.search_hint") else "",
         )
     }
 
@@ -1476,12 +1477,12 @@ class AgentController(
         val (upgrade, hint) =
             when {
                 AgentQuotaPolicy.ROUTE_LOGIN in buttons -> {
-                    tap(AgentTapKind.LOGIN, LOGIN_ROUTE, "agent.draft.login") to AgentDraftTexts.text("agent.draft.quota.guest_hint")
+                    tap(AgentTapKind.LOGIN, LOGIN_ROUTE, "agent.login") to AgentDraftTexts.text("agent.quota.guest_hint")
                 }
 
                 AgentQuotaPolicy.ROUTE_BIND_PHONE in buttons -> {
-                    tap(AgentTapKind.BIND_PHONE, BIND_PHONE_ROUTE, "agent.draft.bind_phone") to
-                        AgentDraftTexts.text("agent.draft.quota.phone_hint")
+                    tap(AgentTapKind.BIND_PHONE, BIND_PHONE_ROUTE, "agent.bind_phone") to
+                        AgentDraftTexts.text("agent.quota.phone_hint")
                 }
 
                 else -> {
@@ -2571,7 +2572,10 @@ class AgentController(
         val turn = cardTurnOf(ref.controller, ref.conversation, ref.run, ref.epoch) ?: return
         val card = cardIn(turn, ref.cardId) ?: return
         val p = productsOf(turn, card).firstOrNull { AgentJson.stringOf(it["card_id"]) == ref.itemCardId } ?: return
-        turn.products["${ref.cardId}#${ref.itemCardId}"] = transform(p)
+        val next = transform(p)
+        // 换成新报价后，旧报价的 age_sec 不再成立：不留着让卡片继续说价格是早先取的
+        val requoted = next["quoted_at"] != p["quoted_at"]
+        turn.products["${ref.cardId}#${ref.itemCardId}"] = if (requoted) JsonObject(next - "age_sec") else next
         publish()
     }
 
@@ -2778,8 +2782,8 @@ class AgentController(
     private fun contextLabel(): String? {
         val c = context ?: return null
         return when {
-            AgentJson.has(c, CONTEXT_PRODUCT) -> "agent.draft.context.product"
-            AgentJson.has(c, CONTEXT_ORDER) -> "agent.draft.context.order"
+            AgentJson.has(c, CONTEXT_PRODUCT) -> "agent.context.product"
+            AgentJson.has(c, CONTEXT_ORDER) -> "agent.context.order"
             else -> "agent.draft.context.text"
         }
     }
@@ -2790,9 +2794,9 @@ class AgentController(
         val page = AgentPageTicket(serial, conversation)
         if (!alive()) return AgentSnapshot(owner = serial, conversation = conversation, phase = phase, revision = revision, page = page)
         val masked = deps.masked.value
-        val orders = AgentDraftTexts.text("agent.draft.chip.orders")
-        val balance = AgentDraftTexts.text("agent.draft.chip.balance")
-        val balanceSend = AgentDraftTexts.text("agent.draft.chip.balance_send")
+        val orders = AgentDraftTexts.text("agent.chip.orders")
+        val balance = AgentDraftTexts.text("agent.chip.balance")
+        val balanceSend = AgentDraftTexts.text("agent.chip.balance_send")
         val p = pager
         return AgentSnapshot(
             owner = serial,
@@ -2928,19 +2932,14 @@ class AgentController(
             }
         return when (c.type) {
             AgentCardType.PRODUCT_LIST, AgentCardType.REBATE_QUOTE -> {
-                val layout =
-                    if (c.type ==
-                        AgentCardType.PRODUCT_LIST
-                    ) {
-                        AgentJson.stringOf(d["layout"]) ?: AgentCardView.LAYOUT_LIST
-                    } else {
-                        AgentCardView.LAYOUT_SINGLE
-                    }
-                val (title, lines) = if (c.type == AgentCardType.REBATE_QUOTE) materialLines(d) else "" to emptyList()
+                // 不论几张、存的是什么版式（旧会话里还有 layout=grid）都用同一种列表卡，按服务端顺序全部排下来（BR-AI-06 细则「数量上限」）
+                val recommended = c.type == AgentCardType.PRODUCT_LIST
+                val (title, lines) = if (recommended) "" to emptyList() else materialLines(d)
+                val products = productsOf(t, c)
                 AgentCardView(
                     c,
-                    layout = layout,
-                    products = productsOf(t, c).map { productView(run, c.cardId, it, inert) },
+                    products = products.map { productView(t, c.cardId, it, recommended) },
+                    footerKeys = AgentDisclaimers.ofGroup(products, recommended),
                     title = title,
                     lines = lines,
                 )
@@ -2950,7 +2949,7 @@ class AgentController(
                 val route = AgentJson.stringOf(d["route"]).orEmpty()
                 val key = AgentJson.stringOf(d["text_key"]).orEmpty()
                 val open = AgentDraftTexts.text("agent.guide.open")
-                val label = AgentDraftTexts.format("agent.draft.a11y.button", mapOf("action" to open, "target" to routeLabel(route)))
+                val label = AgentDraftTexts.format(BUTTON_KEY, mapOf("action" to open, "target" to routeLabel(route)))
                 AgentCardView(
                     c,
                     guideText = if (AgentDraftTexts.has(key)) AgentDraftTexts.text(key) else fallbackPlain(c),
@@ -2980,7 +2979,7 @@ class AgentController(
                             AgentJson.stringOf(action["route"]).orEmpty(),
                             AgentJson.objectOf(action["params"]) ?: AgentJson.EMPTY,
                             RouteSource.IN_APP,
-                            AgentDraftTexts.text("agent.draft.rule.view"),
+                            AgentDraftTexts.text("agent.rule.view"),
                         ),
                     title = AgentJson.stringOf(d["title"]).orEmpty(),
                     lines = listOf(AgentJson.stringOf(d["excerpt"]).orEmpty()),
@@ -2988,10 +2987,13 @@ class AgentController(
             }
 
             AgentCardType.ORDER_STATUS -> {
+                val title = orderTitle(d)
+                val view = AgentDraftTexts.text("agent.draft.order.view")
                 orderView(
                     c,
                     d,
                     masked,
+                    title,
                     tap(
                         AgentTapKind.ORDER,
                         ORDER_DETAIL_ROUTE,
@@ -2999,7 +3001,9 @@ class AgentController(
                             mapOf("order_id" to (d["order_id"] ?: JsonPrimitive(""))),
                         ),
                         RouteSource.IN_APP,
-                        AgentDraftTexts.text("agent.draft.order.title"),
+                        // 一条回复里可能有几张订单卡：读屏带上是哪一笔
+                        if (title.isEmpty()) view else AgentDraftTexts.format(BUTTON_KEY, mapOf("action" to view, "target" to title)),
+                        view,
                     ),
                 )
             }
@@ -3010,7 +3014,7 @@ class AgentController(
                 val (route, params, label) =
                     when (reason) {
                         REASON_BIND_PHONE -> {
-                            Triple(BIND_PHONE_ROUTE, AgentJson.EMPTY, AgentDraftTexts.text("agent.draft.bind_phone"))
+                            Triple(BIND_PHONE_ROUTE, AgentJson.EMPTY, AgentDraftTexts.text("agent.bind_phone"))
                         }
 
                         REASON_UNION_AUTH -> {
@@ -3022,25 +3026,15 @@ class AgentController(
                         }
 
                         else -> {
-                            Triple(LOGIN_ROUTE, AgentJson.EMPTY, AgentDraftTexts.text("agent.draft.login"))
+                            Triple(LOGIN_ROUTE, AgentJson.EMPTY, AgentDraftTexts.text("agent.login"))
                         }
                     }
-                val line =
-                    when (reason) {
-                        REASON_UNION_AUTH -> {
-                            AgentDraftTexts.format(
-                                "agent.draft.auth.union",
-                                mapOf("platform_name" to deps.platformName(platform.orEmpty())),
-                            )
-                        }
-
-                        REASON_BIND_PHONE -> {
-                            AgentDraftTexts.text("agent.need_phone")
-                        }
-
-                        else -> {
-                            AgentDraftTexts.text("agent.need_login")
-                        }
+                val text =
+                    if (reason == REASON_UNION_AUTH) {
+                        val names = mapOf("platform_name" to deps.platformName(platform.orEmpty()))
+                        AgentAuthCardText(null, AgentDraftTexts.format("agent.draft.auth.union", names))
+                    } else {
+                        AgentAuthCardText.of(reason == REASON_BIND_PHONE, fallbackPlain(c))
                     }
                 AgentCardView(
                     c,
@@ -3053,11 +3047,13 @@ class AgentController(
                             label,
                             resume = AgentJson.stringOf(d["resume_link_id"]),
                         ),
-                    lines = listOf(line),
+                    title = text.titleKey?.let(AgentDraftTexts::text).orEmpty(),
+                    lines = listOf(text.body),
                 )
             }
 
             AgentCardType.HANDOFF -> {
+                val title = AgentDraftTexts.text("agent.card.handoff.title")
                 AgentCardView(
                     c,
                     handoff =
@@ -3066,9 +3062,10 @@ class AgentController(
                             "",
                             AgentJson.EMPTY,
                             RouteSource.IN_APP,
-                            AgentDraftTexts.text("agent.draft.handoff.open"),
+                            title,
                         ),
-                    lines = listOf(AgentJson.stringOf(d["summary"]).orEmpty()),
+                    title = title,
+                    lines = listOf(AgentDraftTexts.resolve(AgentJson.stringOf(d["summary"]).orEmpty())),
                 )
             }
 
@@ -3122,11 +3119,13 @@ class AgentController(
         c: AgentCard,
         d: JsonObject,
         masked: Boolean,
+        title: String,
         order: AgentTap?,
     ): AgentCardView {
+        val platform = AgentJson.stringOf(d["platform"]).orEmpty()
         val status = AgentJson.stringOf(d["display_status"]).orEmpty()
         val labelKey = AgentJson.stringOf(OrderStatusText.of(status)["labelKey"]).orEmpty()
-        val lines = mutableListOf(deps.platformName(AgentJson.stringOf(d["platform"]).orEmpty()), OrderDraftTexts.text(labelKey))
+        val lines = mutableListOf(OrderDraftTexts.text(labelKey))
         AgentJson
             .stringOf(d["reason"])
             ?.let { OrderDraftTexts.text("order_reason.$it.title") }
@@ -3142,12 +3141,22 @@ class AgentController(
         return AgentCardView(
             c,
             order = order,
-            title = if (AgentJson.boolOf(d["is_other_product"]) == true) "" else AgentJson.stringOf(d["title"]).orEmpty(),
+            title = title,
             lines = lines,
+            platformCode = platform,
+            platformName = deps.platformName(platform),
             amountLabel = OrderDraftTexts.text("order_amount.est_rebate"),
             amountText = fen?.let { if (masked) AgentDraftTexts.MASK else CouliFormat.money(it) },
         )
     }
+
+    /** 好友买的其他商品不给标题，写「好友购买的其他商品」（BR-TEXT-02）。 */
+    private fun orderTitle(d: JsonObject): String =
+        if (AgentJson.boolOf(d["is_other_product"]) == true) {
+            OrderDraftTexts.text(OrderTitleImage.OTHER_PRODUCT_KEY)
+        } else {
+            AgentJson.stringOf(d["title"]).orEmpty()
+        }
 
     /** 素材行（G22）：没有 BR-PRICE-10 的已有组件，只显示 title_hint 与 conditions 原样，不显示 claimed_* 金额与口令。 */
     private fun materialLines(d: JsonObject): Pair<String, List<String>> {
@@ -3159,18 +3168,41 @@ class AgentController(
             (if (parts.isEmpty()) emptyList() else listOf(parts.joinToString(" · ")))
     }
 
+    /** [recommended]：AI 检索出来的推荐卡（披露佣金、可以【换一批】）；用户粘贴链接查返利的卡不是推荐。 */
     private fun productView(
-        run: AgentRunTicket,
+        t: Turn,
         cardId: String,
         p: JsonObject,
-        inert: Boolean,
+        recommended: Boolean,
     ): AgentProductView {
+        val run = t.run
         val itemId = AgentJson.stringOf(p["card_id"]).orEmpty()
         val platform = AgentJson.stringOf(p["platform"])
         val key = AgentJson.stringOf(p["product_key"])
         val availability = AgentJson.stringOf(p["availability"]) ?: AVAILABILITY_OK
         val couponGone = availability == AVAILABILITY_COUPON_GONE
-        if (inert) return AgentProductView(p, null, null, null, couponGone)
+        val ageSec = if (t.history) null else AgentJson.intOf(p["age_sec"])
+        val quotedNote =
+            AgentQuotedTime.of(AgentJson.stringOf(p["quoted_at"]), ageSec)?.let {
+                AgentDraftTexts.format("agent.card.quoted_at", mapOf("time" to it))
+            }
+
+        fun view(
+            detail: AgentTap?,
+            buy: AgentBuyTap?,
+            refresh: AgentChipTap?,
+        ) = AgentProductView(
+            json = p,
+            detail = detail,
+            buy = buy,
+            refresh = refresh,
+            couponGone = couponGone,
+            mark = AgentMatchMark.of(p),
+            quotedNote = quotedNote,
+            infoKeys = AgentDisclaimers.ofCard(p, recommended),
+        )
+        // 【停止】过的这一轮：照常显示，不给任何按钮票据
+        if (t.revoked) return view(null, null, null)
         val detail =
             if (platform != null && key != null) {
                 val params =
@@ -3201,13 +3233,12 @@ class AgentController(
                 .stringOf(
                     p["link_id"],
                 )?.let { AgentBuyTap(run.controller, run.conversation, run.run, cardId, itemId, it, p, cardEpoch) }
-        val refreshText = AgentDraftTexts.text("agent.draft.refresh_batch")
+        val refreshText = AgentDraftTexts.text("agent.refresh_batch")
         val refresh =
             AgentChipTap(serial, conversation, refreshText, refreshText, cardEpoch).takeIf {
-                availability == AVAILABILITY_OFF_SHELF ||
-                    couponGone
+                recommended && (availability == AVAILABILITY_OFF_SHELF || couponGone)
             }
-        return AgentProductView(p, detail, buy, refresh, couponGone)
+        return view(detail, buy, refresh)
     }
 
     private fun publish() {
@@ -3230,12 +3261,13 @@ class AgentController(
         const val CONTEXT_TEXT_MAX = 2000
         const val PAGE_NAME = "AgentChat"
         private val SERIALS = AtomicLong(0)
-        private const val DISCONNECTED_KEY = "agent.draft.disconnected"
-        private const val DISCONNECTED_HINT_KEY = "agent.draft.disconnected_hint"
-        private const val STOPPING_KEY = "agent.draft.stopping"
-        private const val LIMITED_KEY = "agent.draft.limited"
-        private const val INCOMPLETE_KEY = "agent.draft.incomplete"
-        private const val EARLIER_FAILED_KEY = "agent.draft.history.failed"
+        private const val BUTTON_KEY = "agent.draft.a11y.button"
+        private const val DISCONNECTED_KEY = "agent.disconnected"
+        private const val DISCONNECTED_HINT_KEY = "agent.disconnected_hint"
+        private const val STOPPING_KEY = "agent.stopping"
+        private const val LIMITED_KEY = "agent.limited"
+        private const val INCOMPLETE_KEY = "agent.incomplete"
+        private const val EARLIER_FAILED_KEY = "agent.history.failed"
 
         /** 举报半屏里被举报回复摘要的码点上限（截断加省略号，代拟）。 */
         private const val EXCERPT_MAX = 60
@@ -3248,8 +3280,8 @@ class AgentController(
             return flat.substring(0, flat.offsetByCodePoints(0, EXCERPT_MAX)) + ELLIPSIS
         }
 
-        private const val TOO_LONG_KEY = "agent.draft.too_long"
-        private const val SEARCH_KEY = "agent.draft.search"
+        private const val TOO_LONG_KEY = "agent.too_long"
+        private const val SEARCH_KEY = "agent.search"
         private const val AI_LABEL_KEY = "ai_label"
         private const val SEARCH_ROUTE = "Search"
         private const val LOGIN_ROUTE = "Login"

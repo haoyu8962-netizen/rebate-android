@@ -248,7 +248,7 @@ class AgentChatB4Test {
     }
 
     private fun assertToolsOnOneLine() {
-        assertEquals(listOf("粘贴查返利", "查订单", "订单帮助", "查余额"), texts(AgentTags.TOOLS))
+        assertEquals(listOf("让 AI 查返利", "查订单", "订单帮助", "查余额"), texts(AgentTags.TOOLS))
         val scroll = composeRule.onNodeWithTag(AgentTags.TOOLS, useUnmergedTree = true).fetchSemanticsNode().config
         assertNotNull("胶囊行横向滑动", scroll.getOrNull(SemanticsProperties.HorizontalScrollAxisRange))
         val tops =
@@ -305,7 +305,7 @@ class AgentChatB4Test {
     fun helpChipIsHiddenWhenAppDoesNotProvideIt() {
         show(kit.controller(), help = null)
         assertFalse(has(AgentTags.HELP_CHIP))
-        assertEquals(listOf("粘贴查返利", "查订单", "查余额"), texts(AgentTags.TOOLS))
+        assertEquals(listOf("让 AI 查返利", "查订单", "查余额"), texts(AgentTags.TOOLS))
     }
 
     // ---------------------------------------------------------------- 发送键

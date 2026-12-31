@@ -40,13 +40,13 @@ class OrderListVisualSheetTest {
     @get:Rule val rule = createComposeRule()
     private val host by lazy { OrderListVisualTestHost(rule) }
 
-    private fun restoreFocus() {
+    private fun restoreFocus(tag: String = OrderTags.FILTER_PLATFORM) {
         rule.mainClock.advanceTimeBy(400)
         org.robolectric.Shadows
             .shadowOf(android.os.Looper.getMainLooper())
             .idleFor(java.time.Duration.ofMillis(400))
         rule.waitForIdle()
-        rule.onNodeWithTag(OrderTags.FILTER_PLATFORM).assertIsFocused()
+        rule.onNodeWithTag(tag).assertIsFocused()
     }
 
     @After fun close() = host.close()
@@ -110,6 +110,35 @@ class OrderListVisualSheetTest {
         rule.onNodeWithContentDescription("关闭").performClick()
         restoreFocus()
         assertEquals(2, host.api.calls.size)
+    }
+
+    @Test fun statusSheetListsTheFourGroupsAndDismissRestoresFocus() {
+        host.launch(OrderListVisualFixtures.one())
+        rule.onNodeWithTag(OrderTags.FILTER_STATUS).performClick()
+        listOf("all" to "全部", "estimating" to "预估中", "credited" to "已结算", "no_rebate" to "无返利").forEach { (group, label) ->
+            val option = rule.onNodeWithTag(OrderTags.GROUP_PREFIX + group).assertIsDisplayed().fetchSemanticsNode()
+            option.assertTouch48()
+            assertEquals(Role.RadioButton, option.config[SemanticsProperties.Role])
+            assertEquals(group == "all", option.config[SemanticsProperties.Selected])
+            assertTrue(option.readableText().contains(label))
+        }
+        rule.onNodeWithContentDescription("关闭").performClick()
+        restoreFocus(OrderTags.FILTER_STATUS)
+        assertEquals("只看不选不查", 1, host.api.calls.size)
+    }
+
+    @Test fun shareHelpExplainsAndContactsServiceThenRestoresFocus() {
+        host.launch(OrderListVisualFixtures.one("E"), scope = "share")
+        rule.onNodeWithTag(OrderTags.SHARE_HELP).performClick()
+        rule.onNodeWithText("好友通过你的分享链接下单后", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("请先检查平台、付款月份和订单状态筛选", substring = true).assertIsDisplayed()
+        rule
+            .onNode(hasTestTag(OrderTags.CONTACT_CS) and hasAnyAncestor(hasTestTag(OrderTags.SHARE_HELP_SHEET)))
+            .performClick()
+        assertEquals(listOf("OrderList"), host.contacts)
+        rule.onNodeWithContentDescription("关闭").performClick()
+        restoreFocus(OrderTags.SHARE_HELP)
+        assertEquals(1, host.api.calls.size)
     }
 
     @Test fun monthNoteUsesApprovedDictionaryWordingAndEarliestDateBoundsOptions() {

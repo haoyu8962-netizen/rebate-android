@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -68,7 +69,7 @@ class ProductVisualStructureTest {
     }
 
     @Test fun compareReasonReplacesRebateInsidePriceCardAndPassesOriginalProduct() {
-        host.launch("pdd_price_compare")
+        host.launchCompare()
         val reason = rule.onNodeWithTag(ProductTags.COMPARE_REASON).fetchSemanticsNode()
         val title = rule.onNodeWithTag(DETAIL_TITLE_TAG).fetchSemanticsNode()
         val price = rule.onNodeWithText("¥12.34", useUnmergedTree = true).fetchSemanticsNode()
@@ -88,12 +89,12 @@ class ProductVisualStructureTest {
     /** 点购买时下架（BR-PRICE-14；排法见 BR-PRICE-08 细则「搜相似商品」的「按钮」）：只留标题与一句状态，原购买按钮的位置换成【搜相似商品】。 */
     @Test fun offShelfAfterUpdateHidesAllAmountsBenefitsAndDisclaimerAndReplacesBuyWithSimilar() {
         host.launch()
-        rule.onNodeWithText("有券", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(ProductTags.COUPON).assertIsDisplayed()
         rule.runOnIdle { host.controller.updateProduct { JsonObject(it + ("availability" to JsonPrimitive("off_shelf"))) } }
         rule.waitForIdle()
         rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
         rule.onNodeWithTag(ProductTags.DISCLAIMER).assertDoesNotExist()
-        listOf("¥", "预估返", "有券", "以结算为准", "购买", "乳品生活旗舰店").forEach { text ->
+        listOf("¥", "预估返", "券后", "有券", "价格走势", "以结算为准", "购买", "乳品生活旗舰店").forEach { text ->
             rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertDoesNotExist()
         }
         rule.onAllNodesWithText("商品已下架", useUnmergedTree = true).assertCountEquals(1)
@@ -122,14 +123,14 @@ class ProductVisualStructureTest {
         assertTrue(host.buys.isEmpty())
     }
 
-    @Test fun loadingUsesLiveRegionWithoutVisibleLoadingTextOrAmounts() {
+    @Test fun loadingUsesLiveRegionAndShowsADisabledLoadingButtonWithoutAmounts() {
         host.api.hold = CompletableDeferred()
         host.launch()
         rule
             .onNodeWithTag(ProductTags.LOADING)
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("加载中")))
-        rule.onNodeWithText("加载中", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNode(hasText("加载中") and hasClickAction()).assertIsDisplayed().assertIsNotEnabled()
         rule.onNodeWithText("¥", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag(ProductTags.BUY).assertDoesNotExist()
     }
@@ -138,9 +139,9 @@ class ProductVisualStructureTest {
     @Test fun entryOffShelfIsAnnouncedOnceWithOnlySimilarSearchAndNoInventedCard() {
         host.api.fail(30141)
         host.launch()
-        assertEquals(listOf("商品已下架（000123）"), host.spoken)
+        assertEquals(listOf("商品已下架"), host.spoken)
         rule
-            .onNodeWithText("商品已下架（000123）")
+            .onNodeWithText("商品已下架")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         rule.onNode(hasClickAction() and hasAnyAncestor(hasTestTag(ProductTags.ERROR))).assert(hasText("用商品名搜索"))
         rule.onNodeWithTag(ProductTags.ASK_AI).assertDoesNotExist()
@@ -166,7 +167,9 @@ class ProductVisualStructureTest {
         host.launch()
         assertEquals(1, host.spoken.size)
         assertTrue(host.spoken.single().endsWith("（000123）"))
-        rule.onNodeWithText(host.spoken.single()).assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        assertEquals("加载失败，出了点问题，请稍后再试（000123）", host.spoken.single())
+        rule.onNodeWithText("出了点问题，请稍后再试（000123）").assertIsDisplayed()
+        rule.onNodeWithText("加载失败").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
         rule.onNodeWithTag(ProductTags.RETRY).performClick()
         assertEquals(2, host.api.calls.size)
     }

@@ -536,7 +536,7 @@ class OrderDetailController(
         if (button !in OrderDetailActions.of(detail).buttons) return false
         when (button.actionRaw) {
             // 联系客服走统一客服出口（APP-12 brief §2.9，替换「联系客服 → Help」占位）
-            CONTACT_CS -> env.contactService()
+            CONTACT_CS -> env.contactService(OrderRoutes.ORDER_DETAIL)
 
             APPEAL -> goAppeal(detail)
 
@@ -554,7 +554,7 @@ class OrderDetailController(
     @Suppress("ReturnCount") // 版本不符、没有配置逐项
     fun openHelp(version: Long): Boolean {
         val detail = current(version) ?: return false
-        val target = PriceCompareEntry.of(detail, env.helpLinks(), Routes.all) ?: return false
+        val target = PriceCompareEntry.of(detail, env.helpLinks(), Routes.all)?.target ?: return false
         env.open(target.route, target.params)
         return true
     }

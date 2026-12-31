@@ -3,6 +3,7 @@ package com.couli.feature.product
 import com.couli.core.designsystem.CouliFormat
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +24,12 @@ internal data class PriceTrend(
     val end: LocalDate get() = points.last().day
     val lowFen = points.minOf { it.fen }
     val highFen = points.maxOf { it.fen }
+
+    /** 横向位置（0 到 1）最近的那条记录。缺测日没有点，按日期距离算。 */
+    fun nearest(fraction: Float): Int {
+        val day = start.toEpochDay() + fraction.coerceIn(0f, 1f) * (end.toEpochDay() - start.toEpochDay())
+        return points.indices.minBy { abs(points[it].day.toEpochDay() - day) }
+    }
 
     /** BR-TEXT-13：摘要起点是窗口内首条记录。当前价不取折线尾点，统计值不拼进摘要。 */
     fun summary(
@@ -54,16 +61,31 @@ internal sealed interface TrendContent {
     data class Failed(
         val key: String = ProductDetailController.GENERIC_ERROR_KEY,
         val traceId: String? = null,
+        /** 没有拿到统一外壳时的原因；有错误码时为 null。 */
+        val transportKind: String? = null,
     ) : TrendContent
 }
 
 private const val WINDOW_DAYS = 30
 private const val MIN_DAYS = 2
 private const val SOURCE = "price_trend.source"
+private val QUOTE_FIELDS = listOf("final_price_fen", "quoted_at")
 private val sourceKeys = setOf(SOURCE, "$SOURCE.general", "$SOURCE.pdd", "$SOURCE.pdd.general")
 
 internal fun JsonObject.amountFen(name: String): Long? =
     (get(name) as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0L }
+
+/**
+ * 走势里的「当前」价。带着卡片进来的页面，卡上的报价可能是早先的，用展开时补查的详情价 [TrendContent.Ready.detailFen]；
+ * 购买复核换成新报价后以页面上的为准，先前补查的、之后才到的都不再盖过它。
+ */
+internal fun TrendContent.Ready.currentFen(
+    product: JsonObject,
+    seed: JsonObject?,
+): Long? {
+    val requoted = seed == null || QUOTE_FIELDS.any { product[it] != seed[it] }
+    return detailFen.takeUnless { requoted } ?: product.amountFen("final_price_fen")
+}
 
 /** 无券和拼多多的标题在折叠状态就要正确。 */
 internal fun trendSuffix(

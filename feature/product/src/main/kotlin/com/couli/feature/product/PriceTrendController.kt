@@ -26,6 +26,8 @@ internal data class TrendState(
     val expanded: Boolean = false,
     val content: TrendContent = TrendContent.Loading,
     val blocked: Boolean = false,
+    /** 图上选中的那条记录；null 为最近一条。收起再展开保留，重新加载后回到最近一条。 */
+    val selected: Int? = null,
 )
 
 internal class PriceTrendController(
@@ -41,6 +43,9 @@ internal class PriceTrendController(
     private var epochs = api.epochs()
     private var available = false
     private var closed = false
+
+    /** 正在限流的那次失败。换了身份、刚补同意后展开走势也照它显示，到期给【重试】，不停在加载中。 */
+    private var limited: TrendContent.Failed? = null
 
     @Volatile private var owner: CallOwnership? = null
 
@@ -77,6 +82,11 @@ internal class PriceTrendController(
         if (state.value.expanded && state.value.content is TrendContent.Failed) fetch()
     }
 
+    fun select(index: Int) {
+        val trend = (state.value.content as? TrendContent.Ready)?.trend ?: return
+        mutable.value = state.value.copy(selected = index.coerceIn(trend.points.indices))
+    }
+
     fun leave() {
         closed = true
         cancel()
@@ -89,9 +99,22 @@ internal class PriceTrendController(
         previous?.let(api::cancelOwned)
     }
 
+    /** 限流的禁用期里展开时的样子：给出失败和点不了的【重试】，不停在加载中。 */
+    private val limitedState: TrendState
+        get() =
+            TrendState(
+                expanded = true,
+                content = state.value.content as? TrendContent.Failed ?: limited ?: TrendContent.Failed(),
+                blocked = true,
+            )
+
     private fun fetch() {
         val allowed = !closed && access.consented() && epochs == api.epochs()
-        if (!allowed || owner != null || gate.active) return
+        if (!allowed || owner != null) return
+        if (gate.active) {
+            mutable.value = limitedState
+            return
+        }
         lateinit var ticket: CallOwnership
         ticket = CallOwnership(epochs) { owner === ticket }
         owner = ticket
@@ -121,7 +144,10 @@ internal class PriceTrendController(
                 return@launch
             }
             mutable.value = TrendState(expanded = true, content = answer, blocked = timeout > 0L)
-            if (timeout > 0L) block(timeout)
+            if (timeout > 0L) {
+                limited = (answer as? TrendContent.Failed)?.copy(traceId = null)
+                block(timeout)
+            }
         }
     }
 
@@ -144,18 +170,13 @@ internal class PriceTrendController(
         val answer =
             if (result is ApiResult.Success) {
                 val product = result.data as? JsonObject
-                val amount = product?.takeIf(::matches)?.amountFen("final_price_fen")
+                val amount = product?.takeIf(config::matches)?.amountFen("final_price_fen")
                 if (amount != null) history.copy(detailFen = amount) else TrendContent.Failed(traceId = result.traceId)
             } else {
                 content(result)
             }
         return answer to ResultSignals.disableMillis(result)
     }
-
-    private fun matches(product: JsonObject): Boolean =
-        product.textOf("platform") == config.platform &&
-            product.textOf("product_key") == config.productKey &&
-            product.textOf("availability") != "off_shelf"
 
     private fun block(timeout: Long) {
         gate.start(timeout)
@@ -174,7 +195,7 @@ internal class PriceTrendController(
             }
 
             is ApiResult.TransportFailure -> {
-                TrendContent.Failed("net.unavailable")
+                TrendContent.Failed(transportKind = result.kind)
             }
 
             is ApiResult.Failure -> {
@@ -190,3 +211,8 @@ internal class PriceTrendController(
             }
         }
 }
+
+private fun ProductPageConfig.matches(product: JsonObject): Boolean =
+    product.textOf("platform") == platform &&
+        product.textOf("product_key") == productKey &&
+        product.textOf("availability") != "off_shelf"

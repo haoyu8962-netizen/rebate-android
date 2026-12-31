@@ -49,10 +49,14 @@ interface OrderListHandle {
     val pending: PendingTrackService?
 }
 
-/** 列表上打开的半屏筛选。 */
+/** 列表上打开的半屏。 */
 enum class OrderSheet {
+    STATUS,
     PLATFORM,
     MONTH,
+
+    /** 「分享订单说明」（分享子 Tab 右上）：不是筛选，42901 禁用期内也能看。 */
+    SHARE_HELP,
 }
 
 /** 列表的滚动锚点：第一个可见项的下标与偏移（像素），以及它是订单卡时的订单号（进程回收后按它找回目标卡，APP-08 共性第 10 条）。 */
@@ -530,13 +534,22 @@ class OrderListViewModel(
         if (scope == OrderQuery.SELF) refreshPending() else pending?.clear()
     }
 
-    fun selectGroup(
+    fun chooseGroup(
         t: OrderPageTicket,
         group: String,
-    ): Boolean {
+    ) {
+        if (!live(t)) return
+        noteUserAction()
+        controller.selectGroup(group)
+        afterUserAction()
+        closeSheetNow()
+    }
+
+    /** 【清除筛选条件】：只清筛选，不动搜索框。 */
+    fun clearFilters(t: OrderPageTicket): Boolean {
         if (!live(t)) return false
         noteUserAction()
-        return controller.selectGroup(group).also { afterUserAction() }
+        return controller.clearFilters().also { afterUserAction() }
     }
 
     /** 搜索框输入（R2-01：旧页面的输入回调不写进换代后的页面与恢复记录）。 */
@@ -573,7 +586,7 @@ class OrderListViewModel(
         t: OrderPageTicket,
         sheet: OrderSheet,
     ) {
-        if (!live(t) || controller.state.value.blocked) return
+        if (!live(t) || (controller.state.value.blocked && sheet != OrderSheet.SHARE_HELP)) return
         noteUserAction()
         mutableSheet.value = sheet
         if (!gone) saved[K_SHEET] = sheet.name
@@ -649,6 +662,14 @@ class OrderListViewModel(
         identity: OrderListIdentity?,
     ): Boolean = live(t) && controller.copy(orderId, orderNo, round, identity)
 
+    /** 某张卡金额全部缺失时的【重试】：只重取这一笔。 */
+    fun retryAmounts(
+        t: OrderPageTicket,
+        orderId: String,
+        round: Long,
+        identity: OrderListIdentity?,
+    ): Boolean = live(t) && controller.retryAmounts(orderId, round, identity)
+
     /** 回到前台（含从外跳的平台 App 回来）：重拉待跟单卡，按最新通知权限重算通知行。 */
     fun onStarted() {
         if (controller.state.value.scope == OrderQuery.SELF) refreshPending() else pending?.recompute()
@@ -708,6 +729,8 @@ class OrderListViewModel(
         if (after != before) {
             afterUserAction()
             setInput("")
+            // 打开着的筛选、分享说明属于原来的子 Tab
+            closeSheetNow()
             if (after == OrderQuery.SELF) refreshPending() else pending?.clear()
         }
     }

@@ -14,6 +14,27 @@ data class RouteTarget(
     val routeParams: JsonObject get() = params ?: JsonObject(emptyMap())
 }
 
+/**
+ * 运营位的起止时间（BR-TEXT-29，契约 `start_at` / `end_at`，section 与条目同形）：含起点、不含终点，没给的一端不限。
+ * 服务端已按它过滤一次，客户端按本机时刻再过滤（用缓存的首页时服务端那一次早就过去了）。
+ */
+data class HomeSchedule(
+    val startMs: Long = Long.MIN_VALUE,
+    val endMs: Long = Long.MAX_VALUE,
+) {
+    fun liveAt(nowMs: Long): Boolean = nowMs in startMs until endMs
+
+    /** [nowMs] 之后最近的一个起止时刻（到那一刻显示会变）；没有为 null。 */
+    fun nextChangeMs(nowMs: Long): Long? = listOf(startMs, endMs).filter { it > nowMs && it != Long.MAX_VALUE }.minOrNull()
+
+    companion object {
+        val ALWAYS = HomeSchedule()
+
+        /** 时间读不懂：不出（和公告条、搜索置顶位同一口径）。 */
+        val NEVER = HomeSchedule(Long.MAX_VALUE, Long.MAX_VALUE)
+    }
+}
+
 /** 首页卡片类型（03 §6.3 卡片注册表；本端只编译这 8 种，未知 type 静默跳过）。 */
 object HomeCardType {
     const val BANNER = "banner"
@@ -83,6 +104,7 @@ data class BannerItem(
     /** 条目级推广标识（非 null 字符串原样显示；条目没有时用卡片级，G22）。 */
     val adLabel: String?,
     val alt: String?,
+    val schedule: HomeSchedule = HomeSchedule.ALWAYS,
 )
 
 /**
@@ -117,6 +139,7 @@ data class IconItem(
     val badge: HomeBadge?,
     /** 条目级推广标识（G22，同 [BannerItem.adLabel]）。 */
     val adLabel: String? = null,
+    val schedule: HomeSchedule = HomeSchedule.ALWAYS,
 )
 
 data class ActivityItem(
@@ -126,6 +149,13 @@ data class ActivityItem(
     val action: RouteTarget,
     /** 条目级推广标识（G22，同 [BannerItem.adLabel]）。 */
     val adLabel: String? = null,
+    val schedule: HomeSchedule = HomeSchedule.ALWAYS,
+)
+
+/** 弹窗的一个静态条目：[action] 缺失或形状不对为 null（图片不可点）。 */
+data class PopupItem(
+    val action: RouteTarget?,
+    val schedule: HomeSchedule = HomeSchedule.ALWAYS,
 )
 
 /** 契约 NoticeItem（04 §6.2，additionalProperties: false）：时刻已在解码阶段换成绝对毫秒。 */
@@ -163,6 +193,12 @@ sealed interface HomeCard {
     /** 条目数（静态来源的条目；动态来源为 0）。 */
     val itemCount: Int
 
+    /** 整张卡的起止时间（BR-TEXT-29）。 */
+    val schedule: HomeSchedule
+
+    /** 静态条目各自的起止时间；没有条目级时间的卡为空（公告条目有自己的一套，见 [NoticeFilter]）。 */
+    val itemSchedules: List<HomeSchedule> get() = emptyList()
+
     data class Banner(
         override val id: String,
         override val version: Int,
@@ -170,9 +206,11 @@ sealed interface HomeCard {
         val heightRatio: Double,
         val autoplayMs: Long,
         val items: List<BannerItem>,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.BANNER
         override val itemCount: Int get() = items.size
+        override val itemSchedules: List<HomeSchedule> get() = items.map { it.schedule }
     }
 
     data class IconGrid(
@@ -182,9 +220,11 @@ sealed interface HomeCard {
         val columns: Int,
         val rows: Int?,
         val items: List<IconItem>,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.ICON_GRID
         override val itemCount: Int get() = items.size
+        override val itemSchedules: List<HomeSchedule> get() = items.map { it.schedule }
     }
 
     data class ProductScroll(
@@ -194,6 +234,7 @@ sealed interface HomeCard {
         val title: String,
         val moreAction: RouteTarget?,
         val source: ProductSource,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.PRODUCT_SCROLL
         override val itemCount: Int get() = 0
@@ -206,6 +247,7 @@ sealed interface HomeCard {
         val columns: Int,
         val title: String?,
         val source: ProductSource,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.PRODUCT_GRID
         override val itemCount: Int get() = 0
@@ -217,9 +259,11 @@ sealed interface HomeCard {
         override val adLabel: String?,
         val layout: String?,
         val items: List<ActivityItem>,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.ACTIVITY_ENTRY
         override val itemCount: Int get() = items.size
+        override val itemSchedules: List<HomeSchedule> get() = items.map { it.schedule }
     }
 
     /** 公告条：[apiSource] = true 时条目来自 listArticles(category=notice) 第一页（G10），否则用 [items]（props.items）。 */
@@ -230,6 +274,7 @@ sealed interface HomeCard {
         val scroll: Boolean,
         val apiSource: Boolean,
         val items: List<NoticeItem>,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.NOTICE_BAR
         override val itemCount: Int get() = items.size
@@ -241,6 +286,7 @@ sealed interface HomeCard {
         override val adLabel: String?,
         val platforms: List<String>,
         val source: ProductSource,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.FEED_INFINITE
         override val itemCount: Int get() = 0
@@ -255,10 +301,20 @@ sealed interface HomeCard {
         val dailyMax: Int,
         val windowStartMinute: Int,
         val windowEndMinute: Int,
-        val action: RouteTarget?,
+        val items: List<PopupItem>,
+        /** 运营配的读屏名（契约 `props.alt`）；没配或是空白为 null。 */
+        val alt: String? = null,
+        override val schedule: HomeSchedule = HomeSchedule.ALWAYS,
     ) : HomeCard {
         override val type: String get() = HomeCardType.POPUP
-        override val itemCount: Int get() = if (action == null) 0 else 1
+        override val itemCount: Int get() = if (items.firstOrNull()?.action == null) 0 else 1
+        override val itemSchedules: List<HomeSchedule> get() = items.map { it.schedule }
+
+        /** [nowMs] 时能不能出：在整张卡的区间内，且条目没有全部过期（没配条目的是纯展示弹窗，只看整张卡）。 */
+        fun liveAt(nowMs: Long): Boolean = schedule.liveAt(nowMs) && (items.isEmpty() || items.any { it.schedule.liveAt(nowMs) })
+
+        /** [nowMs] 时点图片去哪：第一个还在区间内的条目。 */
+        fun actionAt(nowMs: Long): RouteTarget? = items.firstOrNull { it.schedule.liveAt(nowMs) }?.action
     }
 }
 
@@ -295,6 +351,9 @@ data class HomePage(
 
     /** 本页的弹窗（第一个解码成功的）；没有为 null。 */
     val popup: HomeCard.Popup? get() = kept.firstNotNullOfOrNull { it as? HomeCard.Popup }
+
+    /** [nowMs] 之后最近的一个起止时刻（区块与静态条目）；没有为 null。 */
+    fun nextChangeMs(nowMs: Long): Long? = kept.flatMap { it.itemSchedules + it.schedule }.mapNotNull { it.nextChangeMs(nowMs) }.minOrNull()
 
     /** 「成功渲染」的前提（G16 ①）：整页通过且至少有一张卡解码成功。 */
     val renderable: Boolean get() = valid && kept.isNotEmpty()

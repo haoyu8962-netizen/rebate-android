@@ -22,8 +22,10 @@ import com.couli.core.network.UnregisteredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.SessionState
+import com.couli.feature.product.ProductPageConfig
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +36,36 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36])
 class FeedbackSessionWiringTest {
+    /** 契约 /v1/config 的 flags：缺键或 false 都不显示，客户端没有默认打开。 */
+    @Test
+    fun missingOrFalseFlagsShowNothing() {
+        fun config(flags: String): ProductPageConfig {
+            val client =
+                ApiClient(
+                    identity = ClientIdentity("couli", "android", "1.0.0", "1", "official"),
+                    baseUrl = { "http://127.0.0.1:1/" },
+                    context = { NetworkContext(PrivacyRaw.FULL, true, true, UpdateRaw.SUPPORTED) },
+                    device = UnregisteredDevice,
+                    tokens = MemorySessionTokens(),
+                    pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { 0L },
+                    sleeper = {},
+                )
+            val gate = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
+            val routing = AppRouting(ApplicationProvider.getApplicationContext<Context>(), gate)
+            val store = ConfigStore({ null }, {}, { _, _ -> }, { 0L }, """{"features":{"flags":$flags}}""")
+            val search = AppSearch(client, store, routing, { PrivacyState.CONSENTED }, api = ProductVisualApi(), loginEpoch = { 1L })
+            val route = RouteDestination("ProductDetail", """{"platform":"jd","product_key":"jd:1"}""", false)
+            return checkNotNull(search.productConfig(route, "entry") {})
+        }
+        listOf("{}", """{"product_feedback":false,"jd_plus_note":false}""", """{"product_feedback":"true","jd_plus_note":1}""").forEach {
+            assertFalse("反馈入口 $it", config(it).feedbackEnabled())
+            assertFalse("PLUS 提示 $it", config(it).jdPlusNote())
+        }
+        val on = config("""{"product_feedback":true,"jd_plus_note":true}""")
+        assertTrue(on.feedbackEnabled())
+        assertTrue(on.jdPlusNote())
+    }
+
     @Test
     fun aSessionChangeReachesTheOpenDetailPage() {
         val client =

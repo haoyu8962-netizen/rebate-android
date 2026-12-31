@@ -1,7 +1,9 @@
 package com.couli.core.orders
 
 import com.couli.core.router.RouteParams
+import com.couli.generated.DefaultTexts
 import com.couli.generated.DisplayStatus
+import com.couli.generated.OrderReason
 import com.couli.generated.OrderTimelineNode
 import com.couli.generated.RouteSpec
 import java.time.Instant
@@ -12,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /*
  * 订单卡与详情的显示规则（纯逻辑；三端向量 specs/order-vectors.json）。每个规则一个对象：强类型入口给页面用，`of(JsonObject)` 是向量的
@@ -110,8 +113,8 @@ object OrderStatusText {
 internal fun DisplayStatus.keyName(): String = if (this == DisplayStatus.UNKNOWN) "UNKNOWN" else raw
 
 /**
- * 金额格的一格。[fen] 为 null 时不显示金额（标签照常）；[fixedZero] 是 INVALID 的「返利 ¥0」（映射表原文，固定值，不是推算）；
- * [minus] 是扣回「-¥z」；[maskable] 为金额隐藏开关管得着的格（预估返、实返、推广收益、扣回、返利；实付与已付定金不隐藏，G21）。
+ * 金额格的一格。[fen] 为 null 是缺失（BR-TEXT-10 细则「金额缺失」：写「—」；预售单的付款金额例外，整格不出，见 [omitted]）；[fixedZero] 是 INVALID 的「返利 ¥0」（映射表原文，固定值，不是推算）；
+ * [optional] 是平台本来就可能不给的金额；[minus] 是扣回「-¥z」；[maskable] 为金额隐藏开关管得着的格（预估返、实返、推广收益、扣回、返利；实付与已付定金不隐藏，G21）。
  */
 data class AmountCellView(
     val labelKey: String,
@@ -120,13 +123,24 @@ data class AmountCellView(
     val fixedZero: Boolean = false,
     val maskable: Boolean = false,
     val rebate: Boolean = false,
-)
+    val optional: Boolean = false,
+) {
+    /** 平台没给、整格不显示（BR-TEXT-02 细则「预售单的付款金额」）：不写「—」，也不算缺失。 */
+    val omitted: Boolean get() = optional && fen == null
+}
 
-/** 两列金额格：[left] 实付 / 已付定金；[right] 预估返、实返、推广收益、扣回或「返利 ¥0」，没有为 null。 */
+/**
+ * 两列金额格：[left] 实付 / 已付定金；[right] 预估返、实返、推广收益、扣回或「返利 ¥0」，没有为 null。状态认不出时两格都没有
+ * （BR-TEXT-02 映射表「未知编码」：不显示金额）。
+ */
 data class AmountCellsView(
-    val left: AmountCellView,
+    val left: AmountCellView?,
     val right: AmountCellView?,
-)
+) {
+    /** 应显示的金额全部缺失（BR-TEXT-10 细则「金额缺失」）：金额区整块换成出错块。本来就没有金额的不算。 */
+    val allMissing: Boolean
+        get() = listOfNotNull(left, right).filterNot { it.optional }.let { cells -> cells.isNotEmpty() && cells.all { it.fen == null } }
+}
 
 object OrderAmountCells {
     const val DEPOSIT_KEY = "order_list.deposit_amount"
@@ -147,10 +161,10 @@ object OrderAmountCells {
     fun of(item: OrderSummary): AmountCellsView {
         val status = item.displayStatus
         val left =
-            if (status == DisplayStatus.DEPOSIT_PAID) {
-                AmountCellView(DEPOSIT_KEY, item.payAmountFen)
-            } else {
-                AmountCellView(PAID_KEY, item.payAmountFen)
+            when (status) {
+                DisplayStatus.UNKNOWN -> null
+                DisplayStatus.DEPOSIT_PAID -> AmountCellView(DEPOSIT_KEY, item.payAmountFen, optional = true)
+                else -> AmountCellView(PAID_KEY, item.payAmountFen, optional = finalPaymentUnpaid(item))
             }
         val share = item.isShare
         val right =
@@ -164,13 +178,21 @@ object OrderAmountCells {
         return AmountCellsView(left, right)
     }
 
-    /** 金额格的 JSON 出口（三端向量）：隐藏时可隐藏的格 maskedText 为「****」（不带 ¥、位数、正负号）。 */
+    /** 尾款未付而失效的预售单：实付金额取已付定金，平台可能不给。只认服务端给的状态和原因码，不从别的字段推断。 */
+    private fun finalPaymentUnpaid(item: OrderSummary): Boolean =
+        item.displayStatus == DisplayStatus.INVALID && item.reason == OrderReason.PRESALE_UNPAID.raw
+
+    /** 金额格的 JSON 出口（三端向量）：隐藏时可隐藏的格 maskedText 为「****」（不带 ¥、位数、正负号）；整格不显示的带 omitted。 */
     fun of(
         item: JsonObject,
         masked: Boolean,
     ): JsonObject {
         val view = of(OrderJson.lenientSummary(item))
-        return obj("left" to cell(view.left, masked), "right" to (view.right?.let { cell(it, masked) } ?: JsonNull))
+        return obj(
+            "left" to (view.left?.let { cell(it, masked) } ?: JsonNull),
+            "right" to (view.right?.let { cell(it, masked) } ?: JsonNull),
+            "allMissing" to JsonPrimitive(view.allMissing),
+        )
     }
 
     private fun cell(
@@ -185,14 +207,15 @@ object OrderAmountCells {
             )
         if (cell.minus) out["sign"] = JsonPrimitive("minus")
         if (cell.fixedZero) out["fixedZero"] = JsonPrimitive(true)
+        if (cell.omitted) out["omitted"] = JsonPrimitive(true)
         return JsonObject(out)
     }
 
-    /** 隐藏后的文字：只给可隐藏、且有金额的格（金额为 null 本来就不显示）。 */
+    /** 隐藏后的文字：只给可隐藏的格；金额缺失也一样写遮罩（BR-TEXT-10 细则「金额缺失」）。 */
     fun maskedText(
         cell: AmountCellView,
         masked: Boolean,
-    ): String? = MASK.takeIf { masked && cell.maskable && cell.fen != null }
+    ): String? = MASK.takeIf { masked && cell.maskable }
 }
 
 /**
@@ -301,6 +324,7 @@ object OrderTimelineView {
  * - NO_REBATE 且 is_price_compare=true：order.price_compare.hint；
  * - 其他状态下 reason 为 diff 类（PART_REFUND、PRICE_COMPARE、PRICE_PROTECT、SETTLE_DIFF）：只显示原因标题（G03：差额行要的字段契约没有）；
  * - 未知编码不显示原因区（G15），CANCELLED 在枚举里但 BR-TEXT-05 没有文案行，按未知处理。
+ * [subKey]：有 reason_sub 且字典里有它的文案时，显示成「{标题}：{子原因}」代替 [descKey]（BR-TEXT-05「子原因 reason_sub」）；认不出的子编码为 null。
  */
 data class WhyNoRebateView(
     val show: Boolean,
@@ -310,6 +334,7 @@ data class WhyNoRebateView(
     val extraKey: String? = null,
     val hintKey: String? = null,
     val reason: String? = null,
+    val subKey: String? = null,
 ) {
     companion object {
         val HIDDEN = WhyNoRebateView(show = false)
@@ -354,10 +379,11 @@ object WhyNoRebate {
                     descKey = "order_reason.$reason.desc",
                     extraKey = CLAWED_EXTRA.takeIf { status == DisplayStatus.CLAWED_BACK },
                     reason = reason,
+                    subKey = subKey(detail.summary.reasonSub),
                 )
             }
 
-            status == DisplayStatus.NO_REBATE && detail.isPriceCompare == true -> {
+            status == DisplayStatus.NO_REBATE && detail.summary.isPriceCompare == true -> {
                 WhyNoRebateView(show = true, hintKey = PRICE_COMPARE_HINT)
             }
 
@@ -371,6 +397,8 @@ object WhyNoRebate {
         }
     }
 
+    private fun subKey(sub: String?): String? = sub?.let { "order_reason_sub.$it.desc" }?.takeIf { DefaultTexts.text(it) != null }
+
     fun of(detail: JsonObject): JsonObject =
         of(OrderJson.lenientDetail(detail)).let {
             obj(
@@ -379,6 +407,7 @@ object WhyNoRebate {
                 "descKey" to it.descKey.json(),
                 "hintKey" to it.hintKey.json(),
                 "extraKey" to it.extraKey.json(),
+                "subKey" to it.subKey.json(),
             )
         }
 }
@@ -389,9 +418,24 @@ data class RouteTarget(
     val params: JsonObject,
 )
 
+/** 「查看说明」挂在哪：全页只出一个（BR-TEXT-03「比价说明入口」）。 */
+enum class PriceCompareAnchor {
+    /** 原因为比价的那一行、或比价无返利说明的行尾。 */
+    REASON,
+
+    /** 没有上面那一行时，跟在「比价订单」标识后面。 */
+    TAG,
+}
+
+/** 「查看说明」的去向与位置。 */
+data class PriceCompareHelp(
+    val target: RouteTarget,
+    val anchor: PriceCompareAnchor,
+)
+
 /**
- * 比价说明入口「查看说明」（BR-TEXT-03「比价说明入口」）：help_links.price_compare 已配置，且 ① reason=PRICE_COMPARE 或 ③ NO_REBATE 且
- * is_price_compare=true 时显示（② 比价风险 hint 依赖契约没有的 rebate_basis，G02）。目标必须是 HelpLinkTarget（Help + 非空 article_id），
+ * 比价说明入口「查看说明」（BR-TEXT-03「比价说明入口」）：help_links.price_compare 已配置，且 ① reason=PRICE_COMPARE、② is_price_compare=true
+ * 或 ③ NO_REBATE 且 is_price_compare=true 时显示；①③ 有自己的一行，优先于 ② 的标识。目标必须是 HelpLinkTarget（Help + 非空 article_id），
  * 路由在 routes.json 里、参数按该路由的 schema 校验通过；否则不显示。不占按钮位。
  */
 object PriceCompareEntry {
@@ -403,11 +447,16 @@ object PriceCompareEntry {
         detail: OrderDetail,
         helpLinks: JsonObject?,
         routes: Map<String, RouteSpec>,
-    ): RouteTarget? {
-        val status = detail.summary.displayStatus
-        val applies = detail.summary.reason == "PRICE_COMPARE" || (status == DisplayStatus.NO_REBATE && detail.isPriceCompare == true)
-        if (!applies) return null
-        return target(helpLinks, routes)
+    ): PriceCompareHelp? {
+        val flagged = detail.summary.isPriceCompare == true
+        val anchor =
+            when {
+                detail.summary.reason == "PRICE_COMPARE" -> PriceCompareAnchor.REASON
+                !flagged -> return null
+                detail.summary.displayStatus == DisplayStatus.NO_REBATE -> PriceCompareAnchor.REASON
+                else -> PriceCompareAnchor.TAG
+            }
+        return target(helpLinks, routes)?.let { PriceCompareHelp(it, anchor) }
     }
 
     /** 配置的帮助文章目标（HelpLinkTarget 校验 + routes.json 校验）；不合法为 null。 */
@@ -432,12 +481,13 @@ object PriceCompareEntry {
         helpLinks: JsonObject?,
         routeCatalog: Map<String, RouteSpec>,
     ): JsonObject {
-        val target = of(OrderJson.lenientDetail(detail), helpLinks, routeCatalog)
-        return if (target == null) {
-            obj("show" to JsonPrimitive(false))
-        } else {
-            obj("show" to JsonPrimitive(true), "route" to JsonPrimitive(target.route), "params" to target.params)
-        }
+        val help = of(OrderJson.lenientDetail(detail), helpLinks, routeCatalog) ?: return obj("show" to JsonPrimitive(false))
+        return obj(
+            "show" to JsonPrimitive(true),
+            "route" to JsonPrimitive(help.target.route),
+            "params" to help.target.params,
+            "anchor" to JsonPrimitive(help.anchor.name.lowercase()),
+        )
     }
 }
 
@@ -446,25 +496,56 @@ data class OrderActionButton(
     val actionRaw: String,
     val route: String,
     val primary: Boolean,
+    /** 申诉维持且还能再提：【再次申诉】，去向不变。 */
+    val again: Boolean = false,
 ) {
-    val labelKey: String get() = "order_action.$actionRaw"
+    val labelKey: String get() = "order_action.$actionRaw" + if (again) "_again" else ""
 }
 
-/** 详情按钮与「申诉中」块。 */
+/**
+ * 详情按钮与「申诉中」块。[appealClosed]：申诉处理中或最近一次不能再提，按钮与「如有疑问可提交申诉」都不出（BR-TEXT-05 BLACKLIST 行）。
+ */
 data class OrderActionsView(
     val buttons: List<OrderActionButton>,
     val appealPendingBlock: Boolean,
+    val appealClosed: Boolean = false,
 )
+
+/** 一次申诉的结论（BR-ID-36；认不出的状态按处理中）。 */
+enum class OrderAppealResult {
+    PROCESSING,
+    UPHELD,
+    REVOKED,
+}
+
+/** 这笔订单最近一次申诉。[canResubmit] 只认服务端算好的，[closedAt] 为结案时间（ISO 8601，处理中为 null）。 */
+data class OrderAppealRecord(
+    val result: OrderAppealResult,
+    val canResubmit: Boolean,
+    val closedAt: String?,
+)
+
+/** 查「最近一次申诉」的结果：没取到（[Unknown]）与确实没有（[Loaded] 里为 null）分开，没取到时不当成不能申诉。 */
+sealed interface OrderAppealLookup {
+    data object Unknown : OrderAppealLookup
+
+    data class Loaded(
+        val latest: OrderAppealRecord?,
+    ) : OrderAppealLookup
+}
 
 /**
  * 详情按钮（BR-TEXT-05：状态固有按钮 + reason.action，最多 2 个，有 reason.action 时它为主按钮）：reason_action 里本端认识的动作在前
  * （REAUTH → AuthManage，G09；CONTACT_CS → Help，统一客服出口接入前，TODO(N-31) G09；APPEAL → Appeal，G08），
  * 状态固有按钮在后（CREDITED / CREDITED_PART_CLAWED【去提现】→ Withdraw；CLAWED_BACK【查看流水】→ Ledger），超过 2 个只留前 2 个，
  * 第一个为主按钮；不认识的 action 忽略。分享单同样处理。appeal_pending=true 时原因区下加「申诉中」块（G08）。
+ * 申诉处理中、或最近一次 can_resubmit=false 时不出 APPEAL；最近一次没取到只按 appeal_pending 判（[OrderAppealLookup]）。
  * 未知状态（display_status 不认识，G-O08）只有【查看流水】，不出任何写动作（服务端仍下发 reason.action 也忽略）。
  */
 object OrderDetailActions {
     const val MAX = 2
+    private const val APPEAL = "APPEAL"
+    private const val APPEAL_ACTION = "appeal"
     private const val LEDGER = "ledger"
     private const val LEDGER_ROUTE = "Ledger"
 
@@ -472,16 +553,26 @@ object OrderDetailActions {
         linkedMapOf(
             "REAUTH" to ("reauth" to "AuthManage"),
             "CONTACT_CS" to ("contact_cs" to "Help"),
-            "APPEAL" to ("appeal" to "Appeal"),
+            APPEAL to (APPEAL_ACTION to "Appeal"),
         )
 
-    fun of(detail: OrderDetail): OrderActionsView {
+    fun of(
+        detail: OrderDetail,
+        appeal: OrderAppealLookup = OrderAppealLookup.Unknown,
+    ): OrderActionsView {
+        val latest = (appeal as? OrderAppealLookup.Loaded)?.latest
+        val pending = detail.appealPending || latest?.result == OrderAppealResult.PROCESSING
+        val closed = pending || latest?.canResubmit == false
         // 未知状态（G-O08，BR-TEXT-05 细则「未知状态下不显示写动作按钮」）：状态固有按钮与 reason.action 一律不出，只留查看类【查看流水】；
         // 「申诉中」块是查看类，照旧
         if (detail.summary.displayStatus == DisplayStatus.UNKNOWN) {
-            return OrderActionsView(listOf(OrderActionButton(LEDGER, LEDGER_ROUTE, primary = true)), detail.appealPending)
+            return OrderActionsView(listOf(OrderActionButton(LEDGER, LEDGER_ROUTE, primary = true)), pending, closed)
         }
-        val fromReason = detail.reasonAction.mapNotNull { REASON_ACTIONS[it] }.distinct()
+        val fromReason =
+            detail.reasonAction
+                .filterNot { closed && it == APPEAL }
+                .mapNotNull { REASON_ACTIONS[it] }
+                .distinct()
         val inherent =
             when (detail.summary.displayStatus) {
                 DisplayStatus.CREDITED, DisplayStatus.CREDITED_PART_CLAWED -> listOf("withdraw" to "Withdraw")
@@ -490,27 +581,46 @@ object OrderDetailActions {
             }
         val buttons =
             (fromReason + inherent).distinct().take(MAX).mapIndexed { index, (action, route) ->
-                OrderActionButton(action, route, primary = index == 0)
+                OrderActionButton(action, route, primary = index == 0, again = action == APPEAL_ACTION && latest != null)
             }
-        return OrderActionsView(buttons, detail.appealPending)
+        return OrderActionsView(buttons, pending, closed)
     }
 
-    fun of(detail: JsonObject): JsonObject =
-        of(OrderJson.lenientDetail(detail)).let { view ->
-            obj(
-                "buttons" to
-                    JsonArray(
-                        view.buttons.map {
-                            obj(
-                                "actionRaw" to JsonPrimitive(it.actionRaw),
-                                "route" to JsonPrimitive(it.route),
-                                "primary" to JsonPrimitive(it.primary),
-                            )
-                        },
+    /** [appeal]：向量里最近一次申诉的结论 {result, can_resubmit}；没给按没取到，也不出 appealClosed / appealAgain 两项。 */
+    fun of(
+        detail: JsonObject,
+        appeal: JsonObject? = null,
+    ): JsonObject =
+        of(OrderJson.lenientDetail(detail), appeal?.let(::lookup) ?: OrderAppealLookup.Unknown).let { view ->
+            val base =
+                obj(
+                    "buttons" to
+                        JsonArray(
+                            view.buttons.map {
+                                obj(
+                                    "actionRaw" to JsonPrimitive(it.actionRaw),
+                                    "route" to JsonPrimitive(it.route),
+                                    "primary" to JsonPrimitive(it.primary),
+                                )
+                            },
+                        ),
+                    "appealPendingBlock" to JsonPrimitive(view.appealPendingBlock),
+                )
+            if (appeal == null) return base
+            JsonObject(
+                base +
+                    obj(
+                        "appealClosed" to JsonPrimitive(view.appealClosed),
+                        "appealAgain" to JsonPrimitive(view.buttons.any { it.again }),
                     ),
-                "appealPendingBlock" to JsonPrimitive(view.appealPendingBlock),
             )
         }
+
+    private fun lookup(json: JsonObject): OrderAppealLookup {
+        val raw = (json["result"] as? JsonPrimitive)?.content
+        val result = OrderAppealResult.entries.firstOrNull { it.name.lowercase() == raw } ?: OrderAppealResult.PROCESSING
+        return OrderAppealLookup.Loaded(OrderAppealRecord(result, (json["can_resubmit"] as? JsonPrimitive)?.booleanOrNull == true, null))
+    }
 }
 
 /**

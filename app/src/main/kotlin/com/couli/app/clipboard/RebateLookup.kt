@@ -17,7 +17,40 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-internal enum class RebatePage { LOOKUP, LESSON, GUIDE }
+internal enum class RebatePage { LOOKUP, LESSON, GUIDE, CHAPTER }
+
+/** 新手指南的进度：只在本次运行的内存里，不存本机、不上传；换账号或退出登录就清空，游客登录后保留。 */
+internal class GuideProgress(
+    private val account: () -> String?,
+) {
+    var read by mutableStateOf(emptySet<Int>())
+        private set
+
+    /** 最近打开、还没标已读的一课。 */
+    var recent by mutableStateOf<Int?>(null)
+        private set
+    private var owner: String? = null
+
+    fun open(chapter: Int) {
+        sync()
+        recent = chapter.takeUnless { it in read }
+    }
+
+    fun finish(chapter: Int) {
+        sync()
+        read = read + chapter
+        if (recent == chapter) recent = null
+    }
+
+    fun sync() {
+        val current = account()
+        if (owner != null && owner != current) {
+            read = emptySet()
+            recent = null
+        }
+        owner = current
+    }
+}
 
 /** 原文不进路由、磁盘、日志或 SavedState。详情覆盖首页时只留本次已完成的查询。 */
 @Suppress("LongParameterList", "TooManyFunctions") // 位置检查、限流与两种下一步动作由剪贴板模块注入；页面的每个动作一个入口。
@@ -30,12 +63,22 @@ internal class RebateLookup(
     private val open: (JsonObject) -> Boolean,
     private val similar: (JsonObject) -> Boolean,
     private val atSource: () -> Boolean = board::homeRoot,
+    private val account: () -> String? = board::searchSubmitAccount,
 ) {
     var position = 0
     var page by mutableStateOf<RebatePage?>(null)
         private set
     var platform by mutableStateOf<String?>(null)
         private set
+
+    /** 正在看（或刚看过）第几课，从 0 数。回到目录后留着，用来把焦点还给那一行。 */
+    var chapter by mutableStateOf<Int?>(null)
+        private set
+    var guidePosition = 0
+
+    /** 刚从课时页回到目录：焦点要还给那一课。从别处回到目录时不动，免得把页面拉走。 */
+    private var landing = false
+    val progress = GuideProgress(account)
     var input by mutableStateOf("")
         private set
     var loading by mutableStateOf(false)
@@ -57,7 +100,16 @@ internal class RebateLookup(
     private var work: Job? = null
     private var currentIdentity: (() -> Boolean)? = null
     private var accepted: List<ClipboardCandidate> = emptyList()
+
+    /** 从课程去练习时的身份；身份没变，练完回来还在这一课。 */
+    private var practising: (() -> Boolean)? = null
+
+    /** 这次练习是游客去的：去的页面会先要求登录，登录完回来还在这一课。 */
+    private var guestPractice = false
     private val trail = mutableListOf<Pair<RebatePage, String?>>()
+
+    /** 打开指南或教程时首页上已有的提示：用户看过了，不因为它们关掉课程。 */
+    private var seenNotices: Set<Long> = emptySet()
 
     fun platforms(): List<String> =
         board.rules().platforms.filter { code ->
@@ -70,20 +122,117 @@ internal class RebateLookup(
     ) {
         if (!atSource() || !board.searchSubmitIdentity().invoke()) return
         if (target == RebatePage.LESSON && shop !in platforms()) return
+        progress.sync()
+        practising = null
+        landing = false
+        if (page == null) {
+            forgetGuide()
+            seenNotices = homeNotices(board.prompt.value, board.result.value)
+        }
         page?.takeUnless { it == target }?.let { trail.add(it to platform) }
         if (target == RebatePage.LESSON || page == null) platform = shop
         page = target
     }
 
+    fun openChapter(index: Int) {
+        show(RebatePage.CHAPTER)
+        if (page != RebatePage.CHAPTER) return
+        chapter = index
+        progress.open(index)
+    }
+
+    /** 读完当前这一课是否就该回目录：最后一课，或读完它五课就全读完。 */
+    fun endsGuide(total: Int): Boolean {
+        val current = chapter ?: return true
+        return current >= total - 1 || (current !in progress.read && progress.read.size + 1 >= total)
+    }
+
+    /** 【标为已读】：接着看下一课，或回目录。 */
+    fun advance(total: Int) {
+        val current = chapter?.takeIf { page == RebatePage.CHAPTER } ?: return
+        val done = endsGuide(total)
+        progress.finish(current)
+        if (done) back() else openChapter(current + 1)
+    }
+
+    /** 从课程或平台教程去别的页面练习。[go] 返回有没有打开；没打开就停在原处。 */
+    fun practice(go: () -> Boolean): Boolean {
+        if (!atSource()) return false
+        practising = board.searchSubmitIdentity()
+        guestPractice = account() == null
+        return go().also { if (!it) practising = null }
+    }
+
+    /** 试搜：带着示例词打开搜索页，不带原商品。 */
+    fun trySearch(
+        query: String,
+        shop: String?,
+    ): Boolean {
+        val fields = listOfNotNull("title" to query, shop?.let { "platform" to it })
+        return practice { similar(JsonObject(fields.associate { (name, value) -> name to JsonPrimitive(value) })) }
+    }
+
+    /** 课程页重新在首页最前面：练习到此为止，之后再去别的页面就照常关掉。 */
+    fun returned() {
+        if (atSource()) practising = null
+    }
+
+    /** 目录显示时问一次：焦点要不要落到刚才那一课。 */
+    fun takeLanding(): Boolean = landing.also { landing = false }
+
+    private fun forgetGuide() {
+        chapter = null
+        landing = false
+        guidePosition = 0
+    }
+
     fun back() {
         edit("")
+        practising = null
         val target = trail.removeLastOrNull()
+        landing = page == RebatePage.CHAPTER && target?.first == RebatePage.GUIDE
         page = target?.first
         platform = target?.second
     }
 
     fun reset() {
         edit("")
+        progress.sync()
+        // 练习去的页面盖在课程上面，回来接着看；换了账号或撤回同意照常关掉
+        if (practising?.invoke() == true || signedInWhilePractising()) return
+        close()
+    }
+
+    /** 游客练习途中登录了：改认新账号，之后退出或换号照常关掉。 */
+    private fun signedInWhilePractising(): Boolean {
+        if (practising == null || !guestPractice || account() == null) return false
+        guestPractice = false
+        val member = board.searchSubmitIdentity()
+        practising = member
+        return member()
+    }
+
+    /** 首页有了新提示（分享进来的商品、认不出的分享、邀请码）：课程和教程让开，露出提示。已读进度和最近看的一课留着。 */
+    fun makeWay(
+        prompt: ClipboardPrompt?,
+        result: ClipboardResult?,
+    ) {
+        if (page == null || page == RebatePage.LOOKUP) return
+        if ((homeNotices(prompt, result) - seenNotices).isNotEmpty()) close()
+    }
+
+    /** 只在首页内容里显示、会被课程页盖住的提示。两类编号各自计数，用正负号分开。 */
+    private fun homeNotices(
+        prompt: ClipboardPrompt?,
+        result: ClipboardResult?,
+    ): Set<Long> {
+        val unrecognized = (result as? ClipboardResult.Unrecognized)?.takeIf { AppClipboard.isHomeOrigin(it.origin) }
+        return setOfNotNull(prompt?.id, unrecognized?.let { -it.id })
+    }
+
+    private fun close() {
+        practising = null
+        forgetGuide()
         trail.clear()
         page = null
         platform = null

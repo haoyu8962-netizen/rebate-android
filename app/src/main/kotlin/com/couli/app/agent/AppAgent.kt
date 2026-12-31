@@ -116,7 +116,7 @@ class AppAgent(
     private val serverForced: () -> Unit,
     /** 购买（APP-06b）；没有接（只测外壳的单测）时购买按钮不可用。 */
     val trade: AppTrade?,
-    /** 「粘贴查返利」：用户点击时读一次剪贴板文字（FU-CLIP 的读取接口与敏感页规则）。 */
+    /** 「让 AI 查返利」：用户点击时读一次剪贴板文字（FU-CLIP 的读取接口与敏感页规则）。 */
     val paste: () -> String? = { null },
     /** recordConsent 记录结果后通知变体（debug 假服务记下「AI 同意已记录 / 已撤回」）。 */
     private val consentRecorded: (Boolean) -> Unit = {},

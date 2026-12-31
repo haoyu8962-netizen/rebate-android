@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,7 +18,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.network.ApiResult
 import com.couli.feature.product.ProductTags
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -150,7 +156,7 @@ class ProductVisualBottomBarTest {
         val left = (root.boundsInRoot.width / density - 600f) / 2f
         assertEquals(left + 16, ai.boundsInRoot.left / density, 1f)
         assertEquals(left + 584, buy.boundsInRoot.right / density, 1f)
-        val hero = rule.onNode(SemanticsMatcher("头图") { it.readableText().startsWith("商品图片，") }).fetchSemanticsNode()
+        val hero = rule.onNode(SemanticsMatcher("头图") { it.readableText().startsWith("商品主图") }).fetchSemanticsNode()
         // B4 定稿头图通栏：在居中的 600 这一栏里顶到两边，不再左右各留 16
         assertEquals(left, hero.boundsInRoot.left / density, 1f)
         assertEquals(left + 600, hero.boundsInRoot.right / density, 1f)
@@ -169,9 +175,26 @@ class ProductVisualBottomBarTest {
     @Test
     @Config(qualifiers = "w320dp-h2400dp-xhdpi")
     fun longAmountsAt200PercentDoNotClipAnyDigitOrRebateEndpoint() {
+        // 券额与返利也用长金额：主价、券标签、购买按钮三处都要整段看得到
+        val extra =
+            """
+            {"price_fen":12345678,"coupon_fen":2345679,"rebate_max_fen":1234567,
+             "rebate_basis":"normal","cta":{"text_key":"btn.buy.rebate"}}
+            """
+        val card = JsonObject(ProductVisualFixtures.card("long_amount") + Json.parseToJsonElement(extra).jsonObject)
+        host.api.answer = ApiResult.Success(card, ProductVisualApi.TRACE, null)
         host.launch("long_amount", fontScale = 2f)
-        val amounts = rule.onAllNodes(hasText("¥", substring = true), useUnmergedTree = true)
-        assertTrue("压力 fixture 必须真的渲染金额", amounts.fetchSemanticsNodes().size >= 3)
-        repeat(amounts.fetchSemanticsNodes().size) { amounts[it].performScrollTo().assertNoTextOverflow() }
+        val inCard = hasText("¥", substring = true) and hasAnyAncestor(hasTestTag(ProductTags.PRICE_CARD))
+        val amounts = rule.onAllNodes(inCard, useUnmergedTree = true)
+        assertEquals("压力 fixture 必须真的渲染金额", 2, amounts.fetchSemanticsNodes().size)
+        repeat(2) { amounts[it].performScrollTo().assertNoTextOverflow() }
+        rule
+            .onNode(hasText("¥12345.67", substring = true) and hasAnyAncestor(hasTestTag(ProductTags.BUY)), useUnmergedTree = true)
+            .assertNoTextOverflow()
+        // 券前价移到优惠说明半屏，长金额在那里同样要整段看得到
+        rule.onNodeWithTag(ProductTags.COUPON).performScrollTo().performClick()
+        val sheet = rule.onAllNodes(hasText("¥", substring = true) and hasAnyAncestor(hasTestTag(ProductTags.COUPON_SHEET)), true)
+        assertEquals(3, sheet.fetchSemanticsNodes().size)
+        repeat(3) { sheet[it].performScrollTo().assertNoTextOverflow() }
     }
 }

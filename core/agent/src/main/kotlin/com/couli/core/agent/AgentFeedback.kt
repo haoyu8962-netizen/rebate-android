@@ -166,7 +166,7 @@ object AgentFeedback {
             AgentJson.boolOf(input["duplicatePending"]) == true,
         )
 
-    const val ACTION_FAILED_KEY = "agent.draft.action_failed"
+    const val ACTION_FAILED_KEY = "agent.action_failed"
     internal const val MODE_VISIBILITY = "visibility"
 }
 
@@ -238,11 +238,11 @@ object AgentReport {
     /** AgentReport 稿五个原因（逐字，草稿表 TODO(N-38)）。 */
     val REASON_KEYS: List<String> =
         listOf(
-            "agent.draft.report.reason.misleading",
-            "agent.draft.report.reason.illegal",
-            "agent.draft.report.reason.vulgar",
-            "agent.draft.report.reason.infringe",
-            "agent.draft.report.reason.other",
+            "agent.report.reason.misleading",
+            "agent.report.reason.illegal",
+            "agent.report.reason.vulgar",
+            "agent.report.reason.infringe",
+            "agent.report.reason.other",
         )
     const val MAX_CODE_POINTS = 200
 
@@ -381,8 +381,8 @@ object AgentReport {
         return JsonObject(o)
     }
 
-    const val TOAST_KEY = "agent.draft.report.toast"
-    const val REPORTED_KEY = "agent.draft.report.reported"
+    const val TOAST_KEY = "agent.report.toast"
+    const val REPORTED_KEY = "agent.report.reported"
     private const val JOINER_KEY = "agent.draft.report.joiner"
 }
 

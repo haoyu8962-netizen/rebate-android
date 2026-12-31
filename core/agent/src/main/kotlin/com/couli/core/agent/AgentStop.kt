@@ -258,7 +258,7 @@ object AgentCancelPolicy {
     }
 
     private const val STATUS_STOPPING = "stopping"
-    private const val STOPPING_KEY = "agent.draft.stopping"
+    private const val STOPPING_KEY = "agent.stopping"
     private const val OWNER_APPLICATION = "application"
     private const val FINISH_CANCELLED = "cancelled"
     private const val HTTP_OK = 200

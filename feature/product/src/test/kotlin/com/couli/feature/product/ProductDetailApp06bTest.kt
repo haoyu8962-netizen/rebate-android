@@ -128,8 +128,8 @@ class ProductDetailApp06bTest {
     fun lesson31_notLaunchedHidesRebateAmountsAndEstNet() {
         status = "not_launched"
         show()
-        // 返利标签的位置与禁用按钮各一处
-        rule.onAllNodesWithText("淘宝返利即将开放", useUnmergedTree = true).assertCountEquals(2)
+        // 只写在禁用按钮上，价格卡不再重复
+        rule.onAllNodesWithText("淘宝返利即将开放", useUnmergedTree = true).assertCountEquals(1)
         rule.onNodeWithText("预估返后", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("¥1.23", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("¥46.78", substring = true, useUnmergedTree = true).assertExists()

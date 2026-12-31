@@ -195,7 +195,7 @@ class OrderVectorTest {
                     row.optionalObject("helpLinks"),
                     Routes.all,
                 )
-            "detailActions" -> OrderDetailActions.of(row.getValue("detail").jsonObject)
+            "detailActions" -> OrderDetailActions.of(row.getValue("detail").jsonObject, row.optionalObject("appeal"))
             "viewProduct" -> ViewProductEntry.of(row.getValue("detail").jsonObject)
             "pendingTracks" ->
                 buildJsonObject {

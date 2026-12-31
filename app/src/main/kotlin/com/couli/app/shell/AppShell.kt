@@ -296,9 +296,13 @@ fun AppShell(
             if (conclusion == PrivacyState.NOT_DECIDED) {
                 LaunchBackdrop()
             } else {
+                // 停在别的 Tab 时系统返回先回首页，在首页才退出；Tab 里自己处理返回的（后注册）仍优先
+                BackHandler(enabled = selection.tab != ShellTab.HOME) { onTabClick(ShellTab.HOME, routing) }
                 TabShell(
                     selected = selection.tab,
-                    showTabs = selection.tab != ShellTab.HOME || clipboard?.rebateLookup?.page == null,
+                    showTabs =
+                        selection.tab != ShellTab.HOME ||
+                            homeWorkspace(clipboard, conclusion == PrivacyState.BASIC_MODE, selection.readonly) == null,
                     onSelect = { tab -> onTabClick(tab, routing) },
                     agentAsSearch = !agentEntryVisible,
                     onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
@@ -590,6 +594,13 @@ const val DELETION_PROMPT_TAG = "deletion_prompt_10007"
 
 private const val DELETION_PROMPT_MS = 2_000L
 
+/** 首页此刻是否由查返利、新手指南占满（底栏让开）；基本模式和只读首页不出，底栏照常。 */
+private fun homeWorkspace(
+    clipboard: AppClipboard?,
+    basicMode: Boolean,
+    readonly: Boolean,
+): RebatePage? = clipboard?.takeUnless { basicMode || readonly }?.rebateLookup?.page
+
 @Composable
 private fun HomeTabContent(
     clipboard: AppClipboard?,
@@ -608,12 +619,14 @@ private fun HomeTabContent(
     val session by routing.session.collectAsStateWithLifecycle()
     val board = clipboard?.takeUnless { basicMode || destination.readonly }
     val lookup = board?.rebateLookup
-    if (board != null && lookup?.page != null) {
+    if (board != null && homeWorkspace(clipboard, basicMode, destination.readonly) != null) {
         Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
             RebateWorkspace(
                 board,
                 onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
                 onHelp = { routing.router.open(inAppRequest("Help")) },
+                onOrders = { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) },
+                onLedger = { routing.router.open(inAppRequest("Ledger")) },
             )
         }
         return

@@ -434,7 +434,8 @@ class FollowupAnd0717OrderRestoreTest {
         idleUntil("恢复任务在等第二页") { pages.secondPages() == 1 && model()?.pendingRestore != null }
         val before = listTop()
         composeRule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(3)
-        composeRule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(before)
+        // 列表第一项是同步说明，第 n 张卡的下标是 n + 1
+        composeRule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(before + 1)
         shadowOf(Looper.getMainLooper()).idle()
         val back = listTop()
         assertTrue("回到了原位置附近（$before → $back）", kotlin.math.abs(back - before) <= 1)

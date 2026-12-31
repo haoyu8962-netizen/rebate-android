@@ -16,6 +16,7 @@ import com.couli.core.home.HomeShowing
 import com.couli.core.home.RouteTarget
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.PageApi
+import com.couli.core.router.RouteAvailability
 import com.couli.core.wallet.WalletRateGate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +96,8 @@ class HomeDeps(
     val appVersion: String,
     val cardTexts: ProductCardTexts,
     val purchaseStatus: (String) -> String? = { null },
+    /** 此刻本端能打开的路由名（App 传 Router 的可用路由）：【更多】去不了就不显示。 */
+    val routes: () -> Set<String> = { RouteAvailability.all(appVersion) },
     val dedupe: CardErrorDedupe = CardErrorDedupe(),
     val io: CoroutineDispatcher = Dispatchers.IO,
 )
@@ -253,6 +256,14 @@ sealed interface HomeCardUi {
         /** 禁用期到期的次数（R2-03）：变化时触底项若仍在组合中，用原渲染票据再试一次加载。 */
         val wake: Long = 0L,
     ) : HomeCardUi
+
+    /** 没有网络、商品一件都没取到：在商品的位置出一块断网提示，整页只有一块（03 §6.2 第 3 条）。 */
+    data class Offline(
+        override val id: String,
+        val render: HomeRenderTicket,
+        /** 【重试】能不能点：重试进行中、共享禁用期中置灰。 */
+        val canRetry: Boolean,
+    ) : HomeCardUi
 }
 
 @Immutable
@@ -262,6 +273,8 @@ data class HomePopupUi(
     val tap: HomeTap?,
     /** 卡片级推广标识（R1-03：非 null 原样显示在图片角上并读出）。 */
     val adLabel: String? = null,
+    /** 运营配的读屏名；没配为 null（读默认名）。 */
+    val alt: String? = null,
 )
 
 /** 一次性的轻提示（下拉刷新失败、被限流）。 */
@@ -337,6 +350,9 @@ object HomeListKeys {
      */
     fun header(name: String): String = encode(HEADER, name)
 
+    /** 商品位置的断网块（客户端自己的项，不占 section id）。 */
+    val OFFLINE: String = extra("offline")
+
     /** 页底口径说明。 */
     val DISCLAIMER: String = extra("disclaimer")
 
@@ -350,6 +366,8 @@ object HomeListKeys {
 object HomeTags {
     const val LIST = "home_sdui_list"
     const val LOAD_FAILED = "home_load_failed"
+    const val OFFLINE = "home_offline"
+    const val OFFLINE_RETRY = "home_offline_retry"
     const val TOAST = "home_toast"
     const val POPUP = "home_popup"
     const val POPUP_CLOSE = "home_popup_close"

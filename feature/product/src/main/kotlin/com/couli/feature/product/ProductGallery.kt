@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -52,28 +53,50 @@ internal fun galleryUrls(
         .toList()
         .ifEmpty { listOfNotNull(fallback) }
 
-/** 预取只跟着当前页走，不随 Pager 额外布局的页数增加。窗口外的位图和加载协程随组合释放。 */
+/** 一张图此刻的样子。[Failed.retry] 只重取这一张。 */
+internal sealed interface GalleryPicture {
+    data object Loading : GalleryPicture
+
+    class Loaded(
+        val bitmap: ImageBitmap,
+    ) : GalleryPicture
+
+    class Failed(
+        val retry: () -> Unit,
+    ) : GalleryPicture
+}
+
+/** 图名（BR-TEXT-14 `image.name.*`）：接口只分得出主图和其余的商品图。 */
+internal fun pictureName(
+    index: Int,
+    texts: ProductTexts,
+): String = if (index == 0) texts.text("image.name.main") else texts.format("image.name.other_n", mapOf("n" to (index + 1).toString()))
+
+/** 预取只跟着当前页走，不随 Pager 额外布局的页数增加。窗口外的位图和加载协程随组合释放。没有加载器或没有地址的不在结果里。 */
 @Composable
 internal fun galleryPictures(
     urls: List<String>,
     page: Int,
-): Map<Int, ImageBitmap?> {
+): Map<Int, GalleryPicture> {
     val loader = LocalProductImageLoader.current ?: return emptyMap()
-    val pictures = mutableMapOf<Int, ImageBitmap?>()
+    val pictures = mutableMapOf<Int, GalleryPicture>()
     for (index in maxOf(0, page - 1)..minOf(urls.lastIndex, page + 1)) {
         val url = urls[index]
         key(url, loader) {
             val selected by rememberUpdatedState(index == page)
-            val picture by produceState<ImageBitmap?>(null) {
+            var retries by remember { mutableIntStateOf(0) }
+            val picture by produceState<GalleryPicture>(GalleryPicture.Loading) {
                 var attempted = false
-                snapshotFlow { selected }.collect { visible ->
-                    // 预取失败的图第一次滑到时就重取，不必等滑走再回来
-                    if (!attempted || (visible && value == null)) {
+                snapshotFlow { selected to retries }.collect { (visible, _) ->
+                    // 预取失败的图第一次滑到时就重取，不必等滑走再回来；停在这一页时由用户点一下重试
+                    if (!attempted || (visible && value is GalleryPicture.Failed)) {
                         attempted = true
+                        value = GalleryPicture.Loading
                         value =
                             runCatching { loader.load(url) }
                                 .onFailure { if (it is CancellationException) throw it }
                                 .getOrNull()
+                                ?.let(GalleryPicture::Loaded) ?: GalleryPicture.Failed { retries += 1 }
                     }
                 }
             }

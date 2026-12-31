@@ -225,15 +225,16 @@ object HomeJson {
         version: Int,
     ): HomeCard {
         val label = optionalText(json, "ad_label")
+        val schedule = schedule(json)
         return when (type) {
-            HomeCardType.BANNER -> banner(json, id, version, label)
-            HomeCardType.ICON_GRID -> iconGrid(json, id, version, label)
-            HomeCardType.PRODUCT_SCROLL -> productScroll(json, id, version, label)
-            HomeCardType.PRODUCT_GRID -> productGrid(json, id, version, label)
-            HomeCardType.ACTIVITY_ENTRY -> activity(json, id, version, label)
-            HomeCardType.NOTICE_BAR -> notice(json, id, version, label)
-            HomeCardType.FEED_INFINITE -> feed(json, id, version, label)
-            else -> popup(json, id, version, label)
+            HomeCardType.BANNER -> banner(json, id, version, label, schedule)
+            HomeCardType.ICON_GRID -> iconGrid(json, id, version, label, schedule)
+            HomeCardType.PRODUCT_SCROLL -> productScroll(json, id, version, label, schedule)
+            HomeCardType.PRODUCT_GRID -> productGrid(json, id, version, label, schedule)
+            HomeCardType.ACTIVITY_ENTRY -> activity(json, id, version, label, schedule)
+            HomeCardType.NOTICE_BAR -> notice(json, id, version, label, schedule)
+            HomeCardType.FEED_INFINITE -> feed(json, id, version, label, schedule)
+            else -> popup(json, id, version, label, schedule)
         }
     }
 
@@ -242,6 +243,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.Banner {
         val props = props(json)
         val ratio = number(props, "height_ratio")
@@ -249,7 +251,7 @@ object HomeJson {
         val autoplay = optionalLong(props, "autoplay_ms") ?: 0L
         if (autoplay < 0) fail(HomeDropReason.BAD_VALUE)
         val items = staticItems(json).mapNotNull(::bannerItem)
-        return HomeCard.Banner(id, version, label, ratio, autoplay, items)
+        return HomeCard.Banner(id, version, label, ratio, autoplay, items, schedule)
     }
 
     private fun iconGrid(
@@ -257,6 +259,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.IconGrid {
         val props = props(json)
         val columns = requiredInt(props, "columns")
@@ -264,7 +267,7 @@ object HomeJson {
         val rows = optionalLong(props, "rows")?.toInt()
         if (rows != null && rows < 1) fail(HomeDropReason.BAD_VALUE)
         val items = staticItems(json).mapNotNull(::iconItem)
-        return HomeCard.IconGrid(id, version, label, columns, rows, items)
+        return HomeCard.IconGrid(id, version, label, columns, rows, items, schedule)
     }
 
     private fun productScroll(
@@ -272,6 +275,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.ProductScroll {
         val props = props(json)
         val title = requiredText(props, "title")
@@ -280,7 +284,7 @@ object HomeJson {
                 null, JsonNull -> null
                 else -> RouteTargetCheck.parse(value as? JsonObject) ?: fail(HomeDropReason.BAD_ACTION)
             }
-        return HomeCard.ProductScroll(id, version, label, title, more, productSource(json))
+        return HomeCard.ProductScroll(id, version, label, title, more, productSource(json), schedule)
     }
 
     private fun productGrid(
@@ -288,11 +292,12 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.ProductGrid {
         val props = props(json)
         val columns = requiredInt(props, "columns")
         if (columns != 1 && columns != 2) fail(HomeDropReason.BAD_VALUE)
-        return HomeCard.ProductGrid(id, version, label, columns, optionalText(props, "title"), productSource(json))
+        return HomeCard.ProductGrid(id, version, label, columns, optionalText(props, "title"), productSource(json), schedule)
     }
 
     private fun activity(
@@ -300,6 +305,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.ActivityEntry {
         val props =
             when (val value = json["props"]) {
@@ -309,7 +315,7 @@ object HomeJson {
             }
         val raw = staticItems(json)
         if (raw.size > MAX_ACTIVITY_ITEMS) fail(HomeDropReason.BAD_VALUE)
-        return HomeCard.ActivityEntry(id, version, label, optionalText(props, "layout"), raw.mapNotNull(::activityItem))
+        return HomeCard.ActivityEntry(id, version, label, optionalText(props, "layout"), raw.mapNotNull(::activityItem), schedule)
     }
 
     private fun notice(
@@ -317,6 +323,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.NoticeBar {
         val props = props(json)
         val scroll =
@@ -328,12 +335,12 @@ object HomeJson {
         // api 来源只调 listArticles(category=notice)，data_source 里别的路径与参数一律忽略（G10，03 §6.3「不接受任意接口路径」）
         return when (sourceKind(json)) {
             HomeSourceKind.API -> {
-                HomeCard.NoticeBar(id, version, label, scroll, apiSource = true, items = emptyList())
+                HomeCard.NoticeBar(id, version, label, scroll, apiSource = true, items = emptyList(), schedule)
             }
 
             HomeSourceKind.STATIC -> {
                 val items = requiredArray(props, "items")
-                HomeCard.NoticeBar(id, version, label, scroll, apiSource = false, items = items.mapNotNull { noticeItem(it) })
+                HomeCard.NoticeBar(id, version, label, scroll, apiSource = false, items = items.mapNotNull { noticeItem(it) }, schedule)
             }
 
             else -> {
@@ -347,6 +354,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.FeedInfinite {
         val source = dataSource(json)
         if (text(source, "kind") != HomeSourceKind.UNION_MATERIAL) fail(HomeDropReason.BAD_VALUE)
@@ -359,7 +367,7 @@ object HomeJson {
                 }.distinct()
         if (platforms.isEmpty()) fail(HomeDropReason.BAD_VALUE)
         optionalText(source, "mix")
-        return HomeCard.FeedInfinite(id, version, label, platforms, ProductSource(HomeSourceKind.UNION_MATERIAL))
+        return HomeCard.FeedInfinite(id, version, label, platforms, ProductSource(HomeSourceKind.UNION_MATERIAL), schedule)
     }
 
     private fun popup(
@@ -367,6 +375,7 @@ object HomeJson {
         id: String,
         version: Int,
         label: String?,
+        schedule: HomeSchedule,
     ): HomeCard.Popup {
         val props = props(json)
         val image = requiredText(props, "image")
@@ -380,10 +389,15 @@ object HomeJson {
         // 起点 ≥ 终点（含跨零点）按解码失败处理（G14 ①）
         if (start >= end) fail(HomeDropReason.BAD_VALUE)
         if (sourceKind(json) != HomeSourceKind.STATIC) fail(HomeDropReason.BAD_VALUE)
-        val items = (dataSource(json)["items"] as? JsonArray).orEmpty()
-        // 点图片执行 items[0].action；缺失或形状不对则图片不可点（条目级，G08）
-        val action = (items.firstOrNull() as? JsonObject)?.let { RouteTargetCheck.parse(it["action"] as? JsonObject) }
-        return HomeCard.Popup(id, version, label, image, daily, start, end, action)
+        // 点图片执行条目的 action；缺失或形状不对则图片不可点（条目级，G08）
+        val items =
+            (dataSource(json)["items"] as? JsonArray).orEmpty().map { element ->
+                val item = element as? JsonObject
+                PopupItem(RouteTargetCheck.parse(item?.get("action") as? JsonObject), item?.let(::schedule) ?: HomeSchedule.ALWAYS)
+            }
+        // 读屏名是可选的附加信息：没配、空白或类型不符都读默认名，不因此丢整张弹窗
+        val alt = (props["alt"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
+        return HomeCard.Popup(id, version, label, image, daily, start, end, items, alt, schedule)
     }
 
     // ---------------------------------------------------------------- 条目（坏条目只丢这一条，不记事件）
@@ -395,7 +409,7 @@ object HomeJson {
         val action = RouteTargetCheck.parse(json["action"] as? JsonObject) ?: return null
         val label = itemText(json, "ad_label") ?: return null
         val alt = itemText(json, "alt") ?: return null
-        return BannerItem(image, action, label.value, alt.value)
+        return BannerItem(image, action, label.value, alt.value, schedule(json))
     }
 
     @Suppress("ReturnCount") // 每个字段不合格各自丢弃
@@ -408,7 +422,7 @@ object HomeJson {
         val badge = badge(json["badge"])
         // 条目级推广标识（G22：条目上非 null 优先于卡片级；类型不符只丢这一条，与 banner 同口径）
         val label = itemText(json, "ad_label") ?: return null
-        return IconItem(icon, title, action, badge, label.value)
+        return IconItem(icon, title, action, badge, label.value, schedule(json))
     }
 
     /**
@@ -498,7 +512,7 @@ object HomeJson {
         if (image.value != null && !https(image.value)) return null
         if (title.value.isNullOrEmpty() && image.value == null) return null
         val label = itemText(json, "ad_label") ?: return null
-        return ActivityItem(image.value, title.value?.takeIf { it.isNotEmpty() }, subtitle.value, action, label.value)
+        return ActivityItem(image.value, title.value?.takeIf { it.isNotEmpty() }, subtitle.value, action, label.value, schedule(json))
     }
 
     /**
@@ -663,6 +677,13 @@ object HomeJson {
     fun instant(value: JsonElement?): Long? {
         val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         return runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
+    }
+
+    /** section 或条目的 `start_at` / `end_at`（BR-TEXT-29）：没有这个键 → 那一端不限；有却读不懂（含显式 null，契约不允许）→ 不出。 */
+    fun schedule(json: JsonObject): HomeSchedule {
+        val start = if ("start_at" in json) instant(json["start_at"]) else Long.MIN_VALUE
+        val end = if ("end_at" in json) instant(json["end_at"]) else Long.MAX_VALUE
+        return if (start == null || end == null) HomeSchedule.NEVER else HomeSchedule(start, end)
     }
 
     /** 图片地址只收 https（解码阶段校验，03 §10.2）。 */

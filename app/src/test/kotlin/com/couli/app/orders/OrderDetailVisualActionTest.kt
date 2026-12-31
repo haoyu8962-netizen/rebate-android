@@ -170,17 +170,17 @@ class OrderDetailVisualActionTest {
             .assertDoesNotExist()
     }
 
-    @Test fun pendingAppealDoesNotFilterServerActionAndProgressStillOpensAppeal() {
+    @Test fun pendingAppealHidesTheAppealButtonAndProgressOpensAppeal() {
         host.launch(
             OrderDetailVisualFixtures.change(
                 OrderDetailVisualFixtures.detail("detail_appeal_pending"),
                 "reason_action" to JsonArray(listOf(JsonPrimitive("APPEAL"))),
             ),
         )
-        rule.clickDetail(OrderTags.DETAIL_ACTION_PREFIX + "appeal")
+        rule.onNodeWithTag(OrderTags.DETAIL_ACTION_PREFIX + "appeal").assertDoesNotExist()
         rule.onNodeWithText(OrderDraftTexts.text("order_detail.appeal_progress")).performScrollTo().performTouchInput { click(center) }
         rule.waitForIdle()
-        assertEquals(List(2) { "Appeal" to host.appealParams() }, host.opened)
+        assertEquals(listOf("Appeal" to host.appealParams()), host.opened)
         assertEquals(1, host.api.calls.size)
     }
 

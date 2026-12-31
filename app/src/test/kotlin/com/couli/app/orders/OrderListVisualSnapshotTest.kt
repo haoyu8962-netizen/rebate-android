@@ -19,7 +19,12 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -138,6 +143,127 @@ class OrderListVisualSnapshotTest {
     @Config(qualifiers = "w840dp-h1000dp-xhdpi")
     fun wide() = page("Orders-w840-light")
 
+    @Test fun statusSheetLight() = panel("OrdersFilterStatus-light", OrderTags.FILTER_STATUS)
+
+    @Test fun statusSheetDark() = panel("OrdersFilterStatus-dark", OrderTags.FILTER_STATUS, dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun statusSheet200() = panel("OrdersFilterStatus-font200-w320-light", OrderTags.FILTER_STATUS, fontScale = 2f)
+
+    @Test fun shareHelpLight() = panel("OrdersShareHelp-light", OrderTags.SHARE_HELP, scope = "share")
+
+    @Test fun shareHelpDark() = panel("OrdersShareHelp-dark", OrderTags.SHARE_HELP, scope = "share", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun shareHelp200() = panel("OrdersShareHelp-font200-w320-light", OrderTags.SHARE_HELP, scope = "share", fontScale = 2f)
+
+    @Test fun filteredEmptyLight() = filteredEmpty("OrdersFilteredEmpty-light")
+
+    @Test fun filteredEmptyDark() = filteredEmpty("OrdersFilteredEmpty-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1200dp-xhdpi")
+    fun filteredEmpty200() = filteredEmpty("OrdersFilteredEmpty-font200-w320-light", fontScale = 2f)
+
+    @Test fun missingAmountsLight() = missingAmounts("state-amount-missing-light")
+
+    @Test fun missingAmountsDark() = missingAmounts("state-amount-missing-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1500dp-xhdpi")
+    fun missingAmounts200() = missingAmounts("state-amount-missing-font200-w320-light", fontScale = 2f)
+
+    /** 各状态一张卡（比价标识、部分扣回、扣回、失效、认不出都在内），看颜色与图标。 */
+    @Test
+    @Config(qualifiers = "w390dp-h3000dp-xhdpi")
+    fun statusesLight() = statuses(false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h3000dp-xhdpi")
+    fun statusesDark() = statuses(true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-xhdpi")
+    fun paginationEndAt320Double() {
+        host.launch(OrderListVisualFixtures.page("history"), shell = true, fontScale = 2f)
+        rule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(6)
+        rule.onNodeWithTag(OrderTags.CONTACT_CS).performScrollTo().assertIsDisplayed()
+        capture("state-list-end-font200-w320-light")
+    }
+
+    private fun panel(
+        name: String,
+        trigger: String,
+        scope: String = "self",
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val page = OrderListVisualFixtures.page(if (scope == "share") "list_share" else "list_self")
+        host.launch(page, scope = scope, dark = dark, fontScale = fontScale, shell = true)
+        rule.onNodeWithTag(trigger).performClick()
+        rule.waitForIdle()
+        captureScreenRoboImage("src/test/snapshots/order-list-v/$name.png")
+    }
+
+    private fun filteredEmpty(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.launch(OrderListVisualFixtures.page("list_share"), scope = "share", dark = dark, fontScale = fontScale, shell = true)
+        host.api.success(OrderListVisualFixtures.page("search_share_empty"))
+        rule.runOnIdle {
+            host.model.controller.selectGroup("credited")
+            host.model.controller.selectPlatform("pdd")
+            host.model.controller.submitQuery("不存在")
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(OrderTags.SEARCH_EMPTY).assertIsDisplayed()
+        capture(name)
+    }
+
+    private fun missingAmounts(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val one = OrderListVisualFixtures.changed("A", "est_rebate_fen" to JsonNull)
+        val all = OrderListVisualFixtures.changed("C", "est_rebate_fen" to JsonNull, "pay_amount_fen" to JsonNull)
+        val deposit = OrderListVisualFixtures.changed("B", "pay_amount_fen" to JsonNull)
+        host.launch(
+            JsonObject(one + ("items" to JsonArray(listOf(one, all, deposit).map { it.getValue("items").jsonArray.single() }))),
+            dark = dark,
+            fontScale = fontScale,
+            shell = true,
+        )
+        rule.onNodeWithTag(OrderTags.AMOUNT_ERROR_PREFIX + "C", useUnmergedTree = true).assertExists()
+        capture(name)
+    }
+
+    private fun statuses(dark: Boolean) {
+        val pages = OrderListVisualFixtures.group.getValue("statusPages").jsonObject
+        val items =
+            pages.values.map { page ->
+                val item =
+                    page.jsonObject
+                        .getValue("items")
+                        .jsonArray
+                        .single()
+                        .jsonObject
+                val money =
+                    mapOf(
+                        "actual_fen" to JsonPrimitive(123),
+                        "clawback_fen" to JsonPrimitive(45),
+                        "is_price_compare" to JsonPrimitive(true),
+                    )
+                JsonObject(item + money)
+            }
+        host.launch(JsonObject(pages.values.first().jsonObject + ("items" to JsonArray(items))), dark = dark, shell = true)
+        capture("state-statuses-${mode(dark)}")
+    }
+
     private fun page(
         name: String,
         fixture: String = "list_self",
@@ -186,8 +312,8 @@ class OrderListVisualSnapshotTest {
             dark = dark,
             shell = true,
         )
-        rule.onNodeWithTag(OrderTags.SEARCH).performTextInput(if (empty) "不存在" else "纯牛奶")
-        rule.onNodeWithTag(OrderTags.SEARCH).performImeAction()
+        rule.searchInput().performTextInput(if (empty) "不存在" else "纯牛奶")
+        rule.searchInput().performImeAction()
         rule.onNodeWithTag(if (empty) OrderTags.SEARCH_EMPTY else OrderTags.SEARCH_FOUND).assertIsDisplayed()
         capture("${if (empty) "OrdersSearchEmpty" else "OrdersSearch-v2"}-${mode(dark)}")
     }

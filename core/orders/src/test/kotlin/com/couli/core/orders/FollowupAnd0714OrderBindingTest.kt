@@ -53,7 +53,7 @@ class FollowupAnd0714OrderBindingTest {
     private fun item(id: String) =
         OrderSummary(id, "taobao", "样例商品", null, 4560, 1, "3741234567890123456", null, "PAID", null, 234, null, false)
 
-    private fun detail(id: String) = OrderDetail(item(id), "tb:sampleA", emptyList(), emptyList(), null, false, false, false)
+    private fun detail(id: String) = OrderDetail(item(id), "tb:sampleA", emptyList(), emptyList(), null, false, false)
 
     // FU-AND-0717（F-X-17）：存储不再自己读「此刻的世代」，由调用方给出固定世代；这里每次按 [loginEpoch] 的当前值给（等同原来的来源）
     private fun cache(flag: OrderStaleCache.PendingClearFlag) = OrderStaleCache.Store(cacheRoot, flag).apply { partitionByLoginEpoch() }

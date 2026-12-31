@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * FU-X-CTA-KEY-DRIFT（D10-856）AI 卡的两种画法（ProductItem：list / grid 都走 ProductCardList 的 AI 版式）都要：
+ * FU-X-CTA-KEY-DRIFT（D10-856）AI 卡（服务端的 list 与旧会话里的 grid，画法相同）都要：
  * 锁内没有的键显示「购买」、可点；btn.buy.rebate 显示「预估返 ¥2.69」、读屏保留购买动作且金额只读一次。
  * 映射用本模块界面测试共用的 [AgentUiKit.ui]（ProductCardMapper + CARD_TEXTS，不传诊断回调）；App 里 AgentRoute.mapCard 用的真实文案函数
  * SearchDraftTexts 见 app 的 CtaKeyWiringTest。数据用契约 fixture normal 的第一张 product_list 卡（c1：c2、c3），只改 cta 与返利。
@@ -41,7 +41,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Suppress("TooManyFunctions") // 两种画法 + 构造流 + 读节点
+@Suppress("TooManyFunctions") // 两种 layout + 构造流 + 读节点
 class CtaKeyAgentCardTest {
     @get:Rule
     val composeRule = createComposeRule()

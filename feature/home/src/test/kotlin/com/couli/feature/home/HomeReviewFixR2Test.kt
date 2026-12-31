@@ -349,12 +349,12 @@ class HomeReviewFixR2Test {
             controller.state.value.cards
                 .isEmpty(),
         )
-        // 下拉刷新失败的提示也经同一函数
+        // 下拉刷新失败的提示不带错误编号，只说网络不稳定（X-26）
         port.page = { failure(SERVER_ERROR, "trace-test-PR0001") }
         controller.refresh(controller.state.value.render)
         idle()
         assertEquals(
-            HomeErrors.failure(failure(SERVER_ERROR, "trace-test-PR0001")).message,
+            "网络不稳定，请重试",
             controller.state.value.toast
                 ?.message,
         )

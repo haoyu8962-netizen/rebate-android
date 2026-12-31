@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
@@ -54,7 +55,9 @@ import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTagTone
+import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.ProductCardData
 import com.couli.core.designsystem.ProductThumbnail
 
@@ -68,7 +71,6 @@ private val DESATURATED = ColorFilter.colorMatrix(ColorMatrix().apply { setToSat
 internal fun ProductHero(
     data: ProductCardData,
     urls: List<String>,
-    description: String,
     grayscale: Boolean,
     texts: ProductTexts,
 ) {
@@ -78,7 +80,7 @@ internal fun ProductHero(
     var showing by remember { mutableStateOf(false) }
     val filter = if (grayscale) DESATURATED else null
     val view = texts.text("product.image.view")
-    val canOpen = pictures[page] != null
+    val canOpen = pictures[page] is GalleryPicture.Loaded
     val action = if (canOpen) Modifier.clickable(role = Role.Image, onClickLabel = view) { showing = true } else Modifier
     Box(
         modifier =
@@ -89,15 +91,16 @@ internal fun ProductHero(
                 .testTag("product_hero")
                 .then(action)
                 .semantics(mergeDescendants = true) {
-                    role = Role.Image
+                    // 取不到图时由那一格自己读成重试按钮
+                    if (pictures[page] !is GalleryPicture.Failed) role = Role.Image
                     data.adLabel?.let { contentDescription = it }
                 },
     ) {
         if (showing) {
-            HeroPicture(pictures[page], data.imageLabel, description, filter)
+            HeroPicture(pictures[page], data.imageLabel, pictureName(page, texts), filter, texts)
         } else {
             ProductGallery(pager, texts, Modifier.matchParentSize()) { index, _ ->
-                HeroPicture(pictures[index], data.imageLabel, description, filter)
+                HeroPicture(pictures[index], data.imageLabel, pictureName(index, texts), filter, texts)
             }
         }
         if (canOpen) {
@@ -121,11 +124,12 @@ internal fun ProductHero(
         ProductImageDialog(texts, onClose = close) {
             ProductGallery(pager, texts, Modifier.fillMaxSize()) { index, onZoom ->
                 val picture = pictures[index]
-                if (picture == null) {
-                    SideEffect { onZoom(false) }
-                    HeroPicture(null, data.imageLabel, description, filter)
+                val name = pictureName(index, texts)
+                if (picture is GalleryPicture.Loaded) {
+                    key(picture) { ZoomableProductImage(picture.bitmap, name, filter, texts, onZoom) }
                 } else {
-                    key(picture) { ZoomableProductImage(picture, description, filter, texts, onZoom) }
+                    SideEffect { onZoom(false) }
+                    HeroPicture(picture, data.imageLabel, name, filter, texts)
                 }
             }
         }
@@ -134,21 +138,56 @@ internal fun ProductHero(
 
 @Composable
 private fun HeroPicture(
-    picture: ImageBitmap?,
+    picture: GalleryPicture?,
     label: String,
     description: String,
     filter: ColorFilter?,
+    texts: ProductTexts,
 ) {
-    if (picture == null) {
-        ProductThumbnail(label = label, modifier = Modifier.fillMaxSize(), description = description, shape = RectangleShape)
-    } else {
-        Image(
-            bitmap = picture,
-            contentDescription = description,
-            contentScale = ContentScale.Fit,
-            colorFilter = filter,
-            modifier = Modifier.fillMaxSize(),
-        )
+    when (picture) {
+        is GalleryPicture.Loaded -> {
+            Image(
+                bitmap = picture.bitmap,
+                contentDescription = description,
+                contentScale = ContentScale.Fit,
+                colorFilter = filter,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        is GalleryPicture.Failed -> {
+            FailedPicture(description, texts, picture.retry)
+        }
+
+        else -> {
+            ProductThumbnail(label = label, modifier = Modifier.fillMaxSize(), description = description, shape = RectangleShape)
+        }
+    }
+}
+
+/** 取不到的那一格：整格可点，只重取这一张。 */
+@Composable
+private fun FailedPicture(
+    description: String,
+    texts: ProductTexts,
+    retry: () -> Unit,
+) {
+    val failed = texts.text("image.load_failed")
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(CouliColors.backgroundPlaceholder)
+                .testTag("product_image_retry")
+                .clickable(role = Role.Button, onClickLabel = texts.text("state.retry"), onClick = retry)
+                .semantics { contentDescription = description + PriceTerms.SPOKEN_PAUSE + failed }
+                .padding(CouliSpacing.space4),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2, Alignment.CenterVertically),
+    ) {
+        Icon(CouliIcons.image, contentDescription = null, tint = CouliColors.textSecondary, modifier = Modifier.size(CouliSizes.iconLarge))
+        Text(failed, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+        Text(texts.text("image.tap_retry"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
     }
 }
 

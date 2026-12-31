@@ -37,8 +37,8 @@ import org.robolectric.annotation.Config
 /**
  * 第 1 轮评审（android-review-r1.md）的详情页测试，整页 [ProductDetailScreen] + 本地假服务：
  * - R1-08 入账说明「确认收货后随联盟月度结算入账」：判定规则照旧；详情页 2026-11-05 起不显示这句（BR-TEXT-04、BR-PRICE-03 细则）；
- * - R1-09 加载失败：立即播报（带 trace6），读完后焦点到【重试】；下架只播报；
- * - 共性第 12 条：键里没有 {trace6} 的错误（30141）也带追踪编号。
+ * - R1-09 加载失败：立即播报（带 trace6），读完后焦点到【重试】；下架只播报、不带编号；
+ * - 共性第 12 条：键里没有 {trace6} 的错误也带追踪编号，下架（30141）是商品的状态、不带。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -106,16 +106,16 @@ class ProductDetailScreenReviewR1Test {
         rule.onNodeWithTag(ProductTags.RETRY).assertIsNotFocused()
         rule.mainClock.advanceTimeBy(ErrorStateFocus.MAX_MILLIS)
         rule.onNodeWithTag(ProductTags.RETRY).assertIsFocused()
-        assertEquals(listOf("出了点问题，请稍后再试（000123）"), spoken)
+        assertEquals(listOf("加载失败，出了点问题，请稍后再试（000123）"), spoken)
     }
 
     @Test
-    fun r1_09_offShelfIsAnnouncedWithTrace6() {
+    fun r1_09_offShelfIsAnnouncedWithoutTrace6() {
         rule.mainClock.autoAdvance = false
         show(failure(30141))
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(ErrorStateFocus.MAX_MILLIS)
-        assertEquals(listOf("商品已下架（000123）"), spoken)
+        assertEquals(listOf("商品已下架"), spoken)
         rule.onNodeWithTag(ProductTags.RETRY).assertDoesNotExist()
     }
 

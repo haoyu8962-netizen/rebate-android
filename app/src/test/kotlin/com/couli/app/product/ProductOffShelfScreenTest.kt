@@ -61,7 +61,7 @@ class ProductOffShelfScreenTest {
             )
         assertEquals(listOf(origin), host.similar)
         assertEquals(platformOnly, OpenPurchaseController.similarParams(host.similar.single()))
-        assertEquals(listOf("商品已下架（000123）"), host.spoken)
+        assertEquals(listOf("商品已下架"), host.spoken)
         assertTrue(host.buys.isEmpty())
         assertEquals(1, host.api.calls.size)
     }

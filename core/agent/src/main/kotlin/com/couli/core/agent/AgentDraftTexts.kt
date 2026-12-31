@@ -10,9 +10,9 @@ fun interface AgentTexts {
 
 /**
  * Agent 页（APP-10）里契约 texts.default.json 还没有的文案键（rule-gaps G12、G16、G25、G29、G30；照 N-26、N-30–N-35 的集中草稿表做法）。
- * 整张表都是「待定稿，不得提审」：TODO(N-36)、TODO(N-38) 契约补键后改为契约优先、本表兜底（现在已是契约优先）。
+ * 整张表都是「待定稿，不得提审」（TODO(N-36)、TODO(N-38)）。取字是契约优先、本表兜底，所以 08 已定键名的一律用原键名，契约补键后自动换成正式文案；
+ * `agent.draft.*` 只留给 08 也没有键名的句子，契约登记了同名键（去掉 `.draft`）就删掉草稿、改调用处（AgentDraftTextsTest 拦着）。
  * - agent.guide.*、agent.earnings.* 用契约文案，不在本表。
- * - 输入框、按钮、胶囊、额度页、未开放态：照设计稿 Agent / AgentStreaming / AgentDisconnected / AgentUnavailable / AgentQuota* 的原文。
  * - AgentConsent（G16）：照 AgentConsent 稿的可见文字，「[待定：同意文本其余正文]」待法务定稿（Q-F3），不得提审。
  * - 标「代拟」的：规划与设计稿都没有原文。
  * 收益卡字段标签复用 APP-09 钱包草稿表的同义词（BR-TEXT-01 术语：可提现余额、预估收益、最早预计、入账核对中）。三端同名（鸿蒙 AgentDraftTexts.ets）。
@@ -32,38 +32,20 @@ object AgentDraftTexts : AgentTexts {
     /** TODO(N-36) 待定稿，不得提审。键 → 草稿文字。 */
     val DRAFTS: Map<String, String> =
         mapOf(
-            // ---- 收益卡字段标签（复用钱包草稿表同义词；「我的收益」「更新于」「最近一笔提现」代拟，G12）
+            // ---- 收益卡字段标签（复用钱包草稿表同义词；「我的收益」代拟，G12）
             "agent.draft.earnings.title" to "我的收益",
             "agent.draft.earnings.withdrawable" to WalletDraftTexts.text("wallet.withdrawable"),
             "agent.draft.earnings.estimated" to WalletDraftTexts.text("wallet.estimated"),
             // 收益汇总的 next_credit_period 是「最早预计」结算月份（BR-TEXT-04，鸿蒙 R1-15）：复用钱包「最早预计」+「{month}结算」，不与订单卡共用键
             "agent.draft.earnings.earliest" to WalletDraftTexts.text("wallet.earliest_label") + " " + WALLET_EARLIEST,
             "agent.draft.earnings.credit_overdue" to WalletDraftTexts.text("wallet.overdue"),
-            "agent.draft.earnings.updated_at" to "更新于 {time}",
-            "agent.draft.earnings.latest" to "最近一笔提现",
             "agent.draft.amount_hidden" to "金额已隐藏",
-            // ---- 页面骨架（设计稿 Agent / AgentStreaming / AgentDisconnected）
-            "agent.draft.new_chat" to "新对话",
-            "agent.draft.hero_title" to "今天想买什么？",
-            "agent.draft.examples_title" to "你可以这样问我",
-            "agent.draft.chip.paste" to "粘贴查返利",
-            "agent.draft.chip.orders" to "查订单",
-            "agent.draft.chip.help" to "订单帮助",
+            // ---- 页面骨架（键名与文字按 BR-TEXT-14「AI 助手·第 4 批对话页」）
+            "agent.hero_title" to "今天想买什么？",
+            "agent.chip.help" to "订单帮助",
             // 查余额显示短名，发送 BR-AI-01 收益例句。服务端无模型时会把「查余额」三个字分流成商品搜索。
-            "agent.draft.chip.balance" to "查余额",
-            "agent.draft.chip.balance_send" to "我余额还有多少",
-            "agent.draft.input_placeholder" to "说说想买什么，或粘贴商品链接",
-            "agent.draft.send" to "发送",
-            "agent.draft.stop" to "停止",
-            "agent.draft.disconnected" to "连接中断",
-            "agent.draft.retry" to "重试",
-            "agent.draft.disconnected_hint" to "已生成的内容保留在上面，点「重试」继续查询",
-            "agent.draft.streaming_hint" to "还在生成，其他商品查到后会继续显示",
-            "agent.draft.back_to_bottom" to "回到底部",
-            "agent.draft.cancelled" to "已停止生成",
-            "agent.draft.too_long" to "最多输入 500 字",
-            "agent.draft.context.product" to "关于这个商品",
-            "agent.draft.context.order" to "关于这笔订单",
+            "agent.chip.balance" to "查余额",
+            "agent.chip.balance_send" to "我余额还有多少",
             "agent.draft.context.text" to "关于这段文字",
             "agent.draft.paste_hint" to "粘贴后点发送",
             "agent.draft.ask_ai" to "问问 AI",
@@ -71,32 +53,21 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.a11y.user_said" to "我说：{text}",
             "agent.draft.a11y.button" to "{action}，{target}",
             "agent.draft.a11y.thinking" to "正在生成",
-            // ---- 额度用完、去搜索（AgentQuotaGuest / AgentQuotaPhone / AgentUnavailable）
-            "agent.draft.quota.guest_hint" to "登录并绑定手机号后，每天可以多问几次。",
-            "agent.draft.quota.phone_hint" to "绑定手机号后，每天可以多问几次。",
+            // ---- 额度用完
             // 已绑手机的会员额度用完（鸿蒙 H10 / H23，BR-AI-15 none 分支；AgentQuotaPhone 稿没有这一态，代拟）：不再引导绑定
             "agent.draft.quota.member_hint" to "今天的提问次数用完了，明天再来吧。",
-            "agent.draft.quota.input_disabled" to "今日次数已用完，明天恢复",
-            "agent.draft.search" to "去搜索",
-            "agent.draft.search_q" to "去搜索「{q}」",
-            "agent.draft.search_hint" to "会带上你这次输入的关键词，到搜索页继续找。",
-            "agent.draft.login" to "登录",
-            "agent.draft.bind_phone" to "绑定手机号",
-            // ---- 购买（BR-PRICE-14，G25；代拟）
-            "agent.draft.refresh_batch" to "换一批",
-            "agent.draft.coupon_gone" to "这个券已领完",
-            // ---- 卡片（代拟：rule_ref、handoff、auth_required、claim_draft 的按钮与标签）
-            "agent.draft.rule.view" to "查看完整规则",
-            "agent.draft.handoff.open" to "联系客服",
+            // ---- 商品卡：缓存价格的时间（BR-TEXT-14，BR-AI-04）；口径说明弹窗的标题与关闭（与搜索、首页同键同字）
+            "agent.card.quoted_at" to "价格更新于 {time}",
+            "card.disclaimer_title" to "价格与返利说明",
+            "card.disclaimer_close" to "知道了",
+            // ---- 卡片（代拟：auth_required、claim_draft、order_status 的按钮与标签；【查看订单】出自规格 app-agent-chat-orders §2）
+            "agent.draft.order.view" to "查看订单",
             "agent.draft.auth.union" to "购买前需要先完成{platform_name}授权",
             "agent.draft.auth.go" to "去授权",
             "agent.draft.claim.title" to "订单帮助",
             "agent.draft.claim.order_no" to "订单号",
             "agent.draft.claim.click_time" to "点击时间",
-            "agent.draft.order.title" to "订单",
             "agent.draft.material.title" to "素材参考",
-            // ---- 未开放（G01；与服务端 30501 同一版式，正文取 error.30501）
-            "agent.draft.unavailable_hint" to "可以先用搜索找货。",
             // ---- AgentConsent（G16：照稿；待法务定稿，不得提审）
             "agent.draft.consent.title" to "使用 AI 助手前，请先确认",
             "agent.draft.consent.line1" to "对话内容和搜索词将发送给阿里云通义千问",
@@ -121,7 +92,7 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.route.Wallet" to "钱包",
             "agent.draft.route.WithdrawRecords" to "提现记录",
             "agent.draft.route.AuthManage" to "授权管理",
-            "agent.draft.route.OrderList" to "订单",
+            "agent.draft.route.OrderList" to "我的订单",
             "agent.draft.route.InviteShare" to "邀请好友",
             "agent.draft.route.Messages" to "消息中心",
             // ---- APP-10b（TODO(N-38)，G30）：契约 texts.default.json 没有这些键。照 AgentResult / AgentReport / AgentReported 稿与 flow-map 23.2.22
@@ -130,42 +101,17 @@ object AgentDraftTexts : AgentTexts {
             "agent.draft.feedback.down" to "踩",
             "agent.draft.feedback.up_selected" to "已赞",
             "agent.draft.feedback.down_selected" to "已踩",
-            "agent.draft.report.entry" to "举报",
             // 读屏等价入口（G29、G54）：无障碍「更多操作」里的动作名（代拟）
             "agent.draft.report.more" to "更多操作",
             "agent.draft.report.more_entry" to "更多操作，举报",
             // 只有卡片、没有文字的回复的读屏操作宿主（Android R2-06，代拟）
             "agent.draft.a11y.card_reply" to "AI 回复的卡片",
-            "agent.draft.report.title" to "举报这条回复",
-            "agent.draft.report.subtitle" to "选择原因后提交，我们会核实处理",
-            "agent.draft.report.reason.misleading" to "内容不实或有误导",
-            "agent.draft.report.reason.illegal" to "含违法违规内容",
-            "agent.draft.report.reason.vulgar" to "含低俗、冒犯内容",
-            "agent.draft.report.reason.infringe" to "侵犯他人权益",
-            "agent.draft.report.reason.other" to "其他问题",
-            "agent.draft.report.supplement" to "补充说明（选填）",
-            "agent.draft.report.submit" to "提交举报",
-            "agent.draft.report.reported" to "已举报",
-            "agent.draft.report.toast" to "举报已提交，我们会核实处理",
             "agent.draft.report.joiner" to "：",
-            "agent.draft.report.too_long" to "补充说明太长了，请删减后再提交",
-            "agent.draft.report.reason_error" to "请重新选择举报原因",
-            "agent.draft.report.close" to "关闭",
-            "agent.draft.action_failed" to "操作没有成功，请稍后再试",
-            "agent.draft.stopping" to "正在停止",
-            "agent.draft.stopped" to "已停止",
-            "agent.draft.limited" to "回复内容过长，后面的内容不再显示",
             "agent.draft.replying" to "回复中",
-            "agent.draft.refresh" to "刷新",
-            "agent.draft.history.earlier" to "加载更早的消息",
-            "agent.draft.history.none" to "没有更早的消息",
-            "agent.draft.history.failed" to "加载失败，点此重试",
             "agent.draft.history.load_failed" to "对话记录加载失败",
             "agent.draft.readonly" to "这个对话已结束，只能查看",
             "agent.draft.consent.not_saved" to "同意没有保存成功",
             "agent.draft.quota.tomorrow" to "今天的提问次数用完了，明天再来吧",
-            // 缺号（G36）：本条结束、等历史替换（代拟）
-            "agent.draft.incomplete" to "这条回复不完整，正在重新获取",
         )
 
     /** 带 {month} 的原文，留给 [format] 填；先取契约，再取钱包草稿（[WalletDraftTexts.text] 会去掉没填的占位）。 */
@@ -175,6 +121,9 @@ object AgentDraftTexts : AgentTexts {
 
     /** 契约优先（texts.default.json），其次本表；都没有返回空串（不显示原始键）。带 {变量} 的原文原样返回，由 [format] 填。 */
     override fun text(key: String): String = DefaultTexts.text(key) ?: DRAFTS[key].orEmpty()
+
+    /** 服务端给的一句话；服务端字典没接上时会把键名原样下发，这时换成本机的同键文字，不把键名显示给用户。 */
+    fun resolve(serverText: String): String = text(serverText).ifEmpty { serverText }
 
     fun has(key: String): Boolean = DefaultTexts.text(key) != null || key in DRAFTS
 

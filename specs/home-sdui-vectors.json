@@ -1511,6 +1511,17 @@
     },
     {"name": "G10_same_item_other_section_not_closed", "sectionId": "other", "items": [{"item_id": "n1", "content_version": 1, "text": "测试另一个卡片", "target": null, "closable": true, "start_at": "2026-10-01T00:00:00+08:00", "end_at": null}], "closedKeys": ["nb|n1|1"], "nowIso": "2026-10-10T10:00:00+08:00", "expect": {"visibleItemIds": ["n1"], "closable": {"n1": true}, "cardHidden": false, "nextExpiryIso": null}}
   ],
+  "schedule": [
+    {"name": "BR_TEXT_29_no_bounds", "json": {}, "nowIso": "2026-10-10T10:30:00+08:00", "expect": {"live": true, "nextChangeIso": null}},
+    {"name": "BR_TEXT_29_before_start", "json": {"start_at": "2026-10-10T10:00:00+08:00", "end_at": "2026-10-10T11:00:00+08:00"}, "nowIso": "2026-10-10T09:59:59+08:00", "expect": {"live": false, "nextChangeIso": "2026-10-10T10:00:00+08:00"}},
+    {"name": "BR_TEXT_29_at_start", "json": {"start_at": "2026-10-10T10:00:00+08:00", "end_at": "2026-10-10T11:00:00+08:00"}, "nowIso": "2026-10-10T10:00:00+08:00", "expect": {"live": true, "nextChangeIso": "2026-10-10T11:00:00+08:00"}},
+    {"name": "BR_TEXT_29_at_end", "json": {"start_at": "2026-10-10T10:00:00+08:00", "end_at": "2026-10-10T11:00:00+08:00"}, "nowIso": "2026-10-10T11:00:00+08:00", "expect": {"live": false, "nextChangeIso": null}},
+    {"name": "BR_TEXT_29_only_start", "json": {"start_at": "2026-10-10T10:00:00+08:00"}, "nowIso": "2026-10-10T12:00:00+08:00", "expect": {"live": true, "nextChangeIso": null}},
+    {"name": "BR_TEXT_29_only_end", "json": {"end_at": "2026-10-10T11:00:00+08:00"}, "nowIso": "2026-10-10T09:00:00+08:00", "expect": {"live": true, "nextChangeIso": "2026-10-10T11:00:00+08:00"}},
+    {"name": "BR_TEXT_29_unreadable_end", "json": {"start_at": "2026-10-10T10:00:00+08:00", "end_at": "2026-10-10 11:00"}, "nowIso": "2026-10-10T10:30:00+08:00", "expect": {"live": false, "nextChangeIso": null}},
+    {"name": "BR_TEXT_29_no_offset", "json": {"start_at": "2026-10-10T10:00:00"}, "nowIso": "2026-10-10T10:30:00+08:00", "expect": {"live": false, "nextChangeIso": null}},
+    {"name": "BR_TEXT_29_explicit_null", "json": {"start_at": "2026-10-10T10:00:00+08:00", "end_at": null}, "nowIso": "2026-10-10T10:30:00+08:00", "expect": {"live": false, "nextChangeIso": null}}
+  ],
   "noticeCloseKey": [
     {"name": "G10_key_base", "sectionId": "nb", "itemId": "n1", "contentVersion": 1, "expect": {"key": "nb|n1|1"}},
     {"name": "G10_key_repeat", "sectionId": "nb", "itemId": "n1", "contentVersion": 1, "expect": {"key": "nb|n1|1"}},

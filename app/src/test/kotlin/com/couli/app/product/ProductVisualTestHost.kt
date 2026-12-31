@@ -61,6 +61,8 @@ internal class ProductVisualTestHost(
     var backs = 0
     var asks = 0
     var researches = 0
+    var services = 0
+    var plusNote = false
     var credit: Boolean? = null
     var status = "on"
     var loggedIn = true
@@ -148,8 +150,20 @@ internal class ProductVisualTestHost(
                     onResearch = { researches += 1 },
                     onAskAi = if (askEnabled) ({ asks += 1 }) else null,
                     askAiVisible = aiVisible,
+                    onCustomerService = { services += 1 },
                 ),
+            jdPlusNote = { plusNote },
         )
+
+    /** 比价无返利只会在点购买复核之后出现：先进有返利的卡，再换成它。 */
+    fun launchCompare(
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+        statusBar: Boolean = false,
+    ) {
+        launch("pdd_coupon", dark, fontScale, statusBar)
+        updateTo("pdd_price_compare")
+    }
 
     /** 购买流程按 open 复核结果改卡（进页之后）：整张换成 [name]。 */
     fun updateTo(name: String) {

@@ -33,7 +33,10 @@ class ProductVisualSnapshotTest {
 
     @Test fun presale() = capture("state-presale-light", "presale")
 
-    @Test fun compare() = capture("ProductPriceCompareCancelled-v2-light", "pdd_price_compare")
+    @Test fun compare() {
+        host.launchCompare(statusBar = true)
+        shoot("ProductPriceCompareCancelled-v2-light", ProductTags.BUY)
+    }
 
     @Test fun rebateGone() = captureUpdated("ProductRebateGoneCancelled-v2-light", "tb_rebate_gone")
 

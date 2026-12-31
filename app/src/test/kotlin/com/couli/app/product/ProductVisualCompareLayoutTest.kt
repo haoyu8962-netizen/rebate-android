@@ -34,7 +34,7 @@ class ProductVisualCompareLayoutTest {
     @After fun close() = host.close()
 
     @Test fun capsuleAndVisualRowStay32DpWithin2DpTolerance() {
-        host.launch("pdd_price_compare")
+        host.launchCompare()
         val row = rule.onNodeWithTag(ProductTags.COMPARE_REASON).fetchSemanticsNode()
         val reason = rule.onNodeWithText("这次被判为比价，没有返利", useUnmergedTree = true).fetchSemanticsNode()
         val capsule = outerBounds(checkNotNull(reason.layoutInfo.parentInfo))
@@ -48,7 +48,7 @@ class ProductVisualCompareLayoutTest {
     }
 
     @Test fun similarHas48DpHitAreaWithoutOverlapAndBothExtendedEdgesWork() {
-        host.launch("pdd_price_compare")
+        host.launchCompare()
         val similar = rule.onNodeWithText("看看相似商品").fetchSemanticsNode()
         val touch = similar.touchBoundsInRoot
         val density = similar.layoutInfo.density.density

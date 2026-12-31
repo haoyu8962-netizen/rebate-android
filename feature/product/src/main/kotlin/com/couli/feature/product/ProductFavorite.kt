@@ -96,7 +96,7 @@ internal fun FavoriteEntry(
     ) {
         Icon(if (state.saved) filledStar else CouliIcons.star, null, Modifier.size(CouliSizes.iconLarge), tint = color)
         Text(
-            text = texts.text(if (state.saved) "favorite.added" else "favorite.add"),
+            text = texts.text(if (state.saved) "favorite.added.label" else "favorite.add"),
             style = CouliTypography.caption,
             color = if (state.saved) color else CouliColors.textSecondary,
         )

@@ -17,7 +17,15 @@ import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.config.EnvironmentSwitchCleanerRegistry
+import com.couli.core.me.AppealView
+import com.couli.core.me.OrderAppeal
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
 import com.couli.core.network.PageApi
+import com.couli.core.network.percentEncode
+import com.couli.core.orders.OrderAppealLookup
+import com.couli.core.orders.OrderAppealRecord
+import com.couli.core.orders.OrderAppealResult
 import com.couli.core.orders.OrderDetail
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderRateGate
@@ -187,7 +195,14 @@ class AppOrders(
 
             override fun forceUpdate() = this@AppOrders.forceUpdate()
 
-            override fun contactService() = customerService(ORDER_DETAIL)
+            override fun contactService(fromRoute: String) = customerService(fromRoute)
+
+            override fun routeAvailable(route: String): Boolean = route in routing.availableRoutes()
+
+            override suspend fun latestAppeal(
+                orderId: String,
+                send: suspend (ApiCall) -> ApiResult,
+            ): OrderAppealLookup = findAppeal(orderId, send)
 
             override fun onDetailLoaded(detail: OrderDetail) {
                 list?.patch(detail)
@@ -246,6 +261,34 @@ class AppOrders(
         list?.pending?.recompute()
         pages.values.forEach { it.service.recompute() }
     }
+
+    /** 列表新的在前，找到这笔订单的第一条就停；翻到底没有才算没申诉过，到上限仍没找到按没取到（[OrderAppeal.MAX_PAGES]）。 */
+    @Suppress("ReturnCount") // 失败、找到、没有下一页三个出口
+    private suspend fun findAppeal(
+        orderId: String,
+        send: suspend (ApiCall) -> ApiResult,
+    ): OrderAppealLookup {
+        var cursor: String? = null
+        repeat(OrderAppeal.MAX_PAGES) {
+            val result = send(ApiCall(LIST_APPEALS, query = cursor?.let { "cursor=${percentEncode(it)}" }))
+            val page = (result as? ApiResult.Success)?.let { OrderAppeal.page(it.data) } ?: return OrderAppealLookup.Unknown
+            OrderAppeal.latest(page.items, orderId)?.let { return OrderAppealLookup.Loaded(appealRecord(it)) }
+            cursor = page.nextCursor ?: return OrderAppealLookup.Loaded(null)
+        }
+        return OrderAppealLookup.Unknown
+    }
+
+    private fun appealRecord(appeal: JsonObject): OrderAppealRecord =
+        OrderAppealRecord(
+            result =
+                when (OrderAppeal.layout(appeal, appealPending = false)) {
+                    AppealView.RESULT_UPHELD -> OrderAppealResult.UPHELD
+                    AppealView.RESULT_LIFTED -> OrderAppealResult.REVOKED
+                    else -> OrderAppealResult.PROCESSING
+                },
+            canResubmit = OrderAppeal.canResubmit(appeal),
+            closedAt = appeal.text(CLOSED_AT),
+        )
 
     /** 订单 Tab 根的配置（[destination] 带守卫给的只读标记）。 */
     fun listConfig(destination: RouteDestination): OrderListConfig =
@@ -470,7 +513,8 @@ class AppOrders(
         private const val ORDER_ID = "order_id"
         private const val HELP_LINKS = "help_links"
         private const val HELP_ROUTE = "Help"
-        private const val ORDER_DETAIL = "OrderDetail"
+        private const val LIST_APPEALS = "listAppeals"
+        private const val CLOSED_AT = "closed_at"
         private const val NOTIFICATION_RUNTIME_SDK = 33
         private const val UPDATE_WAIT_MILLIS = 5_000L
         const val CACHE_DIR = "couli_orders"

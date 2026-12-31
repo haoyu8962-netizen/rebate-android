@@ -1,8 +1,9 @@
 package com.couli.feature.product
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,9 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,28 +25,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliButton
+import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.network.ResultSignals
-import java.math.BigInteger
 import kotlinx.serialization.json.JsonObject
 
 @Composable
@@ -52,6 +59,7 @@ internal fun PriceTrendPanel(
     controller: PriceTrendController,
     config: ProductPageConfig,
     product: JsonObject,
+    modifier: Modifier = Modifier,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val texts = config.texts
@@ -65,7 +73,7 @@ internal fun PriceTrendPanel(
             reveal.bringIntoView()
         }
     }
-    Column(Modifier.fillMaxWidth().couliCard().bringIntoViewRequester(reveal)) {
+    Column(modifier.fillMaxWidth().couliCard().bringIntoViewRequester(reveal)) {
         TrendHeader(texts.text("price_trend.title$suffix"), state.expanded, texts, controller::toggle)
         if (state.expanded) {
             Column(
@@ -82,7 +90,7 @@ internal fun PriceTrendPanel(
                     }
 
                     TrendContent.Loading -> {
-                        TrendNote(texts.text("state.loading"))
+                        TrendSkeleton(texts.text("state.loading"))
                     }
 
                     TrendContent.Empty -> {
@@ -94,7 +102,14 @@ internal fun PriceTrendPanel(
                     }
 
                     is TrendContent.Ready -> {
-                        TrendDetails(content.trend, content.detailFen ?: product.amountFen("final_price_fen"), config)
+                        val selected = state.selected ?: content.trend.points.lastIndex
+                        TrendDetails(
+                            content.trend,
+                            content.currentFen(product, config.seed),
+                            config,
+                            selected,
+                            controller::select,
+                        )
                     }
                 }
             }
@@ -121,7 +136,6 @@ private fun TrendHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        Icon(CouliIcons.trend, null, Modifier.size(CouliSizes.iconMedium), tint = CouliColors.brandEmphasis)
         Text(title, Modifier.weight(1f), color = CouliColors.textPrimary, style = CouliTextStyles.bodySemibold)
         Icon(
             CouliIcons.chevronDown,
@@ -137,6 +151,54 @@ private fun TrendNote(text: String) {
     Text(text, color = CouliColors.textSecondary, style = CouliTypography.footnote)
 }
 
+/** 与展开后的各行同高，加载完图的位置不跳。 */
+@Composable
+private fun TrendSkeleton(description: String) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth().testTag(ProductTags.TREND_LOADING).semantics {
+                contentDescription = description
+                liveRegion = LiveRegionMode.Polite
+            },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space6)) {
+            repeat(2) {
+                Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                    LineBlock(description, CouliTypography.footnote, Modifier.width(CouliSpacing.space16))
+                    LineBlock(description, CouliTypography.title, Modifier.width(CouliSpacing.space16))
+                }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Skeleton(Modifier.fillMaxWidth().height(TREND_CHART_HEIGHT))
+            LineBlock(description, CouliTypography.caption, Modifier.fillMaxWidth())
+        }
+        Skeleton(Modifier.fillMaxWidth().height(CouliSizes.touchTarget))
+        repeat(NOTE_LINES) { LineBlock(description, CouliTypography.footnote, Modifier.fillMaxWidth()) }
+    }
+}
+
+@Composable
+private fun LineBlock(
+    sample: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    // 用同一字样的透明文字撑高，字号放大时也与真正的文字一致
+    Text(
+        text = sample,
+        color = Color.Transparent,
+        maxLines = 1,
+        style = style,
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(CouliRadius.small))
+                .background(CouliColors.backgroundMuted)
+                .clearAndSetSemantics { },
+    )
+}
+
 @Composable
 private fun TrendError(
     error: TrendContent.Failed,
@@ -145,26 +207,39 @@ private fun TrendError(
     retry: () -> Unit,
 ) {
     val vars = mapOf("trace6" to ResultSignals.trace6(error.traceId))
-    val offline = error.key == "net.unavailable"
+    val transport = transportFailureKeys(error.transportKind)
     val generic = error.key == ProductDetailController.GENERIC_ERROR_KEY
-    val title = if (offline) error.key else "state.load_failed.title"
-    val body =
-        if (offline) {
-            "net.unavailable.desc"
-        } else if (generic) {
-            "state.load_failed.desc"
-        } else {
-            error.key
+    val text = texts.format(if (generic) transport.message else error.key, vars).ifBlank { texts.text(transport.message) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(CouliSpacing.space10)
+                    .background(CouliColors.statusWarningBackground, RoundedCornerShape(CouliRadius.small)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CouliIcons.alert, null, Modifier.size(CouliSizes.iconMedium), tint = CouliColors.statusWarningText)
         }
-    val text = texts.format(body, vars).ifBlank { texts.text("state.load_failed.desc") }
-    Text(texts.text(title), style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
-    TrendNote(ResultSignals.withTrace6(text, error.traceId))
-    CouliButton(
-        text = texts.text("state.retry"),
-        onClick = retry,
-        variant = CouliButtonVariant.TEXT,
-        enabled = !blocked,
-    )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Column(
+                Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+            ) {
+                Text(texts.text(transport.title), style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+                TrendNote(ResultSignals.withTrace6(text, error.traceId))
+            }
+            CouliButton(
+                text = texts.text("state.retry"),
+                onClick = retry,
+                modifier = Modifier.padding(top = CouliSpacing.space2),
+                size = CouliButtonSize.COMPACT,
+                enabled = !blocked,
+            )
+        }
+    }
 }
 
 @Composable
@@ -172,9 +247,12 @@ private fun TrendDetails(
     trend: PriceTrend,
     currentFen: Long?,
     config: ProductPageConfig,
+    selected: Int,
+    onSelect: (Int) -> Unit,
 ) {
     val texts = config.texts
     val mode = trend.modeFen
+    val now = config.displayClock()
     if (currentFen != null && mode != null) {
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -185,8 +263,20 @@ private fun TrendDetails(
             PriceBlock(texts.text("price_trend.mode"), mode)
         }
     }
+    // 先读整段摘要，再由下面的两个按钮逐条读
     val summary = currentFen?.let { trend.summary(it, texts) } ?: texts.text(trend.sourceKey)
-    TrendPlot(trend, summary, config.displayClock())
+    Column(
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = summary },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+    ) {
+        TrendChart(trend, selected, onSelect)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            AxisLabel(CouliFormat.dateOnly(trend.start.toString(), now))
+            AxisLabel(CouliFormat.dateOnly(trend.end.toString(), now))
+        }
+    }
+    TrendStepper(trend, selected, now, texts, onSelect)
+    TrendNote(texts.text("price_trend.hint"))
     TrendNote(texts.text(trend.sourceKey))
     if (currentFen != null && mode != null) {
         TrendNote(texts.text(trend.sourceKey.replace("price_trend.source", "price_trend.mode.note")))
@@ -211,73 +301,11 @@ private fun PriceBlock(
 }
 
 @Composable
-private fun TrendPlot(
-    trend: PriceTrend,
-    summary: String,
-    now: Long,
-) {
-    val line = CouliColors.brandPrimary
-    val grid = CouliColors.borderSubtle
-    val thickness = CouliSizes.hairline
-    val height = CouliSpacing.space16 * 2
-    Column(
-        modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = summary },
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-            val flat = trend.highFen == trend.lowFen
-            // 纵轴再长也只占一个图高的宽度，数字整段可滑，给折线留出绘图空间。
-            Column(
-                Modifier.height(height).widthIn(max = height),
-                verticalArrangement = if (flat) Arrangement.Center else Arrangement.SpaceBetween,
-            ) {
-                AxisLabel(CouliFormat.money(trend.highFen))
-                if (!flat) AxisLabel(CouliFormat.money(trend.lowFen))
-            }
-            Canvas(
-                Modifier
-                    .weight(1f)
-                    .height(height)
-                    .padding(horizontal = CouliSpacing.space1, vertical = CouliSpacing.space3)
-                    .testTag("product_price_curve"),
-            ) {
-                val stroke = thickness.toPx()
-                for (row in 0..2) {
-                    val y = size.height * row / 2
-                    drawLine(grid, Offset(0f, y), Offset(size.width, y), stroke)
-                }
-                val first = trend.start.toEpochDay()
-                val days = (trend.end.toEpochDay() - first).toInt()
-                var last: Offset? = null
-                for (price in trend.points) {
-                    val x = size.width * (price.day.toEpochDay() - first).toInt() / days
-                    val point = Offset(x, size.height * trend.verticalRatio(price.fen))
-                    last?.let { drawLine(line, it, point, stroke * 2, StrokeCap.Round) }
-                    drawCircle(line, stroke * DOT_RADIUS, point)
-                    last = point
-                }
-            }
-        }
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            AxisLabel(CouliFormat.dateOnly(trend.start.toString(), now))
-            AxisLabel(CouliFormat.dateOnly(trend.end.toString(), now))
-        }
-    }
-}
-
-@Composable
 private fun AxisLabel(text: String) {
     WholeNumberText(text, style = CouliTypography.caption, color = CouliColors.textSecondary)
 }
 
-/** 先以整数计算归一化纵坐标，避免大额相乘溢出。只将绘图坐标转为 Float。 */
-internal fun PriceTrend.verticalRatio(fen: Long): Float {
-    if (highFen == lowFen) return 0.5f
-    val delta = BigInteger.valueOf(highFen - fen)
-    val coordinate = delta.shiftLeft(COORDINATE_BITS).divide(BigInteger.valueOf(highFen - lowFen))
-    return coordinate.toInt().toFloat() / (1 shl COORDINATE_BITS)
-}
-
-private const val COORDINATE_BITS = 16
 private const val HALF_TURN = 180f
-private const val DOT_RADIUS = 3
+
+/** 提示、来源、最常见价口径三行说明。 */
+private const val NOTE_LINES = 3

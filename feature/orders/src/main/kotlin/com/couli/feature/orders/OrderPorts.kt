@@ -1,7 +1,10 @@
 package com.couli.feature.orders
 
 import com.couli.core.clientcore.AmountMaskStore
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
 import com.couli.core.network.PageApi
+import com.couli.core.orders.OrderAppealLookup
 import com.couli.core.orders.OrderDetail
 import com.couli.core.orders.OrderRateGate
 import com.couli.core.orders.OrderRestoreStore
@@ -12,11 +15,12 @@ import com.couli.core.orders.PendingTrackEnv
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 
+private const val HELP_ROUTE = "Help"
+
 /**
  * 订单页要的环境（App 给；都在主线程调用）。请求归属绑定 [sessionEpoch]（登录、退出、换账号都会变）；缓存按 [account] 隔离。
  */
-private const val HELP_ROUTE = "Help"
-
+@Suppress("TooManyFunctions") // 列表与详情共用的一份环境，每项一个出口
 interface OrderEnv {
     /** 有登录会话（订单页 auth=login，游客不发请求）。 */
     fun loggedIn(): Boolean
@@ -53,8 +57,20 @@ interface OrderEnv {
     /** 10405：强制进入已有的强更分流。 */
     fun forceUpdate()
 
-    /** 【联系客服】（reason.action CONTACT_CS）：统一客服出口（APP-12 brief §2.9；App 接 AppMe）。没接时经 Router 打开帮助中心。 */
-    fun contactService() = open(HELP_ROUTE, JsonObject(emptyMap()))
+    /** 【联系客服】：统一客服出口（APP-12 brief §2.9；App 接 AppMe），[fromRoute] 是来源页的路由名。没接时经 Router 打开帮助中心。 */
+    fun contactService(fromRoute: String) = open(HELP_ROUTE, JsonObject(emptyMap()))
+
+    /** 路由在本端此刻可用（契约起始版本与本地发布闸，App 的 availableRoutes）；没接时按不可用，入口整行不画。 */
+    fun routeAvailable(route: String): Boolean = false
+
+    /**
+     * 这笔订单最近一次申诉（BR-ID-36，listAppeals 按页找）。请求由页面自己的 [send] 发：归属、禁用期与统一错误处理都用页面那一套；
+     * 任何一页失败、或翻到上限仍没找到都是 [OrderAppealLookup.Unknown]，不当成没有申诉。
+     */
+    suspend fun latestAppeal(
+        orderId: String,
+        send: suspend (ApiCall) -> ApiResult,
+    ): OrderAppealLookup = OrderAppealLookup.Unknown
 
     /** 详情请求成功（G17：回到列表时只替换那一行）。 */
     fun onDetailLoaded(detail: OrderDetail) = Unit
@@ -121,6 +137,7 @@ class OrderDetailConfig(
 
 /** 页面上的路由名（routes.json；跨功能跳转只经 Router）。 */
 object OrderRoutes {
+    const val ORDER_LIST = "OrderList"
     const val ORDER_DETAIL = "OrderDetail"
     const val HELP = "Help"
     const val HOME = "Home"
@@ -137,11 +154,19 @@ object OrderTags {
 
     /** 置顶订单帮助整行（G-O04，claim_entry_pinned）；与 [FIND_ENTRY] 互斥。 */
     const val FIND_PINNED = "orders_find_pinned"
-    const val TAB_SELF = "orders_tab_self"
-    const val TAB_SHARE = "orders_tab_share"
+
+    /** 分享子 Tab 右上的「分享订单说明」与它打开的半屏。 */
+    const val SHARE_HELP = "orders_share_help"
+    const val SHARE_HELP_SHEET = "orders_share_help_sheet"
+    const val TABS = "orders_tabs"
+
+    /** 搜索框外层；可编辑节点是它里面的输入框。 */
     const val SEARCH = "orders_search"
     const val SEARCH_CLEAR = "orders_search_clear"
+
+    /** 状态半屏里的选项。 */
     const val GROUP_PREFIX = "orders_group_"
+    const val FILTER_STATUS = "orders_filter_status"
     const val FILTER_PLATFORM = "orders_filter_platform"
     const val FILTER_MONTH = "orders_filter_month"
     const val FILTERS = "orders_filters"
@@ -151,12 +176,21 @@ object OrderTags {
     const val CARD_PREFIX = "orders_card_"
     const val COPY_PREFIX = "orders_copy_"
     const val ORDER_NO_PREFIX = "orders_no_"
+    const val TITLE_PREFIX = "orders_title_"
+    const val AMOUNTS_PREFIX = "orders_amounts_"
+    const val AMOUNT_ERROR_PREFIX = "orders_amount_error_"
+    const val AMOUNT_RETRY_PREFIX = "orders_amount_retry_"
+    const val PRICE_COMPARE_PREFIX = "orders_price_compare_"
     const val LOAD_MORE = "orders_load_more"
     const val LOAD_MORE_ERROR = "orders_load_more_error"
     const val END = "orders_end"
     const val HISTORY_HINT = "orders_history_hint"
     const val EMPTY = "orders_empty"
     const val SEARCH_EMPTY = "orders_search_empty"
+    const val CLEAR_FILTERS = "orders_clear_filters"
+    const val CLEAR_SEARCH = "orders_clear_search"
+    const val SYNC_NOTE = "orders_sync_note"
+    const val CONTACT_CS = "orders_contact_cs"
     const val SEARCH_FOUND = "orders_search_found"
     const val ERROR = "orders_error"
     const val RETRY = "orders_retry"
@@ -168,6 +202,15 @@ object OrderTags {
     const val DETAIL_REASON = "order_detail_reason"
     const val DETAIL_HELP = "order_detail_help"
     const val DETAIL_APPEAL = "order_detail_appeal"
+    const val DETAIL_APPEAL_RESULT = "order_detail_appeal_result"
+    const val DETAIL_AMOUNT_ERROR = "order_detail_amount_error"
+    const val DETAIL_AMOUNT_RETRY = "order_detail_amount_retry"
+    const val DETAIL_CONTACT_CS = "order_detail_contact_cs"
+
+    /** 「比价订单」标识、「查看说明」的摘要半屏与半屏里的【查看完整说明】。 */
+    const val DETAIL_PRICE_COMPARE = "order_detail_price_compare"
+    const val DETAIL_PRICE_COMPARE_SHEET = "order_detail_price_compare_sheet"
+    const val DETAIL_PRICE_COMPARE_ARTICLE = "order_detail_price_compare_article"
     const val DETAIL_VIEW_PRODUCT = "order_detail_view_product"
     const val DETAIL_COPY = "order_detail_copy"
     const val DETAIL_ORDER_NO = "order_detail_no"

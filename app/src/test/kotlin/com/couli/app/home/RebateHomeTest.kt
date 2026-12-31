@@ -3,6 +3,9 @@ package com.couli.app.home
 import android.app.Application
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,19 +26,25 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.Clipboard0724Fixture
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
+import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.app.clipboard.ClipboardScreens
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.shell.HOME_SEARCH_ENTRY_TAG
-import com.couli.app.shell.TAB_SHELL_TAG
+import com.couli.app.shell.inAppRequest
 import com.couli.core.clipboard.ClipRead
 import com.couli.core.designsystem.DeckSurface
 import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
+import com.couli.core.router.RouteRequest
+import com.couli.core.router.RouteSource
+import com.couli.core.router.UpdateCheck
 import com.couli.feature.home.HomeTags
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -233,7 +242,7 @@ class RebateHomeTest {
         listOf("京东", "拼多多", "超市百货").forEach { assertEquals(it, 1, shortcuts(it)) }
         rule.onNodeWithTag("rebate.shop.taobao").performClick()
         assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
-        rule.onNodeWithText(RebateCopy.steps("taobao").first()).assertIsDisplayed()
+        rule.onNodeWithText(checkNotNull(RebateLessons.platform("taobao")).steps.first().body).assertIsDisplayed()
     }
 
     /** 运营配置的图标入口里叫这个名字的有几个（商品卡上的平台名不算）。 */
@@ -293,30 +302,248 @@ class RebateHomeTest {
 
     // ---------------------------------------------------------------- 新手指南
 
-    @Test fun theGuideOpensOneLessonAtATimeAndCountsThem() {
-        host.launch()
-        rule.onNodeWithText(RebateCopy.GUIDE).performClick()
+    @Test fun aLessonIsReadOnlyWhenTheUserSaysSo() {
+        openGuide()
         rule.onNodeWithText(RebateCopy.progress(0)).assertIsDisplayed()
-        rule.onNodeWithText(RebateCopy.START).performClick()
-        rule.onNodeWithText(RebateCopy.chapters[0].second).assertExists()
-        rule.onNodeWithTag("rebate.chapter.3").performScrollTo().performClick()
-        rule.onNodeWithText(RebateCopy.chapters[0].second).assertDoesNotExist()
-        rule.onNodeWithText(RebateCopy.chapters[3].second).assertExists()
-        rule.onNodeWithText(RebateCopy.progress(2)).assertExists()
-        rule.onNodeWithText(RebateCopy.CHECK).performScrollTo().performClick()
-        assertEquals(RebatePage.LOOKUP, host.clipboard.rebateLookup.page)
+        rule.onNodeWithTag("rebate.chapter.1").performScrollTo().performClick()
+        rule.onNodeWithText(RebateCopy.chapterTitle(2)).assertIsDisplayed()
+        rule.onNodeWithText(RebateCopy.UNREAD).assertExists()
+        rule.onNodeWithText(RebateCopy.TO_CONTENTS).performScrollTo().performClick()
+        rule.onNodeWithText(RebateCopy.progress(0)).assertExists()
+        rule.onNodeWithText(RebateCopy.RECENT, useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("rebate.guide.start").performClick()
+        rule.onNodeWithText(RebateCopy.chapterTitle(2)).assertIsDisplayed()
+        rule.onNodeWithTag("rebate.chapter.done").performScrollTo().performClick()
+        rule.onNodeWithText(RebateCopy.chapterTitle(3)).assertIsDisplayed()
         systemBack()
-        assertEquals("返回指南而不是直接回首页", RebatePage.GUIDE, host.clipboard.rebateLookup.page)
+        assertEquals("下一课返回的是目录，不是上一课", RebatePage.GUIDE, host.clipboard.rebateLookup.page)
+        rule.onNodeWithText(RebateCopy.progress(1)).assertExists()
+    }
+
+    @Test fun progressIsStillThereAfterGoingHome() {
+        openGuide()
+        rule.onNodeWithText(RebateCopy.START).performClick()
+        rule.onNodeWithTag("rebate.chapter.done").performScrollTo().performClick()
+        repeat(2) { systemBack() }
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
+        rule.onNodeWithText(RebateCopy.GUIDE).performClick()
+        rule.onNodeWithText(RebateCopy.progress(1)).assertExists()
+        rule.onNodeWithText(RebateCopy.resume(2)).assertExists()
+    }
+
+    @Test fun finishingEveryLessonReturnsToTheContents() {
+        openGuide()
+        rule.onNodeWithText(RebateCopy.START).performClick()
+        repeat(RebateLessons.chapters.size) { rule.onNodeWithTag("rebate.chapter.done").performScrollTo().performClick() }
+        rule.onNodeWithText(RebateCopy.GUIDE_DONE).assertExists()
+        rule.onNodeWithText(RebateCopy.REVIEW).performClick()
+        rule.onNodeWithText(RebateCopy.NEXT).assertExists()
+    }
+
+    /** 练习打开搜索页，返回时还在刚才那一课，可以接着标已读。 */
+    @Test fun practisingOpensTheSearchAndComesBackToTheLesson() {
+        openGuide()
+        rule.onNodeWithText(RebateCopy.START).performClick()
+        rule.onNodeWithTag("rebate.practice").performScrollTo().performClick()
+        host.idle()
+        val request = checkNotNull(host.routing.router.lastOutcome.value).request
+        assertEquals("Search", request.route)
+        assertEquals(mapOf("q" to JsonPrimitive("牛奶")), request.params?.toMap())
+        assertEquals(RebatePage.CHAPTER, host.clipboard.rebateLookup.page)
+        assertEquals(0, host.clipboard.rebateLookup.chapter)
+        systemBack()
+        rule.onNodeWithText(RebateCopy.chapterTitle(1)).assertIsDisplayed()
+    }
+
+    /** 试搜后去购物 App 把商品分享回来：回到首页就看到【查返利】提示，不被课程页盖住；读到哪一课还记得。 */
+    @Test fun aSharedProductIsOfferedOnTheHomePageAfterPractising() {
+        openGuide()
+        rule.onNodeWithText(RebateCopy.START).performClick()
+        rule.onNodeWithTag("rebate.practice").performScrollTo().performClick()
+        host.idle()
+        share(LINK)
+        assertTrue(checkNotNull(host.clipboard.prompt.value).share)
+        assertNull(host.clipboard.rebateLookup.page)
+        rule.onNodeWithText(ClipboardDraftTexts.text("clipboard.share_prompt.action")).assertIsDisplayed()
+        rule.onNodeWithText(RebateCopy.GUIDE).performClick()
+        rule.onNodeWithText(RebateCopy.resume(1)).assertExists()
+    }
+
+    /** 平台教程正开着时分享进来，也要看到提示；分享的内容认不出来同样要说。 */
+    @Test fun anOpenLessonMakesWayForWhatWasShared() {
+        host.launch()
+        rule.runOnUiThread {
+            host.clipboard.purchaseStatus = { "on" }
+            host.clipboard.onPurchaseStatusChanged()
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("rebate.shop.jd").performClick()
+        share("只是一句话")
+        assertNull(host.clipboard.rebateLookup.page)
+        rule.onNodeWithTag(ClipboardScreens.UNRECOGNIZED).assertIsDisplayed()
+        // 提示还在首页上时打开教程，是用户自己要看，不关
+        rule.onNodeWithTag("rebate.shop.jd").performClick()
+        host.idle()
+        assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
+        share(LINK)
+        assertNull(host.clipboard.rebateLookup.page)
+        rule.onNodeWithText(ClipboardDraftTexts.text("clipboard.share_prompt.action")).assertIsDisplayed()
+    }
+
+    /** 没有订单和余额流水的去处时，不给点了没用的按钮，只写怎么走过去。 */
+    @Test fun aLessonWithoutItsTargetTellsTheWayInstead() {
+        var chapter by mutableIntStateOf(3)
+        host.overlay = { ChapterPractice(chapter, host.clipboard.rebateLookup, onOrders = null, onLedger = null) }
+        host.launch()
+        listOf(3 to RebateCopy.ORDERS_PATH, 4 to RebateCopy.LEDGER_PATH).forEach { (index, path) ->
+            rule.runOnUiThread { chapter = index }
+            rule.onNodeWithText(path).assertExists()
+            rule.onNodeWithTag("rebate.practice").assertDoesNotExist()
+        }
+    }
+
+    /** 更新状态没查到时，外部链接把首页开成只读：课程不显示，底栏也不能跟着没有。 */
+    @Test fun aReadonlyHomeKeepsTheTabBarEvenWithALessonOpen() {
+        openGuide()
+        rule.onNodeWithTag("rebate.chapter.0").performScrollTo().performClick()
+        rule.onNodeWithText(MINE).assertDoesNotExist()
+        rule.runOnUiThread {
+            host.routing.update.value = UpdateCheck.UNKNOWN
+            host.routing.router.open(RouteRequest("Home", JsonObject(emptyMap()), RouteSource.DEEPLINK))
+        }
+        host.idle()
+        rule.onNodeWithText(RebateCopy.chapterTitle(1)).assertDoesNotExist()
+        rule.onNodeWithText(MINE).assertIsDisplayed()
+    }
+
+    /** 第 4 课去订单 Tab：点回首页还在这一课；之后再切走就照常关掉，和没练习过一样。 */
+    @Test fun systemBackFromTheOrdersTabReturnsToTheLesson() {
+        practiseLesson(3, RebateCopy.SEE_ORDERS)
+        assertEquals("OrderList", openedRoute())
+        systemBack()
+        rule.onNodeWithText(RebateCopy.chapterTitle(4)).assertIsDisplayed()
+    }
+
+    @Test fun systemBackFromAnotherTabGoesHomeInsteadOfLeavingTheApp() {
+        host.launch()
+        rule.runOnUiThread { host.routing.router.open(inAppRequest("OrderList")) }
+        host.idle()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertDoesNotExist()
+        systemBack()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
+    }
+
+    @Test fun theOrdersLessonOpensTheOrdersTabAndWaitsOnce() {
+        practiseLesson(3, RebateCopy.SEE_ORDERS)
+        assertEquals("OrderList", openedRoute())
+        rule.onNodeWithText(RebateCopy.chapterTitle(4)).assertDoesNotExist()
+        rule.onNodeWithText(HOME).performClick()
+        host.idle()
+        rule.onNodeWithText(RebateCopy.chapterTitle(4)).assertIsDisplayed()
+        rule.runOnUiThread { host.routing.router.open(inAppRequest("OrderList")) }
+        host.idle()
+        assertNull(host.clipboard.rebateLookup.page)
+        rule.onNodeWithText(HOME).performClick()
+        host.idle()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
+    }
+
+    /** 第 5 课去余额流水，返回还在这一课；之后去别的页面再回来，看到的是首页。 */
+    @Test fun theLedgerLessonOpensTheLedgerAndWaitsOnce() {
+        practiseLesson(4, RebateCopy.SEE_LEDGER)
+        assertEquals("Ledger", openedRoute())
+        systemBack()
+        host.idle()
+        rule.onNodeWithText(RebateCopy.chapterTitle(5)).assertIsDisplayed()
+        rule.runOnUiThread { host.routing.router.open(inAppRequest("Help")) }
+        host.idle()
+        assertNull(host.clipboard.rebateLookup.page)
+        systemBack()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
+    }
+
+    /** 从课时页回目录，焦点还给那一课；从平台教程回来不抢焦点，页面停在原处。 */
+    @Test fun onlyComingBackFromALessonMovesTheFocus() {
+        host.launch()
+        rule.runOnUiThread {
+            host.clipboard.purchaseStatus = { "on" }
+            host.clipboard.onPurchaseStatusChanged()
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText(RebateCopy.GUIDE).performClick()
+        rule.onNodeWithTag("rebate.chapter.0").performScrollTo().performClick()
+        systemBack()
+        lessonTitle(0).assertIsFocused()
+        rule.onNodeWithTag("rebate.shop.jd").performScrollTo().performClick()
+        assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
+        systemBack()
+        assertEquals(RebatePage.GUIDE, host.clipboard.rebateLookup.page)
+        lessonTitle(0).assertIsNotFocused()
+    }
+
+    @Test fun eachPlatformHasItsOwnLesson() {
+        host.launch()
+        rule.runOnUiThread {
+            host.clipboard.purchaseStatus = { "on" }
+            host.clipboard.onPurchaseStatusChanged()
+        }
+        val titles =
+            listOf("taobao" to "牛奶", "jd" to "耳机", "pdd" to "抽纸").map { (shop, query) ->
+                rule.onNodeWithTag("rebate.shop.$shop").performClick()
+                val lesson = checkNotNull(RebateLessons.platform(shop))
+                rule.onNodeWithText(lesson.title).assertIsDisplayed()
+                rule.onNodeWithText(lesson.answer).assertExists()
+                rule.onNodeWithTag("rebate.practice").performClick()
+                host.idle()
+                val request = checkNotNull(host.routing.router.lastOutcome.value).request
+                assertEquals(mapOf("q" to JsonPrimitive(query), "platform" to JsonPrimitive(shop)), request.params?.toMap())
+                systemBack()
+                rule.onNodeWithTag("rebate.lesson.check").performScrollTo().performClick()
+                assertEquals(RebatePage.LOOKUP, host.clipboard.rebateLookup.page)
+                assertEquals(shop, host.clipboard.rebateLookup.platform)
+                repeat(2) { systemBack() }
+                lesson.title
+            }
+        assertEquals(3, titles.toSet().size)
+    }
+
+    @Test fun moreQuestionsOpenTheHelpCentre() {
+        openGuide()
+        rule.onNodeWithTag("rebate.guide.help").performScrollTo().performClick()
+        host.idle()
+        assertEquals(
+            "Help",
+            checkNotNull(host.routing.router.lastOutcome.value)
+                .request.route,
+        )
     }
 
     /** 指南不承诺立减、比例或到账时间：这些由平台结算决定（BR-TEXT 合规用语）。 */
     @Test fun theGuideMakesNoPromiseAboutMoney() {
-        val all =
-            (
-                RebateCopy.chapters.flatMap { listOf(it.first, it.second) } + RebateCopy.lessons +
-                    listOf("taobao", "jd", "pdd", null).flatMap(RebateCopy::steps) +
-                    listOf(RebateCopy.DISCOUNT_ANSWER, RebateCopy.PRICE_A, RebateCopy.ORDER_A, RebateCopy.GUIDE_SAMPLE)
-            ).joinToString("\n")
+        val lessons =
+            RebateLessons.chapters.flatMap {
+                listOf(
+                    it.title,
+                    it.summary,
+                    it.question,
+                    it.answer,
+                ) + it.steps.flatMap { step -> listOf(step.title, step.body) }
+            }
+        val shops =
+            listOf("taobao", "jd", "pdd").mapNotNull(RebateLessons::platform).flatMap {
+                listOf(it.title, it.question, it.answer) + it.steps.flatMap { step -> listOf(step.title, step.body) }
+            }
+        val page =
+            listOf(
+                RebateCopy.GUIDE_INTRO,
+                RebateCopy.GUIDE_SAMPLE,
+                RebateCopy.EXAMPLE_TITLE,
+                RebateCopy.EXAMPLE_NOTE,
+                RebateCopy.ORDERS_PATH,
+                RebateCopy.LEDGER_PATH,
+                RebateCopy.shopNote("taobao", "淘宝"),
+            )
+        val all = (lessons + shops + page).joinToString("\n")
         listOf("%", "％", "最高", "立减", "秒到", "保证", "一定", "全网最低", "¥").forEach { assertFalse(it, all.contains(it)) }
         assertFalse("不写具体到账天数", Regex("\\d+ ?(天|小时|个工作日)").containsMatchIn(all))
     }
@@ -330,6 +557,30 @@ class RebateHomeTest {
             }
         }
     }
+
+    private fun openGuide() {
+        host.launch()
+        rule.onNodeWithText(RebateCopy.GUIDE).performClick()
+    }
+
+    private fun practiseLesson(
+        index: Int,
+        label: String,
+    ) {
+        openGuide()
+        rule.onNodeWithTag("rebate.chapter.$index").performScrollTo().performClick()
+        rule.onNodeWithText(label).performScrollTo().performClick()
+        host.idle()
+    }
+
+    private fun openedRoute() = checkNotNull(host.routing.router.lastOutcome.value).request.route
+
+    /** 目录里这一课的标题。 */
+    private fun lessonTitle(index: Int) =
+        rule.onNode(
+            hasText(RebateLessons.chapters[index].title) and hasAnyAncestor(hasTestTag("rebate.chapter.$index")),
+            useUnmergedTree = true,
+        )
 
     private fun openLookup() {
         host.launch()
@@ -353,8 +604,18 @@ class RebateHomeTest {
             .mapNotNull { node -> node.config.getOrNull(SemanticsProperties.Text)?.joinToString("") }
             .joinToString("|")
 
+    /** 从购物 App 分享进来：凑狸在后台时收到，随后回到前台。 */
+    private fun share(text: String) {
+        rule.runOnUiThread {
+            host.clipboard.onBackground()
+            assertTrue(host.clipboard.receiveShare("text/plain", text))
+            host.clipboard.onForeground(cold = false, hasFocus = true)
+        }
+        host.idle()
+    }
+
     private fun systemBack() {
-        val view = (rule.onNodeWithTag(TAB_SHELL_TAG).fetchSemanticsNode().root as ViewRootForTest).view
+        val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
         val activity = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<ComponentActivity>().first()
         rule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
@@ -362,5 +623,6 @@ class RebateHomeTest {
 
     private companion object {
         const val MINE = "我的"
+        const val HOME = "首页"
     }
 }

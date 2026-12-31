@@ -61,7 +61,7 @@ internal fun Welcome(
         WelcomeBanner(ui.texts)
         if (s.examples.isNotEmpty()) {
             ExampleCard(
-                title = ui.texts.text("agent.draft.examples_title"),
+                title = ui.texts.text("agent.examples_title"),
                 examples = s.examples,
                 enabled = s.canCompose,
                 onChip = controller::chip,
@@ -89,7 +89,7 @@ private fun WelcomeBanner(texts: AgentTexts) {
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
                 Text(
-                    text = texts.text("agent.draft.hero_title"),
+                    text = texts.text("agent.hero_title"),
                     style = CouliTextStyles.sheetTitle,
                     color = color,
                     modifier = Modifier.semantics { heading() },

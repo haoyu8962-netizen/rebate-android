@@ -169,13 +169,20 @@ data class AgentProductRef(
     val epoch: Long,
 )
 
-/** 一件商品的展示：渲染时的商品 JSON + 详情票据 + 购买票据 + 「换一批」（30141 下架、coupon_gone，G25）。 */
+/**
+ * 一件商品的展示：渲染时的商品 JSON + 详情票据 + 购买票据 + 「换一批」（30141 下架、coupon_gone，G25；只有推荐卡有）。
+ * [mark]：唯一的条件标记；[quotedNote]：「价格更新于 HH:mm」（不用写为 null）；[infoKeys]：点 ⓘ 看到的几句说明的键。
+ */
+@Suppress("LongParameterList") // 商品展示字段逐项
 class AgentProductView(
     val json: JsonObject,
     val detail: AgentTap?,
     val buy: AgentBuyTap?,
     val refresh: AgentChipTap?,
     val couponGone: Boolean,
+    val mark: AgentMatchMark? = null,
+    val quotedNote: String? = null,
+    val infoKeys: List<String> = emptyList(),
 ) {
     val itemCardId: String get() = AgentJson.stringOf(json["card_id"]).orEmpty()
 
@@ -186,8 +193,9 @@ class AgentProductView(
 @Suppress("LongParameterList") // 卡片展示字段逐项
 class AgentCardView(
     val card: AgentCard,
-    val layout: String = LAYOUT_LIST,
     val products: List<AgentProductView> = emptyList(),
+    /** 整组商品卡下面各出一次的口径与披露（文案键，按顺序）。 */
+    val footerKeys: List<String> = emptyList(),
     val guideText: String = "",
     val guide: AgentTap? = null,
     val earnings: EarningsView? = null,
@@ -199,17 +207,14 @@ class AgentCardView(
     val chips: List<AgentChipTap> = emptyList(),
     val title: String = "",
     val lines: List<String> = emptyList(),
+    /** 订单卡标题前的平台标签（编码与中文名）；其他卡为空。 */
+    val platformCode: String = "",
+    val platformName: String = "",
     val amountLabel: String = "",
     /** 订单卡的预估返（受金额隐藏约束，与订单页同一偏好，G14）；没有为 null。 */
     val amountText: String? = null,
 ) {
     override fun toString(): String = "AgentCardView(${card.type}#${card.cardId})"
-
-    companion object {
-        const val LAYOUT_LIST = "list"
-        const val LAYOUT_GRID = "grid"
-        const val LAYOUT_SINGLE = "single"
-    }
 }
 
 object AgentTurnPhase {

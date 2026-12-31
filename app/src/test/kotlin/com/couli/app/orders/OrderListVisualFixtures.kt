@@ -9,6 +9,7 @@ import com.couli.core.designsystem.ProductImageLoader
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -55,6 +56,21 @@ internal object OrderListVisualFixtures {
                     .jsonPrimitive.content == id
             }
         return JsonObject(source + ("items" to JsonArray(listOf(item))) + ("next_cursor" to JsonNull))
+    }
+
+    /** 某一页里某一笔改几个字段（值为 null 即写 JSON null）；只留这一笔。 */
+    fun changed(
+        id: String,
+        vararg changes: Pair<String, JsonElement>,
+    ): JsonObject {
+        val page = one(id)
+        val item =
+            page
+                .getValue("items")
+                .jsonArray
+                .single()
+                .jsonObject
+        return JsonObject(page + ("items" to JsonArray(listOf(JsonObject(item + changes)))))
     }
 
     fun pinned(

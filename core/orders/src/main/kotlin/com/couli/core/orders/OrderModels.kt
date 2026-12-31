@@ -15,6 +15,8 @@ import kotlinx.serialization.json.longOrNull
  * 不显示、不补 0、不由别的字段推算）。[orderNo] 与 [maskedOrderNo] 恰好一个（自购单完整、分享单脱敏，BR-TEXT-02 细则「订单号的显示」）。
  * [displayStatusRaw] 原样保留，显示一律经 [displayStatus]（客户端外的编码按 UNKNOWN）。
  * [actualFen] / [clawbackFen]：详情里两个键都在（没有时为 null 或扣回 0）；列表里可缺（只在已入账 / 有扣回时带，取值与详情相同），缺失按 null。
+ * [isPriceCompare]：「比价订单」标识，只有 true 显示；null（平台的判定字段还没验证通过）按「不是比价订单」处理（BR-TEXT-03）。
+ * [reasonSub]：原因的细分编码（BR-TEXT-05），没有为 null；认不认识由 [WhyNoRebate] 按字典判。
  */
 data class OrderSummary(
     val orderId: String,
@@ -32,6 +34,8 @@ data class OrderSummary(
     val isOtherProduct: Boolean,
     val actualFen: Long? = null,
     val clawbackFen: Long? = null,
+    val isPriceCompare: Boolean? = null,
+    val reasonSub: String? = null,
 ) {
     /** 显示用的状态：契约 11 个编码之外（含大小写不同、空串）一律 UNKNOWN（「状态更新中」）。 */
     val displayStatus: DisplayStatus get() = OrderJson.status(displayStatusRaw)
@@ -60,8 +64,6 @@ data class OrderDetail(
     val expectedCreditPeriod: String?,
     val creditOverdue: Boolean,
     val appealPending: Boolean,
-    /** null（平台的判定字段还没验证通过）按「不是比价订单」处理（BR-TEXT-03）。 */
-    val isPriceCompare: Boolean?,
 )
 
 /** 待跟单卡的一项（openapi PendingTrack）：按尝试（attempt_id）显示与关闭（BR-ATTR-21 细则「完成与关闭按尝试」）。 */
@@ -154,6 +156,8 @@ object OrderJson {
             isOtherProduct = obj.bool("is_other_product") == true,
             actualFen = obj.fen("actual_fen"),
             clawbackFen = obj.fen("clawback_fen"),
+            isPriceCompare = obj.bool("is_price_compare"),
+            reasonSub = obj.text("reason_sub")?.takeIf(String::isNotEmpty),
         )
 
     /** 严格解析详情；坏数据返回 null。 */
@@ -174,7 +178,6 @@ object OrderJson {
             expectedCreditPeriod = obj.text("expected_credit_period"),
             creditOverdue = obj.bool("credit_overdue") == true,
             appealPending = obj.bool("appeal_pending") == true,
-            isPriceCompare = obj.bool("is_price_compare"),
         )
 
     fun timelineItem(obj: JsonObject): OrderTimelineItem? {
@@ -224,6 +227,8 @@ object OrderJson {
                 item.maskedOrderNo?.let { put("masked_order_no", JsonPrimitive(it)) }
                 item.actualFen?.let { put("actual_fen", JsonPrimitive(it)) }
                 item.clawbackFen?.let { put("clawback_fen", JsonPrimitive(it)) }
+                item.isPriceCompare?.let { put("is_price_compare", JsonPrimitive(it)) }
+                item.reasonSub?.let { put("reason_sub", JsonPrimitive(it)) }
             },
         )
 
@@ -244,7 +249,7 @@ object OrderJson {
                     "actual_fen" to detail.summary.actualFen.json(),
                     "clawback_fen" to detail.summary.clawbackFen.json(),
                     "appeal_pending" to JsonPrimitive(detail.appealPending),
-                    "is_price_compare" to (detail.isPriceCompare?.let { JsonPrimitive(it) } ?: JsonNull),
+                    "is_price_compare" to (detail.summary.isPriceCompare?.let { JsonPrimitive(it) } ?: JsonNull),
                 ),
         )
 

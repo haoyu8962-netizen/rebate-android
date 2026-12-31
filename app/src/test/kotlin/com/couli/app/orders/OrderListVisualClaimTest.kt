@@ -51,16 +51,16 @@ class OrderListVisualClaimTest {
 
     @Test fun shareStaleFalse() = visibility(false, "share", true, false)
 
-    @Test fun pinnedWholeRowIsBetweenTitleAndTabsAndStaysOutsideScrollingList() {
+    @Test fun pinnedWholeRowIsTheFirstListRowAndScrollsAway() {
         host.launch(OrderListVisualFixtures.page("list_self_pinned"))
         val entry = rule.onNodeWithTag(FIND_PINNED).assertIsDisplayed().fetchSemanticsNode()
-        val title = rule.onNodeWithText("订单", useUnmergedTree = true).fetchSemanticsNode()
-        val tab = rule.onNodeWithTag(OrderTags.TAB_SELF).fetchSemanticsNode()
+        val filters = rule.onNodeWithTag(OrderTags.FILTERS).fetchSemanticsNode()
+        val card = rule.onNodeWithTag(OrderTags.CARD_PREFIX + "A").fetchSemanticsNode()
         val density = entry.layoutInfo.density.density
         assertEquals(Role.Button, entry.config[SemanticsProperties.Role])
         entry.assertTouch48()
-        assertTrue(entry.boundsInRoot.top >= title.boundsInRoot.bottom)
-        assertTrue(entry.boundsInRoot.bottom <= tab.boundsInRoot.top)
+        assertTrue("在筛选下面、第一张卡上面", entry.boundsInRoot.top >= filters.boundsInRoot.bottom - 1)
+        assertTrue(entry.boundsInRoot.bottom <= card.boundsInRoot.top)
         assertEquals(358f, entry.boundsInRoot.width / density, 2f)
         val label =
             rule
@@ -69,9 +69,19 @@ class OrderListVisualClaimTest {
                 .layoutInput.style
         assertEquals(17f, label.fontSize.value, .01f)
         assertEquals(600, label.fontWeight?.weight)
-        val before = entry.boundsInRoot
         rule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(4)
-        assertEquals(before, rule.onNodeWithTag(FIND_PINNED).fetchSemanticsNode().boundsInRoot)
+        rule.onNodeWithTag(FIND_PINNED).assertDoesNotExist()
+        assertEquals("头部不随列表滚动", filters.boundsInRoot, rule.onNodeWithTag(OrderTags.FILTERS).fetchSemanticsNode().boundsInRoot)
+    }
+
+    /** 筛选没有结果时置顶入口仍在空态上方（结果不变，仍由服务端标记决定）。 */
+    @Test fun pinnedRowStaysAboveTheFilteredEmptyState() {
+        host.launch(OrderListVisualFixtures.page("list_self_pinned"))
+        host.api.success(OrderListVisualFixtures.pinned(OrderListVisualFixtures.page("list_self_empty"), true))
+        rule.chooseStatus("credited")
+        val entry = rule.onNodeWithTag(FIND_PINNED).assertIsDisplayed().fetchSemanticsNode()
+        val empty = rule.onNodeWithTag(OrderTags.SEARCH_EMPTY).assertIsDisplayed().fetchSemanticsNode()
+        assertTrue(entry.boundsInRoot.bottom <= empty.boundsInRoot.top)
     }
 
     @Test fun refreshingFalseRemovesPinnedAndRestoresSingleTopRightEntry() {
@@ -140,11 +150,18 @@ class OrderListVisualClaimTest {
         val page = OrderListVisualFixtures.pinned(OrderListVisualFixtures.one(if (scope == "share") "E" else "A"), pinned)
         if (stale) host.stale(page, scope)
         host.launch(page, scope = scope)
-        rule.onNodeWithText("订单帮助", useUnmergedTree = true).assertIsDisplayed()
+        // 分享子 Tab 右上是「分享订单说明」，没有订单帮助
+        val shown =
+            when {
+                scope == "share" -> OrderTags.SHARE_HELP
+                expected -> FIND_PINNED
+                else -> OrderTags.FIND_ENTRY
+            }
+        listOf(OrderTags.SHARE_HELP, FIND_PINNED, OrderTags.FIND_ENTRY).filter { it != shown }.forEach {
+            rule.onNodeWithTag(it).assertDoesNotExist()
+        }
         rule.onNodeWithText("未跟单", substring = true, useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("去找回", substring = true, useUnmergedTree = true).assertDoesNotExist()
-        val shown = if (expected) FIND_PINNED else OrderTags.FIND_ENTRY
-        rule.onNodeWithTag(if (expected) OrderTags.FIND_ENTRY else FIND_PINNED).assertDoesNotExist()
         val entry = rule.onNodeWithTag(shown).assertIsDisplayed().fetchSemanticsNode()
         entry.assertTouch48()
         val requests = host.api.calls.toList()
@@ -159,7 +176,14 @@ class OrderListVisualClaimTest {
         } else {
             rule.onNodeWithTag(shown).performClick()
         }
-        assertEquals(List(if (expected) 2 else 1) { "Help" to kotlinx.serialization.json.JsonObject(emptyMap()) }, host.opened)
+        val helps =
+            when {
+                scope == "share" -> 0
+                expected -> 2
+                else -> 1
+            }
+        assertEquals(List(helps) { "Help" to JsonObject(emptyMap()) }, host.opened)
+        if (scope == "share") rule.onNodeWithTag(OrderTags.SHARE_HELP_SHEET).assertIsDisplayed()
         assertEquals("帮助入口不能触发新接口", requests, host.api.calls)
         assertTrue(host.copies.isEmpty())
     }
