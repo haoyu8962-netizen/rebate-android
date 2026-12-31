@@ -190,6 +190,9 @@ class ExternalWebViewController(
         callbacks.onMainFrameChanged(host, url != null && policy.canOpenInBrowser(url, linkPatterns()))
     }
 
+    /** 页面开着时系统字号变了（[applyFontScale]）。 */
+    fun setFontScale(fontScale: Float) = webView.applyFontScale(fontScale)
+
     fun destroy() {
         webView.stopLoading()
         webView.destroy()

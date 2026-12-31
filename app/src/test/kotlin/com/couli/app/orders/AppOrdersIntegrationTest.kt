@@ -2406,6 +2406,16 @@ class AppOrdersIntegrationTest {
             .first()
             .boundsInRoot
 
+    /** 设备连着能上网的网络（Robolectric 的默认网络不带上网能力，网页失败时会按断网说）。 */
+    private fun deviceOnline() {
+        val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val capabilities =
+            org.robolectric.shadows.ShadowNetworkCapabilities
+                .newInstance()
+        shadowOf(capabilities).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, capabilities)
+    }
+
     /**
      * R3-03（共性第 29 条）：没有 LKG、冷启动配置请求慢 → 先点「订单帮助」进 Help，地址拼不出、可信源为空，显示加载失败 → 配置随后
      * 返回合法的 h5_base_url 与 bridge_origins → 在原页面点【重试】：按生效配置重新生成地址并加载成功（不必出栈重进）。
@@ -2413,6 +2423,7 @@ class AppOrdersIntegrationTest {
     @Test
     fun r3_03_h5RetryAfterLateConfigLoadsInTheSamePage() {
         var deliver: ((ConfigReply) -> Unit)? = null
+        deviceOnline()
         launch(config = CONFIG, withWeb = true, configFetcher = { _, done -> deliver = done })
         openOrders()
         landsOn(OrderTags.FIND_ENTRY, "Help", emptyMap(), back = false)

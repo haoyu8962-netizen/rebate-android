@@ -10,11 +10,13 @@ class DocumentLoadingTest {
     private val changes = mutableListOf<Boolean>()
     private var timer: Runnable? = null
     private var timersStarted = 0
+    private var stalls = 0
     private val loading =
         DocumentLoading(
             onChanged = { changes += it },
+            onStalled = { stalls += 1 },
             startTimer = { task, delay ->
-                assertEquals("最长 10 秒", 10_000L, delay)
+                assertEquals("最长 21 秒", 21_000L, delay)
                 timer = task
                 timersStarted += 1
             },
@@ -42,15 +44,29 @@ class DocumentLoadingTest {
     }
 
     @Test
-    fun timesOutOnceAndALateCommitDoesNotBringItBack() {
+    fun timesOutAsStalledOnceAndALateCommitDoesNotBringItBack() {
         loading.begin(PAGE)
         checkNotNull(timer).run()
         assertFalse(loading.visible)
+        assertEquals(1, stalls)
+        loading.close()
+        assertEquals("失败处理收起加载提示后，重试仍知道要重新请求哪个地址", PAGE, loading.stalledUrl)
         loading.committed(PAGE)
+        assertEquals("文档到了就能照常刷新", null, loading.stalledUrl)
         loading.finished(PAGE)
         assertEquals("同一次加载收起后不再出现", listOf(true, false), changes)
         loading.begin(PAGE)
         assertTrue("下一次加载照常显示", loading.visible)
+    }
+
+    @Test
+    fun aCommittedDocumentIsOnlyUncoveredWhenTimeRunsOut() {
+        loading.begin(PAGE)
+        loading.committed(PAGE)
+        checkNotNull(timer).run()
+        assertFalse(loading.visible)
+        assertEquals("已经有内容，不算失败", 0, stalls)
+        assertEquals(null, loading.stalledUrl)
     }
 
     @Test

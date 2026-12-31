@@ -7,6 +7,7 @@ import android.view.ViewConfiguration
 import android.webkit.WebSettings
 import android.webkit.WebView
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * 两类容器共同的 WebView 设置（03 §5.1、§4.8 CSB-03；WebView 的设置只写在 feature:web 的容器封装里）：
@@ -32,6 +33,17 @@ internal fun WebView.applyContainerSettings(appVersion: String) {
     }
     setDownloadListener { _, _, _, _, _ -> }
 }
+
+/**
+ * 网页文字跟随系统字号。系统只在新建 WebView 时按当时的字号定一次缩放，而容器的 WebView 跨 Activity 重建保留（[WebContainerHolder]），
+ * 页面开着时改了字号要由这里补上。
+ */
+internal fun WebView.applyFontScale(fontScale: Float) {
+    val zoom = (fontScale * PERCENT).roundToInt()
+    if (settings.textZoom != zoom) settings.textZoom = zoom
+}
+
+private const val PERCENT = 100
 
 /** 系统默认 UA 原样保留，末尾追加 ` Couli/<版本号>`（03 §5.1）。 */
 internal fun userAgent(

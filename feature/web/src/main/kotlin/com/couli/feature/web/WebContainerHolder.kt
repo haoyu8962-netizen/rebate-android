@@ -150,6 +150,15 @@ internal open class WebContainerHolder : ViewModel() {
 internal fun <T : View> T.fillParent(): T =
     apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
 
+/** 失败页盖着网页时，底下是系统自带的英文错误页：盖着期间读屏不念它，撤掉后恢复（系统 WebView 的缺省值就是 YES）。 */
+internal fun View.hideFromAccessibility(hidden: Boolean) {
+    if (hidden) {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    } else if (importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS) {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+}
+
 /**
  * 容器实例与所在回退栈条目的对应（R2-03、共性第 47 条）：每个容器实例按它的 ViewModelStore（Navigation 里就是回退栈条目的；
  * Activity 重建后同一条目沿用同一个 ViewModelStore）登记。外壳把导航的回退栈交给 [FollowBackStack]：回退栈一变（popBackStack、

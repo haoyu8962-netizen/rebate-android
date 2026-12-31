@@ -50,6 +50,7 @@ fun WebPageRoute(
  * h5_path，路由参数（Router 已按 params schema 校验）作为查询串带上（[H5RouteUrl]）。地址拼不出（没有下发 h5_base_url、不是 https）时容器
  * 按不可信地址处理（不加载、显示加载失败与重试），不退回占位页；可信源判定照旧只看 bridge_origins。地址与可信配置不在首次进入时固定：
  * 【重试】时按生效配置重新生成（R3-03、共性第 29 条：冷启动配置晚到，原页面点重试即可恢复）。
+ * 标题缺省为页面名（[H5RouteTitles]）；页面级开关关掉时显示维护页、不加载（[AppWeb.h5UnderMaintenance]）。
  */
 @Composable
 fun H5RoutePage(
@@ -60,16 +61,25 @@ fun H5RoutePage(
     onClose: () -> Unit,
 ) {
     val url = remember(page.paramsJson, spec, web) { web.h5Url(spec, page.paramsJson).orEmpty() }
-    TrustedRoute(url, web, routing, onClose) { web.h5Url(spec, page.paramsJson).orEmpty() }
+    TrustedRoute(
+        url = url,
+        web = web,
+        routing = routing,
+        onClose = onClose,
+        defaultTitle = H5RouteTitles.of(spec.name),
+        underMaintenance = { web.h5UnderMaintenance(spec) },
+    ) { web.h5Url(spec, page.paramsJson).orEmpty() }
 }
 
-/** 可信容器（WebPage 与 H5 路由共用）。[freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。 */
+/** 可信容器（WebPage 与 H5 路由共用）。[defaultTitle]、[underMaintenance] 只有 H5 路由有。[freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。 */
 @Composable
 private fun TrustedRoute(
     url: String,
     web: AppWeb,
     routing: AppRouting,
     onClose: () -> Unit,
+    defaultTitle: String? = null,
+    underMaintenance: () -> Boolean = { false },
     freshUrl: () -> String,
 ) {
     val config = remember(web) { web.trustedConfig() }
@@ -89,6 +99,9 @@ private fun TrustedRoute(
         retarget = { TrustedWebTarget(freshUrl(), web.trustedConfig()) },
         authSync = authSync,
         webViews = webViews,
+        defaultTitle = defaultTitle,
+        underMaintenance = underMaintenance,
+        isOffline = web::isOffline,
     )
 }
 

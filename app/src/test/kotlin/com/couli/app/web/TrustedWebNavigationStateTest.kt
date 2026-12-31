@@ -1,6 +1,7 @@
 package com.couli.app.web
 
 import android.app.Application
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -86,6 +87,10 @@ class TrustedWebNavigationStateTest {
     private val opened = mutableListOf<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var sync: TrustedAuthSync? = null
+    private var maintenance = false
+
+    /** 会话容器建过几份网页。 */
+    private var created = 0
 
     @After
     fun tearDown() {
@@ -174,6 +179,22 @@ class TrustedWebNavigationStateTest {
         assertEquals(0, failedCount())
     }
 
+    /** 失败态盖着的是系统自带的英文错误页：读屏不能念到它，重试成功后网页恢复可读。 */
+    @Test
+    fun theCoveredErrorPageIsHiddenFromScreenReaders() {
+        start()
+        loaded()
+        assertTrue("先正：网页可读", webView().isImportantForAccessibility)
+        httpError(PAGE, SERVER_ERROR)
+        composeRule.waitForIdle()
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, webView().importantForAccessibility)
+        clickRetry()
+        loaded()
+        composeRule.waitForIdle()
+        assertEquals(0, failedCount())
+        assertTrue("失败态撤掉后网页恢复可读", webView().isImportantForAccessibility)
+    }
+
     @Test
     fun backToAPageThatAlsoFailsStaysFailed() {
         start()
@@ -258,15 +279,33 @@ class TrustedWebNavigationStateTest {
     }
 
     @Test
-    fun theOverlayGivesUpAfterTenSecondsWithoutCallingItAFailure() {
+    fun aLoadThatNeverAnswersFailsAfter21SecondsAndRetryRequestsTheAddressAgain() {
         start()
-        idleFor(9)
+        idleFor(20)
         assertTrue(overlay())
+        assertEquals(0, failedCount())
         idleFor(2)
         assertFalse(overlay())
-        assertEquals("收起不等于判失败", 0, failedCount())
+        assertEquals("不留空白页", 1, failedCount())
+        // 没有提交过文档：真实 WebView 的 reload 什么都不会请求
+        val web = shadowOf(webView())
+        val reloads = web.reloadInvocations
+        clickRetry()
+        assertEquals(reloads, web.reloadInvocations)
+        assertEquals(PAGE, web.lastLoadedUrl)
+        assertTrue(overlay())
+        loaded()
+        assertEquals(0, failedCount())
+        assertFalse(overlay())
+    }
+
+    @Test
+    fun aCommittedDocumentThatIsStillLoadingAfter21SecondsIsShownInsteadOfFailing() {
+        start()
         client { onPageStarted(it, PAGE, null) }
-        assertFalse("同一次加载迟到的提交不再显示", overlay())
+        idleFor(22)
+        assertFalse(overlay())
+        assertEquals(0, failedCount())
     }
 
     @Test
@@ -363,8 +402,7 @@ class TrustedWebNavigationStateTest {
 
     @Test
     fun callbacksOfTheOldAccountsPageDoNotTouchTheNewPage() {
-        val coordinator = TrustedAuthSync(scope, Journal(), Owner(), Store(), SYNC_TIMEOUT_MS).also { sync = it }
-        onUi { coordinator.observe(WebAuthIdentity(true, OLD_ACCOUNT, 1L)) }
+        val coordinator = switchable()
         start(coordinator)
         assertTrue(overlay())
         val old = webView()
@@ -401,10 +439,69 @@ class TrustedWebNavigationStateTest {
         assertFalse(overlay())
     }
 
+    /** 上一个账号的网页改过的标题栏、报上来的标题都不留给下一个账号。 */
+    @Test
+    fun theOldAccountsTitleBarIsGoneAfterAnAccountChange() {
+        val coordinator = switchable()
+        start(coordinator)
+        loaded()
+        title(OLD_TITLE)
+        assertTrue(has(OLD_TITLE))
+        navBar("""{"title":"$OLD_BAR","hide_close":true}""")
+        assertTrue(has(OLD_BAR))
+        assertEquals(0, count(CLOSE_TAG))
+        val old = webView()
+
+        onUi { coordinator.observe(WebAuthIdentity(true, NEW_ACCOUNT, 2L)) }
+        settle()
+        onUi { checkNotNull(shadowOf(old).webChromeClient).onReceivedTitle(old, OLD_TITLE) }
+        onUi { shadowOf(old).webViewClient.onPageFinished(old, BLANK) }
+        settle()
+        assertNotSame("先正：新账号建了新页面", old, webView())
+        assertFalse(has(OLD_BAR))
+        assertFalse(has(OLD_TITLE))
+        assertEquals("关闭按钮也回来了", 1, count(CLOSE_TAG))
+        loaded()
+        onUi { checkNotNull(shadowOf(old).webChromeClient).onReceivedTitle(old, OLD_TITLE) }
+        settle()
+        assertFalse(has(OLD_BAR))
+        assertFalse("旧网页迟到的标题也不显示", has(OLD_TITLE))
+    }
+
+    /** 重试时发现页面已在维护：拆掉已建的网页，之后切号不会在后台又把它加载出来。 */
+    @Test
+    fun aPageInMaintenanceIsNotLoadedAgainByAnAccountChange() {
+        val coordinator = switchable()
+        start(coordinator)
+        httpError(PAGE, SERVER_ERROR)
+        val pages = created
+        assertEquals("先正", 1, pages)
+        maintenance = true
+        clickRetry()
+        assertTrue(has(MAINTENANCE))
+        assertEquals("网页已拆", 0, webViews().size)
+
+        onUi { coordinator.observe(WebAuthIdentity(true, NEW_ACCOUNT, 2L)) }
+        settle()
+        assertTrue(has(MAINTENANCE))
+        assertEquals("切号没有再建网页", pages, created)
+        var settled: Boolean? = null
+        onUi { coordinator.whenSettled { settled = it } }
+        settle()
+        assertEquals("也不卡住切号", true, settled)
+    }
+
     // ---------------------------------------------------------------- 辅助
 
+    private fun switchable(): TrustedAuthSync {
+        val coordinator = TrustedAuthSync(scope, Journal(), Owner(), Store(), SYNC_TIMEOUT_MS).also { sync = it }
+        onUi { coordinator.observe(WebAuthIdentity(true, OLD_ACCOUNT, 1L)) }
+        return coordinator
+    }
+
     private fun start(authSync: TrustedAuthSync? = null) {
-        val factory = authSync?.let { TrustedWebViewFactory(Store(), profiles = false) }
+        val counted = { context: Context -> WebView(context).also { created += 1 } }
+        val factory = authSync?.let { TrustedWebViewFactory(Store(), profiles = false, counted) }
         composeRule.setContent {
             hostView = LocalView.current
             backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
@@ -419,6 +516,7 @@ class TrustedWebNavigationStateTest {
                 onClose = { closes += 1 },
                 authSync = authSync,
                 webViews = factory,
+                underMaintenance = { maintenance },
             )
         }
         settle()
@@ -500,7 +598,7 @@ class TrustedWebNavigationStateTest {
         settle()
     }
 
-    private fun overlay(): Boolean = has(LOADING)
+    private fun overlay(): Boolean = composeRule.onAllNodes(hasContentDescription(LOADING)).fetchSemanticsNodes().isNotEmpty()
 
     private fun has(text: String): Boolean = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
@@ -524,7 +622,9 @@ class TrustedWebNavigationStateTest {
         }
     }
 
-    private fun webView(): WebView {
+    private fun webView(): WebView = webViews().single()
+
+    private fun webViews(): List<WebView> {
         val out = mutableListOf<WebView>()
 
         fun walk(view: View) {
@@ -532,7 +632,7 @@ class TrustedWebNavigationStateTest {
             if (view is ViewGroup) (0 until view.childCount).forEach { walk(view.getChildAt(it)) }
         }
         composeRule.runOnUiThread { hostView?.rootView?.let(::walk) }
-        return out.single()
+        return out
     }
 
     private fun request(
@@ -604,10 +704,13 @@ class TrustedWebNavigationStateTest {
         const val NOT_FOUND = 404
         const val SERVER_ERROR = 500
         const val ERROR_TITLE = "502 Bad Gateway"
+        const val OLD_TITLE = "old-account-title"
+        const val OLD_BAR = "old-account-bar"
         const val SETTLE_ROUNDS = 5
         const val SYNC_TIMEOUT_MS = 60_000L
         val LOADING = DefaultTexts.text("state.loading").orEmpty()
         val FAILED = DefaultTexts.text("h5.load_failed").orEmpty()
+        val MAINTENANCE = DefaultTexts.text("web_page.maintenance").orEmpty()
         val RETRY = DefaultTexts.text("external_page.retry").orEmpty()
         val BACK_LABEL = DefaultTexts.text("web_page.back").orEmpty()
     }

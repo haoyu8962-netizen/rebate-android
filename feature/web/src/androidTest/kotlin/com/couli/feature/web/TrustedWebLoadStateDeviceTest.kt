@@ -5,6 +5,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -54,9 +55,9 @@ class TrustedWebLoadStateDeviceTest {
             Reply(OK, html = HTML)
         }
         compose.waitUntil(WebWait.CEILING_MS) { requested(PAGE) }
-        assertTrue("服务器还没回应就已显示", has(LOADING))
+        assertTrue("服务器还没回应就已显示", loading())
         release.countDown()
-        compose.waitUntil(WebWait.CEILING_MS) { !has(LOADING) }
+        compose.waitUntil(WebWait.CEILING_MS) { !loading() }
         assertFalse(has(FAILED))
         ready()
     }
@@ -71,10 +72,10 @@ class TrustedWebLoadStateDeviceTest {
             ready()
             compose.waitForIdle()
             assertTrue("$code：正文加载完成也不收回失败态", has(FAILED))
-            assertFalse(has(LOADING))
+            assertFalse(loading())
             status.set(OK)
             compose.onNodeWithText(RETRY).performClick()
-            compose.waitUntil(WebWait.CEILING_MS) { !has(FAILED) && !has(LOADING) }
+            compose.waitUntil(WebWait.CEILING_MS) { !has(FAILED) && !loading() }
             ready()
             assertFalse("$code：重试成功后恢复", has(FAILED))
         }
@@ -87,7 +88,7 @@ class TrustedWebLoadStateDeviceTest {
         ready()
         onUi { webView().evaluateJavascript("document.getElementById('f').submit()", null) }
         probe().await("被拦下的外域表单提交后原页面还在", "window.ready === true && document.getElementById('f') !== null") { it == "true" }
-        compose.waitUntil(WebWait.CEILING_MS) { !has(LOADING) }
+        compose.waitUntil(WebWait.CEILING_MS) { !loading() }
         assertFalse(has(FAILED))
         assertTrue("外域请求没有发出", checkNotNull(server).to(LoopbackHttpsServer.LOCALHOST).isEmpty())
     }
@@ -107,7 +108,7 @@ class TrustedWebLoadStateDeviceTest {
             assertEquals("还有历史时不关闭", 0, closes)
         }
         compose.waitUntil(WebWait.CEILING_MS) { onUi { !webView().canGoBack() } }
-        assertFalse("页内切换不留下加载层", has(LOADING))
+        assertFalse("页内切换不留下加载层", loading())
         compose.onNodeWithTag(BACK_TAG).performClick()
         compose.waitForIdle()
         assertEquals(1, closes)
@@ -165,6 +166,8 @@ class TrustedWebLoadStateDeviceTest {
     private fun ready() = probe().await("页面脚本已执行", "window.ready === true") { it == "true" }
 
     private fun has(text: String): Boolean = compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun loading(): Boolean = compose.onAllNodes(hasContentDescription(LOADING)).fetchSemanticsNodes().isNotEmpty()
 
     private fun probe() = PageProbe(onUi { webView() }) { block -> compose.runOnUiThread { block() } }
 

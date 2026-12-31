@@ -1,6 +1,8 @@
 package com.couli.app.web
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Log
 import com.couli.app.BuildConfig
@@ -153,6 +155,18 @@ class AppWeb(
         val params = runCatching { Json.parseToJsonElement(paramsJson) as? JsonObject }.getOrNull() ?: JsonObject(emptyMap())
         return H5RouteUrl.of(base, spec.h5Path, params)
     }
+
+    /** [spec] 的页面级开关（features.flags 的 `h5.route.<路由名>.enabled`，03 §8.3）已关：显示维护页。没配或不是布尔时照常打开。 */
+    fun h5UnderMaintenance(spec: com.couli.generated.RouteSpec): Boolean =
+        !WebConfigReader.flag(data(), "h5.route.${spec.name}.enabled", default = true)
+
+    /** 设备此刻没有可用网络（没有默认网络，或它不提供上网能力）；读不到按有网络。 */
+    fun isOffline(): Boolean =
+        runCatching {
+            val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+            val network = manager.activeNetwork ?: return true
+            manager.getNetworkCapabilities(network)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == false
+        }.getOrDefault(false)
 
     /**
      * 包内协议副本（BR-ID-11 细则「包内协议副本」），进程内只读一次。正文解析不出内容的那一份当作没有，其余照用；整份文件缺失或损坏时为空表。

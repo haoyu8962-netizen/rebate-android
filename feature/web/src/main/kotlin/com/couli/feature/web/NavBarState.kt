@@ -73,6 +73,19 @@ class NavBarState {
         return true
     }
 
+    /** 设置标题栏的那份文档已不在（切号、重建、进入维护）：全部回到缺省，不留给下一份文档。 */
+    fun reset() {
+        visible = true
+        title = null
+        background = emptyList()
+        textColor = null
+        statusBarStyle = null
+        immersive = false
+        hideClose = false
+        hideBottomSafeArea = false
+        bounce = null
+    }
+
     private companion object {
         const val MAX_STOPS = 4
         const val RGB = 6
