@@ -71,11 +71,13 @@ import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.DisclaimerNoteDialog
+import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
 import com.couli.core.designsystem.ProductCardGrid
 import com.couli.core.designsystem.ProductCardKeys
+import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.platformIconAssetPath
 import com.couli.core.designsystem.rememberProductGridColumns
@@ -102,6 +104,10 @@ internal fun LazyListScope.homeCard(
         feed(card, controller, maxWidth, feedColumns)
         return
     }
+    if (card is HomeCardUi.Offline) {
+        item(key = HomeListKeys.OFFLINE, contentType = "offline") { OfflineBlock(card, controller, Modifier.widthIn(max = maxWidth.dp)) }
+        return
+    }
     item(key = HomeListKeys.card(card.id), contentType = card::class.simpleName) {
         Box(
             modifier =
@@ -119,10 +125,32 @@ internal fun LazyListScope.homeCard(
                 is HomeCardUi.Notice -> NoticeCard(card, controller, active && !reader, reader)
                 is HomeCardUi.ProductScroll -> ProductScrollCard(card, controller)
                 is HomeCardUi.ProductGrid -> ProductGridCard(card, controller)
-                is HomeCardUi.Feed -> Unit
+                is HomeCardUi.Feed, is HomeCardUi.Offline -> Unit
             }
         }
     }
+}
+
+/** 商品位置的断网块（X-24）：白卡里放共用错误态，整页只有一块；【重试】把没取到的商品一起重取。 */
+@Composable
+private fun OfflineBlock(
+    card: HomeCardUi.Offline,
+    controller: HomeController,
+    modifier: Modifier = Modifier,
+) {
+    ErrorState(
+        title = HomeDraftTexts.text(HomeDraftTexts.OFFLINE_TITLE),
+        message = HomeDraftTexts.text(HomeDraftTexts.OFFLINE_DESC),
+        retry =
+            StateAction(HomeDraftTexts.text(HomeDraftTexts.STATE_RETRY), enabled = card.canRetry) { controller.retryOffline(card.render) },
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = HomeLayout.blockGap)
+                .couliCard()
+                .testTag(HomeTags.OFFLINE),
+        actionModifier = Modifier.testTag(HomeTags.OFFLINE_RETRY),
+    )
 }
 
 // ---------------------------------------------------------------- 图片（复用 App 的商品图加载：只收 https，失败显示占位且不可点）
@@ -173,7 +201,7 @@ internal fun BannerCard(
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { controller.bannerFrames[card.id] = it } }
     // 自动轮播：切走 Tab、首页被盖住、读屏开启时暂停（WCAG 2.2.2）
     if (active && card.autoplayMs > 0 && count > 1) {
-        LaunchedEffect(pager, card.autoplayMs) {
+        LaunchedEffect(pager, card.autoplayMs, count) {
             while (true) {
                 delay(card.autoplayMs)
                 pager.animateScrollToPage((pager.currentPage + 1) % count)

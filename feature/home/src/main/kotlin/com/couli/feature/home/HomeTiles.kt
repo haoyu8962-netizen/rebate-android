@@ -49,7 +49,7 @@ import com.couli.core.home.HomeDraftTexts
 
 /**
  * 今日精选（product_scroll，Main-v3）：整段放进白卡——标题行在卡内（右侧留 16），横滑区左对齐卡内边距、右侧出血到卡边。
- * 按服务端顺序，不重排、不过滤、不补数（AC-S1-90 ③）。
+ * 顺序和服务端一致，不重排、不补数（AC-S1-90 ③）；缺价格、缺返利金额的残缺卡由控制器先滤掉（BR-PRICE-08）。
  */
 @Composable
 internal fun ProductScrollCard(

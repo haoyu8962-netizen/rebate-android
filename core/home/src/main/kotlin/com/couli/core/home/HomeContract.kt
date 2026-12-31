@@ -159,7 +159,8 @@ object HomeErrors {
         if (gated) return HomeFailure(ResultSignals.RATE_LIMITED, RATE_LIMITED, null)
         val failed = result as? ApiResult.Failure
         val key = result?.let(::keyOf) ?: GENERIC
-        return HomeFailure(failed?.code, key, failed?.traceId?.takeIf { key != RATE_LIMITED })
+        val offline = (result as? ApiResult.TransportFailure)?.kind == DISCONNECT
+        return HomeFailure(failed?.code, key, failed?.traceId?.takeIf { key != RATE_LIMITED }, offline)
     }
 
     /** 文案 + trace6（统一错误消息函数）。 */
@@ -175,6 +176,8 @@ object HomeErrors {
         return ResultSignals.withTrace6(text, traceId)
     }
 
+    /** 网络层「连不上」（没有网络、域名解析或连接失败）；超时不算，那时网络可能只是慢。 */
+    private const val DISCONNECT = "disconnect"
     private const val SERVER_DIVISOR = 10_000
     private const val SERVER_CLASS = 5
     private const val TRACE_PLACEHOLDER = "{trace6}"
@@ -186,6 +189,8 @@ data class HomeFailure(
     val code: Int?,
     val key: String,
     val traceId: String?,
+    /** 没有网络（连不上），不是服务端答了失败，也不是超时。 */
+    val offline: Boolean = false,
 ) {
     val message: String get() = HomeErrors.message(key, traceId)
 
@@ -211,6 +216,14 @@ object HomeDraftTexts : HomeTexts {
     const val ICON_IMAGE = "home.icon.image"
     const val ACTIVITY_IMAGE = "home.activity.image"
     const val RETRY = "external_page.retry"
+
+    /** 没有网络时商品位置的断网块（契约文案）。 */
+    const val OFFLINE_TITLE = "net.unavailable"
+    const val OFFLINE_DESC = "net.unavailable.desc"
+    const val STATE_RETRY = "state.retry"
+
+    /** 下拉刷新失败的提示（契约文案，X-26）。 */
+    const val TIMEOUT = "state.timeout"
 
     /** 首页（GUEST / MEMBER）的搜索入口占位（G-V09：三端同键，契约文案）。搜索页输入框、基本模式首页都不用这个键。 */
     const val SEARCH_PLACEHOLDER = "search.placeholder"

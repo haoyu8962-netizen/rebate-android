@@ -7,7 +7,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.home.HomeCall
 import com.couli.core.home.HomeContractPort
-import com.couli.core.home.HomeErrors
 import com.couli.core.home.HomeIdentity
 import com.couli.core.home.HomeLevel
 import com.couli.core.home.HomeLkgStore
@@ -40,7 +39,7 @@ import org.robolectric.annotation.Config
  * - 卡片自取数：product_pool（scroll / grid）与 union_material（feed）各发一次 listSectionItems（首屏不带游标）；静态卡、公告 api 卡不走它
  *   （公告仍是 listArticles）；商品池卡只取一页（D6：有 next_cursor 也不自动翻页）；信息流触底带回 next_cursor。
  * - D4：只在卡片还没有任何商品时，对「items 空但带游标」自己接着取，最多 3 次（首取 1 次 + 接着取 3 次）；已有商品时不自己接着取。
- * - D5：页面 30701 → 有 LKG 显示 LKG、没有则 1.5 秒后包内默认，不新造空态、不写 LKG、冷启动不提示、不进强更；下拉刷新失败沿用现有提示（HomeErrors）。
+ * - D5：页面 30701 → 有 LKG 显示 LKG、没有则 1.5 秒后包内默认，不新造空态、不写 LKG、冷启动不提示、不进强更；下拉刷新失败只说网络不稳定（X-26）。
  * - 网络失败沿用现有错误态；单卡 30701 / 断网只影响这一张。
  * 端口用只记录的替身（底版 HomeContractPort 接口，底版能编译、按行为红）；端口自身的请求形状在 core:home HomePageApiPortTest、真实传输在 app 的 testDebug。
  */
@@ -315,7 +314,7 @@ class HomePageApiControllerTest {
         idle()
         assertEquals("下拉刷新 30701：保留当前屏", HomeShowing.LKG, rig.state.showing)
         assertEquals(40, rig.state.pageVersion)
-        assertEquals("提示一次，文案沿用现有错误映射（不新造）", HomeErrors.failure(failure(30701)).message, rig.state.toast?.message)
+        assertEquals("提示一次，只说网络不稳定（X-26）", REFRESH_FAILED, rig.state.toast?.message)
         assertFalse("刷新结束", rig.state.refreshing)
         assertEquals("不改写 LKG", lkgText, lkg.read(FakeHost.IDENTITY.scope))
         assertEquals(0, rig.host.forced)
@@ -335,7 +334,7 @@ class HomePageApiControllerTest {
         rig.controller.refresh(rig.state.render)
         idle()
         assertEquals(HomeShowing.DEFAULT, rig.state.showing)
-        assertEquals("下拉刷新断网提示一次（现有通用错误文案）", HomeErrors.failure(OFFLINE).message, rig.state.toast?.message)
+        assertEquals("下拉刷新断网提示一次（X-26）", REFRESH_FAILED, rig.state.toast?.message)
         assertFalse(rig.state.refreshing)
     }
 
@@ -381,6 +380,7 @@ class HomePageApiControllerTest {
     }
 
     companion object {
+        private const val REFRESH_FAILED = "网络不稳定，请重试"
         private val OFFLINE: ApiResult = ApiResult.TransportFailure("disconnect", null, null, false)
 
         private fun failure(code: Int): ApiResult =

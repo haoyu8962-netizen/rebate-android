@@ -417,6 +417,7 @@ class AppHome(
             appVersion = appVersion,
             cardTexts = cardTexts,
             purchaseStatus = purchaseStatus,
+            routes = routing::availableRoutes,
             dedupe = dedupe,
             io = io,
         )

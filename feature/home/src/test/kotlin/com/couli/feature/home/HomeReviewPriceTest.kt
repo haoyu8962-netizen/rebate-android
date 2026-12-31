@@ -3,28 +3,16 @@ package com.couli.feature.home
 import android.app.Application
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.couli.core.designsystem.ProductCardKeys
-import com.couli.core.designsystem.RebateKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** r1 S1-1 / S1-2：真实首页卡的说明点击与大字号金额排版。 */
+/** r1 S1-1 / S1-2：真实首页卡：残缺卡不画、大字号金额排版。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h2400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -45,13 +33,13 @@ class HomeReviewPriceTest {
     fun close() = driver.close()
 
     @Test
-    fun noRebateScrollStillOpensPriceExplanation() = assertNoRebateInfo("scroll")
+    fun scrollProductWithoutRebateIsNotDrawn() = assertNotDrawn("scroll")
 
     @Test
-    fun noRebateGridStillOpensPriceExplanation() = assertNoRebateInfo("grid")
+    fun gridProductWithoutRebateIsNotDrawn() = assertNotDrawn("grid")
 
     @Test
-    fun noRebateFeedStillOpensPriceExplanation() = assertNoRebateInfo("feed")
+    fun feedProductWithoutRebateIsNotDrawn() = assertNotDrawn("feed")
 
     @Test
     fun scrollLongAmountsAtFont200Width390AreNotClipped() = assertLongAmounts()
@@ -60,21 +48,15 @@ class HomeReviewPriceTest {
     @Config(qualifiers = "w320dp-h2400dp-xhdpi")
     fun scrollLongAmountsAtFont200Width320AreNotClipped() = assertLongAmounts()
 
-    private fun assertNoRebateInfo(section: String) {
+    /** BR-PRICE-08 细则「残缺卡不出」：没有返利金额的商品不画；整块没有别的商品就一起收起。 */
+    private fun assertNotDrawn(section: String) {
         driver.show(section, fixture = HomeReviewFixtures.product(section, noRebate = true))
-        val data = HomeReviewFixtures.firstProduct(driver.controller).data
-        assertEquals(RebateKind.NONE, data.rebate.kind)
-        assertNotNull(data.price)
-        assertTrue("样例必须有说明全文", data.disclaimer.isNotEmpty())
-        val inTile = hasAnyAncestor(hasTestTag(HomeTags.tap(section, 1)))
-        val info = rule.onNode(hasContentDescription(data.infoLabel) and inTile)
-        info.assertIsDisplayed().assertHasClickAction().performTouchInput { click() }
-        val title = driver.controller.cardTexts.text(ProductCardKeys.DISCLAIMER_TITLE)
-        rule.onNodeWithText(title).assertIsDisplayed()
-        data.disclaimer.forEach { rule.onNode(hasText(it) and hasAnyAncestor(isDialog())).assertIsDisplayed() }
-        rule.onNodeWithText(driver.controller.cardTexts.text(ProductCardKeys.DISCLAIMER_CLOSE)).performClick()
-        rule.onNodeWithText(title).assertDoesNotExist()
-        info.assertIsDisplayed()
+        assertTrue(
+            driver.controller.state.value.cards
+                .isEmpty(),
+        )
+        rule.onNodeWithTag(HomeTags.tap(section, 1)).assertDoesNotExist()
+        rule.onNodeWithTag(HomeTags.CARD_PREFIX + section).assertDoesNotExist()
     }
 
     private fun assertLongAmounts() {

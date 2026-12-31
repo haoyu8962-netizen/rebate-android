@@ -493,7 +493,7 @@ class AppHomeIntegrationTest {
     }
 
     @Test
-    fun lkgShownImmediatelyNetworkOnlyWritesAndPullReplacesOr500KeepsScreenWithTrace6() {
+    fun lkgShownImmediatelyNetworkOnlyWritesAndPullReplacesOr500KeepsScreenAndSaysUnstable() {
         lkg.write(lkg.ticket(scope(HomeLevel.GUEST)), page(5, activity("lkg_act")).toString())
         port.page = { ok(page(6, activity("v6_act"))) }
         launch()
@@ -505,11 +505,12 @@ class AppHomeIntegrationTest {
         port.page = { ok(page(7, activity("v7_act"))) }
         refresh()
         assertTrue(has(HomeTags.tap("v7_act", 1)))
-        // 下拉 500 → 保留当前屏，提示带 trace6
+        // 下拉 500 → 保留当前屏，只说网络不稳定，不带错误编号（X-26）
         port.page = { failure(50001, trace = "trace-test-ABC123") }
         refresh()
         assertTrue(has(HomeTags.tap("v7_act", 1)))
-        assertTrue(text("ABC123") > 0)
+        assertTrue(text("网络不稳定，请重试") > 0)
+        assertEquals(0, text("ABC123"))
     }
 
     @Test
