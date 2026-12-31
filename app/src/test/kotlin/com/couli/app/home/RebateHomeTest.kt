@@ -400,6 +400,21 @@ class RebateHomeTest {
     }
 
     /** 第 4 课去订单 Tab：点回首页还在这一课；之后再切走就照常关掉，和没练习过一样。 */
+    @Test fun systemBackFromTheOrdersTabReturnsToTheLesson() {
+        practiseLesson(3, RebateCopy.SEE_ORDERS)
+        assertEquals("OrderList", openedRoute())
+        systemBack()
+        rule.onNodeWithText(RebateCopy.chapterTitle(4)).assertIsDisplayed()
+    }
+
+    @Test fun systemBackFromAnotherTabGoesHomeInsteadOfLeavingTheApp() {
+        rule.runOnUiThread { host.routing.router.open(inAppRequest("OrderList")) }
+        host.idle()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertDoesNotExist()
+        systemBack()
+        rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
+    }
+
     @Test fun theOrdersLessonOpensTheOrdersTabAndWaitsOnce() {
         practiseLesson(3, RebateCopy.SEE_ORDERS)
         assertEquals("OrderList", openedRoute())

@@ -296,6 +296,8 @@ fun AppShell(
             if (conclusion == PrivacyState.NOT_DECIDED) {
                 LaunchBackdrop()
             } else {
+                // 停在别的 Tab 时系统返回先回首页，在首页才退出；Tab 里自己处理返回的（后注册）仍优先
+                BackHandler(enabled = selection.tab != ShellTab.HOME) { onTabClick(ShellTab.HOME, routing) }
                 TabShell(
                     selected = selection.tab,
                     showTabs = selection.tab != ShellTab.HOME || clipboard?.rebateLookup?.page == null,
