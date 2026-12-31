@@ -66,7 +66,7 @@ import kotlinx.serialization.json.jsonObject
  * - 断网缓存（[cache]，G10）：按账号隔离，登记进撤回清理与切换环境清理（AppModule）；
  * - 待跟单卡：订单列表自购子 Tab 顶部全部显示；发起购买的页面（商品详情、搜索结果）在外跳回到前台后拉一次，只显示同平台那一张（G07，[pendingFor]）；
  * - 通知行（G22）：Android 13 以下不出；清单没声明通知权限时系统框弹不出来，也不出（运行时读清单，声明后自动恢复）；
- *   其余按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录。
+ *   其余按 NotificationManagerCompat.areNotificationsEnabled() 加 PermissionRequester 的本机记录；服务类推送关着或还没读到也不出（[servicePush]）。
  * 只在主线程使用。
  */
 @Suppress("LongParameterList", "TooManyFunctions") // 各能力的来源逐项注入；两个页面的配置、回退栈同步与会话出口各一个入口
@@ -113,6 +113,10 @@ class AppOrders(
     var customerService: (
         fromRoute: String,
     ) -> Unit = { routing.router.open(RouteRequest(HELP_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP)) }
+
+    /** 当前账号的「服务类推送」开关与读取入口（AppMe.connectOrders 接上）；没接时按还没读到，不出通知行。 */
+    var servicePush: () -> Boolean? = { null }
+    var loadServicePush: () -> Unit = {}
 
     /** 订单 Tab 根（只有一份；ViewModel 建好后交过来）。 */
     private var list: OrderListHandle? = null
@@ -209,6 +213,10 @@ class AppOrders(
 
             override fun requestedBefore(): Boolean = permissions?.hasLocalRecord(PermissionTypeRaw.PUSH) ?: true
 
+            override fun servicePush(): Boolean? = this@AppOrders.servicePush()
+
+            override fun loadServicePush() = this@AppOrders.loadServicePush()
+
             override fun sessionEpoch(): Long = this@AppOrders.sessionEpoch()
 
             override suspend fun requestNotification(stillValid: () -> Boolean) {
@@ -233,8 +241,8 @@ class AppOrders(
             override fun forceUpdate() = this@AppOrders.forceUpdate()
         }
 
-    /** 本机通知申请记录变了：所有显示位置的待跟单卡按新状态重算通知行。 */
-    private fun recomputeNotificationRows() {
+    /** 本机通知申请记录或服务类推送开关变了：所有显示位置的待跟单卡按新状态重算通知行。 */
+    fun recomputeNotificationRows() {
         list?.pending?.recompute()
         pages.values.forEach { it.service.recompute() }
     }

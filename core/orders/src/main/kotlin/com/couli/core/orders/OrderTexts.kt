@@ -156,7 +156,7 @@ object OrderDraftTexts : OrderTexts {
             "order_timeline.part_clawed_back" to "部分扣回",
             "order_timeline.not_happened" to "未发生",
             // ---- 待跟单卡（ProductPendingTrack）
-            "pending_track_card.close" to "关闭订单同步提示",
+            "pending_track_card.close" to "关闭{platform_name}订单同步提示",
             // ---- 金额隐藏（BR-TEXT-10 细则「金额隐藏」，G21；adaptation-a11y-spec §9）
             "amount_mask.mask" to "****",
             "amount_mask.hidden_spoken" to "金额已隐藏",

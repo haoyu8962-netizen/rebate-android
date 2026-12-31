@@ -55,6 +55,15 @@ class PurchaseVisualPendingTest {
         assertEquals(1, host.count(PendingTrackService.LIST_OPERATION))
     }
 
+    /** 390 宽：说明和按钮同一行，按钮在右。 */
+    @Test fun notifyHintAndButtonShareOneLine() {
+        open()
+        val button = rule.onNodeWithTag(PendingTrackTags.NOTIFY).fetchSemanticsNode().boundsInRoot
+        val hint = rule.onNodeWithText("开启通知，跟单成功", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("说明在按钮左边：$hint $button", hint.right <= button.left)
+        assertTrue("同一行：$hint $button", hint.center.y in button.top..button.bottom)
+    }
+
     @Test fun decidedPermissionHidesRowAndDoesNotCallPermissionAutomatically() {
         open(decided = true)
         rule.onNodeWithTag(PendingTrackTags.NOTIFY_ROW).assertDoesNotExist()

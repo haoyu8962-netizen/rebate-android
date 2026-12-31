@@ -220,6 +220,7 @@ class MeRepository(
         generation += 1
         cancelAll()
         clearMessageBadge()
+        deps.servicePush.keepOnly(identity)
         restricted = null
         mutable.value = MeSnapshot(identity = identity, version = s.version + 1)
     }

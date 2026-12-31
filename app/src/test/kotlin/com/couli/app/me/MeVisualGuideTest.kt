@@ -57,6 +57,21 @@ class MeVisualGuideTest {
         host.assertReads(1)
     }
 
+    @Test fun guideStaysAwayWhileServicePushIsOffOrUnread() {
+        host.env.guide = true
+        host.notify.getAnswer = SettingsVisualFixtures.failure()
+        host.launch()
+        rule.meTag(MeTags.ME_GUIDE_BAR).assertDoesNotExist()
+        host.notify.getAnswer = null
+        host.notify.service = false
+        rule.runOnIdle { host.controller.autoRefresh() }
+        rule.meTag(MeTags.ME_GUIDE_BAR).assertDoesNotExist()
+        host.notify.service = true
+        rule.runOnIdle { host.controller.autoRefresh() }
+        rule.meTag(MeTags.ME_GUIDE_BAR).assertExists()
+        assertTrue("只读不改，不替用户打开", host.notify.puts.isEmpty())
+    }
+
     @Test fun m4LastSentenceIsLinkStyledAndReadAsOneButton() {
         host.env.guide = true
         host.guideText.value = "通知未开启。可能错过消息。去开启"

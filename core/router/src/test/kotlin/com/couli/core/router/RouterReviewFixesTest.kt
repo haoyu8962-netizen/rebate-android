@@ -217,6 +217,26 @@ class RouterReviewFixesTest {
             assertTrue(navigator.events.isEmpty())
         }
 
+    /** 直接换成另一个账号（没经过游客态、代次没变）：回查结果同样丢弃，失败也不替新账号打开消息中心。 */
+    @Test
+    fun lookupIsDiscardedWhenTheAccountChangesWithoutLoggingOut() =
+        runBlocking {
+            listOf(PushLookupResult.Found("Wallet", empty), PushLookupResult.Failed).forEach { answer ->
+                val navigator = RecordingNavigator()
+                val state = MutableState(session = SessionState.LOGGED_IN)
+                val router = Router(state::guard, PendingActionStore(MemoryPendingBackend()) { 0L }, navigator)
+                var login = 1L
+                router.sessionTag = { login }
+                val landing =
+                    PushLanding({
+                        login = 2L
+                        answer
+                    })
+                assertNull(router.openPush("m-a", landing))
+                assertTrue(navigator.events.isEmpty())
+            }
+        }
+
     // ---------- R1-04：Messages 兜底也经守卫；5 秒到点即兜底 ----------
 
     @Test
