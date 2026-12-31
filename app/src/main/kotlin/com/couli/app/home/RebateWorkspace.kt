@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardDraftTexts
@@ -69,15 +71,26 @@ internal fun RebateWorkspace(
     board: AppClipboard,
     onSearch: () -> Unit,
     onHelp: () -> Unit,
+    onOrders: (() -> Unit)? = null,
+    onLedger: (() -> Unit)? = null,
 ) {
     val desk = board.rebateLookup
     val page = desk.page ?: return
+    val prompt by board.prompt.collectAsStateWithLifecycle()
+    val result by board.result.collectAsStateWithLifecycle()
+    // 从购物 App 分享回来等情形：提示在首页上，课程页不能盖住它
+    LaunchedEffect(prompt?.id, result?.id) { desk.makeWay(prompt, result) }
+    LifecycleResumeEffect(desk) {
+        desk.returned()
+        onPauseOrDispose {}
+    }
     BackHandler(onBack = desk::back)
     val title =
         when (page) {
             RebatePage.LOOKUP -> RebateCopy.CHECK
             RebatePage.GUIDE -> RebateCopy.GUIDE
-            RebatePage.LESSON -> ClipboardRules.displayNameOf(desk.platform.orEmpty()) + RebateCopy.LESSON
+            RebatePage.LESSON -> ClipboardRules.displayNameOf(desk.platform.orEmpty())
+            RebatePage.CHAPTER -> RebateCopy.chapterTitle((desk.chapter ?: 0) + 1)
         }
     Box(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -89,19 +102,20 @@ internal fun RebateWorkspace(
                 .imePadding(),
         ) {
             NavBar(title, RebateCopy.BACK, desk::back, handleSystemBack = false)
-            key(page) {
-                val scroll = remember { ScrollState(if (page == RebatePage.LOOKUP) desk.position else 0) }
+            key(page, desk.chapter.takeIf { page == RebatePage.CHAPTER }) {
+                val scroll = remember { ScrollState(desk.savedPosition(page)) }
                 DisposableEffect(scroll) {
-                    onDispose { if (desk.page == RebatePage.LOOKUP && page == desk.page) desk.position = scroll.value }
+                    onDispose { desk.savePosition(page, scroll.value) }
                 }
                 Column(
                     Modifier.verticalScroll(scroll).padding(CouliSpacing.space4),
                     verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
                 ) {
-                    if (page == RebatePage.LOOKUP) {
-                        RebateInput(board, onSearch)
-                    } else {
-                        RebateLesson(board, onHelp)
+                    when (page) {
+                        RebatePage.LOOKUP -> RebateInput(board, onSearch)
+                        RebatePage.GUIDE -> RebateGuide(board, onHelp)
+                        RebatePage.CHAPTER -> RebateChapter(board, onOrders, onLedger)
+                        RebatePage.LESSON -> desk.platform?.let { ShoppingSteps(desk, it) }
                     }
                 }
             }
@@ -109,19 +123,20 @@ internal fun RebateWorkspace(
     }
 }
 
-@Composable
-private fun RebateLesson(
-    board: AppClipboard,
-    onHelp: () -> Unit,
-) {
-    val desk = board.rebateLookup
-    if (desk.page == RebatePage.GUIDE) {
-        RebateGuide(board)
-    } else {
-        desk.platform?.let { ShoppingSteps(it) }
+private fun RebateLookup.savedPosition(page: RebatePage): Int =
+    when (page) {
+        RebatePage.LOOKUP -> position
+        RebatePage.GUIDE -> guidePosition
+        else -> 0
     }
-    CouliButton(RebateCopy.CHECK, { desk.show(RebatePage.LOOKUP) }, Modifier.fillMaxWidth())
-    CouliButton(RebateCopy.MORE, onHelp, Modifier.fillMaxWidth(), variant = CouliButtonVariant.TEXT)
+
+/** 查询页只在被别的页面盖住时记；目录打开某一课时也要记，回来停在原处。整个关掉就不记。 */
+private fun RebateLookup.savePosition(
+    from: RebatePage,
+    value: Int,
+) {
+    if (from == RebatePage.LOOKUP && page == from) position = value
+    if (from == RebatePage.GUIDE && page != null) guidePosition = value
 }
 
 @Composable

@@ -333,4 +333,69 @@ class RebateLookupTest {
             assertFalse(desk.loading)
             assertTrue(desk.rows().isEmpty())
         }
+
+    // ---------------------------------------------------------------- 新手指南的进度与练习
+
+    /** 游客登录后接着读；退出登录或换了账号就从头算。 */
+    @Test fun lessonProgressFollowsTheAccount() {
+        var account: String? = null
+        val progress = GuideProgress { account }
+        progress.finish(0)
+        progress.open(1)
+        account = "a"
+        progress.sync()
+        assertEquals("登录不清空", setOf(0), progress.read)
+        assertEquals(1, progress.recent)
+        account = null
+        progress.sync()
+        assertTrue(progress.read.isEmpty())
+        assertNull(progress.recent)
+        account = "a"
+        progress.finish(2)
+        account = "b"
+        progress.sync()
+        assertTrue("换账号也清空", progress.read.isEmpty())
+    }
+
+    @Test fun theLessonWaitsBehindTheSearchPage() =
+        lookup {
+            desk.reset()
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(0)
+            assertTrue(desk.trySearch("牛奶", null))
+            assertEquals("Search", f.navigations.single().first)
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            f.clipboard.onBackStack("ProductDetail", "p", setOf("s", "p"))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            f.clipboard.onBackStack(null, null, emptySet())
+            assertEquals(RebatePage.CHAPTER, desk.page)
+            assertEquals(0, desk.chapter)
+            desk.back()
+            f.clipboard.onBackStack("Settings", "x", setOf("x"))
+            assertNull("不是练习去的页面，照常关掉", desk.page)
+        }
+
+    @Test fun anotherSessionClosesTheLessonBehindTheSearchPage() =
+        lookup {
+            desk.reset()
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(0)
+            assertTrue(desk.trySearch("牛奶", null))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            f.sessionEpoch += 1
+            f.clipboard.onSessionChanged()
+            assertNull(desk.page)
+        }
+
+    /** 练习没有打开：停在这一课，之后去别的页面照常关掉。 */
+    @Test fun aPracticeThatDidNotOpenIsForgotten() =
+        lookup {
+            desk.reset()
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(3)
+            assertFalse(desk.practice { false })
+            assertEquals(RebatePage.CHAPTER, desk.page)
+            f.clipboard.onBackStack("Settings", "x", setOf("x"))
+            assertNull(desk.page)
+        }
 }

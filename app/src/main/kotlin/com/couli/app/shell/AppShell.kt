@@ -614,6 +614,8 @@ private fun HomeTabContent(
                 board,
                 onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
                 onHelp = { routing.router.open(inAppRequest("Help")) },
+                onOrders = { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) },
+                onLedger = { routing.router.open(inAppRequest("Ledger")) },
             )
         }
         return
