@@ -71,27 +71,37 @@ object PendingTrackRaw {
 /**
  * 待跟单卡的显示规则（BR-ATTR-21 ①②③、BR-ID-13 细则「通知权限的申请时机」、G22）：只显示 dismissed=false 的项；同平台多项只显示响应里的
  * 第一项并记日志（服务端已保证每个平台最多 1 张）；订单帮助入口只看 show_claim_entry（客户端不用本机时钟算 30 分钟、72 小时）；通知行只在已登录、
- * 系统当前未开启（未决定或被关）且本机没有申请记录（PermissionRequester 的记录 + 本卡通知行点过的记录）时出现。
+ * 系统当前未开启（未决定或被关）、本机没有申请记录（PermissionRequester 的记录 + 本卡通知行点过的记录）且「服务类推送」开着时出现，
+ * 只在最上面那张显示出来的卡里（关掉它就跟到剩下的最上面一张）。
  */
 object PendingTrackCards {
+    @Suppress("LongParameterList") // 各条件逐项给
     fun of(
         items: List<PendingTrack>,
         session: String,
         notification: String,
         requestedBefore: Boolean,
+        /** 「服务类推送」开关；null = 还没读到，按不出通知行处理。 */
+        servicePush: Boolean?,
+        /** 这一处显示哪些卡（已关闭的、别的平台的不显示）：先挑出要显示的，再定通知行跟哪一张。 */
+        shown: (PendingTrackCardView) -> Boolean = { true },
     ): List<PendingTrackCardView> {
         val row =
             session == PendingTrackRaw.MEMBER &&
                 (notification == PendingTrackRaw.NOT_DETERMINED || notification == PendingTrackRaw.DENIED) &&
-                !requestedBefore
+                !requestedBefore &&
+                servicePush == true
         val seen = mutableSetOf<String>()
-        return items.filter { !it.dismissed }.mapNotNull { item ->
-            if (!seen.add(item.platform)) {
-                OrderLog.warn("pending-tracks: duplicate platform card ignored")
-                return@mapNotNull null
-            }
-            PendingTrackCardView(item.platform, item.attemptId, item.linkId, item.showClaimEntry, row)
-        }
+        return items
+            .filter { !it.dismissed }
+            .mapNotNull { item ->
+                if (!seen.add(item.platform)) {
+                    OrderLog.warn("pending-tracks: duplicate platform card ignored")
+                    return@mapNotNull null
+                }
+                PendingTrackCardView(item.platform, item.attemptId, item.linkId, item.showClaimEntry, notificationRow = false)
+            }.filter(shown)
+            .mapIndexed { index, card -> card.copy(notificationRow = row && index == 0) }
     }
 
     /** 三端向量的 JSON 出口（cards 精确比较：只有这五个字段）。 */
@@ -101,8 +111,9 @@ object PendingTrackCards {
         session: String,
         notification: String,
         requestedBefore: Boolean,
+        servicePush: Boolean?,
     ): List<JsonObject> =
-        of(items.mapNotNull(OrderJson::pendingTrack), session, notification, requestedBefore).map {
+        of(items.mapNotNull(OrderJson::pendingTrack), session, notification, requestedBefore, servicePush).map {
             obj(
                 "platform" to JsonPrimitive(it.platform),
                 "attemptId" to JsonPrimitive(it.attemptId),
@@ -219,6 +230,12 @@ interface PendingTrackEnv {
 
     /** 本机有没有通知权限的申请记录（PermissionRequester 的记录，或点过卡内【开启通知】）。 */
     fun requestedBefore(): Boolean
+
+    /** 当前账号的「服务类推送」开关（BR-ID-13 细则「服务类推送关着时」）；null = 还没读到，通知行先不出。 */
+    fun servicePush(): Boolean?
+
+    /** 读一次「服务类推送」开关：拉到卡片、只差这个开关就要出通知行时调；读到后由 App 调 [PendingTrackService.recompute]。 */
+    fun loadServicePush()
 
     /** 会话世代（登录、退出、换账号都会变）：请求绑定它，响应回来时不是同一代就丢弃。 */
     fun sessionEpoch(): Long
@@ -348,6 +365,7 @@ class PendingTrackService(
                     items = OrderJson.pendingTracks(result.data) ?: return@launch
                     itemsEpoch = epoch
                     publish()
+                    readServicePush()
                 }
 
                 is ApiResult.Failure -> {
@@ -362,20 +380,26 @@ class PendingTrackService(
         }
     }
 
-    /** 通知权限或会话变了（回到前台、申请结束）：按新状态重算通知行。 */
+    /** 其余条件都满足才去读开关；已有旧值也重读（可能在别的设备上改过），读到之前按旧值显示。 */
+    private fun readServicePush() {
+        if (cards(servicePush = true).any { it.notificationRow }) env.loadServicePush()
+    }
+
+    /** 通知权限、服务类推送开关或会话变了（回到前台、申请结束、开关读到）：按新状态重算通知行。 */
     fun recompute() {
         if (!left) publish()
     }
 
+    /** 这一处此刻要显示的卡：去掉已关闭的，发起页只留同平台那一张。 */
+    private fun cards(servicePush: Boolean? = env.servicePush()): List<PendingTrackCardView> =
+        PendingTrackCards.of(items, env.session(), env.notification(), env.requestedBefore(), servicePush) { card ->
+            card.key !in closed.keys.value && (platform == null || card.platform == platform)
+        }
+
     private fun publish() {
-        val all =
-            PendingTrackCards
-                .of(items, env.session(), env.notification(), env.requestedBefore())
-                .filterNot { it.key in closed.keys.value }
-        val shown = platform?.let { p -> all.filter { it.platform == p } } ?: all
         // 忙碌不随重新发布丢掉：关闭在途期间另一轮查询暂时去掉又重建了同一尝试的卡片，按钮仍是忙碌；结果回来时统一清掉（共性第 14 条）
         // 票据的会话世代是这批卡片的世代（会话已换代而通知还没到时重算，旧卡片拿不到新会话的票据）
-        mutable.value = mutable.value.copy(cards = shown, ticket = currentTicket().copy(epoch = itemsEpoch))
+        mutable.value = mutable.value.copy(cards = cards(), ticket = currentTicket().copy(epoch = itemsEpoch))
     }
 
     /** 此刻的票据（会话世代 + 清理代次 + 显示位置 + 卡片有效期）。 */
@@ -516,11 +540,8 @@ class PendingTrackService(
     ) {
         if (left || ticket != currentTicket()) return
         if (mutable.value.cards.none { it.attemptId == card.attemptId && it.notificationRow }) return
-        // 执行前按最新的本机申请记录与系统权限状态再判一次（别的显示位置刚点过、或系统里已开启：只重算、不申请；共性第 25 条）
-        val stillShown =
-            PendingTrackCards.of(items, env.session(), env.notification(), env.requestedBefore()).any {
-                it.attemptId == card.attemptId && it.notificationRow
-            }
+        // 执行前按最新的本机申请记录、系统权限状态与服务类推送开关再判一次（别的显示位置刚点过、系统里已开启、开关刚关掉：只重算、不申请；共性第 25 条）
+        val stillShown = cards().any { it.attemptId == card.attemptId && it.notificationRow }
         if (!stillShown) {
             publish()
             return

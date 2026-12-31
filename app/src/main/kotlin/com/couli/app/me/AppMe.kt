@@ -7,6 +7,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.couli.app.BuildConfig
 import com.couli.app.login.AppLogin
+import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
@@ -396,6 +397,13 @@ class AppMe(
         if (this.wallet === wallet) return
         this.wallet = wallet
         scope.launch { wallet.openErrors.collect { errors -> relayOpenError(wallet, errors) } }
+    }
+
+    /** 接订单（AppModule 接线）：待跟单卡的【开启通知】与「我的」引导条用同一份服务类推送开关；开关读到、改了或作废时重算。 */
+    fun connectOrders(orders: AppOrders) {
+        orders.servicePush = { deps.servicePush.of(computeIdentity()) }
+        orders.loadServicePush = { deps.servicePush.load(computeIdentity()) }
+        scope.launch { deps.servicePush.state.collect { orders.recomputeNotificationRows() } }
     }
 
     /** 本页经钱包打开路径发起的那次打开查询失败：转成「我的」轻提示（执行器已失效则丢弃），并收掉钱包侧挂在该条目上的错误。 */

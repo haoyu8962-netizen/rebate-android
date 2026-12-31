@@ -5,13 +5,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,10 +30,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonSize
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIconButton
 import com.couli.core.designsystem.CouliIcons
@@ -37,7 +41,6 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.couliCard
 import kotlinx.coroutines.delay
 
@@ -53,8 +56,8 @@ object PendingTrackTags {
 
 /**
  * 待跟单卡区（设计稿 ProductPendingTrack / ProductPendingTrackDecided）：每张卡白底圆角 16，钟表图标 +「订单同步中」17/600 + 说明（{platform_name}
- * 取平台名）；右上关闭（读屏「关闭订单同步提示」，命中区 48）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint
- * +【开启通知】）只在 [PendingTrackCardView.notificationRow] 时出现。卡片是一个区域（paneTitle 为标题）。42901 禁用、在途、只读时关闭按钮不可点。
+ * 取平台名）；右上关闭（读屏带平台名，几张卡能分清，命中区 48）；show_claim_entry 时出「订单帮助」；通知行（分隔线 + 铃铛 + perm.push.card_hint
+ * +【开启通知】）只在 [PendingTrackCardView.notificationRow] 时出现（最多一张卡有）。卡片是一个区域（paneTitle 为标题）。42901 禁用、在途、只读时关闭按钮不可点。
  * [onOrderHelp] 经 Router 打开 Help（App 给）。
  */
 @Composable
@@ -109,6 +112,7 @@ private fun PendingTrackCard(
     onNotify: () -> Unit,
 ) {
     val title = texts.text(PendingTrackService.TITLE_KEY)
+    val platformName = mapOf("platform_name" to texts.text("platform.${card.platform}"))
     Box(
         modifier =
             Modifier
@@ -140,11 +144,7 @@ private fun PendingTrackCard(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        text =
-                            texts.format(
-                                PendingTrackService.DESC_KEY,
-                                mapOf("platform_name" to texts.text("platform.${card.platform}")),
-                            ),
+                        text = texts.format(PendingTrackService.DESC_KEY, platformName),
                         style = CouliTypography.footnote,
                         color = CouliColors.textSecondary,
                     )
@@ -155,7 +155,7 @@ private fun PendingTrackCard(
         }
         CouliIconButton(
             icon = CouliIcons.close,
-            label = texts.text(PendingTrackService.CLOSE_KEY),
+            label = texts.format(PendingTrackService.CLOSE_KEY, platformName),
             onClick = onClose,
             tint = CouliColors.textSecondary,
             iconSize = CouliSizes.iconMedium,
@@ -195,36 +195,54 @@ private fun OrderHelpLink(
     }
 }
 
-/** 通知行（BR-ID-13 细则「通知权限的申请时机」）：说明 +【开启通知】；按钮放不下时换到下一行右对齐。 */
+/** 通知行（BR-ID-13 细则「通知权限的申请时机」）：铃铛、说明与浅色的【开启通知】同一行；窄屏或大字号放不下时按钮换到下一行右对齐。 */
 @Composable
 private fun NotificationRow(
     texts: OrderTexts,
     onNotify: () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxWidth().height(CouliSizes.hairline).background(CouliColors.borderSubtle))
-    EndWrapRow(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().testTag(PendingTrackTags.NOTIFY_ROW),
-        start = {
-            Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2), verticalAlignment = Alignment.Top) {
-                Icon(
-                    CouliIcons.bell,
-                    contentDescription = null,
-                    tint = CouliColors.textSecondary,
-                    modifier = Modifier.size(CouliSizes.iconMedium),
-                )
-                Text(text = texts.text(PendingTrackService.HINT_KEY), style = CouliTypography.footnote, color = CouliColors.textPrimary)
-            }
-        },
-        end = {
-            CouliButton(
-                text = texts.text(PendingTrackService.CTA_KEY),
-                onClick = onNotify,
-                variant = CouliButtonVariant.SECONDARY,
-                size = CouliButtonSize.COMPACT,
-                modifier = Modifier.testTag(PendingTrackTags.NOTIFY),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).widthIn(min = NOTIFY_HINT_MIN_WIDTH.dp),
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                CouliIcons.bell,
+                contentDescription = null,
+                tint = CouliColors.textSecondary,
+                modifier = Modifier.size(CouliSizes.iconMedium),
             )
-        },
-    )
+            Text(
+                text = texts.text(PendingTrackService.HINT_KEY),
+                style = CouliTypography.footnote,
+                color = CouliColors.textSecondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        FilledTonalButton(
+            onClick = onNotify,
+            modifier = Modifier.heightIn(min = CouliSizes.touchTarget).testTag(PendingTrackTags.NOTIFY),
+            shape = RoundedCornerShape(CouliRadius.button),
+            colors =
+                ButtonDefaults.filledTonalButtonColors(
+                    containerColor = CouliColors.brandSubtle,
+                    contentColor = CouliColors.brandEmphasis,
+                ),
+            contentPadding = PaddingValues(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
+        ) {
+            Text(text = texts.text(PendingTrackService.CTA_KEY), style = CouliTextStyles.footnoteSemibold)
+        }
+    }
 }
+
+/** 铃铛加说明至少留这么宽，再窄就把按钮换到下一行。 */
+private const val NOTIFY_HINT_MIN_WIDTH = 188
 
 private const val TOAST_MILLIS = 2_000L

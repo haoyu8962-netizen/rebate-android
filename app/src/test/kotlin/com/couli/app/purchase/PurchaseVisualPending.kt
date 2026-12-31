@@ -25,6 +25,10 @@ internal class PurchaseVisualPending(
 
     override fun requestedBefore(): Boolean = notifications > 0
 
+    override fun servicePush(): Boolean? = true
+
+    override fun loadServicePush() = Unit
+
     override fun sessionEpoch(): Long = epoch
 
     override suspend fun requestNotification(stillValid: () -> Boolean) {

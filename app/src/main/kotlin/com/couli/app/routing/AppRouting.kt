@@ -67,7 +67,7 @@ data class RoutingTrace(
  * App 的路由接线（APP-02a 最小外壳）：启动意图排队 → 统一入口守卫 → Navigation Compose。
  *
  * 隐私闸门已接真实的 PrivacyGate（APP-02b，经 AppPrivacy）；强更检查接 UpdateGate（APP-02c，经 AppUpdate 写 [update]）；
- * 其余状态源先用占位值：会话 TODO(APP-05)、推送回查请求 TODO(APP-03)。环境闸门用真实的 [EnvironmentGate]。
+ * 其余状态源先用占位值：会话 TODO(APP-05)。推送回查见 [pushLookup]。环境闸门用真实的 [EnvironmentGate]。
  *
  * 强更（APP-02c）：检查进行中（CHECKING）时，实时判定（App 内操作、前置完成后的恢复）把「检查中」交给守卫：外部与自动来源
  * defer（update_checking），App 内操作不等（F-ALL-03）；启动意图与冷启动恢复由排队器等满 5 秒按 unknown 交出。
@@ -183,8 +183,9 @@ class AppRouting
             private set
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-        // TODO(APP-03): 换成 GET /v1/messages/{message_id}；现在回查一律失败（落到 Messages）。
-        private val pushLanding = PushLanding(lookup = { PushLookupResult.Failed })
+        /** 按消息编号回查推送落点（AppModule 接 [PushMessageLookup]）；没接时按回查失败，落到 Messages。 */
+        var pushLookup: suspend (messageId: String) -> PushLookupResult = { PushLookupResult.Failed }
+        private val pushLanding = PushLanding(lookup = { pushLookup(it) })
         private var navigator: RouteNavigator? = null
 
         val router: Router =

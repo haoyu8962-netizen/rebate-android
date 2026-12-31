@@ -39,11 +39,12 @@ class MeVisualFixtureTest {
      * 刷新、身份隔离、【提现】和其余入口的去处没有变。旧值 be1d2daa…e38e。
      * 第 5 批只改第 119 行的宫格顺序注释，冻结范围不变。
      * 第 6 批加了铃铛的未读请求，进入、回前台和下拉时独立读取。冻结范围仍截止到切换金额显隐的同一行。
+     * 通知引导看服务类推送开关（BR-ID-13）：加了 4 行，截止位置不变；刷新、身份隔离、【提现】和各入口的去处没有变。旧值 4f1ee152…b49c。
      */
-    @Test fun gm18ExecutorFirst226LinesAreExactlyFrozen() {
+    @Test fun gm18ExecutorFirst230LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
-        val prefix = source.lineSequence().take(226).joinToString("\n") + "\n"
-        assertEquals("4f1ee15281941a040fb07316fcf5a49ca3e759a080592681c5dcc57a4d14b49c", sha(prefix.toByteArray()))
+        val prefix = source.lineSequence().take(230).joinToString("\n") + "\n"
+        assertEquals("fd08158ffe93d3b379af454f1781068ec0a8973146dd1531c0d55272b888bf54", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -53,11 +54,13 @@ class MeVisualFixtureTest {
                 // 换号、退出（reset）时清掉；读取、限流、身份隔离没有变。类里的函数数到了 detekt 的上限，类上加了一行 @Suppress 并写了原因。
                 // 旧值 c2c17ef3…6d8d
                 // 第 6 批保留同一身份的上次未读结果，换代时与资料一起清空，避免跨账号显示。
+                // 换代时一并丢掉旧账号的服务类推送开关（BR-ID-13）。旧值 93cb7d78…6eb8
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "93cb7d78a879643ed0edb8ef66c3f5e760616a4552a92a8bfaf0e74272b86eb8",
+                    "9f2b714dee684c42a022a80f703f0b0b46d55c76c9e4151233f4e03459a0410f",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
+                // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "14eba263c89bc2e0b657bb54c3d4943464181fc0fe2fed72cd9e2422bb96dc6e",
+                    "e6b2fe52c8ec291e0021e8ed69bcc663350d55aee0594ca9f16e86af7eac20fb",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
@@ -81,7 +84,8 @@ class MeVisualFixtureTest {
                 // 首启同意上报（BR-ID-12）：撤回确认的同步入口多调一次 AppPrivacy.withdrawConfirmed，埋点与待上报标记当场停下；撤回的请求、清理与停报顺序没有变。旧值 12dccb41…eaca
                 // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
                 // 撤回同意：发撤回请求出错或被取消，本地撤回照样做完；请求内容与先后没有变。旧值 c041eb01…ec27
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "28f1821ebb008b0363e8881bd53276b7642d755c143a17f48f92a0e83238661f",
+                // 只加了 connectOrders：待跟单卡与引导条共用一份服务类推送开关（BR-ID-13）。旧值 28f1821e…661f
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "f1249f04e78cad33bc96b34cda19b3978c3356bc2d809197c0a705c270aafddf",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。

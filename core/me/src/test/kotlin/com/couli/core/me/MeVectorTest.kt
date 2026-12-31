@@ -255,6 +255,8 @@ class MeVectorTest {
                             r.optionalText("lastDeniedIso")?.let(::millis),
                             r.optionalText("lastClosedIso")?.let(::millis),
                             r.now(),
+                            // 早先的用例没有这一项，指开关开着；null 是还没读到
+                            if ("servicePush" in r) r.optionalFlag("servicePush") else true,
                         ),
                     )
                 }

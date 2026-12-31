@@ -33,7 +33,10 @@
     {"name":"关闭7天_G28","loggedIn":true,"systemRaw":"denied","lastDeniedIso":"2026-09-30T12:00:00+08:00","lastClosedIso":"2026-10-03T12:00:00+08:00","nowIso":"2026-10-10T12:00:00+08:00","expect":{"show":true}},
     {"name":"系统已允许_G28","loggedIn":true,"systemRaw":"granted","lastDeniedIso":"2026-10-01T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","expect":{"show":false}},
     {"name":"从未决定_G28","loggedIn":true,"systemRaw":"not_determined","lastDeniedIso":null,"lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","expect":{"show":false}},
-    {"name":"未登录_G28","loggedIn":false,"systemRaw":"denied","lastDeniedIso":"2026-10-01T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","expect":{"show":false}}
+    {"name":"未登录_G28","loggedIn":false,"systemRaw":"denied","lastDeniedIso":"2026-10-01T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","expect":{"show":false}},
+    {"name":"服务类推送开着_ID13","loggedIn":true,"systemRaw":"denied","lastDeniedIso":"2026-10-08T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","servicePush":true,"expect":{"show":true}},
+    {"name":"服务类推送关着_ID13","loggedIn":true,"systemRaw":"denied","lastDeniedIso":"2026-10-08T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","servicePush":false,"expect":{"show":false}},
+    {"name":"服务类推送没读到_ID13","loggedIn":true,"systemRaw":"denied","lastDeniedIso":"2026-10-08T12:00:00+08:00","lastClosedIso":null,"nowIso":"2026-10-10T12:00:00+08:00","servicePush":null,"expect":{"show":false}}
   ],
   "settingsItems": [
     {"name":"基本模式_ios_G01_G02_G30_G32","levelRaw":"basic","platformRaw":"ios","phoneBound":null,"nicknameEditable":false,"serviceSwitchAvailable":false,"deleteAccountAvailable":false,"expect":{"groups":[{"group":"","items":[{"id":"隐私中心","route":"PrivacyCenter"},{"id":"用户协议与隐私政策","route":null,"params":{"choices":[{"route":"Agreement","params":{"type":"agreement"}},{"route":"Agreement","params":{"type":"privacy"}}]}},{"id":"关于凑狸","route":"About"},{"id":"帮助中心","route":"Help"}]}],"footer":"enable_full"}},

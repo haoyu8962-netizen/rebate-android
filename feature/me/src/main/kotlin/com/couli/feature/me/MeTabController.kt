@@ -113,6 +113,8 @@ class MeTabController(
         if (!alive()) return false
         val sent = deps.env.sessionScope() != DELETION_ONLY && refresh()
         messageBadge.load()
+        // 其余条件都满足、只差开关时才去读
+        if (guideBarVisible(servicePush = true)) deps.servicePush.load(identity)
         return sent
     }
 
@@ -140,14 +142,15 @@ class MeTabController(
         )
     }
 
-    /** 引导条是否显示（G28）：已登录 && 系统通知未开启（拒绝过）&& 被拒满 48 小时 && 关闭满 7 天。 */
-    fun guideBarVisible(): Boolean =
+    /** 引导条是否显示（G28）：已登录 && 系统通知未开启（拒绝过）&& 被拒满 48 小时 && 关闭满 7 天 && 服务类推送开着（没读到不出）。 */
+    fun guideBarVisible(servicePush: Boolean? = deps.servicePush.of(identity)): Boolean =
         NotifyGuideBar.visible(
             loggedIn = identity.member,
             systemRaw = deps.env.notificationStatus(),
             lastDeniedMs = deps.env.notificationDeniedAt(),
             lastClosedMs = deps.local?.guideClosedAt(),
             nowMs = deps.clock(),
+            servicePush = servicePush,
         )
 
     /** 【复制】邀请码（G19）：捕获渲染时的码与版本，执行时核对仍是当前快照里的同一个码；只走统一写入口。 */
@@ -453,8 +456,9 @@ private fun MemberBody(
 ) {
     val texts = deps.texts
     var closedAt by remember(controller) { mutableLongStateOf(-1L) }
-    // 回到本页（resumes 变化）时重新判断系统通知状态（从系统设置回来）
-    val guide = remember(controller, resumes, closedAt) { closedAt < 0 && controller.guideBarVisible() }
+    val servicePush by deps.servicePush.state.collectAsStateWithLifecycle()
+    // 回到本页（resumes 变化）时重新判断系统通知状态（从系统设置回来）；开关读到或改了也重新判断
+    val guide = remember(controller, resumes, closedAt, servicePush) { closedAt < 0 && controller.guideBarVisible() }
     if (guide) {
         GuideBar(texts, onOpen = controller::openGuide) { if (controller.closeGuide()) closedAt = deps.clock() }
     }

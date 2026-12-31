@@ -299,6 +299,7 @@ class NotifySettingsController(
             val read = NotifySwitches.of((result as? ApiResult.Success)?.data)
             if (read != null) {
                 saved = read
+                deps.servicePush.accept(identity, read.service)
                 mutable.value = mutable.value.copy(service = read.service, loadError = null)
                 return@launch
             }
@@ -331,6 +332,8 @@ class NotifySettingsController(
                 if (error.kind == WalletError.RETRY_AFTER) gate.start(error.disableMillis)
                 if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
             }
+            // 保存成功马上让两处引导跟着变，离开了本页也一样
+            if (result is ApiResult.Success) deps.servicePush.accept(identity, (NotifySwitches.of(result.data) ?: next).service)
             if (!alive()) return@launch
             if (result is ApiResult.Success) {
                 // 写成功的结算先推进读取世代（R2-02 同类，共性第 29 条）：切换之前发起的开关读取不再覆盖新值

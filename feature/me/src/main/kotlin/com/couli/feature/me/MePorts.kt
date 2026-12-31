@@ -359,6 +359,9 @@ class MeDeps(
     /** 「我的」与设置共用的 Me 快照（会话级，[MeRepository]）。 */
     val repo: MeRepository = MeRepository(this)
 
+    /** 当前账号的「服务类推送」开关（会话级），开启通知的两处引导按它决定出不出。 */
+    val servicePush: ServicePushFeed = ServicePushFeed(this)
+
     /** 「我的」Tab 根的滚动位置（切 Tab 往返保留，R1-11）。 */
     val tabScroll: MeTabScroll = MeTabScroll()
 

@@ -94,6 +94,6 @@ class SettingsVisualFixtureTest {
     private fun sha(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
-        const val PREFIX_SHA = "18c0eb2a592b7a864e86399cb347a4a767db3915c05c04fa905471a2ffbccccf"
+        const val PREFIX_SHA = "3aeed9ec325afdcddbacebfc3087917ad207cb50b46e9fe9692db285e10dff32"
     }
 }
