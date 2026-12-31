@@ -47,6 +47,9 @@ internal class MeVisualTestHost(
     private val context: Context = ApplicationProvider.getApplicationContext()
     val env = MeVisualEnv()
     val api = MeVisualApi()
+
+    /** 通知设置：缺省服务类推送开着。 */
+    val notify = SettingsVisualNotify().apply { service = true }
     val announcements = MeVisualAnnouncementProbe(rule)
     val spoken get() = announcements.messages
     val visible = mutableStateOf(true)
@@ -98,6 +101,7 @@ internal class MeVisualTestHost(
                 MeGates(service, clock = { MeVisualFixtures.now }),
                 texts,
                 local,
+                notify = notify,
                 clock = { MeVisualFixtures.now },
                 service = service,
             )

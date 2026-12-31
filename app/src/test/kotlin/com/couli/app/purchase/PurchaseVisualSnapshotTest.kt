@@ -118,6 +118,15 @@ class PurchaseVisualSnapshotTest {
     fun pendingNotify() = pending("ProductPendingTrack-v2-light", claim = false, decided = false)
 
     @Test
+    @Config(qualifiers = "w390dp-h1130dp-xhdpi")
+    fun pendingNotifyDark() = pending("ProductPendingTrack-dark", claim = false, decided = false, dark = true)
+
+    /** 320 宽加两倍字：按钮换到说明下一行，不截断。 */
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun pendingNotifyLargeText() = pending("ProductPendingTrack-font200-w320-light", claim = false, decided = false, fontScale = 2f)
+
+    @Test
     @Config(qualifiers = "w390dp-h1050dp-xhdpi")
     fun pendingDecided() = pending("ProductPendingTrackDecided-v2-light", claim = false, decided = true)
 
@@ -179,11 +188,12 @@ class PurchaseVisualSnapshotTest {
         claim: Boolean,
         decided: Boolean,
         dark: Boolean = false,
+        fontScale: Float = 1f,
     ) {
         val pending = PurchaseVisualPending(host, rule)
         pending.permission = if (decided) "granted" else "not_determined"
         host.extraBanner = { PurchaseVisualPendingSlot(pending) }
-        host.launch(dark = dark, shell = true)
+        host.launch(dark = dark, fontScale = fontScale, shell = true)
         pending.show(claim)
         rule.assertPurchasePendingSlot()
         host.counts(open = 1, jumps = 1)

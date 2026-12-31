@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -162,6 +163,10 @@ class AppOrdersIntegrationTest {
     private val ledger = ClipboardWriteLedger(store = LedgerStore())
     private val host = FakeHost()
     private var forcedUpdates = 0
+
+    /** 当前账号的「服务类推送」开关；null = 还没读到。 */
+    private var servicePush: Boolean? = true
+    private var servicePushLoads = 0
     private val requests = mutableListOf<Recorded>()
 
     /** 订单页端口上每次调用连同页面回调的结算记录（FU-AND-0716 窄修二，见 [ordersCallsSettled]）。 */
@@ -389,6 +394,8 @@ class AppOrdersIntegrationTest {
                     // 与 AppModule 同一个恢复记录落盘（R1-03、R2-02）
                     restoreStore = orderRestoreStore(context),
                 ).also {
+                    it.servicePush = { servicePush }
+                    it.loadServicePush = { servicePushLoads += 1 }
                     it.connectSession()
                     it.connectCleanup(privacy, envCleaners)
                 }
@@ -1025,6 +1032,62 @@ class AppOrdersIntegrationTest {
         composeRule.onNodeWithTag(OrderTags.TAB_SELF).performClick()
         idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals("不点不弹系统框", 0, host.requests)
+    }
+
+    /** 服务类推送没读到、关着都不出【开启通知】；读到开着才出，点之前关掉了就不申请。 */
+    @Test
+    fun notificationRowNeedsServicePushOn() {
+        servicePush = null
+        launch(sdkInt = 33, notificationsEnabled = false)
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        openOrders()
+        idleUntil { servicePushLoads == 1 }
+
+        fun set(on: Boolean?) {
+            servicePush = on
+            composeRule.runOnUiThread { orders.recomputeNotificationRows() }
+            composeRule.waitForIdle()
+        }
+
+        fun rows() = composeRule.onAllNodesWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).fetchSemanticsNodes().size
+        assertEquals("没读到", 0, rows())
+        set(false)
+        assertEquals("关着", 0, rows())
+        set(true)
+        assertEquals("开着", 1, rows())
+        servicePush = false
+        click(PendingTrackTags.NOTIFY)
+        settle()
+        assertEquals("刚关掉：不申请", 0, host.requests)
+        assertEquals(0, rows())
+    }
+
+    /** 两个平台都在同步：通知行只在最上面一张，关掉它就跟到剩下那张；两张的关闭按钮读屏能分清。 */
+    @Test
+    fun notificationRowFollowsTheTopCard() {
+        launch(sdkInt = 33, notificationsEnabled = false)
+        val jd = track("lnk-jd", "att-jd", "jd", claim = false, closed = false)
+        val taobao = track("lnk-tb", "att-tb", "taobao", claim = false, closed = false)
+        synchronized(answers) {
+            answers[PENDING_PATH] = { envelope("""{"items":[$jd,$taobao]}""") }
+            answers[DISMISS_PREFIX] = { envelope("{}") }
+        }
+        openOrders()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().size == 2 }
+
+        fun rowsByPlatform() =
+            orders
+                .listHandle()!!
+                .pending!!
+                .state.value.cards
+                .map { it.platform to it.notificationRow }
+        assertEquals(listOf("jd" to true, "taobao" to false), rowsByPlatform())
+        composeRule.onNodeWithTag(PendingTrackTags.NOTIFY_ROW, useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithContentDescription("关闭淘宝订单同步提示").assertExists()
+        composeRule.onNodeWithContentDescription("关闭京东订单同步提示").performClick()
+        idleUntil { composeRule.onAllNodesWithTag(PendingTrackTags.CARD).fetchSemanticsNodes().size == 1 }
+        assertEquals(listOf("taobao" to true), rowsByPlatform())
+        assertEquals("换到另一张卡不弹系统框", 0, host.requests)
     }
 
     @Test

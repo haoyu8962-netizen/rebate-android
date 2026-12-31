@@ -187,21 +187,23 @@ object MeView {
 }
 
 /**
- * 「我的」页通知引导条（G28，BR-ID-13 细则）：已登录 && 系统通知未开启（拒绝过）&& 距上次被拒 ≥ 48 小时 && 距上次关闭引导条 ≥ 7 天。
- * 从未被拒（not_determined / not_asked）、系统已允许、未登录都不出现。
+ * 「我的」页通知引导条（G28，BR-ID-13 细则）：已登录 && 系统通知未开启（拒绝过）&& 距上次被拒 ≥ 48 小时 && 距上次关闭引导条 ≥ 7 天
+ * && 「服务类推送」开着。从未被拒（not_determined / not_asked）、系统已允许、未登录、开关关着或还没读到（null）都不出现。
  */
 object NotifyGuideBar {
     const val DENY_WAIT_MS = 48 * HOUR_MS
     const val CLOSE_WAIT_MS = 7 * DAY_MS
 
-    @Suppress("ReturnCount")
+    @Suppress("ReturnCount", "LongParameterList") // 各条件逐项给
     fun visible(
         loggedIn: Boolean,
         systemRaw: String,
         lastDeniedMs: Long?,
         lastClosedMs: Long?,
         nowMs: Long,
+        servicePush: Boolean?,
     ): Boolean {
+        if (servicePush != true) return false
         if (!loggedIn || (systemRaw != "denied" && systemRaw != "permanently_denied") || lastDeniedMs == null) return false
         if (nowMs - lastDeniedMs < DENY_WAIT_MS) return false
         return lastClosedMs == null || nowMs - lastClosedMs >= CLOSE_WAIT_MS

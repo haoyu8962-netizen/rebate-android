@@ -44,6 +44,7 @@ import com.couli.app.clipboard.ClipboardScreens
 import com.couli.app.clipboard.SAMPLE_SALT
 import com.couli.app.clipboard.SampleCipher
 import com.couli.app.login.AppLogin
+import com.couli.app.orders.AppOrders
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
@@ -63,6 +64,7 @@ import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLocalStore
 import com.couli.core.network.ApiClient
+import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ApiResult
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.DeviceCredentials
@@ -1568,6 +1570,44 @@ class AppMeIntegrationTest {
         settle()
         meWorkSince(granted)
         assertFalse("系统已允许时不显示", has(MeTags.ME_GUIDE_BAR))
+    }
+
+    /** 待跟单卡读的是当前账号的服务类推送开关：读之前是未知，换号后旧账号的值不作数。 */
+    @Test
+    fun ordersReadTheServicePushSwitchOfTheCurrentAccount() {
+        launch()
+        lateinit var orders: AppOrders
+        composeRule.runOnUiThread {
+            orders =
+                AppOrders(
+                    ApiClientPageApi(api),
+                    null,
+                    routing,
+                    { tokens.loginEpoch },
+                    { api.activeUserId() },
+                    { false },
+                    null,
+                    { false },
+                    {},
+                    null,
+                    null,
+                )
+            me.connectOrders(orders)
+        }
+
+        fun current(): Boolean? {
+            var value: Boolean? = null
+            composeRule.runOnUiThread { value = orders.pendingEnv.servicePush() }
+            return value
+        }
+        assertEquals(null, current())
+        composeRule.runOnUiThread { orders.pendingEnv.loadServicePush() }
+        idleUntil { current() == true }
+        switchSession("user-two")
+        assertEquals("旧账号的值不给新账号用", null, current())
+        notifyBackend.service = false
+        composeRule.runOnUiThread { orders.pendingEnv.loadServicePush() }
+        idleUntil { current() == false }
     }
 
     @Test

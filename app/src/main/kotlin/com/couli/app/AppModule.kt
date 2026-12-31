@@ -55,6 +55,7 @@ import com.couli.app.privacy.FirstLaunchConsentStore
 import com.couli.app.privacy.raiseConsentedPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.NavTickets
+import com.couli.app.routing.PushMessageLookup
 import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.routing.WebTargets
 import com.couli.app.search.AppSearch
@@ -935,6 +936,9 @@ object AppModule {
             lastLoginMethod = lastLoginMethod,
             currentLegal = currentLegal::read,
         ).also { login ->
+            // 点推送后按消息编号查落点：路由先于网络层建好，在这里接上
+            val lookup = PushMessageLookup(ApiClientPageApi(client), account = client::activeUserId, loginEpoch = { tokens.loginEpoch })
+            routing.pushLookup = lookup::find
             privacy.onConclusionChanged { login.syncSession() }
             update.onRouterUpdate { login.syncSession() }
             // 登录求助（APP-17a 坑 18）：每次点击现读 ConfigStore 的 help_links.login_help（与购买页同一个读取函数），不在这里缓存
@@ -1101,6 +1105,7 @@ object AppModule {
             trade.customerService = me.cs::open
             wallet.customerService = me.cs::open
             orders.customerService = me.cs::open
+            me.connectOrders(orders)
             // 「我的」【提现】直达提现申请页，走钱包【提现】同一条打开路径（实名预取 + Router；FU-AND-WITHDRAW-DIRECT，D10-2714 ①）
             me.connectWallet(wallet)
             // 注销与换号（APP-13a）：共享状态交给 BindPhone 与「我的」；二次验证共用钱包的发码截止时间与 token 缓存

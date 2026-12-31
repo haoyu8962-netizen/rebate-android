@@ -51,6 +51,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -206,6 +207,8 @@ class OrderVectorTest {
                                 row.text("session"),
                                 row.text("notification"),
                                 row.getValue("requestedBefore").jsonPrimitive.boolean,
+                                // 早先的用例没有这一项，指开关开着；null 是还没读到
+                                if ("servicePush" in row) row["servicePush"]?.jsonPrimitive?.booleanOrNull else true,
                             ),
                         ),
                     )

@@ -162,6 +162,8 @@ class Router(
         releasedUpdate: UpdateState? = null,
     ): GuardDecision? {
         val startGeneration = generation
+        // 换号可能不经过游客态，代次不变：再比一次登录世代
+        val startSession = sessionTag?.invoke()
         val before = state().afterQueueWait(releasedUpdate)
         val messages = PushLanding.messagesRequest()
         val blocked = EntryGuard.preconditions(messages, before)
@@ -173,7 +175,8 @@ class Router(
         val result = landing.resolve(messageId, before.sessionState)
         val target = (result as? PushLandingResult.Open)?.request ?: messages
         // 代次不符：回查发起后退出登录、换了账号或环境，丢弃结果
-        return if (generation == startGeneration) open(target, state().afterQueueWait(releasedUpdate)) else null
+        val sameSession = generation == startGeneration && sessionTag?.invoke() == startSession
+        return if (sameSession) open(target, state().afterQueueWait(releasedUpdate)) else null
     }
 
     /**
