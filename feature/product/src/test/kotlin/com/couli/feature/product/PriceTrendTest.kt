@@ -86,6 +86,49 @@ class PriceTrendTest {
     }
 
     @Test
+    fun theNearestRecordIsChosenByDateNotByOrder() {
+        val trend = (decodeTrend(data) as TrendContent.Ready).trend
+        assertEquals(0, trend.nearest(-1f))
+        assertEquals(trend.points.lastIndex, trend.nearest(2f))
+        trend.points.forEachIndexed { index, point ->
+            val days = (trend.end.toEpochDay() - trend.start.toEpochDay()).toFloat()
+            assertEquals(index, trend.nearest((point.day.toEpochDay() - trend.start.toEpochDay()) / days))
+        }
+    }
+
+    @Test
+    fun theChosenRecordSurvivesFoldingAndIsForgottenByAFreshLoad() =
+        runTest {
+            val controller = controller()
+            controller.sync(visible)
+            controller.select(0)
+            assertNull("没有图时选不了", controller.state.value.selected)
+            controller.toggle()
+            runCurrent()
+            api.success(0, data)
+            runCurrent()
+            assertNull(controller.state.value.selected)
+            controller.select(0)
+            controller.toggle()
+            controller.toggle()
+            controller.sync(visible)
+            assertEquals(0, controller.state.value.selected)
+            controller.select(99)
+            val trend = (controller.state.value.content as TrendContent.Ready).trend
+            assertEquals(trend.points.lastIndex, controller.state.value.selected)
+            assertEquals(1, api.calls.size)
+        }
+
+    @Test
+    fun onlyADisconnectIsCalledOffline() {
+        assertEquals("net.unavailable" to "net.unavailable.desc", transportFailureKeys("disconnect").let { it.title to it.message })
+        assertEquals("state.load_failed.title" to "state.timeout", transportFailureKeys("timeout").let { it.title to it.message })
+        listOf("no_envelope", "future", null).forEach { kind ->
+            assertEquals("state.load_failed.title" to "state.load_failed.desc", transportFailureKeys(kind).let { it.title to it.message })
+        }
+    }
+
+    @Test
     fun noReadsBeforeExplicitExpansionAndConsentThenOnlyOnePerProduct() =
         runTest {
             consented = false

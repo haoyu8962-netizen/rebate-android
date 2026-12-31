@@ -63,7 +63,6 @@ import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.NavBar
 import com.couli.core.designsystem.ProductCardKeys
-import com.couli.core.designsystem.ProductCardLarge
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.ProductCardTexts
 import com.couli.core.designsystem.ProductDetailView
@@ -109,6 +108,8 @@ class ProductPageActions(
      * 或 Debug / Staging 的路由可用性覆盖打开）；null 不绘制（内测、Release 看不到入口，AC-S1-138）。参数为此刻的商品卡。
      */
     val onShare: ((product: JsonObject) -> Unit)? = null,
+    /** 【客服】打开统一客服；没有接入时为 null，不绘制。与 AI 开没开放无关。 */
+    val onCustomerService: (() -> Unit)? = null,
 )
 
 /** 没给 [ProductPageActions.askAiVisible] 时的常量「可见」。 */
@@ -152,6 +153,8 @@ class ProductPageConfig(
     val loginEpoch: () -> Long = { 0L },
     val favorite: (() -> ProductFavoriteControl)? = null,
     val priceTrend: TrendAccess? = null,
+    /** 京东「PLUS 会员购买部分商品可能无返利」的开关；配置没给或为 false 都不显示。 */
+    val jdPlusNote: () -> Boolean = { false },
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */
@@ -266,24 +269,30 @@ object ProductTags {
     const val COMPARE_REASON = "product_compare_reason"
     const val ASK_AI = "product_ask_ai"
     const val SHARE = "product_share"
+    const val ANCHORS = "product_anchors"
+    const val PRICE_CARD = "product_price_card"
+    const val PRICE_LABELS = "product_price_labels"
+    const val COUPON = "product_coupon"
+    const val COUPON_SHEET = "product_coupon_sheet"
+    const val CUSTOMER_SERVICE = "product_customer_service"
+    const val STORE = "product_store"
+    const val TREND_LOADING = "product_trend_loading"
 }
 
 private object ProductKeys {
     const val NO_REBATE = "no_rebate.notice"
     const val SEARCH_SIMILAR = "btn.search_similar"
     const val SEARCH_BY_NAME = "btn.search_by_name"
-    const val SPEC_NOTE = "spec_min_price_note"
     const val TITLE = "product.title"
     const val BACK = "product.back"
     const val ASK_AI = "product.ask_ai"
 
     /** 底栏【分享赚】：契约字典 share_hub.title「分享赚」（分享赚入口的名字，详情 v3 组合胶囊左段同一叫法）。 */
     const val SHARE = "share_hub.title"
-    const val IMAGE = "product.image"
     const val RESEARCH = "product.research"
-    const val RETRY = "external_page.retry"
+    const val RETRY = "state.retry"
     const val GENERIC_ERROR = "error.50001"
-    const val LOADING = "search.loading"
+    const val LOADING = "state.loading"
     const val COMPARE_REASON = "no_rebate.price_compare"
     const val COMPARE_SIMILAR = "no_rebate.price_compare.similar"
 
@@ -375,12 +384,14 @@ private fun ColumnScope.ErrorContent(
             "trace6" to trace,
             "platform_name" to texts.text(ProductCardKeys.platform(model.controller.platformRaw)),
         )
-    // 追踪编号统一附上（共性第 12 条）：键里没有 {trace6} 的错误也带，已带的不重复
-    val message =
-        ResultSignals.withTrace6(
-            texts.format(state.errorTextKey ?: ProductKeys.GENERIC_ERROR, vars).ifEmpty { texts.format(ProductKeys.GENERIC_ERROR, vars) },
-            state.traceId,
-        )
+    val plain =
+        texts
+            .format(
+                state.errorTextKey ?: ProductKeys.GENERIC_ERROR,
+                vars,
+            ).ifEmpty { texts.format(ProductKeys.GENERIC_ERROR, vars) }
+    // 追踪编号统一附上（共性第 12 条）：键里没有 {trace6} 的错误也带，已带的不重复。下架是商品的状态，不带编号
+    val message = ResultSignals.withTrace6(plain, state.traceId)
     Box(
         modifier =
             Modifier
@@ -394,10 +405,10 @@ private fun ColumnScope.ErrorContent(
         // ErrorState 播报后移焦；下架与无返利的空态各播报一次。
         when (state.errorCode) {
             ProductDetailController.OFF_SHELF -> {
-                ErrorAnnouncement(message, null)
+                ErrorAnnouncement(plain, null)
                 EmptyState(
-                    title = message,
-                    icon = CouliIcons.alert,
+                    title = plain,
+                    icon = CouliIcons.info,
                     action =
                         StateAction(texts.text(ProductKeys.SEARCH_BY_NAME)) {
                             val config = model.config
@@ -426,8 +437,11 @@ private fun ColumnScope.ErrorContent(
             }
 
             else -> {
+                // 有错误码时说明句用该码的文案，没有时按断网、超时、其他分开写（BR-TEXT-14 通用状态键）
+                val transport = transportFailureKeys(state.transportKind).takeIf { state.errorCode == ProductDetailController.NO_CODE }
                 ErrorState(
-                    title = message,
+                    title = texts.text(transport?.title ?: LOAD_FAILED_TITLE),
+                    message = transport?.let { texts.text(it.message) } ?: message,
                     retry = StateAction(texts.text(ProductKeys.RETRY), enabled = !state.retryBlocked) { model.controller.retry() },
                     modifier = stateModifier,
                     actionModifier = Modifier.testTag(ProductTags.RETRY),
@@ -507,8 +521,14 @@ private fun ColumnScope.Content(
         } else {
             null
         }
+    val scroll = rememberScrollState()
+    val anchors = remember(scroll) { DetailAnchors(scroll) }
+    if (offShelfLabel == null) {
+        val sections = remember(model) { DetailSection.entries.filter { it != DetailSection.TREND || model.trend != null } }
+        ProductAnchorTabs(anchors, sections, texts)
+    }
     Column(
-        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
@@ -517,14 +537,14 @@ private fun ColumnScope.Content(
                     .widthIn(
                         max = CONTENT_MAX_WIDTH.dp,
                     ).fillMaxWidth()
-                    .windowInsetsPadding(horizontalSafeArea),
+                    .windowInsetsPadding(horizontalSafeArea)
+                    .then(anchors.contentModifier),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
             if (offShelfLabel == null) {
                 ProductHero(
                     data = card.data,
                     urls = galleryUrls(product, card.data.imageUrl),
-                    description = texts.format(ProductKeys.IMAGE, mapOf("title" to card.data.title)),
                     grayscale = false,
                     texts = texts,
                 )
@@ -554,12 +574,17 @@ private fun ColumnScope.Content(
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 } else {
-                    ProductCardLarge(
-                        data = card.data.copy(specNote = specNote(product, texts)),
-                        rebateOverride = compareReason,
-                    )
-                    model.trend?.let { PriceTrendPanel(it, model.config, product) }
+                    val extras =
+                        PriceCardExtras(
+                            now = model.config.displayClock(),
+                            plusNote = model.config.jdPlusNote(),
+                            onCustomerService = model.config.actions.onCustomerService,
+                            compareReason = compareReason,
+                        )
+                    ProductPriceCard(card.data, product, texts, extras)
+                    model.trend?.let { PriceTrendPanel(it, model.config, product, anchors.section(DetailSection.TREND)) }
                     ProductFeedbackEntry(model.feedback, texts)
+                    ProductStoreCard(product, texts, anchors.section(DetailSection.SHOP))
                 }
             }
         }
@@ -572,16 +597,6 @@ private fun ColumnScope.Content(
 
 internal fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-/**
- * 价格对应的规格无法确定（price_spec_hint=spec_uncertain）时价格旁的「规格以下单页为准」（BR-PROD-04）；其余取值与缺字段不显示。
- * price_from 要写成「¥x 起」，契约字典还没有「起」的键，暂按原价格显示。
- */
-private fun specNote(
-    product: JsonObject,
-    texts: ProductTexts,
-): String? = if (product.textOf("price_spec_hint") == SPEC_UNCERTAIN) texts.text(ProductKeys.SPEC_NOTE).takeIf(String::isNotEmpty) else null
-
-private const val SPEC_UNCERTAIN = "spec_uncertain"
 private const val PRICE_COMPARE = "price_compare"
 private const val OFF_SHELF = "off_shelf"
 

@@ -3,6 +3,7 @@ package com.couli.feature.product
 import com.couli.core.designsystem.CouliFormat
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import kotlin.math.abs
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,6 +24,12 @@ internal data class PriceTrend(
     val end: LocalDate get() = points.last().day
     val lowFen = points.minOf { it.fen }
     val highFen = points.maxOf { it.fen }
+
+    /** 横向位置（0 到 1）最近的那条记录。缺测日没有点，按日期距离算。 */
+    fun nearest(fraction: Float): Int {
+        val day = start.toEpochDay() + fraction.coerceIn(0f, 1f) * (end.toEpochDay() - start.toEpochDay())
+        return points.indices.minBy { abs(points[it].day.toEpochDay() - day) }
+    }
 
     /** BR-TEXT-13：摘要起点是窗口内首条记录。当前价不取折线尾点，统计值不拼进摘要。 */
     fun summary(
@@ -54,6 +61,8 @@ internal sealed interface TrendContent {
     data class Failed(
         val key: String = ProductDetailController.GENERIC_ERROR_KEY,
         val traceId: String? = null,
+        /** 没有拿到统一外壳时的原因；有错误码时为 null。 */
+        val transportKind: String? = null,
     ) : TrendContent
 }
 

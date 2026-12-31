@@ -74,10 +74,10 @@ class EstNetHiddenPagesTest {
         assertNoEstNet("搜索单列 · 拼多多", "11.78")
     }
 
-    /** 详情：比价区间卡（est_net_price_fen 4555）。 */
+    /** 详情：比价区间卡（est_net_price_fen 4555）。区间不拼进按钮，价格卡也不写返利，改查主价在。 */
     @Test fun productDetailWithRangeHidesEstNet() {
         ProductVisualTestHost(rule).also(opened::add).launch("tb_coupon_range")
-        assertNoEstNet("商品详情 · 比价区间", "45.55")
+        assertNoEstNetBesides("商品详情 · 比价区间", "¥46.78", "45.55")
     }
 
     /** 详情：单一金额卡（est_net_price_fen 4326）。 */

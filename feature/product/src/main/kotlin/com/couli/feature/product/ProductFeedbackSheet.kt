@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -70,7 +71,9 @@ internal fun ProductFeedbackEntry(
             text =
                 buildAnnotatedString {
                     append(texts.text("feedback.entry.question"))
-                    withStyle(SpanStyle(color = CouliColors.textLink)) { append(texts.text("feedback.entry.action")) }
+                    withStyle(SpanStyle(color = CouliColors.textLink, textDecoration = TextDecoration.Underline)) {
+                        append(texts.text("feedback.entry.action"))
+                    }
                 },
             color = CouliColors.textSecondary,
             style = CouliTypography.footnote,

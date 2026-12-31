@@ -12,7 +12,6 @@ import com.couli.core.network.RetryAfterGate
 import com.couli.core.network.percentEncode
 import com.couli.generated.Availability
 import com.couli.generated.DefaultTexts
-import com.couli.generated.NoRebateCause
 import com.couli.generated.RebateBasis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,7 +39,7 @@ data class ProductSnapshot(
     val phase: String = ProductPhase.LOADING,
     val product: JsonObject? = null,
     val view: ProductDetailView? = null,
-    /** 错误态：code（30141 下架、30143 失效…）；没有外壳为 -1。 */
+    /** 错误态：code（30141 下架、30143 失效…）；没有外壳为 [ProductDetailController.NO_CODE]。 */
     val errorCode: Int = 0,
     /** 错误文案键（error.<code>[.<reason>]）；没有为 null（页面用通用失败键）。 */
     val errorTextKey: String? = null,
@@ -48,6 +47,8 @@ data class ProductSnapshot(
     val shownSeq: Long? = null,
     /** 42901 限时禁用中：【重试】置灰，到期恢复（共性第 4 条）。 */
     val retryBlocked: Boolean = false,
+    /** 没有拿到统一外壳时的原因（[ApiResult.TransportFailure.kind]）：断网、超时与其他失败的说明不同。 */
+    val transportKind: String? = null,
 )
 
 /**
@@ -125,7 +126,7 @@ class ProductDetailController(
         val current = mutableState.value
         val product = current.product ?: return
         if (left || current.phase != ProductPhase.CONTENT) return
-        val next = transform(product)
+        val next = transform(product).withoutOldCouponEnd(product)
         mutableState.value = current.copy(product = next, view = ProductDetailState.map(next, context()))
     }
 
@@ -172,7 +173,7 @@ class ProductDetailController(
             val valid = !left && current == shown && refreshSeq == seq && now.phase == ProductPhase.CONTENT
             val product = (result as? ApiResult.Success)?.data as? JsonObject
             if (valid && shownProduct != null && product != null) {
-                val next = merge(shownProduct, product)
+                val next = merge(shownProduct, product).withoutOldCouponEnd(shownProduct, product)
                 mutableState.value = now.copy(product = next, view = ProductDetailState.map(next, context()))
                 finished(result)
             } else {
@@ -256,7 +257,12 @@ class ProductDetailController(
                 }
 
                 else -> {
-                    ProductSnapshot(phase = ProductPhase.ERROR, errorCode = -1, shownSeq = seq)
+                    ProductSnapshot(
+                        phase = ProductPhase.ERROR,
+                        errorCode = NO_CODE,
+                        shownSeq = seq,
+                        transportKind = (result as? ApiResult.TransportFailure)?.kind,
+                    )
                 }
             }
         val millis = ResultSignals.disableMillis(result)
@@ -283,25 +289,43 @@ class ProductDetailController(
     companion object {
         const val GET_PRODUCT = "getProduct"
 
+        /** 没有拿到带错误码的响应（断网、超时、网关错误页）。 */
+        const val NO_CODE = -1
+
         /** 30141 商品已下架（置灰、不给购买，BR-PRICE-21）。 */
         const val OFF_SHELF = 30141
 
         /** 30143 商品信息已失效：引导重新搜索（error-codes：跳搜索）。 */
         const val REF_EXPIRED = 30143
 
+        private const val COUPON_FEN = "coupon_fen"
+        private const val COUPON_END = "coupon_end_at"
+        private val COUPON_FIELDS = listOf(COUPON_FEN, COUPON_END)
+
+        /**
+         * 结束时间只属于取到它时的那张券（BR-PRICE-04 细则「商品详情的券标签」）：券额变了或未知就去掉，之后只写券额，直到整卡重新加载。
+         * 券额和结束时间都来自同一次返回 [fresh] 时，说的是同一张券，照用。
+         */
+        private fun JsonObject.withoutOldCouponEnd(
+            before: JsonObject,
+            fresh: JsonObject? = null,
+        ): JsonObject {
+            val coupon = amountFen(COUPON_FEN)
+            val unchanged = coupon != null && coupon == before.amountFen(COUPON_FEN)
+            val sameSource = fresh != null && COUPON_FIELDS.all { this[it] == fresh[it] }
+            return if (unchanged || sameSource) this else JsonObject(this - COUPON_END)
+        }
+
         /** 统一错误文案（非强更 10405，F-X-09）。 */
         const val GENERIC_ERROR_KEY = "error.50001"
 
         /**
-         * BR-PRICE-08 细则「搜相似商品」的判定条件：rebate_basis=no_rebate、不带 tlj、no_rebate_cause 为空（不认识的取值按空）。
+         * BR-PRICE-08 细则「无返利不出卡」：rebate_basis=no_rebate 且不带 tlj，不看原因。
          * 已下架的照下架展示，不算在内（BR-PRICE-14）。
          */
-        private fun withoutRebate(product: JsonObject): Boolean {
-            val cause = product.textOf("no_rebate_cause")
-            return product.textOf("rebate_basis") == RebateBasis.NO_REBATE.raw &&
+        private fun withoutRebate(product: JsonObject): Boolean =
+            product.textOf("rebate_basis") == RebateBasis.NO_REBATE.raw &&
                 (product["tlj"] ?: JsonNull) == JsonNull &&
-                NoRebateCause.known.none { it.raw == cause } &&
                 product.textOf("availability") != Availability.OFF_SHELF.raw
-        }
     }
 }

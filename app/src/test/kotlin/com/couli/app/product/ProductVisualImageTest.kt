@@ -8,7 +8,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,12 +37,7 @@ import org.robolectric.annotation.GraphicsMode
 class ProductVisualImageTest {
     @get:Rule val rule = createComposeRule()
     private val host by lazy { ProductVisualTestHost(rule) }
-    private val description get() =
-        "商品图片，" +
-            ProductVisualFixtures
-                .card()
-                .getValue("title")
-                .jsonPrimitive.content
+    private val description = "商品主图"
 
     @After fun close() = host.close()
 
@@ -78,10 +75,10 @@ class ProductVisualImageTest {
         assertEquals("左右通栏", page.width / density, bounds.width / density, 1f)
     }
 
-    @Test fun failedImageStillHasPlaceholderAndTheSameAccessibleName() {
+    @Test fun failedImageStillHasPlaceholderAndKeepsItsNameFirst() {
         host.imageLoader = ProductImageLoader { null }
         host.launch()
-        val bounds = rule.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+        val bounds = rule.onNodeWithContentDescription("$description，图片加载失败").fetchSemanticsNode().boundsInRoot
         val bitmap = rule.productPixels()
         try {
             assertEquals(host.placeholder.toArgb(), bitmap.getPixel((bounds.left + 20).toInt(), (bounds.top + 20).toInt()))
@@ -113,10 +110,15 @@ class ProductVisualImageTest {
         assertMergedImageRole()
     }
 
-    @Test fun failedHeroMergedNodeHasImageRole() {
+    /** 取不到图时整格是重试按钮，读屏只有这一项，没有空的图片项。 */
+    @Test fun failedHeroIsReadOnceAsARetryButton() {
         host.imageLoader = ProductImageLoader { null }
         host.launch()
-        assertMergedImageRole()
+        assertMergedRole(Role.Button)
+        rule
+            .onAllNodes(
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image) and hasAnyAncestor(hasTestTag(ProductTags.PAGE)),
+            ).assertCountEquals(0)
     }
 
     @Test fun adLabelHeroMergedNodeHasImageRole() {
@@ -124,12 +126,14 @@ class ProductVisualImageTest {
         assertMergedImageRole()
     }
 
-    private fun assertMergedImageRole() {
+    private fun assertMergedImageRole() = assertMergedRole(Role.Image)
+
+    private fun assertMergedRole(role: Role) {
         // 默认 merged tree，断言最终读屏项；只给内部装饰 Image 补角色不算通过。
         rule.onAllNodes(hasContentDescription(description, substring = true)).assertCountEquals(1)
         rule
             .onNode(hasContentDescription(description, substring = true))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Image))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
     }
 
     @Test fun nullAdLabelDoesNotInventPromotion() {
@@ -178,7 +182,7 @@ class ProductVisualImageTest {
         assertTrue("先正：下架前画着样例图", greenPixels() > 0)
         host.updateTo("tb_off_shelf")
         assertEquals("下架后没有样例图的像素", 0, greenPixels())
-        rule.onAllNodes(hasContentDescription("商品图片", substring = true), useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodes(hasContentDescription(description, substring = true), useUnmergedTree = true).assertCountEquals(0)
         rule.onNodeWithTag("product_hero").assertDoesNotExist()
     }
 

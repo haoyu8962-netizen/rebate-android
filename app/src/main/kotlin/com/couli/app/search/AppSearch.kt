@@ -561,6 +561,7 @@ class AppSearch(
                     onAskAi =
                         agent?.askEntry(askSources, entryId, { entryId in leaves }, JsonObject(mapOf("product_key" to JsonPrimitive(key)))),
                     askAiVisible = agent?.askVisibleState,
+                    onCustomerService = trade?.let { t -> { t.customerService(PRODUCT_ROUTE) } },
                     onShare = share?.takeIf { it.entryAvailable() }?.let { s -> { product -> s.openFromDetail(platform, key, product) } },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
@@ -592,7 +593,8 @@ class AppSearch(
             },
             favorite = { favorites.page(FavoriteKey(platform, key), params.text("item_ref")) },
             priceTrend = TrendAccess({ privacy() == PrivacyState.CONSENTED }, { trade?.requestConsent() }),
-            feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") != false },
+            feedbackEnabled = { privacy() == PrivacyState.CONSENTED && featureFlag("product_feedback") == true },
+            jdPlusNote = { featureFlag("jd_plus_note") == true },
             loginEpoch = loginEpoch,
             restoreGate = ::awaitUpdateCheck,
             // 剪贴板 parse 只有 1 张卡时的进程内种子（APP-07 G09）：沿用 parse 卡的 link_id

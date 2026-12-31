@@ -108,6 +108,7 @@ class ProductGalleryFeedbackTest {
         hero.performTouchInput { swipeRight() }
         position(2)
         assertEquals("又失败：滑走再回来还会重取", 3, loaded.count { it == image(2) })
+        rule.onNodeWithTag("product_image_retry").assertDoesNotExist()
         hero.performClick()
         viewer.assertIsDisplayed()
     }
@@ -131,8 +132,10 @@ class ProductGalleryFeedbackTest {
     /** [tag] 里此刻露出来的商品图。 */
     private fun pictures(tag: String): List<Rect> =
         rule
-            .onAllNodes(hasContentDescription("全脂纯牛奶", substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
-            .fetchSemanticsNodes()
+            .onAllNodes(
+                (hasContentDescription("商品主图") or hasContentDescription("商品图 ", substring = true)) and hasAnyAncestor(hasTestTag(tag)),
+                useUnmergedTree = true,
+            ).fetchSemanticsNodes()
             .map { it.boundsInRoot }
 
     @Test fun guestSubmitsOnceAndSeesConfirmation() {

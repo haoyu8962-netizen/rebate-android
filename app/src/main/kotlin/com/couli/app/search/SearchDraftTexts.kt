@@ -85,7 +85,6 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "product.title" to "商品详情",
             "product.back" to "返回",
             "product.ask_ai" to "问问 AI",
-            "product.image" to "商品图片，{title}",
             "product.image.view" to "查看大图",
             "product.image.close" to "关闭大图",
             "product.image.zoom" to "放大商品图片",
@@ -99,7 +98,32 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "price_trend.summary" to "自 {start_date} 以来我们记录到的价格：当前 {current}，曾为 {low}",
             "price_trend.expand" to "展开价格走势",
             "price_trend.collapse" to "收起价格走势",
+            "price_trend.hint" to "拖动图表或点箭头查看价格",
+            "price_trend.previous" to "上一条价格记录",
+            "price_trend.next" to "下一条价格记录",
+            // 详情的锚点标签、客服与店铺卡（设计稿新增，字典未入键）
+            "product.tab.product" to "商品",
+            "product.tab.price_trend" to "价格走势",
+            "product.tab.shop" to "店铺",
+            "product.customer_service" to "客服",
+            "product.shop.unavailable" to "平台暂未提供店铺信息",
+            // BR-PROD-04 主价带「起」，不另加规格说明
+            "product.price_from" to "{amount} 起",
+            // BR-TEXT-14 表 C 优惠说明半屏；拼多多的行名加「拼单」（BR-PRICE-04、05）
+            "coupon.detail.title" to "优惠说明",
+            "coupon.detail.pre_coupon" to "券前价",
+            "coupon.detail.pre_coupon.pdd" to "拼单券前价",
+            "coupon.detail.coupon" to "优惠券",
+            "coupon.detail.final" to "券后",
+            "coupon.detail.final.pdd" to "拼单券后",
+            "coupon.detail.auto_apply" to "点购买时自动带上这张券。",
+            // BR-TEXT-14 表 C 商品图的加载失败与图名
+            "image.load_failed" to "图片加载失败",
+            "image.tap_retry" to "点一下重试",
+            "image.name.main" to "商品主图",
+            "image.name.other_n" to "商品图 {n}",
             // BR-TEXT-14 仅向确实可进入收藏夹的用户提示入口。按钮保留短标签。
+            "favorite.added.label" to "已收藏",
             "favorite.added.hint" to "已收藏，可在「我的 - 收藏夹」查看",
         )
 

@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 进页就没有返利的判定（BR-PRICE-08 细则「搜相似商品」：rebate_basis=no_rebate、不带 tlj、no_rebate_cause 为空）：只看进页取到的结果
+ * 进页就没有返利的判定（BR-PRICE-08 细则「搜相似商品」：rebate_basis=no_rebate、不带 tlj，不看原因）：只看进页取到的结果
  * （首次加载、重试、卡片种子），购买复核与静默重取改出来的无返利保留原卡。
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,20 +50,24 @@ class ProductDetailEntryNoRebateTest {
         }
 
     @Test
-    fun missingFieldsAndUnknownCauseCountAsEmpty() =
+    fun causeNeverMattersWhenTheProductHasNoRebate() =
         runTest {
+            listOf("price_compare", "future").forEach { cause ->
+                val card = NO_REBATE.with("no_rebate_cause", JsonPrimitive(cause))
+                assertEquals(cause, ProductPhase.NO_REBATE, entered(card).state.value.phase)
+            }
+            val gone = NO_REBATE.with("no_rebate_cause", JsonPrimitive("price_compare")).with("availability", JsonPrimitive("off_shelf"))
+            assertEquals("下架优先", ProductPhase.CONTENT, entered(gone).state.value.phase)
             assertEquals(ProductPhase.NO_REBATE, entered(JsonObject(NO_REBATE - "tlj" - "no_rebate_cause")).state.value.phase)
-            assertEquals(ProductPhase.NO_REBATE, entered(NO_REBATE.with("no_rebate_cause", JsonPrimitive("future"))).state.value.phase)
         }
 
     @Test
-    fun taolijinPriceCompareOffShelfAndOtherBasesKeepTheNormalPage() =
+    fun taolijinOffShelfAndOtherBasesKeepTheNormalPage() =
         runTest {
             val tlj = Json.parseToJsonElement("""{"amount_fen":100,"remain":1}""")
             val cards =
                 mapOf(
                     "淘礼金" to NO_REBATE.with("tlj", tlj),
-                    "比价无返利" to NO_REBATE.with("no_rebate_cause", JsonPrimitive("price_compare")),
                     "已下架优先" to NO_REBATE.with("availability", JsonPrimitive("off_shelf")),
                     "有返利" to NORMAL,
                     "登录查看" to NO_REBATE.with("rebate_basis", JsonPrimitive("login_required")),

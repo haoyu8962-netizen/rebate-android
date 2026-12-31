@@ -26,6 +26,8 @@ internal data class TrendState(
     val expanded: Boolean = false,
     val content: TrendContent = TrendContent.Loading,
     val blocked: Boolean = false,
+    /** 图上选中的那条记录；null 为最近一条。收起再展开保留，重新加载后回到最近一条。 */
+    val selected: Int? = null,
 )
 
 internal class PriceTrendController(
@@ -75,6 +77,11 @@ internal class PriceTrendController(
 
     fun retry() {
         if (state.value.expanded && state.value.content is TrendContent.Failed) fetch()
+    }
+
+    fun select(index: Int) {
+        val trend = (state.value.content as? TrendContent.Ready)?.trend ?: return
+        mutable.value = state.value.copy(selected = index.coerceIn(trend.points.indices))
     }
 
     fun leave() {
@@ -144,18 +151,13 @@ internal class PriceTrendController(
         val answer =
             if (result is ApiResult.Success) {
                 val product = result.data as? JsonObject
-                val amount = product?.takeIf(::matches)?.amountFen("final_price_fen")
+                val amount = product?.takeIf(config::matches)?.amountFen("final_price_fen")
                 if (amount != null) history.copy(detailFen = amount) else TrendContent.Failed(traceId = result.traceId)
             } else {
                 content(result)
             }
         return answer to ResultSignals.disableMillis(result)
     }
-
-    private fun matches(product: JsonObject): Boolean =
-        product.textOf("platform") == config.platform &&
-            product.textOf("product_key") == config.productKey &&
-            product.textOf("availability") != "off_shelf"
 
     private fun block(timeout: Long) {
         gate.start(timeout)
@@ -174,7 +176,7 @@ internal class PriceTrendController(
             }
 
             is ApiResult.TransportFailure -> {
-                TrendContent.Failed("net.unavailable")
+                TrendContent.Failed(transportKind = result.kind)
             }
 
             is ApiResult.Failure -> {
@@ -190,3 +192,8 @@ internal class PriceTrendController(
             }
         }
 }
+
+private fun ProductPageConfig.matches(product: JsonObject): Boolean =
+    product.textOf("platform") == platform &&
+        product.textOf("product_key") == productKey &&
+        product.textOf("availability") != "off_shelf"

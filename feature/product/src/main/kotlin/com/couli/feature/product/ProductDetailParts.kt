@@ -198,8 +198,8 @@ internal fun BottomEntry(
 private const val ENTRY_GAP = 2
 
 /**
- * 加载骨架（D10，GUIDE §3 按真实布局摆）：头图块（同比例）→ 白卡内 40% 价格行、返利块、标题两行 100% / 70% → 底栏按钮块。
- * 「加载中」不显示文字，只给读屏（polite 播报）。
+ * 加载骨架（D10，GUIDE §3 按真实布局摆）：头图块（同比例）→ 白卡内 40% 价格行、券标签块、标题两行 100% / 70% → 真的底栏，
+ * 主按钮写「加载中」、点不动。读屏由整块的状态区播报（polite）。
  */
 @Composable
 internal fun LoadingSkeleton(
@@ -244,14 +244,25 @@ internal fun LoadingSkeleton(
             }
         }
         BottomBarFrame { inner ->
-            Box(inner) {
-                Skeleton(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(CouliSizes.touchTarget)
-                        .clip(RoundedCornerShape(CouliRadius.button)),
-                )
+            BottomBarLayout(modifier = inner, entries = null) {
+                CouliButton(text = description, onClick = {}, modifier = Modifier.fillMaxWidth(), enabled = false)
             }
         }
     }
 }
+
+/** 加载失败的标题与说明（BR-TEXT-14 通用状态键）。 */
+internal class LoadFailureKeys(
+    val title: String,
+    val message: String,
+)
+
+/** 没有拿到错误码时：断网说断网；超时用超时那一句；其余（网关错误页等）说内容没加载出来。 */
+internal fun transportFailureKeys(kind: String?): LoadFailureKeys =
+    when (kind) {
+        "disconnect" -> LoadFailureKeys("net.unavailable", "net.unavailable.desc")
+        "timeout" -> LoadFailureKeys(LOAD_FAILED_TITLE, "state.timeout")
+        else -> LoadFailureKeys(LOAD_FAILED_TITLE, "state.load_failed.desc")
+    }
+
+internal const val LOAD_FAILED_TITLE = "state.load_failed.title"
