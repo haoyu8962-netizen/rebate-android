@@ -68,7 +68,8 @@ class MeVisualFixtureTest {
                 // modify_existing（#24）re-pin：令牌锁 c404003（FU-ANDROID-TOKENS-V053，D10-3141 / D10-3147；旧 cce3b365…427c）
                 // re-pin：令牌锁 07d8543（v0.5.4，加首页叠卡底色 color.deck.*，负责人 2026-12-18 同意加进令牌；旧 2d3f8c2c…64b2）
                 // re-pin：契约锁 f0fd67dd6（第七批升锁；旧 42cc5f80…99cf）
-                "contract.lock" to "ee21f191455d697fc454c2ec54254b137a72ef9ce9b14b22be19181f0fec6a70",
+                // re-pin：契约锁 6cfc8055f（第 4 批界面开工前升锁；旧 ee21f191…6a70）
+                "contract.lock" to "8ade2aac6d601f0a8c6f81aaca89c6ac7d095cdac29907b4dec4804cff351401",
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b

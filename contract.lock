@@ -1,7 +1,7 @@
 {
   "rebate_platform": {
     "repo": "../rebate-platform",
-    "commit": "f0fd67dd68c6a174daf5f6b1b00cd4bf084c4b93"
+    "commit": "6cfc8055fd190e1bcfcfa15104c44b166e0bc095"
   },
   "design_tokens": {
     "repo": "../couli",
@@ -12,15 +12,15 @@
     "contracts/agent-stream.schema.json": "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d",
     "contracts/apps.json": "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167",
     "contracts/bridge.schema.json": "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5",
-    "contracts/enums/admin.json": "e847a624da0d707344dad6be30dbcfaafe238cf3f68586c5d650a728aa700675",
+    "contracts/enums/admin.json": "0f7e4a9a195deabd4b63588e297a9d6cb9b51409c0f4bc3c3e36a229fca7803a",
     "contracts/enums/fund.json": "fbdfbe6f4698b6e55d4ce613774a6d7dd1477b042fe33b30988f05b0549439ac",
     "contracts/enums/identity.json": "299bfc28454fb752059aede6c648decfdb8dc83b36b7cc85625f04ef7bb363ce",
-    "contracts/enums/ops.json": "de06744044d913f62403fbaf4cbfa9ebc26630740fe46c645bfa03a0c8ea02ac",
+    "contracts/enums/ops.json": "140d7bd1a2a520581fd0bc29f63477e57c0be55e3cd9b1ecbea4e921bdd47428",
     "contracts/enums/order.json": "10cb34f7028892b0c4a2a30a7523e1d203017a3bdb1c6abe0ded1d6cda78a9e0",
     "contracts/enums/pay.json": "d77e1a6f1ccfb414500cf2c420e9dfa6babcab14441a533ebf6ec06449e297f1",
     "contracts/enums/platform.json": "cc4043466111363f8273dc48164f90d489b7e0e14fec5769d8a1e43af2b36a98",
     "contracts/enums/trade.json": "c1a93c5990aaacc7864d63917fb24cd16c34335ee899d76aae4223e9b1590aa4",
-    "contracts/error-codes.json": "6a7a05065362073151b3668b1ec277042e9385ec1ef0872c0772e5ad079ca69b",
+    "contracts/error-codes.json": "eeb813c5d8356d1d15be7412680de915f531568ecfc2b0d1bc4d496e9165f9b5",
     "contracts/fixtures/agent-streams/cancelled.ndjson": "516ea694a1dbf7da32086cfaa5ad810f4b45f7c8242ce0a5cb0fb8480ffb9fc3",
     "contracts/fixtures/agent-streams/disconnected.ndjson": "f6971b85cf4e778b3d1565ba959fe1df8d3bd69addb45849901065688cb43429",
     "contracts/fixtures/agent-streams/duplicate-ended-done.ndjson": "94a1043ae9eaa6480680ca31c1422149c0cc0884a32a0672513c79b2d281daab",
@@ -36,9 +36,9 @@
     "contracts/fixtures/agent-streams/tool-failed.ndjson": "dd813827b3f2ae00273a28522268fb85ab39d77424e36049b9769b2bfa8f3643",
     "contracts/fixtures/agent-streams/unknown-card-page-guide.ndjson": "5cbff17f14822116e9c09fc3ed06d10e1635f617db15c57ce5a21cbf520e06cc",
     "contracts/fixtures/agent-streams/unknown-card.ndjson": "5ec8039c7a83687bc226b15cd57129aacc677f0ebc2ffccf900d07a6f0a6749c",
-    "contracts/openapi.json": "a528b201b650ab1d8c13833ba1ff0fbfee3ee24f17d949e7ce1e3c463a8650d0",
+    "contracts/openapi.json": "5059b144af8521887f8c7e6ef5c6666ccb2d1d3f84b45814c955938c918cbed3",
     "contracts/routes.json": "4e578baef05df6ae9da7eb4576a2c00ef5b9b7e34f802f33ec6eabfbd5c7e2d8",
-    "contracts/texts.default.json": "276513680901108c114bf34b27d50a0c896621216741711cc447e9c6abe9dea7",
+    "contracts/texts.default.json": "fee1a0a8a88f58af1e45eb98644bac04a4e8e430eb8e2e8f5d1bec8bc2a510fd",
     "design/design-tokens.json": "2b01a9da691021ede617de57ab9ab0bd030fe7028ae3954a977ad9fd8d42b8ea",
     "specs/app-stores.json": "19ad122d9cf7b92044819edd30c615f4f111668a0388eea28814394e130822cf",
     "specs/client-public-ids.json": "1ef9e57a1a77dc849899ec72f53d7911ff57b6583cb3eaf78527a3bc6fb9f7b3",

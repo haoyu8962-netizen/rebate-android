@@ -170,15 +170,16 @@ class CtLock02ContractUpgradeTest {
         // 锁 a89c1ec3a（FU-X-CTA-KEY-DRIFT，#24，D10-857）：101 → 103，只新增 NEW_OPERATIONS_A89C1EC 的 2 个，没有删除
         // 锁 56c99d0（LOCK-android，#24，D10-1606）：103 → 104，只新增 NEW_OPERATIONS_56C99D0 的 1 个，没有删除
         // 锁 f0fd67dd6（第七批升锁）：104 → 105，只新增 NEW_OPERATIONS_F0FD67D 的 1 个，没有删除
-        assertEquals(105, ApiOperations.all.size)
+        // 锁 6cfc8055f（第 4 批界面开工前升锁）：105 → 112，只新增 NEW_OPERATIONS_6CFC805 的 7 个（营销活动），没有删除
+        assertEquals(112, ApiOperations.all.size)
         assertEquals(
             OPERATIONS_BEFORE.size + NEW_OPERATIONS.size + NEW_OPERATIONS_00DEDED.size + NEW_OPERATIONS_A89C1EC.size +
-                NEW_OPERATIONS_56C99D0.size + NEW_OPERATIONS_F0FD67D.size,
+                NEW_OPERATIONS_56C99D0.size + NEW_OPERATIONS_F0FD67D.size + NEW_OPERATIONS_6CFC805.size,
             ApiOperations.all.size,
         )
         assertEquals(
             NEW_OPERATIONS + NEW_OPERATIONS_00DEDED + NEW_OPERATIONS_A89C1EC + NEW_OPERATIONS_56C99D0 +
-                NEW_OPERATIONS_F0FD67D,
+                NEW_OPERATIONS_F0FD67D + NEW_OPERATIONS_6CFC805,
             ApiOperations.all.keys - OPERATIONS_BEFORE.map { it.substringBefore('|') }.toSet(),
         )
         assertTrue(ApiOperations.all.values.none { it.pathTemplate.startsWith("/admin/") })
@@ -218,6 +219,18 @@ class CtLock02ContractUpgradeTest {
 
         /** 锁 f0fd67dd6 新增的客户端 operation（openapi.yaml GET /v1/me/privacy-settings，6c97062 没有；x-implementation planned，安卓不调）。 */
         val NEW_OPERATIONS_F0FD67D = setOf("getPrivacySettings")
+
+        /** 锁 6cfc8055f 新增的客户端 operation（openapi.yaml 营销活动与提醒，f0fd67dd6 没有）。 */
+        val NEW_OPERATIONS_6CFC805 =
+            setOf(
+                "getCampaignCalendar",
+                "listCampaigns",
+                "listCampaignVenues",
+                "openCampaign",
+                "listCampaignReminders",
+                "setCampaignReminder",
+                "removeCampaignReminder",
+            )
 
         /** 锁 56c99d0 新增、只出现在 /admin/v1 的码（error-codes.yaml:480 30147，action「后台只提示」）。 */
         val NEW_ADMIN_ONLY_56C99D0 = setOf(30147)

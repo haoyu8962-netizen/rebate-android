@@ -23,7 +23,8 @@
         "UNION_AUTH_EXPIRING": "站长授权即将到期（短信）",
         "UNION_AUTH_EXPIRED": "站长授权已过期（短信）",
         "DATA_COPY_READY": "个人信息副本已生成（推送 + 站内信）",
-        "DATA_COPY_CODE": "个人信息副本提取码（短信，发到绑定手机号）"
+        "DATA_COPY_CODE": "个人信息副本提取码（短信，发到绑定手机号）",
+        "CAMPAIGN_STARTING": "活动即将开始（只发站内信，用户自己订阅）"
       }
     },
     "notify_category": {
@@ -117,6 +118,29 @@
         "pending": "待发送",
         "suppressed": "已抑制",
         "sent": "已发送"
+      }
+    },
+    "campaign_phase": {
+      "source": "规划/04 §2.5；BR-WATCH-22",
+      "description": "营销活动所处阶段，由服务端时钟现算，不落库",
+      "values": {
+        "upcoming": "未开始",
+        "ongoing": "进行中",
+        "ended": "已结束"
+      }
+    },
+    "campaign_source": {
+      "source": "规划/04 §2.5；BR-WATCH-22",
+      "values": {
+        "api": "联盟接口采集",
+        "manual": "后台录入"
+      }
+    },
+    "campaign_hidden_reason": {
+      "source": "规划/04 §2.5；BR-WATCH-22",
+      "values": {
+        "text_blocked": "文字命中禁用词，采集时自动隐藏",
+        "admin": "后台隐藏"
       }
     }
   }
