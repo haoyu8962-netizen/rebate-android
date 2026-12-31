@@ -128,6 +128,8 @@ class AppLogin(
     lastLoginMethod: LastLoginMethodStore? = null,
     /** 当前的协议版本（包内与线上逐项取高），每次打开登录页取一次；旧夹具不给时就是 [legal]。 */
     private val currentLegal: () -> LegalVersions = { legal },
+    /** 绑手机页取「现在」用的时钟（「提交时间」当天写「今天」、跨年才写年份）；测试固定时间，正式构建用系统时间。 */
+    private val pageClock: () -> Long = System::currentTimeMillis,
 ) : LoginHost,
     BindPhoneHost {
     val service: LoginService =
@@ -497,6 +499,7 @@ class AppLogin(
                     // 回到页面时已是已绑手机（FU-AND-0716，iOS R1-08）：只出栈这一个绑手机页，按 resumeOnly 恢复待办
                     onAlreadyBound = { bindPageAlreadyBound(entryId) },
                 ),
+            clock = pageClock,
         )
 
     /**
