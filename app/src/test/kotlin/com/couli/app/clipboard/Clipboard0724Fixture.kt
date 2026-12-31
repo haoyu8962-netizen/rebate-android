@@ -66,6 +66,7 @@ internal class Clipboard0724Fixture(
     var now = 1_800_000_000_000L
     var privacy = PrivacyState.CONSENTED
     var sessionEpoch = 0L
+    var account: String? = null
     var config = json("""{"clipboard":{"consent_version":"1"},"share_domains":["share.example.test"]}""")
     val system = CountingClipboard0724()
     val requests = mutableListOf<ApiCall>()
@@ -142,6 +143,7 @@ internal class Clipboard0724Fixture(
                 prefs = prefs,
                 importPreferences = preferences,
                 sessionEpoch = { sessionEpoch },
+                sessionAccount = { account },
                 clock = { now },
                 randomSalt = { SAMPLE_SALT.copyOf() },
                 workScope = clipboardScope,

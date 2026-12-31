@@ -63,7 +63,7 @@ internal class RebateLookup(
     private val open: (JsonObject) -> Boolean,
     private val similar: (JsonObject) -> Boolean,
     private val atSource: () -> Boolean = board::homeRoot,
-    account: () -> String? = board::searchSubmitAccount,
+    private val account: () -> String? = board::searchSubmitAccount,
 ) {
     var position = 0
     var page by mutableStateOf<RebatePage?>(null)
@@ -103,6 +103,9 @@ internal class RebateLookup(
 
     /** 从课程去练习时的身份；身份没变，练完回来还在这一课。 */
     private var practising: (() -> Boolean)? = null
+
+    /** 这次练习是游客去的：去的页面会先要求登录，登录完回来还在这一课。 */
+    private var guestPractice = false
     private val trail = mutableListOf<Pair<RebatePage, String?>>()
 
     /** 打开指南或教程时首页上已有的提示：用户看过了，不因为它们关掉课程。 */
@@ -156,6 +159,7 @@ internal class RebateLookup(
     fun practice(go: () -> Boolean): Boolean {
         if (!atSource()) return false
         practising = board.searchSubmitIdentity()
+        guestPractice = account() == null
         return go().also { if (!it) practising = null }
     }
 
@@ -195,8 +199,17 @@ internal class RebateLookup(
         edit("")
         progress.sync()
         // 练习去的页面盖在课程上面，回来接着看；换了账号或撤回同意照常关掉
-        if (practising?.invoke() == true) return
+        if (practising?.invoke() == true || signedInWhilePractising()) return
         close()
+    }
+
+    /** 游客练习途中登录了：改认新账号，之后退出或换号照常关掉。 */
+    private fun signedInWhilePractising(): Boolean {
+        if (practising == null || !guestPractice || account() == null) return false
+        guestPractice = false
+        val member = board.searchSubmitIdentity()
+        practising = member
+        return member()
     }
 
     /** 首页有了新提示（分享进来的商品、认不出的分享、邀请码）：课程和教程让开，露出提示。已读进度和最近看的一课留着。 */

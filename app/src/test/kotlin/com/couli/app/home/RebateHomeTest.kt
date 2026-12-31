@@ -42,6 +42,9 @@ import com.couli.core.clipboard.ClipRead
 import com.couli.core.designsystem.DeckSurface
 import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
+import com.couli.core.router.RouteRequest
+import com.couli.core.router.RouteSource
+import com.couli.core.router.UpdateCheck
 import com.couli.feature.home.HomeTags
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -399,6 +402,20 @@ class RebateHomeTest {
         }
     }
 
+    /** 更新状态没查到时，外部链接把首页开成只读：课程不显示，底栏也不能跟着没有。 */
+    @Test fun aReadonlyHomeKeepsTheTabBarEvenWithALessonOpen() {
+        openGuide()
+        rule.onNodeWithTag("rebate.chapter.0").performScrollTo().performClick()
+        rule.onNodeWithText(MINE).assertDoesNotExist()
+        rule.runOnUiThread {
+            host.routing.update.value = UpdateCheck.UNKNOWN
+            host.routing.router.open(RouteRequest("Home", JsonObject(emptyMap()), RouteSource.DEEPLINK))
+        }
+        host.idle()
+        rule.onNodeWithText(RebateCopy.chapterTitle(1)).assertDoesNotExist()
+        rule.onNodeWithText(MINE).assertIsDisplayed()
+    }
+
     /** 第 4 课去订单 Tab：点回首页还在这一课；之后再切走就照常关掉，和没练习过一样。 */
     @Test fun systemBackFromTheOrdersTabReturnsToTheLesson() {
         practiseLesson(3, RebateCopy.SEE_ORDERS)
@@ -408,6 +425,7 @@ class RebateHomeTest {
     }
 
     @Test fun systemBackFromAnotherTabGoesHomeInsteadOfLeavingTheApp() {
+        host.launch()
         rule.runOnUiThread { host.routing.router.open(inAppRequest("OrderList")) }
         host.idle()
         rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertDoesNotExist()

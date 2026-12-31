@@ -387,6 +387,38 @@ class RebateLookupTest {
             assertNull(desk.page)
         }
 
+    /** 游客从课程去订单、流水，会先被要求登录：登录完回来还在这一课；之后换号、退出照常关掉。 */
+    @Test fun signingInDuringAPracticeKeepsTheLessonForThatAccountOnly() =
+        lookup {
+            desk.reset()
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(3)
+            assertTrue(desk.practice { true })
+            f.clipboard.onBackStack("Login", "l", setOf("l"))
+            f.account = "a"
+            f.sessionEpoch += 1
+            f.clipboard.onSessionChanged()
+            assertEquals(RebatePage.CHAPTER, desk.page)
+            assertEquals(3, desk.chapter)
+            f.account = "b"
+            f.sessionEpoch += 1
+            f.clipboard.onSessionChanged()
+            assertNull("换了账号", desk.page)
+        }
+
+    @Test fun aMemberWhoSwitchesAccountsDuringAPracticeLosesTheLesson() =
+        lookup {
+            f.account = "a"
+            desk.reset()
+            desk.show(RebatePage.GUIDE)
+            desk.openChapter(3)
+            assertTrue(desk.practice { true })
+            f.account = "b"
+            f.sessionEpoch += 1
+            f.clipboard.onSessionChanged()
+            assertNull(desk.page)
+        }
+
     /** 练习没有打开：停在这一课，之后去别的页面照常关掉。 */
     @Test fun aPracticeThatDidNotOpenIsForgotten() =
         lookup {
