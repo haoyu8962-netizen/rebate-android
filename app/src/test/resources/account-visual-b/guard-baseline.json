@@ -2666,7 +2666,7 @@
   {"h": "f25e2c9a3079208ed1901349854d6fc48e07534179981b3dd39d3c1a804fa754", "p": "feature/product/build.gradle.kts"},
   {"h": "81e51352f596e97d003fd5b9a2542d8b0b16e9cdcab9e1288858a3bde39d2299", "p": "feature/product/src/main/kotlin/com/couli/feature/product/ProductDetailController.kt"},
   {"h": "83ba150a498c85e4d584248df73bcaf7af3ce10b74e6ef0ced9c91eb4dc00375", "p": "feature/product/src/main/kotlin/com/couli/feature/product/ProductDetailParts.kt"},
-  {"h": "91fb0fce54b8bb43ea20a3b76bc076e900f7884dc04050e06ead3cd0ec350904", "p": "feature/product/src/main/kotlin/com/couli/feature/product/ProductDetailScreen.kt"},
+  {"h": "c768b3c78266cdfe154dba8e554d433323392c679c6eef40c3f9c07a6598ba1b", "p": "feature/product/src/main/kotlin/com/couli/feature/product/ProductDetailScreen.kt"},
   {"h": "673cff230eabaa4b450802e2929200d2699653ddf935282d7f87f96c1c5b7951", "p": "feature/product/src/main/kotlin/com/couli/feature/product/ProductFeature.kt"},
   {"h": "fc33b94ccfa43e2cb3a4726dc87a69b87ec704b6bd927e98941d23b157188e1e", "p": "feature/product/src/test/kotlin/com/couli/feature/product/ProductDetailApp06bTest.kt"},
   {"h": "97592f9b7ec01010b9f3fd108f2ba484cbcc3a2040da654ca090e388d67846e8", "p": "feature/product/src/test/kotlin/com/couli/feature/product/ProductDetailControllerTest.kt"},
