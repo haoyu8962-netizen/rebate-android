@@ -597,58 +597,58 @@
     },
     {
       "n": "restore",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
-      "start": "private fun ResultList(",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
+      "start": "internal fun ResultList(",
       "end": "@Suppress(\"LongParameterList\") // 列表需要",
-      "h": "3d96fc8a30e7cd2972ca218feb93efbb58f8263b10ea9457b05ad288d4e86c51"
+      "h": "044fc31e4ec9593b46fe3f8eb567806c860f321a7c30ff6b29666f781fc00ae0"
     },
     {
       "n": "list-keys-and-leading-items",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ColumnScope.ResultItems(",
       "end": "/**\n * 结果区底部常驻",
       "h": "4f31f294a681ea03d6f236725e44a0c50014c4d528689af7abeb78dd50cc109b"
     },
     {
       "n": "footer-reservation",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ScreenDisclaimer(",
       "end": "@Composable\nprivate fun FallbackHeader(",
       "h": "5c3da7ed6c04720964b81c63d59e0bc0ac29c9b1c607506ace58bcdd1343db5a"
     },
     {
       "n": "purchase-and-attribution",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ResultCard(",
       "end": "/** 列表底部：加载更多",
       "h": "b4c3c0359258bd2e0830ec9dde12152b9aa44d56bfd54d7d6916a93eb6cccce7"
     },
     {
       "n": "disclaimer-rules-and-auto-load",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "internal fun pageDisclaimerLines(",
-      "end": "/**\n * 价格区间面板",
+      "end": "/** 卡片的稳定键",
       "h": "20017a82bfbffcf61892e4e64f605f6d840799c8f17a98bcde9b2ac08d0163fc"
     },
     {
       "n": "trace6",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchStates.kt",
       "start": "internal fun errorText(",
-      "end": "@Composable\nprivate fun ResultList(",
+      "end": "private const val SKELETONS",
       "h": "ec6038b7ee7033f325cd45a950543632aabda2d263f6a52082b766b119b50b54"
     },
     {
       "n": "price-chip-values",
-      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
-      "start": "private fun priceChipLabel(",
-      "end": "/** 筛选胶囊",
-      "h": "61b9132aac058a03eb14fdc87b9f01b779a57a249c0d343d9d6494372ea16b33"
+      "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchHeader.kt",
+      "start": "internal fun priceChipLabel(",
+      "end": "private const val SORT_GAP",
+      "h": "4bfa7b417bc14e2442866399071362f5365456f4583361e61304eda011974e8a"
     },
     {
       "n": "mapper",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "private fun mapCard(",
-      "end": "private const val PRICE_COMPARE",
+      "end": "/** 大屏",
       "h": "56d6f5d560719c84343815560a905cf8128a2f894109a6a46947ede7654e70c0"
     }
   ],
