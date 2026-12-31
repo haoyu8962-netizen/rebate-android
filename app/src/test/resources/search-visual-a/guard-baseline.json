@@ -19,7 +19,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/RebateLookup.kt",
-      "h": "6e0af3304b42aebc09042e5ab8d279b5aa43eea688f83e4baeefbfccc4d66d9b"
+      "h": "cb3293ad98247b82d6edb373d0f225b341a421afdebecd2ba8d9ae543b9ad699"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ShareReceiverActivity.kt",
@@ -27,7 +27,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "bf98523cbc6c37bd2b996b09e5e476179fefb78dcce4cc832f3de119a56ff8f4"
+      "h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",

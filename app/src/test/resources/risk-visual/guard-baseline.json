@@ -5,7 +5,7 @@
   {"h": "f1249f04e78cad33bc96b34cda19b3978c3356bc2d809197c0a705c270aafddf", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "33d5a2347e930e7e4088f8c7bf535e76a3c8461c2c1dbbe803696148f44ebe98", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
+  {"h": "2076ca6ab67751d43c168ff1d0697664002959978ea4fcf47a0c25912408d400", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
   {"h": "9e110681426a7dc6f1435f7d17b904f38618f8e7f6707649166d5d91df279e29", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
@@ -1715,6 +1715,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "4027cb1cab7490641f8d7257ae14ab2df26a6676556d191bb3a056dbed42fd78",
- "privacyGuardNormalized": "0a4b371963e323cd628053cac2641b00d4ad1c3c5c9e26315797d5d6d73cbf99"
+ "settingsGuardNormalized": "4eaa191cac6635fa9dfbdc30b37e65d0d4b17a4d9d9359382f1d132fbc5be10a",
+ "privacyGuardNormalized": "1b56f97d901fed21df13343c4471915d3afc1778c0c98f4318810d3eb826208a"
 }
