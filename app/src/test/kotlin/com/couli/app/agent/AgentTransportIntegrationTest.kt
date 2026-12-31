@@ -1096,7 +1096,7 @@ class AgentTransportIntegrationTest {
         settle()
         assertEquals(
             com.couli.core.agent.AgentDraftTexts
-                .text("agent.draft.stopping"),
+                .text("agent.stopping"),
             a.snapshot.value.turns
                 .single()
                 .statusText,

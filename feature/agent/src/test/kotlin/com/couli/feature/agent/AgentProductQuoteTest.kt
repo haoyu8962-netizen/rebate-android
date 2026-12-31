@@ -41,10 +41,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * 第 4 批 AI 商品卡金额按钮的独立验收（规划 08 BR-TEXT-12 细则 2026-12-16；AI 卡与搜索卡同一规则）：
- * - 列表、双列都显示「预估返 ¥2.69」，整卡这笔返利只出现一次；点金额不进详情，点卡片不购买；
+ * - 不论存的是 list 还是旧的 grid 都显示「预估返 ¥2.69」，整卡这笔返利只出现一次；点金额不进详情，点卡片不购买；
  * - 正在购买（加载）、限流（全部置灰）时按钮不带金额，返利也不重复出现；
  * - 服务端给的不是 btn.buy.rebate 时，按钮文字与改版前一样。
- * BR-PRICE-09（负责人 2026-11-05）：AI 卡任何按钮文案、单列双列都不显示「预估返后」，接口的 est_net_price_fen 不读。
+ * BR-PRICE-09（负责人 2026-11-05）：AI 卡任何按钮文案都不显示「预估返后」，接口的 est_net_price_fen 不读。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
@@ -110,11 +110,10 @@ class AgentProductQuoteTest {
             assertEquals("$layout $item", "预估返 ¥2.69", button(item).visible())
             assertEquals("$layout $item 整卡一次：${card(item)}", 1, card(item).count("2.69"))
         }
-        if (layout == "grid") {
-            val left = rule.onNodeWithTag(AgentTags.product(CARD, "c2")).fetchSemanticsNode().boundsInRoot
-            val right = rule.onNodeWithTag(AgentTags.product(CARD, "c3")).fetchSemanticsNode().boundsInRoot
-            assertTrue("并排且按原次序", right.left >= left.right && right.width == left.width)
-        }
+        // 旧会话里存的 layout=grid 也用同一种单列卡（BR-AI-06 细则「数量上限」）
+        val first = rule.onNodeWithTag(AgentTags.product(CARD, "c2")).fetchSemanticsNode().boundsInRoot
+        val second = rule.onNodeWithTag(AgentTags.product(CARD, "c3")).fetchSemanticsNode().boundsInRoot
+        assertTrue("$layout 单列且按原次序", second.top >= first.bottom && second.left == first.left && second.width == first.width)
         rule.onNode(buttons("c3")).performClick()
         idle()
         assertEquals("点金额不进详情", emptyList<Any>(), kit.opens)

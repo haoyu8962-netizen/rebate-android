@@ -956,7 +956,7 @@ class AgentControllerTest {
     fun contextOnlyOnFirstMessageAndNeverAutoSent() {
         val c = kit.controller(context = JsonObject(mapOf("order_id" to JsonPrimitive("019a0000-0000-7000-8000-000000000501"))))
         assertTrue(kit.port.streams.isEmpty())
-        assertEquals("agent.draft.context.order", c.snapshot.value.contextLabelKey)
+        assertEquals("agent.context.order", c.snapshot.value.contextLabelKey)
         c.sendNow("这单为什么还没到账")
         assertTrue(
             kit.port.last.bodyJson

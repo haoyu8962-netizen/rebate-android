@@ -86,7 +86,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 底部 Tab「AgentChat」（APP-10，03 §7.5）：顶部保留标题、【新对话】与非空公示。空对话显示欢迎横幅与示例列表卡，有消息后按时间顺序展示和读屏。
- * 底部快捷胶囊可横滑（粘贴查返利、查订单、订单帮助、查余额），输入框旁的发送图标在发送中换成【停止】。读屏开启时只播报文字，用户可点「回到底部」。
+ * 底部快捷胶囊可横滑（让 AI 查返利、查订单、订单帮助、查余额），输入框旁的发送图标在发送中换成【停止】。读屏开启时只播报文字，用户可点「回到底部」。
  * 「未开放」态（G01）不显示输入框、不弹同意框、不发请求。数据、票据与文字由 Core 的 [AgentController] 和页面注入的 [AgentPageUi] 提供。
  *
  * 回调捕获**渲染时取出的普通不可变值**（APP-09 第 63 条）：票据从这一次的快照里取出再交给 [controller]；[controller] 是这个页面实例构造时那一个（App 按控制器编号
@@ -122,7 +122,7 @@ fun AgentScreen(
                     s.phase == AgentPhase.UNAVAILABLE -> {
                         EmptyState(
                             title = texts.text(UNAVAILABLE_KEY),
-                            message = texts.text("agent.draft.unavailable_hint"),
+                            message = texts.text("agent.unavailable_hint"),
                             icon = CouliIcons.chat,
                             modifier = Modifier.fillMaxSize().testTag(AgentTags.UNAVAILABLE),
                         )
@@ -424,7 +424,7 @@ private fun Composer(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
         ) {
-            val placeholder = texts.text(if (s.quotaExhausted) "agent.draft.quota.input_disabled" else "agent.draft.input_placeholder")
+            val placeholder = texts.text(if (s.quotaExhausted) "agent.quota.input_disabled" else "agent.input_placeholder")
             Box(
                 modifier =
                     Modifier
@@ -451,14 +451,14 @@ private fun Composer(
             }
             if (stop != null) {
                 CouliButton(
-                    text = texts.text("agent.draft.stop"),
+                    text = texts.text("agent.stop"),
                     onClick = { controller.stop(stop) },
                     variant = CouliButtonVariant.SECONDARY,
                     size = CouliButtonSize.COMPACT,
                     modifier = Modifier.testTag(AgentTags.STOP),
                 )
             } else {
-                SendButton(label = texts.text("agent.draft.send"), enabled = enabled && draft.isNotBlank(), onClick = ::submit)
+                SendButton(label = texts.text("agent.send"), enabled = enabled && draft.isNotBlank(), onClick = ::submit)
             }
         }
     }
@@ -482,7 +482,7 @@ private fun ComposerTools(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ToolChip(
-            text = ui.texts.text("agent.draft.chip.paste"),
+            text = ui.texts.text("clipboard.paste_hint.agent"),
             icon = CouliIcons.link,
             enabled = s.canCompose,
             onClick = onPaste,
@@ -500,7 +500,7 @@ private fun ComposerTools(
         }
         ui.openOrderHelp?.let { openHelp ->
             ToolChip(
-                text = ui.texts.text("agent.draft.chip.help"),
+                text = ui.texts.text("agent.chip.help"),
                 icon = CouliIcons.info,
                 enabled = true,
                 onClick = openHelp,
@@ -668,10 +668,10 @@ private const val BOTTOM_SLACK_DIVISOR = 4
 private const val INPUT_MAX_LINES = 4
 private const val TOAST_MILLIS = 2_000L
 private const val NAME_KEY = "agent.name"
-private const val NEW_CHAT_KEY = "agent.draft.new_chat"
+private const val NEW_CHAT_KEY = "agent.new_chat"
 private const val UNAVAILABLE_KEY = "error.30501"
-private const val RETRY_KEY = "agent.draft.retry"
-private const val BACK_KEY = "agent.draft.back_to_bottom"
+private const val RETRY_KEY = "state.retry"
+private const val BACK_KEY = "agent.back_to_bottom"
 private const val EARLIER_ITEM_KEY = "agent_earlier_row"
 
 /** 页面票据（供卡片渲染器把对话级动作交回同一张票据）。 */

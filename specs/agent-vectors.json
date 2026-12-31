@@ -8,7 +8,8 @@
     "rebate-platform 9cd1e6f:contracts/agent-stream.schema.json、routes.json、openapi.yaml、error-codes.yaml、texts.default.json、specs/events.yaml；使用 contracts/snapshot 的 JSON 转写",
     "rebate-platform 9cd1e6f:contracts/fixtures/agent-streams/*.ndjson（15个）；contracts/README.md 第17–18行；测试读取 contracts/snapshot/contracts/fixtures/agent-streams/",
     "rebate-platform 47eaf92f:contracts/openapi.yaml，仅 client_msg_id 的 pattern/长度与 context 三选一形状，不锁定其他 HTTP 形状",
-    "三端 main：iOS 99680bd、Android 2c8ec6d、鸿蒙39bb712；specs/format-vectors.json；鸿蒙 specs/clipboard-candidates-vectors.json 的 K04、specs/clipboard-vectors.json 的 AC-S1-63.d"
+    "三端 main：iOS 99680bd、Android 2c8ec6d、鸿蒙39bb712；specs/format-vectors.json；鸿蒙 specs/clipboard-candidates-vectors.json 的 K04、specs/clipboard-vectors.json 的 AC-S1-63.d",
+    "couli origin/main 5911ecb:规划/08_业务规则/08_AI_权限与数据来源.md BR-AI-04 细则「搜索缓存」②、BR-AI-10、BR-AI-24；03_PRICE_价格口径与展示.md BR-PRICE-17；12_TEXT_话术与格式.md BR-TEXT-14、BR-TEXT-22（matchMark、quotedTime、disclaimers、authCard 四组：商品卡标记、取价时间、口径与披露、登录卡文字）"
   ],
   "normalizedStateFormat": {
     "description": "G32：三端比较用投影，不规定内部 State 结构。streams.expect 精确比较全部键；其余 expect 仅断言已列字段，数组有序等长，params/buttons 精确比较。",
@@ -257,6 +258,42 @@
     {"name":"BR_ID_14_privacy不弹Agent","http":403,"code":10004,"consentType":"privacy","expect":{"showSheet":false,"replayCount":0}},
     {"name":"BR_ID_14_无类型不弹Agent","http":403,"code":10004,"consentType":null,"expect":{"showSheet":false,"replayCount":0}},
     {"name":"BR_ID_14_未开放不弹Agent","http":422,"code":30501,"consentType":null,"expect":{"showSheet":false,"replayCount":0}}
+  ],
+  "matchMark": [
+    {"name":"BR_AI_24_符合且有规格只写标题显示为","product":{"match_tag":"matched","spec_text":"250ml×24"},"expect":{"mark":{"tag":"matched","textKey":"agent.match.title_shows","spec":"250ml×24"}}},
+    {"name":"BR_AI_24_符合没有规格写符合条件","product":{"match_tag":"matched","spec_text":null},"expect":{"mark":{"tag":"matched","textKey":"agent.match.matched","spec":null}}},
+    {"name":"BR_AI_24_空白规格当作没有","product":{"match_tag":"matched","spec_text":" "},"expect":{"mark":{"tag":"matched","textKey":"agent.match.matched","spec":null}}},
+    {"name":"BR_AI_24_放宽条件不再写标题显示为","product":{"match_tag":"relaxed","spec_text":"250ml×24"},"expect":{"mark":{"tag":"relaxed","textKey":"agent.match.relaxed","spec":null}}},
+    {"name":"BR_AI_24_规格待确认不再写标题显示为","product":{"match_tag":"spec_unconfirmed","spec_text":"250ml×24"},"expect":{"mark":{"tag":"spec_unconfirmed","textKey":"agent.match.spec_unconfirmed","spec":null}}},
+    {"name":"没有标记不画","product":{"match_tag":null,"spec_text":"250ml×24"},"expect":{"mark":null}},
+    {"name":"认不出的标记不画","product":{"match_tag":"future_tag","spec_text":null},"expect":{"mark":null}}
+  ],
+  "quotedTime": [
+    {"name":"BR_AI_04_早59秒不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:00:59+08:00","expect":{"time":null}},
+    {"name":"BR_AI_04_正好60秒不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:01:00+08:00","expect":{"time":null}},
+    {"name":"BR_AI_04_早61秒写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":"2026-10-06T10:01:01+08:00","expect":{"time":"10:00"}},
+    {"name":"BR_AI_04_跨零点写取价的那个时刻","quotedAt":"2026-10-06T23:58:30+08:00","arrivedAt":"2026-10-07T00:03:00+08:00","expect":{"time":"23:58"}},
+    {"name":"取价时间是别的时区时换成北京时间","quotedAt":"2026-10-06T02:05:00Z","arrivedAt":"2026-10-06T10:10:00+08:00","expect":{"time":"10:05"}},
+    {"name":"购买复核后的新报价晚于到达时刻不写","quotedAt":"2026-10-06T10:05:00+08:00","arrivedAt":"2026-10-06T10:01:00+08:00","expect":{"time":null}},
+    {"name":"没有取价时间不写","quotedAt":null,"arrivedAt":"2026-10-06T10:01:01+08:00","expect":{"time":null}},
+    {"name":"历史里重建的卡没有到达时刻不写","quotedAt":"2026-10-06T10:00:00+08:00","arrivedAt":null,"expect":{"time":null}}
+  ],
+  "disclaimers": [
+    {"name":"BR_AI_10_推荐单卡","recommended":true,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"BR_AI_10_服务端没给佣金句也补上","recommended":true,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate"]}],"expect":{"cards":[["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"BR_PRICE_17_混合组用通用句且各一次","recommended":true,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate","agent.disclaimer.commission"]},{"rebate_basis":"normal","disclaimer_keys":["price_basis.general","rebate_estimate","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","agent.disclaimer.commission"],["price_basis.general","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis.general","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"BR_AI_10_用户粘贴的链接不加佣金句","recommended":false,"products":[{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate","material_ref","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","rebate_estimate","material_ref"]],"group":["price_basis","rebate_estimate"]}},
+    {"name":"BR_AI_10_游客卡不带返利那句","recommended":true,"products":[{"rebate_basis":"login_required","disclaimer_keys":["price_basis","rebate_estimate","rebate_compare","agent.disclaimer.commission"]}],"expect":{"cards":[["price_basis","agent.disclaimer.commission"]],"group":["price_basis","agent.disclaimer.commission"]}},
+    {"name":"游客卡与普通卡混排时返利那句仍出一次","recommended":true,"products":[{"rebate_basis":"login_required","disclaimer_keys":["price_basis","rebate_estimate"]},{"rebate_basis":"normal","disclaimer_keys":["price_basis","rebate_estimate"]}],"expect":{"cards":[["price_basis","agent.disclaimer.commission"],["price_basis","rebate_estimate","agent.disclaimer.commission"]],"group":["price_basis","rebate_estimate","agent.disclaimer.commission"]}},
+    {"name":"空列表什么都不写","recommended":true,"products":[],"expect":{"cards":[],"group":[]}}
+  ],
+  "authCard": [
+    {"name":"BR_TEXT_22_问订单要登录","reason":"login","fallbackText":"登录后才能查你的订单，点下方按钮登录。","expect":{"titleKey":"agent.card.auth_required.title_login","body":"登录后才能查你的订单，点下方按钮登录。"}},
+    {"name":"BR_TEXT_22_问订单要绑手机","reason":"bind_phone","fallbackText":"绑定手机号后才能查订单，点下方按钮去绑定。","expect":{"titleKey":"agent.card.auth_required.title_bind_phone","body":"绑定手机号后才能查订单，点下方按钮去绑定。"}},
+    {"name":"BR_TEXT_22_问收益要登录不说成查订单","reason":"login","fallbackText":"登录后才能查你的收益，点下方按钮登录。","expect":{"titleKey":null,"body":"登录后才能查你的收益，点下方按钮登录。"}},
+    {"name":"BR_TEXT_22_问收益要绑手机不说成查订单","reason":"bind_phone","fallbackText":"绑定手机号后才能查你的收益，点下方按钮去绑定。","expect":{"titleKey":null,"body":"绑定手机号后才能查你的收益，点下方按钮去绑定。"}},
+    {"name":"没有说明时用查订单那一句","reason":"login","fallbackText":"","expect":{"titleKey":"agent.card.auth_required.title_login","body":"登录后才能查你的订单，点下方按钮登录。"}},
+    {"name":"服务端下发的是键名时换成文字","reason":"login","fallbackText":"agent.earnings.need_login","expect":{"titleKey":null,"body":"登录后才能查你的收益，点下方按钮登录。"}}
   ],
   "gaps": [
     "G01–G03：按 rule-gaps.md 现在的做法；不测试未锁定 HTTP 请求/响应，不引入待定 operation 假服务；15个fixture由实现方先同步。历史fixture仅走historyCard。",

@@ -8,13 +8,10 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -23,12 +20,20 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -49,6 +54,7 @@ import com.couli.core.agent.AgentController
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.AgentErrorView
 import com.couli.core.agent.AgentJson
+import com.couli.core.agent.AgentMatchMark
 import com.couli.core.agent.AgentProductView
 import com.couli.core.agent.AgentReplyTicket
 import com.couli.core.agent.AgentRetryMode
@@ -64,6 +70,8 @@ import com.couli.core.agent.AgentTurnView
 import com.couli.core.agent.EarningsShape
 import com.couli.core.agent.EarningsView
 import com.couli.core.designsystem.AiLabel
+import com.couli.core.designsystem.BadgedTitle
+import com.couli.core.designsystem.BenefitTag
 import com.couli.core.designsystem.BuyButtonState
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
@@ -77,10 +85,13 @@ import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.DisclaimerFooter
+import com.couli.core.designsystem.DisclaimerKeys
+import com.couli.core.designsystem.DisclaimerLine
+import com.couli.core.designsystem.DisclaimerNoteDialog
+import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.MappedProductCard
-import com.couli.core.designsystem.MatchBadge
-import com.couli.core.designsystem.MatchBadgeKind
 import com.couli.core.designsystem.ProductCardList
 import com.couli.core.designsystem.ProductCardVariant
 import com.couli.core.designsystem.WholeNumberText
@@ -189,7 +200,7 @@ private fun ReplyBody(
         // 状态说明：正在停止（G26）/ 回复内容过长（limited）/ 不完整（缺号，G36）/ 已停止（历史）；否则停止后显示「已停止生成」
         val status =
             turn.statusText.ifEmpty {
-                if (turn.phase == AgentTurnPhase.ENDED && turn.status == AgentStatus.CANCELLED) texts.text("agent.draft.cancelled") else ""
+                if (turn.phase == AgentTurnPhase.ENDED && turn.status == AgentStatus.CANCELLED) texts.text("agent.cancelled") else ""
             }
         if (status.isNotEmpty()) {
             Text(
@@ -380,7 +391,7 @@ private fun ErrorBlock(
                 // APP-10b G24、鸿蒙 R2-06：断线重载与【刷新】受读取闸门控制，同键重发 / 新消息受发送闸门控制
                 val reading = retry.mode == AgentRetryMode.RELOAD || retry.mode == AgentRetryMode.REFRESH
                 CouliButton(
-                    text = texts.text(if (retry.mode == AgentRetryMode.REFRESH) "agent.draft.refresh" else "agent.draft.retry"),
+                    text = texts.text(if (retry.mode == AgentRetryMode.REFRESH) "agent.refresh" else "state.retry"),
                     onClick = { controller.retry(retry) },
                     enabled =
                         !(if (reading) s.readLimited else s.limited) && !s.sending &&
@@ -392,7 +403,7 @@ private fun ErrorBlock(
             }
             error.newChat?.let { page ->
                 CouliButton(
-                    text = texts.text("agent.draft.new_chat"),
+                    text = texts.text("agent.new_chat"),
                     onClick = { controller.newChat(page) },
                     variant = CouliButtonVariant.SECONDARY,
                     size = CouliButtonSize.COMPACT,
@@ -445,13 +456,15 @@ private fun AgentCard(
         AgentCardType.PRODUCT_LIST, AgentCardType.REBATE_QUOTE -> ProductsCard(v, s, controller, ui, tag)
         AgentCardType.PAGE_GUIDE -> GuideCard(v, controller, tag)
         AgentCardType.EARNINGS_SUMMARY -> v.earnings?.let { EarningsCard(v, it, controller, ui, tag) }
-        else -> InfoCard(v, s, controller, ui, tag)
+        AgentCardType.ORDER_STATUS -> OrderCard(v, s, controller, ui, tag)
+        AgentCardType.AUTH_REQUIRED, AgentCardType.HANDOFF -> AccessCard(v, controller, tag)
+        else -> InfoCard(v, s, controller, tag)
     }
 }
 
 /**
- * 页面引导卡（D31，G31 无高保真稿：notice 同族版式——说明文字 + 一个次要按钮）：按钮只在用户点击时经 Router 打开（agent_card 来源、空参数，brief §0 第 1 条）；
- * 按钮上显示「去看看」，读屏读完整名称「去看看，提现记录」。
+ * 页面引导卡（D31）：左侧图标（与「我的」宫格同名入口同一个）+ 说明句 + 通栏按钮。按钮只在用户点击时经 Router 打开（agent_card 来源、空参数，brief §0 第 1 条）；
+ * 按钮上显示「去看看」，读屏读完整名称「去看看，提现记录」。没有按钮票据时只有说明句。
  */
 @Composable
 private fun GuideCard(
@@ -459,19 +472,84 @@ private fun GuideCard(
     controller: AgentController,
     modifier: Modifier,
 ) {
+    ActionCard(
+        icon = guideIcon(AgentJson.stringOf(v.card.data["route"])),
+        title = "",
+        body = v.guideText,
+        tap = v.guide,
+        buttonTag = AgentTags.guide(v.card.cardId),
+        controller = controller,
+        modifier = modifier,
+    )
+}
+
+/** 引导卡的图标：六个可引导的页面各一个，取「我的」宫格同名入口的图标与颜色；名单外的不画图标。 */
+@Composable
+private fun guideIcon(route: String?): CardIcon? =
+    when (route) {
+        "Wallet" -> CardIcon(CouliIcons.wallet)
+        "WithdrawRecords" -> CardIcon(AgentIcons.bank, CouliColors.brandPrimary)
+        "AuthManage" -> CardIcon(CouliIcons.shieldCheck)
+        "OrderList" -> CardIcon(AgentIcons.receipt)
+        "InviteShare" -> CardIcon(CouliIcons.gift, CouliColors.brandPrimary)
+        "Messages" -> CardIcon(CouliIcons.bell)
+        else -> null
+    }
+
+/** 卡片左侧的图标与颜色（装饰，读屏跳过）；[tint] 为 null 时用主文字色。 */
+private data class CardIcon(
+    val image: ImageVector,
+    val tint: Color? = null,
+)
+
+/** 引导、登录、绑手机、联系客服共用的版式：圆角方块图标 + 标题（可以没有）+ 正文 + 通栏按钮。 */
+@Suppress("LongParameterList") // 一张卡的各部分逐项给
+@Composable
+private fun ActionCard(
+    icon: CardIcon?,
+    title: String,
+    body: String,
+    tap: AgentTap?,
+    buttonTag: String,
+    controller: AgentController,
+    modifier: Modifier,
+) {
     Column(
         modifier = modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space3),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        Text(text = v.guideText, style = CouliTypography.body, color = CouliColors.textPrimary)
-        v.guide?.let { tap ->
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+            icon?.let {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(CouliSpacing.space10)
+                            .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.small)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        it.image,
+                        contentDescription = null,
+                        tint = it.tint ?: CouliColors.textPrimary,
+                        modifier = Modifier.size(CouliSizes.iconMedium),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                if (title.isNotEmpty()) Text(text = title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+                if (body.isNotEmpty()) {
+                    val style = if (title.isEmpty()) CouliTypography.body else CouliTypography.footnote
+                    Text(text = body, style = style, color = if (title.isEmpty()) CouliColors.textPrimary else CouliColors.textSecondary)
+                }
+            }
+        }
+        tap?.let {
             CouliButton(
-                text = tap.text,
-                onClick = { controller.tap(tap) },
+                text = it.text,
+                onClick = { controller.tap(it) },
                 variant = CouliButtonVariant.SECONDARY,
-                size = CouliButtonSize.COMPACT,
-                accessibilityLabel = tap.label,
-                modifier = Modifier.testTag(AgentTags.guide(v.card.cardId)),
+                accessibilityLabel = it.label,
+                modifier = Modifier.fillMaxWidth().testTag(buttonTag),
             )
         }
     }
@@ -521,13 +599,13 @@ private fun EarningsCard(
                 val applied = texts.text("agent.earnings.applied_amount")
                 val line =
                     listOfNotNull(
-                        texts.text("agent.draft.earnings.latest"),
+                        texts.text("agent.earnings.last_withdrawal"),
                         e.latestTitle,
                         "$applied ${e.appliedAmount.orEmpty()}",
                     ).joinToString(AgentDraftTexts.LINE_SEPARATOR)
                 val spokenLine =
                     listOfNotNull(
-                        texts.text("agent.draft.earnings.latest"),
+                        texts.text("agent.earnings.last_withdrawal"),
                         e.latestTitle,
                         "$applied ${spoken(e.appliedAmount)}",
                     ).joinToString(AgentDraftTexts.SPOKEN_SEPARATOR)
@@ -541,7 +619,7 @@ private fun EarningsCard(
             }
             e.updatedAt?.let {
                 Text(
-                    text = AgentDraftTexts.format("agent.draft.earnings.updated_at", mapOf("time" to it)),
+                    text = AgentDraftTexts.format("agent.earnings.updated_at", mapOf("time" to it)),
                     style = CouliTypography.caption,
                     color = CouliColors.textSecondary,
                 )
@@ -588,76 +666,121 @@ private fun AmountColumn(
     }
 }
 
-/** 规则、订单状态、旧订单草稿、客服、授权、提示卡：标题 + 正文行 + 一个按钮（旧订单草稿复用规则卡的帮助按钮）。 */
+/** 登录、绑手机、平台授权、联系客服（规格 app-agent-chat-orders §2「同一图标 + 标题 + 按钮版式」）；平台授权卡没有起草标题与图标。 */
 @Composable
-private fun InfoCard(
+private fun AccessCard(
+    v: AgentCardView,
+    controller: AgentController,
+    modifier: Modifier,
+) {
+    val handoff = v.card.type == AgentCardType.HANDOFF
+    val icon =
+        when {
+            handoff -> {
+                CardIcon(CouliIcons.headset)
+            }
+
+            else -> {
+                when (AgentJson.stringOf(v.card.data["reason"])) {
+                    "login" -> CardIcon(CouliIcons.user)
+                    "bind_phone" -> CardIcon(AgentIcons.phone)
+                    else -> null
+                }
+            }
+        }
+    ActionCard(
+        icon = icon,
+        title = v.title,
+        body = v.lines.joinToString("\n"),
+        tap = if (handoff) v.handoff else v.auth,
+        buttonTag = if (handoff) AgentTags.handoff(v.card.cardId) else AgentTags.auth(v.card.cardId),
+        controller = controller,
+        modifier = modifier,
+    )
+}
+
+/** 订单卡（规格 app-agent-chat-orders §2）：平台标签 + 标题 + 状态、原因、预估返、预计月份 +【查看订单】。整张卡不可点，读屏只有一个入口。 */
+@Composable
+private fun OrderCard(
     v: AgentCardView,
     s: AgentSnapshot,
     controller: AgentController,
     ui: AgentPageUi,
     modifier: Modifier,
 ) {
-    val texts = ui.texts
-    val order = v.order
-    val clickable =
-        if (order !=
-            null
-        ) {
-            Modifier.clickable(role = Role.Button, onClickLabel = order.label) { controller.tap(order) }
-        } else {
-            Modifier
-        }
     Column(
-        modifier =
-            modifier.fillMaxWidth().couliCard().then(clickable).padding(CouliSpacing.space3).then(
-                if (order !=
-                    null
-                ) {
-                    Modifier.testTag(AgentTags.order(v.card.cardId))
-                } else {
-                    Modifier
-                },
-            ),
+        modifier = modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space3),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        if (v.title.isNotEmpty()) {
-            Text(
-                text = v.title,
-                style = CouliTypography.body.copy(fontWeight = FontWeight.SemiBold),
-                color = CouliColors.textPrimary,
+        BadgedTitle(
+            platformName = v.platformName,
+            title = v.title,
+            style = CouliTextStyles.bodySemibold,
+            platformCode = v.platformCode,
+        )
+        InfoLines(v)
+        AmountLine(v, s, ui)
+        v.order?.let { tap ->
+            CouliButton(
+                text = tap.text,
+                onClick = { controller.tap(tap) },
+                variant = CouliButtonVariant.TEXT,
+                size = CouliButtonSize.COMPACT,
+                accessibilityLabel = tap.label,
+                modifier = Modifier.align(Alignment.End).testTag(AgentTags.order(v.card.cardId)),
             )
         }
-        // 判据 1（D10-1249）：正文行（含旧订单草稿卡「订单号 {号码}」）经共用整段数字件，号码整段不断；只改数字防断行，卡片布局不变
-        v.lines.forEach { WholeNumberText(text = it, style = CouliTypography.footnote, color = CouliColors.textPrimary) }
-        v.amountText?.let { amount ->
-            val spoken = if (s.amountMasked) texts.text("agent.draft.amount_hidden") else amount
-            // 判据 1：金额经共用整段数字件；标签旁放不下时金额换到标签下一行独占整行（只改数字展示，卡片布局不变）
-            KeyValueRow(
-                modifier =
-                    Modifier.semantics(mergeDescendants = true) {
-                        contentDescription =
-                            v.amountLabel + AgentDraftTexts.SPOKEN_SEPARATOR + spoken
-                    },
-                gap = CouliSpacing.space2,
-            ) {
-                Text(text = v.amountLabel, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-                WholeNumberText(text = amount, style = CouliTextStyles.amountBody, color = CouliColors.rebateText)
-            }
-        }
-        val button: AgentTap? = v.rule ?: v.auth ?: v.handoff
-        button?.let { tap ->
-            val testTag =
-                when (tap) {
-                    v.rule -> AgentTags.rule(v.card.cardId)
-                    v.auth -> AgentTags.auth(v.card.cardId)
-                    else -> AgentTags.handoff(v.card.cardId)
-                }
+    }
+}
+
+/** 判据 1（D10-1249）：正文行（含旧订单草稿卡「订单号 {号码}」）经共用整段数字件，号码整段不断。 */
+@Composable
+private fun InfoLines(v: AgentCardView) {
+    v.lines.forEach { WholeNumberText(text = it, style = CouliTypography.footnote, color = CouliColors.textPrimary) }
+}
+
+/** 判据 1：金额经共用整段数字件；标签旁放不下时金额换到标签下一行独占整行。金额隐藏时读屏读「金额已隐藏」。 */
+@Composable
+private fun AmountLine(
+    v: AgentCardView,
+    s: AgentSnapshot,
+    ui: AgentPageUi,
+) {
+    val amount = v.amountText ?: return
+    val spoken = if (s.amountMasked) ui.texts.text("agent.draft.amount_hidden") else amount
+    KeyValueRow(
+        modifier =
+            Modifier.semantics(mergeDescendants = true) {
+                contentDescription = v.amountLabel + AgentDraftTexts.SPOKEN_SEPARATOR + spoken
+            },
+        gap = CouliSpacing.space2,
+    ) {
+        Text(text = v.amountLabel, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        WholeNumberText(text = amount, style = CouliTextStyles.amountBody, color = CouliColors.rebateText)
+    }
+}
+
+/** 规则、旧订单草稿、提示卡：标题 + 正文行 + 一个按钮（旧订单草稿复用规则卡的帮助按钮）。 */
+@Composable
+private fun InfoCard(
+    v: AgentCardView,
+    s: AgentSnapshot,
+    controller: AgentController,
+    modifier: Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space3),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        if (v.title.isNotEmpty()) Text(text = v.title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+        InfoLines(v)
+        v.rule?.let { tap ->
             CouliButton(
                 text = tap.label,
                 onClick = { controller.tap(tap) },
                 variant = CouliButtonVariant.SECONDARY,
                 size = CouliButtonSize.COMPACT,
-                modifier = Modifier.testTag(testTag),
+                modifier = Modifier.testTag(AgentTags.rule(v.card.cardId)),
             )
         }
         if (v.chips.isNotEmpty()) ChipRow(v.chips, enabled = s.canCompose, scope = "card_${v.card.cardId}", onChip = controller::chip)
@@ -665,9 +788,8 @@ private fun InfoCard(
 }
 
 /**
- * 商品卡（F-AGENT-11「与搜索结果相同的紧凑布局」）：list 逐张 AI 版列表卡；grid 两列网格（每张都有购买按钮，鸿蒙 R1-13；只有 1 件、宽度放不下两列或字号放大
- * 超过 1.3 倍时单列，鸿蒙 H22）；rebate_quote 单卡 + 素材行（G22）。每张卡上方一个 match 标记与「标题显示为…」（G20），ad_label 原样，下架 / 券失效时卡片下方
- * 「这个券已领完」与「换一批」（G25）。
+ * 商品卡（F-AGENT-11「与搜索结果相同的紧凑布局」）：不论几张都是单列列表卡，全部排下来（BR-AI-06）；rebate_quote 另有素材行（G22）。
+ * 整组卡片下面写一次口径与披露（BR-AI-10、BR-PRICE-17），用哪几句由 Core 给。
  */
 @Composable
 private fun ProductsCard(
@@ -678,11 +800,7 @@ private fun ProductsCard(
     modifier: Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
-        if (v.layout == AgentCardView.LAYOUT_GRID) {
-            ProductGrid(v, s, controller, ui)
-        } else {
-            v.products.forEach { p -> ProductItem(v, p, s, controller, ui, grid = false) }
-        }
+        v.products.forEach { p -> ProductItem(v, p, s, controller, ui) }
         if (v.lines.isNotEmpty()) {
             Column(
                 modifier =
@@ -698,39 +816,19 @@ private fun ProductsCard(
                 v.lines.forEach { Text(text = it, style = CouliTypography.footnote, color = CouliColors.textPrimary) }
             }
         }
-    }
-}
-
-@Composable
-private fun ProductGrid(
-    v: AgentCardView,
-    s: AgentSnapshot,
-    controller: AgentController,
-    ui: AgentPageUi,
-) {
-    val fontScale = LocalDensity.current.fontScale
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val gap = CouliSpacing.space3
-        val twoColumns = v.products.size > 1 && maxWidth >= GRID_CELL_MIN.dp * 2 + gap && fontScale <= GRID_FONT_MAX
-        if (!twoColumns) {
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                v.products.forEach { p ->
-                    ProductItem(v, p, s, controller, ui, grid = false)
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                v.products.chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        row.forEach { p -> Box(modifier = Modifier.weight(1f)) { ProductItem(v, p, s, controller, ui, grid = true) } }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
+        if (v.footerKeys.isNotEmpty()) {
+            DisclaimerFooter(
+                lines = disclaimerTexts(v.footerKeys, ui).map { DisclaimerLine(it) },
+                modifier = Modifier.testTag(AgentTags.disclaimer(v.card.cardId)),
+            )
         }
     }
 }
 
+/**
+ * 一件商品：共用列表卡的内容 + 卡内的推广标识、「这个券已领完」与【换一批】（G25）。条件标记放进共用卡的标签行，取价时间写在价格下面；
+ * 点 ⓘ 打开共用说明弹窗，关闭后焦点回到 ⓘ（只存开没开，不存任何商品内容）。
+ */
 @Composable
 private fun ProductItem(
     v: AgentCardView,
@@ -738,87 +836,102 @@ private fun ProductItem(
     s: AgentSnapshot,
     controller: AgentController,
     ui: AgentPageUi,
-    grid: Boolean,
 ) {
     val texts = ui.texts
     val mapped: MappedProductCard = ui.mapCard(p.json)
     val override = ui.buyButton(p)
     val state = override?.state ?: if (p.buy == null) BuyButtonState.DISABLED else mapped.buyState
-    val buy = p.buy
-    val onBuy: () -> Unit = { buy?.let(controller::buy) }
-    val detail = p.detail
     val itemId = p.itemCardId
-    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-        MatchRow(p, texts)
-        val open =
-            if (detail !=
-                null
-            ) {
-                Modifier.clickable(role = Role.Button, onClickLabel = detail.label) { controller.tap(detail) }
-            } else {
-                Modifier
-            }
-        Box(modifier = Modifier.fillMaxWidth().then(open).testTag(AgentTags.product(v.card.cardId, itemId))) {
-            ProductCardList(
-                data = mapped.data,
-                onBuy = onBuy,
-                variant = ProductCardVariant.AI,
-                buyState = state,
-                retryLaterText = override?.text ?: mapped.retryLaterText,
-                modifier = Modifier.testTag(AgentTags.buy(v.card.cardId, itemId)),
-                searchRebateOnly = mapped.offersQuoteButton,
-                grid = grid,
-            )
-        }
+    val notes = disclaimerTexts(p.infoKeys, ui)
+    val infoFocus = remember(itemId) { FocusRequester() }
+    var infoOpen by rememberSaveable(itemId) { mutableStateOf(false) }
+    val open =
+        p.detail?.let { detail ->
+            Modifier.clickable(role = Role.Button, onClickLabel = detail.label) { controller.tap(detail) }
+        } ?: Modifier
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(AgentTags.product(v.card.cardId, itemId))
+                .couliCard()
+                .clip(RoundedCornerShape(CouliRadius.card))
+                .then(open)
+                .padding(CouliSpacing.space3),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        val data = mapped.data
+        ProductCardList(
+            data =
+                data.copy(
+                    benefitTags = data.benefitTags + listOfNotNull(p.mark?.let(::markTag)),
+                    // 取价时间紧跟在价格下面，与规格说明同一处
+                    specNote = listOfNotNull(p.quotedNote, data.specNote).joinToString(AgentDraftTexts.LINE_SEPARATOR).ifEmpty { null },
+                    disclaimer = notes,
+                ),
+            onBuy = { p.buy?.let(controller::buy) },
+            variant = ProductCardVariant.AI,
+            buyState = state,
+            retryLaterText = override?.text ?: mapped.retryLaterText,
+            modifier = Modifier.testTag(AgentTags.buy(v.card.cardId, itemId)),
+            onInfo = { infoOpen = true },
+            infoFocus = infoFocus,
+            framed = false,
+            searchRebateOnly = mapped.offersQuoteButton,
+        )
         AgentJson.stringOf(p.json["ad_label"])?.let { CouliTag(text = it, tone = CouliTagTone.NEUTRAL) }
-        if (p.couponGone) {
-            Text(
-                text = texts.text("agent.draft.coupon_gone"),
-                style = CouliTypography.footnote,
-                color = CouliColors.statusWarningText,
+        if (p.couponGone || p.refresh != null) {
+            EndWrapRow(
+                modifier = Modifier.fillMaxWidth(),
+                start = {
+                    if (p.couponGone) {
+                        Text(
+                            text = texts.text("agent.coupon_gone"),
+                            style = CouliTypography.footnote,
+                            color = CouliColors.statusWarningText,
+                        )
+                    }
+                },
+                end = {
+                    p.refresh?.let { chip ->
+                        CouliButton(
+                            text = chip.text,
+                            onClick = { controller.chip(chip) },
+                            variant = CouliButtonVariant.TEXT,
+                            size = CouliButtonSize.COMPACT,
+                            enabled = s.canCompose,
+                            modifier = Modifier.testTag(AgentTags.refresh(v.card.cardId, itemId)),
+                        )
+                    }
+                },
             )
         }
-        p.refresh?.let { chip ->
-            Chip(text = chip.text, enabled = s.canCompose, onClick = {
-                controller.chip(chip)
-            }, modifier = Modifier.testTag(AgentTags.refresh(v.card.cardId, itemId)))
-        }
+    }
+    if (infoOpen) {
+        DisclaimerNoteDialog(
+            title = texts.text("card.disclaimer_title"),
+            lines = notes,
+            closeText = texts.text("card.disclaimer_close"),
+            onDismiss = { infoOpen = false },
+            restoreFocusTo = infoFocus,
+        )
     }
 }
 
-/** match_tag 一个标记 + spec_text 非 null 时「标题显示为X」（G20、BR-AI-24：不自造「符合你的要求」一类说法）。 */
-@Composable
-private fun MatchRow(
-    p: AgentProductView,
-    texts: com.couli.core.agent.AgentTexts,
-) {
-    val tag = AgentJson.stringOf(p.json["match_tag"]) ?: return
-    val kind =
-        when (tag) {
-            MATCHED -> MatchBadgeKind.MATCHED
-            RELAXED -> MatchBadgeKind.RELAXED
-            else -> MatchBadgeKind.UNCONFIRMED
-        }
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-    ) {
-        MatchBadge(text = texts.text("agent.match.$tag"), kind = kind)
-        AgentJson.stringOf(p.json["spec_text"])?.let { spec ->
-            Text(
-                text = AgentDraftTexts.format("agent.match.title_shows", mapOf("spec" to spec)),
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.heightIn(min = CouliSizes.badgeHeight).padding(top = CouliSpacing.space1),
-            )
-        }
+/** 口径句取字与商品卡同一处（设计系统的价格口径表），佣金披露等其余句子取字典。 */
+private fun disclaimerTexts(
+    keys: List<String>,
+    ui: AgentPageUi,
+): List<String> = keys.map { DisclaimerKeys.text(it) ?: ui.texts.text(it) }.filter(String::isNotEmpty)
+
+/** 条件标记（BR-AI-24）：文字说明情况，放宽与待确认另带图标，不只靠颜色。 */
+private fun markTag(mark: AgentMatchMark): BenefitTag =
+    when (mark.tag) {
+        AgentMatchMark.MATCHED -> BenefitTag(mark.text, CouliTagTone.SUCCESS)
+        AgentMatchMark.RELAXED -> BenefitTag(mark.text, CouliTagTone.NEUTRAL, withInfoIcon = true)
+        else -> BenefitTag(mark.text, CouliTagTone.WARNING, withInfoIcon = true)
     }
-}
 
 private const val USER_BUBBLE_MAX = 320
 private const val CARD_REPLY_KEY = "agent.draft.a11y.card_reply"
-private const val GRID_CELL_MIN = 160
-private const val GRID_FONT_MAX = 1.3f
 private const val BULLET = "•"
-private const val MATCHED = "matched"
-private const val RELAXED = "relaxed"

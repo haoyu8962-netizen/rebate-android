@@ -160,7 +160,7 @@ class AgentTransportControllerTest {
         assertFalse(s.canCompose)
         assertEquals(AgentController.errorText(AgentErrorCodes.ROUND_LIMIT, ""), s.sessionEndedText)
         assertFalse(c.sendNow())
-        assertEquals(AgentDraftTexts.text("agent.draft.stopped"), s.turns.single().statusText)
+        assertEquals(AgentDraftTexts.text("agent.stopped"), s.turns.single().statusText)
         // 正文为空的回复不画【赞】【踩】与举报入口（编排者裁定第 3 条，Android R1-05；有正文的过期回复照常，见 fixR1EmptyBody…）
         assertNull(s.turns.single().actions)
     }
@@ -362,7 +362,7 @@ class AgentTransportControllerTest {
         val s = kit.port.last
         s.headers()
         c.stop(c.snapshot.value.stop!!)
-        assertEquals(AgentDraftTexts.text("agent.draft.stopping"), c.turns().single().statusText)
+        assertEquals(AgentDraftTexts.text("agent.stopping"), c.turns().single().statusText)
         assertFalse(s.cancelled)
         assertTrue(kit.port.cancels.isEmpty())
         // meta 到：立即关连接、发 1 次 cancel；之后的内容帧不交 Reducer
@@ -561,7 +561,7 @@ class AgentTransportControllerTest {
         c.selectReportReason(t, AgentReport.reasons()[4])
         c.submitReport(t)
         assertNull(c.snapshot.value.reportSheet)
-        assertEquals(AgentDraftTexts.text("agent.draft.action_failed"), kit.toasts.last())
+        assertEquals(AgentDraftTexts.text("agent.action_failed"), kit.toasts.last())
         assertFalse(
             c
                 .turns()
@@ -898,7 +898,7 @@ class AgentTransportControllerTest {
     ) {
         val t = c.turns().single()
         assertEquals(AgentStatus.DISCONNECTED, t.status)
-        assertEquals(AgentDraftTexts.text("agent.draft.disconnected"), t.error!!.text)
+        assertEquals(AgentDraftTexts.text("agent.disconnected"), t.error!!.text)
         assertNull(t.error!!.newChat)
         val retry = t.error!!.retry!!
         assertEquals(AgentRetryMode.RELOAD, retry.mode)

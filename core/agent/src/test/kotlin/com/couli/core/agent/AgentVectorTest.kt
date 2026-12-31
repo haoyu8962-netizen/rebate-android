@@ -54,6 +54,7 @@ class AgentVectorTest {
         "sse", "ndjson", "frames", "cards", "streams", "text",
         "pageGuideTap", "earningsView", "ticket", "ticketCompare",
         "sendErrors", "streamErrors", "duplicate", "consent",
+        "matchMark", "quotedTime", "disclaimers", "authCard",
     )
     private val root: File by lazy {
         val start = File(System.getProperty("user.dir") ?: error("缺少 user.dir")).canonicalFile
@@ -216,6 +217,24 @@ class AgentVectorTest {
         "consent" -> AgentConsentPolicy.of(
             row.number("http"), row.number("code"), row.optionalText("consentType"),
         )
+        "matchMark" -> buildJsonObject {
+            val mark = AgentMatchMark.of(row.obj("product"))
+            put("mark", mark?.let { AgentJson.obj("tag" to it.tag, "textKey" to it.textKey, "spec" to it.spec) } ?: JsonNull)
+        }
+        "quotedTime" -> buildJsonObject {
+            val arrived = row.optionalText("arrivedAt")?.let { OffsetDateTime.parse(it).toInstant().toEpochMilli() }
+            put("time", AgentQuotedTime.of(row.optionalText("quotedAt"), arrived))
+        }
+        "disclaimers" -> buildJsonObject {
+            val products = row.rows("products")
+            val recommended = row.bool("recommended")
+            fun keys(values: List<String>) = JsonArray(values.map(::JsonPrimitive))
+            put("cards", JsonArray(products.map { keys(AgentDisclaimers.ofCard(it, recommended)) }))
+            put("group", keys(AgentDisclaimers.ofGroup(products, recommended)))
+        }
+        "authCard" -> AgentAuthCardText.of(row.text("reason") == "bind_phone", row.text("fallbackText")).let {
+            AgentJson.obj("titleKey" to it.titleKey, "body" to it.body)
+        }
         else -> error("未接线组 $group")
     }
 

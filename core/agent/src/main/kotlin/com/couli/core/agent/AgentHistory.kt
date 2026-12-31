@@ -254,7 +254,7 @@ object AgentHistory {
 
     private const val RENDER_PLAIN = "plain"
     private const val RENDER_RESTRICTED = "restricted"
-    const val STOPPED_KEY = "agent.draft.stopped"
+    const val STOPPED_KEY = "agent.stopped"
 }
 
 /** 本地这一轮的对齐依据（发送时刻、发送原文、可信的回复 id）。 */

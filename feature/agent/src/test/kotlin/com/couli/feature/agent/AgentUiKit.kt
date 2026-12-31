@@ -26,9 +26,13 @@ import java.time.OffsetDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 
 /**
  * feature:agent 界面测试的替身：真实 AgentController + StreamClient + Reducer，待定 operation 端口按锁定契约的 fixture（原样，从仓库根读）以 SSE 文本下发，
@@ -211,7 +215,7 @@ internal class AgentUiKit {
                 ?: ok(
                     JsonObject(
                         mapOf(
-                            "items" to kotlinx.serialization.json.JsonArray(emptyList()),
+                            "items" to JsonArray(emptyList()),
                             "next_cursor" to JsonNull,
                             "expired" to JsonPrimitive(false),
                         ),
@@ -267,6 +271,55 @@ internal class AgentUiKit {
                     Canvas(bitmap).drawColor(Color.HSVToColor(floatArrayOf(hue, 0.35f, 0.9f)))
                     bitmap.asImageBitmap()
                 }
+            }
+
+        /** 只有一张卡的回复（构造）：meta → 卡（card_id=c1）→ done。 */
+        fun cardLines(
+            type: String,
+            data: String,
+            fallback: String = "请更新后查看。",
+        ): List<String> =
+            listOf(
+                fixtureLines("normal").first(),
+                """{"event":"card","id":2,"data":{"seq":2,"card_id":"c1","type":"$type","schema_version":1,""" +
+                    """"data":$data,"fallback_text":"$fallback"}}""",
+                """{"event":"done","id":3,"data":{"finish_reason":"stop","quota_left":20}}""",
+            )
+
+        fun orderCard(
+            title: String? = "演示抽纸 3 层 120 抽 24 包 家用整箱装",
+            other: Boolean = false,
+        ): List<String> =
+            cardLines(
+                "order_status",
+                """{"order_id":"019a0000-0000-7000-8000-000000000501","platform":"taobao","title":${title?.let { "\"$it\"" }},""" +
+                    """"is_other_product":$other,"display_status":"WAITING","reason":null,""" +
+                    """"est_rebate_fen":123456,"expected_credit_period":"2026-11"}""",
+            )
+
+        fun authCard(
+            reason: String,
+            textKey: String,
+        ): List<String> =
+            cardLines(
+                "auth_required",
+                """{"platform":null,"reason":"$reason","resume_link_id":null}""",
+                DefaultTexts.text(textKey).orEmpty(),
+            )
+
+        fun handoffCard(): List<String> = cardLines("handoff", """{"entry":"wecom","summary":"打开企业微信客服"}""")
+
+        /** normal 的第一张商品卡换成四件、按旧会话存下的 layout=grid（构造）。 */
+        fun oldGridOfFour(): List<String> =
+            fixtureLines("normal").map { line ->
+                if (!line.contains("\"type\":\"product_list\"")) return@map line
+                val event = Json.parseToJsonElement(line).jsonObject
+                val card = event.getValue("data").jsonObject
+                val body = card.getValue("data").jsonObject
+                val items = body.getValue("items").jsonArray.map { it.jsonObject }
+                val four = (1..4).map { JsonObject(items[it % items.size] + ("card_id" to JsonPrimitive("c1$it"))) }
+                val data = JsonObject(body + mapOf("items" to JsonArray(four), "layout" to JsonPrimitive("grid")))
+                JsonObject(event + ("data" to JsonObject(card + ("data" to data)))).toString()
             }
 
         /** 构造样例（向量里的构造形态，标「构造」，不冒充契约 fixture）：改 normal 第一张 product_list 卡的第一件商品。 */
