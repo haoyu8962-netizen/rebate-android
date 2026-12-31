@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!--
+        系统深色时的窗口主题，其余两项与 values/themes.xml 相同。
+        targetSdk 33 起，WebView 按窗口主题是不是浅色（isLightTheme）告诉网页 prefers-color-scheme；
+        只有浅色主题作底时，自有 H5 在系统深色下仍会画成浅色。
+    -->
+    <style name="Theme.Couli" parent="android:Theme.Material.NoActionBar">
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+        <item name="android:windowBackground">@color/couli_window_background</item>
+    </style>
+</resources>
