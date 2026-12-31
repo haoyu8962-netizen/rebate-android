@@ -71,7 +71,7 @@
   {"h": "7f1796557d6740b9f34ed74823baaf0232058a9e6d37de6a7305b8552512669c", "p": "app/src/main/kotlin/com/couli/app/home/HomeRoute.kt"},
   {"h": "913fd8ce4e183ee71d75855d82c008f8e9c488c49f1b625e399bf85efb361446", "p": "app/src/main/kotlin/com/couli/app/home/HomeSystem.kt"},
   {"h": "49d22c61d8d25e2929f241b50dd63df8f195040c37fae43c8e08211943cfc041", "p": "app/src/main/kotlin/com/couli/app/login/AndroidInstalledAppProbe.kt"},
-  {"h": "a577d602ae966e73232d798e3ac2e77150a0c21ce8fe3d38dc49e69008a24a5f", "p": "app/src/main/kotlin/com/couli/app/login/AppLogin.kt"},
+  {"h": "4642d4ae568e4f168b49cfdcbc1752cfbb788c88e640ed31d72037d1c743a23c", "p": "app/src/main/kotlin/com/couli/app/login/AppLogin.kt"},
   {"h": "cc82c0a58e62e67ed3a247798ce4d24483e4b2b4d33f19a3a3522a696d9d8559", "p": "app/src/main/kotlin/com/couli/app/login/LastLoginMethodPreferences.kt"},
   {"h": "4fcbaab1aff5b5069e30ec4e5e5c30b614401d232079c990f79d4f87cef2918c", "p": "app/src/main/kotlin/com/couli/app/login/LoginDraftTexts.kt"},
   {"h": "33569b85cda47c67a126ca988145a8f2f0e15208500fd91480af9e0345b5586d", "p": "app/src/main/kotlin/com/couli/app/login/LoginPages.kt"},
@@ -164,7 +164,7 @@
   {"h": "44bf9fe6d52e0807a713e86ae5f58fc1785dc54df955fcd91f44bb16676d6986", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualFixtureTest.kt"},
   {"h": "451f47de1378d7bc322248cf328bb84c455e01e97f6241909b8b46ff07577aab", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualFixtures.kt"},
   {"h": "6268d82cab8fe885ca52382bd34fd6a146e7bbb2ceeb7cf473b630792e7681c2", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualGuardTest.kt"},
-  {"h": "0ea1e8c0c825e5eab8f5b8708084ff0961a5a121a58262bb11c23169be9712b6", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualHarness.kt"},
+  {"h": "15119b62069748025a6d826121da70c4001f824e1b64fed67ca0c3fc0806cc35", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualHarness.kt"},
   {"h": "8918abdcb5a04d1ccf5bbe12c78d13a5b3576dd258d862183fe58ade803e3c57", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualPendingTest.kt"},
   {"h": "6c973c72660a967f8f4f0f8f9bc148b3c418e0656b7f9ec5a47b3de056c654c2", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualPhoneAdaptationTest.kt"},
   {"h": "486f54d308490c99c377880d8e486d1491a5fe4eba8cdb9ab9e5602cfdcdcab4", "p": "app/src/test/kotlin/com/couli/app/account/AccountVisualPhoneChangeTest.kt"},
@@ -2992,12 +2992,12 @@
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "159a96606307918647d3a8189b3d3e19cd8f9842aecbbb6e11873e5cbbb06fa2",
+   "h": "73d327629297dfb96b660a5a798add4ff740d10716ff0e2d67b416b041deb121",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "aa201c4dc30401d86011c30bd126e0d23811e172ef9ef17ea7e946d2e544c49a",
+   "h": "398bf89ef6f789b63101a6c0bcc7641a77af65059331321140ccb4a7395e934c",
    "swaps": 1
   }
  ],

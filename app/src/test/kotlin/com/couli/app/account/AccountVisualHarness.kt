@@ -576,6 +576,8 @@ abstract class AccountVisualHarness {
                     sessionScope = loginSessionScope,
                     pendingInvite = PendingInviteCode(),
                     lastLoginMethod = lastLoginMethod,
+                    // 绑手机页的「提交时间」按同一年、不是当天的写法出图（10-12）；不跟真实时间走，跨年后图不变
+                    pageClock = { now + PAGE_CLOCK_AHEAD_MS },
                 )
             login.syncSession()
             me =
@@ -1152,6 +1154,7 @@ abstract class AccountVisualHarness {
         const val POLL_MS = 15L
         const val SETTLE_ROUNDS = 4
         const val DAY_MS = 86_400_000L
+        const val PAGE_CLOCK_AHEAD_MS = 30 * DAY_MS
 
         /** BR-ID-31 的 10006 白名单（注销三接口、作废、二次验证与发码、Me、配置、刷新）。 */
         val BANNED_WHITELIST =
