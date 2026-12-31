@@ -130,13 +130,15 @@ internal fun StatusCard(
     ) {
         StatusTitleRow(texts, model, handlers.onToggleMask)
         val (cells, stackOrder) = OrderUi.detailCells(texts, OrderAmountCells.of(summary))
-        AmountGrid(
-            cells = cells,
-            mask = OrderUi.mask(texts, model.masked),
-            stackOrder = stackOrder,
-            valueSizes = if (cells.size == 2) DETAIL_VALUE_SIZES else null,
-            modifier = Modifier.testTag(OrderTags.DETAIL_AMOUNTS),
-        )
+        if (cells.isNotEmpty()) {
+            AmountGrid(
+                cells = cells,
+                mask = OrderUi.mask(texts, model.masked),
+                stackOrder = stackOrder,
+                valueSizes = if (cells.size == 2) DETAIL_VALUE_SIZES else null,
+                modifier = Modifier.testTag(OrderTags.DETAIL_AMOUNTS),
+            )
+        }
         if (topHint && hint != null) {
             if (status == DisplayStatus.WAITING) {
                 MutedPill(hint)
@@ -198,16 +200,19 @@ private fun StatusTitleRow(
             )
         },
         trailing = {
-            // 眼睛命中区 48（不撑高标题行：视觉只按图标高参与测量，上下溢出到卡片内边距）；向右移 12 使图标与画板同位（画板按钮 -12 外边距），
-            // 命中区右缘仍在卡片内
-            CouliIconButton(
-                icon = if (model.masked) CouliIcons.eyeOff else CouliIcons.eye,
-                label = texts.text(if (model.masked) OrderUi.MASK_SHOW_KEY else OrderUi.MASK_HIDE_KEY),
-                onClick = onToggleMask,
-                tint = CouliColors.textSecondary,
-                iconSize = CouliSizes.iconMedium,
-                modifier = Modifier.visualHeight(CouliSizes.iconMedium).offset(x = CouliSpacing.space3).testTag(OrderTags.MASK),
-            )
+            // 状态认不出时没有金额，也不出眼睛
+            if (status != DisplayStatus.UNKNOWN) {
+                // 眼睛命中区 48（不撑高标题行：视觉只按图标高参与测量，上下溢出到卡片内边距）；向右移 12 使图标与画板同位（画板按钮 -12 外边距），
+                // 命中区右缘仍在卡片内
+                CouliIconButton(
+                    icon = if (model.masked) CouliIcons.eyeOff else CouliIcons.eye,
+                    label = texts.text(if (model.masked) OrderUi.MASK_SHOW_KEY else OrderUi.MASK_HIDE_KEY),
+                    onClick = onToggleMask,
+                    tint = CouliColors.textSecondary,
+                    iconSize = CouliSizes.iconMedium,
+                    modifier = Modifier.visualHeight(CouliSizes.iconMedium).offset(x = CouliSpacing.space3).testTag(OrderTags.MASK),
+                )
+            }
         },
     ) {
         WholeNumberText(

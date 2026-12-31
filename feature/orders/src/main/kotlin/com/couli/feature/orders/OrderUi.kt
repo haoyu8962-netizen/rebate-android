@@ -1,17 +1,14 @@
 package com.couli.feature.orders
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.FirstBaseline
@@ -31,13 +28,10 @@ import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIcons
-import com.couli.core.designsystem.CouliRadius
-import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EndWrapRow
-import com.couli.core.designsystem.NumberLine
 import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.orders.AmountCellView
@@ -59,6 +53,10 @@ internal object OrderUi {
     const val STAR_SPOKEN_KEY = "order_list.star_spoken"
     const val HIDDEN_SPOKEN_KEY = "amount_mask.hidden_spoken"
     const val MASK_KEY = "amount_mask.mask"
+    const val CONTACT_KEY = "order_action.contact_cs"
+    const val RETRY_KEY = "state.retry"
+    const val LOADING_KEY = "state.loading"
+    const val LOAD_FAILED_KEY = "state.load_failed.title"
     const val MASK_HIDE_KEY = "amount_mask.hide"
     const val MASK_SHOW_KEY = "amount_mask.show"
 
@@ -77,39 +75,52 @@ internal object OrderUi {
         )
 
     /**
-     * 一格 → DesignSystem 的数字格。实付 / 已付定金不受隐藏开关管（isAmount = false，读屏自己拼「实付金额，45.6 元」）；金额为 null 的格只显示
-     * 标签、不显示金额（不补 0）；扣回显示「-¥z」；INVALID 的「返利 ¥0」是固定值。
+     * 一格 → DesignSystem 的数字格；null 是整格不出（没有这一格，或平台没给预售单的付款金额）。实付 / 已付定金不受隐藏开关管（isAmount = false，读屏自己拼
+     * 「实付金额，45.6 元」）；金额缺失写「—」、读「{标签}，暂时取不到」（BR-TEXT-10 细则「金额缺失」），隐藏时照样写遮罩；扣回显示「-¥z」；
+     * INVALID 的「返利 ¥0」是固定值。
      */
     fun cell(
         texts: OrderTexts,
-        view: AmountCellView,
-    ): AmountCell {
+        view: AmountCellView?,
+    ): AmountCell? {
+        if (view == null || view.omitted) return null
         val label = if (view.labelKey == OrderAmountCells.DEPOSIT_KEY) depositLabel(texts) else texts.text(view.labelKey)
-        val fen = view.fen ?: return AmountCell(label = label, value = "", spoken = label, isAmount = false)
-        val value = AmountValue.Amount(if (view.minus) -fen else fen)
-        return if (view.maskable) {
-            AmountCell.of(label, value, isRebate = view.rebate)
-        } else {
-            AmountCell(
-                label = label,
-                value = CouliFormat.money(fen),
-                spoken = label + SPOKEN_PAUSE + CouliFormat.moneySpoken(fen),
-                isAmount = false,
-            )
+        val fen = view.fen
+        return when {
+            fen == null -> {
+                AmountCell(
+                    label = label,
+                    value = MISSING,
+                    spoken = label + SPOKEN_PAUSE + texts.text(MISSING_SPOKEN_KEY),
+                    isAmount = view.maskable,
+                )
+            }
+
+            view.maskable -> {
+                AmountCell.of(label, AmountValue.Amount(if (view.minus) -fen else fen), isRebate = view.rebate)
+            }
+
+            else -> {
+                AmountCell(
+                    label = label,
+                    value = CouliFormat.money(fen),
+                    spoken = label + SPOKEN_PAUSE + CouliFormat.moneySpoken(fen),
+                    isAmount = false,
+                )
+            }
         }
     }
 
     /** 「已付定金」（契约键 order_list.deposit_amount「已付定金 {amount}」去掉金额作标签，金额在数值行）。 */
     private fun depositLabel(texts: OrderTexts): String = texts.format(OrderAmountCells.DEPOSIT_KEY, emptyMap()).trim()
 
-    /** 列表卡：并排时实付在左、返利在右；纵排时返利在上（APP-08 共性第 5 条；详情见 [detailCells]）。返回 (格, 纵排顺序)。 */
+    /** 两格金额的基准排法：并排时实付在左、返利在右，纵排时返利在上；详情在此基础上调换（[detailCells]）。返回 (格, 纵排顺序)。 */
     fun listCells(
         texts: OrderTexts,
         cells: AmountCellsView,
     ): Pair<List<AmountCell>, List<Int>?> {
-        val left = cell(texts, cells.left)
-        val right = cells.right?.let { cell(texts, it) } ?: return listOf(left) to null
-        return listOf(left, right) to listOf(1, 0)
+        val list = listOfNotNull(cell(texts, cells.left), cell(texts, cells.right))
+        return list to listOf(1, 0).takeIf { list.size == 2 }
     }
 
     /**
@@ -134,7 +145,7 @@ internal object OrderUi {
     private const val WITHDRAW = "withdraw"
 
     /**
-     * 状态胶囊 / 状态标题的图标（不只靠颜色：图标 + 文字；APP-08v O13，按画板）：预估类钟表；INVALID / NO_REBATE / UNKNOWN 用 i；CLAWED_BACK 警告三角；
+     * 状态行 / 状态标题的图标（不只靠颜色：图标 + 文字；APP-08v O13，按画板）：预估类钟表；INVALID / NO_REBATE / UNKNOWN 用 i；CLAWED_BACK 警告三角；
      * 已结算（含部分扣回）对勾。纯视图映射。
      */
     fun statusIcon(status: DisplayStatus): ImageVector =
@@ -143,6 +154,25 @@ internal object OrderUi {
             DisplayStatus.CLAWED_BACK -> CouliIcons.alert
             DisplayStatus.INVALID, DisplayStatus.NO_REBATE, DisplayStatus.UNKNOWN -> CouliIcons.info
             else -> CouliIcons.clock
+        }
+
+    /** 状态图标与醒目金额的颜色：预估类（含售后、核对中）橙，已结算绿，已扣回红，其余灰（稿 orders.self）。状态另有图标和文字，不只靠颜色。 */
+    @Composable
+    @ReadOnlyComposable
+    fun statusColor(status: DisplayStatus): Color =
+        when (status) {
+            DisplayStatus.PAID,
+            DisplayStatus.WAITING,
+            DisplayStatus.CREDITING,
+            DisplayStatus.RIGHTS_PENDING,
+            DisplayStatus.REVIEWING,
+            -> CouliColors.rebateText
+
+            DisplayStatus.CREDITED, DisplayStatus.CREDITED_PART_CLAWED -> CouliColors.statusSuccessText
+
+            DisplayStatus.CLAWED_BACK -> CouliColors.statusErrorText
+
+            else -> CouliColors.textSecondary
         }
 
     /** 已结算类（CREDITED / CREDITED_PART_CLAWED）用松叶绿色调，其余中性。 */
@@ -174,6 +204,10 @@ internal object OrderUi {
     }
 
     private val SPOKEN_PAUSE = PriceTerms.SPOKEN_PAUSE
+
+    /** 金额缺失的占位（格式规则，不进字典；读屏读 [MISSING_SPOKEN_KEY]）。 */
+    private const val MISSING = "—"
+    private const val MISSING_SPOKEN_KEY = "state.value_missing.a11y"
 }
 
 /**
@@ -184,36 +218,6 @@ internal fun orderCopySpoken(
     texts: OrderTexts,
     orderNo: String,
 ): String = texts.format("order_list.copy_spoken", mapOf("no" to orderNo))
-
-/**
- * 状态胶囊（APP-08v O13）：最小高 22（随字号增高，文字可换行不裁切）、左右 8、圆角满、图标 14 + 12 字；中性为次要底 + 次文字，已结算为
- * `status.success` 底 + 字。图标装饰（读屏只读文字）。
- */
-@Composable
-internal fun StatusPill(
-    status: DisplayStatus,
-    label: String,
-    modifier: Modifier = Modifier,
-) {
-    val settled = OrderUi.settled(status)
-    val content = if (settled) CouliColors.statusSuccessText else CouliColors.textSecondary
-    // 判据 1：「已结算（部分扣回 {z}）」里的金额经共用整段数字件；放不下时图标让行，文字先独占整行，仍放不下才横滑
-    NumberLine(
-        modifier =
-            modifier
-                .heightIn(min = CouliSizes.tagHeight)
-                .background(
-                    if (settled) CouliColors.statusSuccessBackground else CouliColors.backgroundMuted,
-                    RoundedCornerShape(CouliRadius.pill),
-                ).padding(horizontal = CouliSpacing.space2),
-        gap = CouliSpacing.space1,
-        leading = {
-            Icon(OrderUi.statusIcon(status), contentDescription = null, tint = content, modifier = Modifier.size(CouliSizes.iconTiny))
-        },
-    ) {
-        WholeNumberText(text = label, style = CouliTypography.caption, color = content)
-    }
-}
 
 /**
  * 订单号一行：自购单「订单号 {完整单号}」+【复制】（独立目标，命中区 48，读屏 order_list.copy_spoken「复制订单号 {完整单号}」）；分享单只有脱敏号，没有复制按钮、不可选中、

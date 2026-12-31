@@ -35,49 +35,75 @@ class OrderListVisualCardTest {
 
     @After fun close() = host.close()
 
-    @Test fun paymentTimeIsRightAlignedOppositePlatformBadge() {
+    @Test fun statusLeadsThenTitleThenTimeAndQuantityInTheProductColumn() {
         host.launch(OrderListVisualFixtures.one())
-        val card = rule.onNodeWithTag(OrderTags.CARD_PREFIX + "A").fetchSemanticsNode()
-        val time = rule.cardText("今天 09:05").fetchSemanticsNode()
-        val badge = rule.cardText("淘宝").fetchSemanticsNode()
-        assertEquals(
-            "付款时间右对齐卡片内容边",
-            card.boundsInRoot.right - 16 * card.layoutInfo.density.density,
-            time.boundsInRoot.right,
-            2 * card.layoutInfo.density.density,
-        )
-        assertEquals(badge.boundsInRoot.center.y, time.boundsInRoot.center.y, 2f)
+        val status = rule.cardText("已付款，返利待确认").fetchSemanticsNode()
+        val title = rule.cardTitle().fetchSemanticsNode()
+        val facts = rule.cardText("今天 09:05 · 件数 2")
+        val number = rule.onNodeWithTag(OrderTags.ORDER_NO_PREFIX + "A", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(status.boundsInRoot.bottom <= title.boundsInRoot.top)
+        assertTrue(title.boundsInRoot.bottom <= facts.fetchSemanticsNode().boundsInRoot.top)
+        assertTrue(facts.fetchSemanticsNode().boundsInRoot.bottom <= number.boundsInRoot.top)
+        assertEquals(title.boundsInRoot.left, facts.fetchSemanticsNode().boundsInRoot.left, 1f)
         assertEquals(
             12f,
-            rule
-                .cardText("今天 09:05")
+            facts
                 .textLayout()
                 .layoutInput.style.fontSize.value,
             .01f,
         )
     }
 
-    @Test fun titleIs14MediumSingleLineAndOnlyTitleMayEllipsize() {
+    @Test fun titleIs14WithPlatformTagInFrontAndMayEllipsizeAfterTwoLines() {
         host.launch(OrderListVisualFixtures.page("stress"))
         val title =
             host.model.controller.state.value.items
                 .single()
                 .title!!
-        val result = rule.cardText(title, "STRESS").textLayout()
-        assertEquals(14f, result.layoutInput.style.fontSize.value, .01f)
-        assertEquals(
-            500,
-            result.layoutInput.style.fontWeight
-                ?.weight,
+        val result =
+            rule
+                .orderDrawnTexts("STRESS")
+                .single {
+                    it.result.layoutInput.text.text
+                        .endsWith(title)
+                }.result
+        assertTrue(
+            "平台标签在最前",
+            result.layoutInput.text.text
+                .startsWith("淘宝"),
         )
-        assertEquals(1, result.layoutInput.maxLines)
-        assertEquals(1, result.lineCount)
-        assertTrue("长商品标题允许单行省略", result.isLineEllipsized(0))
+        assertEquals(14f, result.layoutInput.style.fontSize.value, .01f)
+        assertEquals(2, result.layoutInput.maxLines)
+        assertEquals(2, result.lineCount)
+        assertTrue("长商品标题允许第二行省略", result.isLineEllipsized(1))
+    }
+
+    /** 比价标识：只看服务端给的标记，任何状态都显示；没有给或为假就没有；列表上不带入口。 */
+    @Test fun priceCompareTagShowsOnlyWhenTheServerMarksIt() {
+        host.launch(OrderListVisualFixtures.one())
+        val tag = OrderTags.PRICE_COMPARE_PREFIX + "A"
+        rule.onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
+        listOf("PAID", "CREDITED", "INVALID", "FUTURE_STATUS").forEach { status ->
+            host.refresh(
+                OrderListVisualFixtures.changed("A", "is_price_compare" to JsonPrimitive(true), "display_status" to JsonPrimitive(status)),
+            )
+            rule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+            rule.cardText("比价订单").assertIsDisplayed()
+            assertFalse(
+                rule
+                    .onNodeWithTag(tag, useUnmergedTree = true)
+                    .fetchSemanticsNode()
+                    .config
+                    .contains(SemanticsActions.OnClick),
+            )
+        }
+        host.refresh(OrderListVisualFixtures.changed("A", "is_price_compare" to JsonPrimitive(false)))
+        rule.onNodeWithTag(tag, useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun numberBelongsToProductRightColumnAndCopyUses12Sp() {
         host.launch(OrderListVisualFixtures.one())
-        val title = rule.cardText("样例商品 A：纯牛奶 250ml×12 盒").fetchSemanticsNode()
+        val title = rule.cardTitle().fetchSemanticsNode()
         val number = rule.onNodeWithTag(OrderTags.ORDER_NO_PREFIX + "A", useUnmergedTree = true)
         assertEquals("单号要与标题同列，不能掉到64dp图片下面", title.boundsInRoot.left, number.fetchSemanticsNode().boundsInRoot.left, 1f)
         assertEquals(
@@ -119,18 +145,15 @@ class OrderListVisualCardTest {
         assertTrue("48dp命中不撑高单号视觉行", copy.boundsInRoot.height / d <= 20)
     }
 
-    @Test fun subtleDividerSeparatesProductBlockAndAmountGrid() {
+    @Test fun amountsSitBelowTheProductBlockWithoutADivider() {
         host.launch(OrderListVisualFixtures.one())
         val card = rule.onNodeWithTag(OrderTags.CARD_PREFIX + "A").fetchSemanticsNode()
         val number = rule.onNodeWithTag(OrderTags.ORDER_NO_PREFIX + "A", useUnmergedTree = true).fetchSemanticsNode()
-        val paid = rule.cardText("实付金额").fetchSemanticsNode()
-        val area = Rect(card.boundsInRoot.left, number.boundsInRoot.bottom, card.boundsInRoot.right, paid.boundsInRoot.top)
+        val amounts = rule.onNodeWithTag(OrderTags.AMOUNTS_PREFIX + "A", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue(amounts.boundsInRoot.top >= number.boundsInRoot.bottom)
+        val area = Rect(card.boundsInRoot.left, number.boundsInRoot.bottom, card.boundsInRoot.right, amounts.boundsInRoot.top)
         rule.withOrderPixels(card) { bitmap ->
-            val longest =
-                (area.top.toInt() until area.bottom.toInt()).maxOfOrNull { y ->
-                    (area.left.toInt() until area.right.toInt()).count { x -> bitmap.getPixel(x, y) == host.border.toArgb() }
-                } ?: 0
-            assertTrue("商品与金额间需要贯穿内容列的1dp分隔线", longest >= area.width * .9f)
+            assertEquals("新稿没有分隔线", 0, bitmap.colorCount(area, host.border.toArgb()))
         }
     }
 
@@ -157,7 +180,7 @@ class OrderListVisualCardTest {
         listOf("淘宝", "纯牛奶", "件数 2", "3741234567890123456", "实付金额", "预估返", "已付款").forEach {
             assertTrue("整卡读屏缺 $it：$spoken", spoken.contains(it))
         }
-        assertEquals(1, card.config[SemanticsProperties.ContentDescription].count { it == "淘宝" })
+        assertEquals("平台名只读一次", 1, card.config[SemanticsProperties.ContentDescription].count { it.contains("淘宝") })
         assertTrue(
             rule
                 .cardText("淘宝")

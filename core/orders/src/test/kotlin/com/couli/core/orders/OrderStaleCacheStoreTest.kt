@@ -18,7 +18,7 @@ class OrderStaleCacheStoreTest {
     private fun item(id: String) =
         OrderSummary(id, "taobao", "样例商品", null, 4560, 1, "3741234567890123456", null, "PAID", null, 234, null, false)
 
-    private fun detail(id: String) = OrderDetail(item(id), "tb:sampleA", emptyList(), emptyList(), null, false, false, false)
+    private fun detail(id: String) = OrderDetail(item(id), "tb:sampleA", emptyList(), emptyList(), null, false, false)
 
     @Test
     fun listIsIsolatedPerAccountAndOtherAccountsAreWipedOnWrite() {

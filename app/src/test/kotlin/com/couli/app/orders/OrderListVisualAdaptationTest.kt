@@ -74,7 +74,7 @@ class OrderListVisualAdaptationTest {
 
     @Test
     @Config(qualifiers = "w320dp-h1400dp-xhdpi")
-    fun longSelectedFiltersWrapWithoutCoveringArrowOrEyeAt200Percent() {
+    fun longSelectedFiltersWrapWithoutCoveringEachOtherOrTheEyeAt200Percent() {
         host.launch(OrderListVisualFixtures.page("history"), fontScale = 2f)
         rule.onNodeWithTag(OrderTags.FILTER_PLATFORM).performClick()
         rule.onNodeWithTag(OrderTags.FILTER_OPTION_PREFIX + "pdd").performScrollTo().performClick()
@@ -85,8 +85,7 @@ class OrderListVisualAdaptationTest {
         listOf(OrderTags.FILTER_PLATFORM, OrderTags.FILTER_MONTH).forEach { tag ->
             val button = rule.onNodeWithTag(tag).fetchSemanticsNode()
             button.assertTouch48()
-            val arrow = rule.onNodeWithTag(tag + "_arrow", useUnmergedTree = true).fetchSemanticsNode()
-            assertTrue(arrow.boundsInRoot.width >= 16 * arrow.layoutInfo.density.density - 1)
+            assertTrue("筛选在屏内", button.boundsInRoot.right <= 320 * button.layoutInfo.density.density)
             assertFalse(button.touchBoundsInRoot.overlaps(eye.touchBoundsInRoot))
         }
         rule.onNodeWithTag(OrderTags.MASK).performClick()
@@ -101,7 +100,7 @@ class OrderListVisualAdaptationTest {
         val page = rule.onNodeWithTag(OrderTags.LIST_PAGE).fetchSemanticsNode()
         val d = page.layoutInfo.density.density
         val expected = Rect(120 * d, 0f, 720 * d, page.boundsInRoot.bottom)
-        listOf(FIND_PINNED, OrderTags.TAB_SELF, OrderTags.FILTERS, OrderTags.CARD_PREFIX + "A").forEach { tag ->
+        listOf(FIND_PINNED, OrderTags.TABS, OrderTags.FILTERS, OrderTags.CARD_PREFIX + "A").forEach { tag ->
             val bounds =
                 rule
                     .onNodeWithTag(tag)
@@ -143,18 +142,9 @@ class OrderListVisualAdaptationTest {
                 .001f,
             )
         }
-        assertEquals(
-            17f,
-            rebate.result
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
-        assertEquals(
-            17f,
-            paid.result
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
+        // 200% 下字号不缩：返利 22、实付 12（按 sp，再乘 2）
+        assertEquals(22f, rebate.amountStyle().fontSize.value, .01f)
+        assertEquals(12f, paid.amountStyle().fontSize.value, .01f)
         listOf(rebate, paid).forEach {
             it.assertNoOverflow()
             assertEquals(2f, it.result.layoutInput.density.fontScale, .001f)

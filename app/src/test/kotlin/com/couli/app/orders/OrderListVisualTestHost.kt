@@ -30,6 +30,7 @@ import com.couli.core.designsystem.TabBar
 import com.couli.core.designsystem.TabItem
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderJson
+import com.couli.core.orders.OrderRateGate
 import com.couli.core.orders.OrderStaleCache
 import com.couli.core.orders.OrderTexts
 import com.couli.feature.orders.OrderEnv
@@ -38,6 +39,10 @@ import com.couli.feature.orders.OrderListScreen
 import com.couli.feature.orders.OrderListViewModel
 import java.io.File
 import java.util.TimeZone
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.JsonObject
 
 /** 真实 Screen / ViewModel / Controller / JSON 解析；只替换服务与系统出口。 */
@@ -52,6 +57,10 @@ internal class OrderListVisualTestHost(
     val api = OrderListVisualApi()
     val opened = mutableListOf<Pair<String, JsonObject>>()
     val copies = mutableListOf<String>()
+
+    /** 每次【联系客服】带的来源路由。 */
+    val contacts = mutableListOf<String>()
+    private val gateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var epoch = 1L
     var texts: OrderTexts = OrderDraftTexts
     var muted = Color.Unspecified
@@ -60,11 +69,15 @@ internal class OrderListVisualTestHost(
     var successBackground = Color.Unspecified
     var successText = Color.Unspecified
     var secondary = Color.Unspecified
+    var primary = Color.Unspecified
+    var rebate = Color.Unspecified
+    var errorText = Color.Unspecified
     var emphasis = Color.Unspecified
     var subtle = Color.Unspecified
     var warningBackground = Color.Unspecified
     var referenceIcon: ImageVector? = null
     lateinit var model: OrderListViewModel
+    val rateGate = OrderRateGate(gateScope, clock = { OrderListVisualFixtures.now })
     val env =
         object : OrderEnv {
             override fun loggedIn() = true
@@ -82,6 +95,10 @@ internal class OrderListVisualTestHost(
                 params: JsonObject,
             ) {
                 opened += route to params
+            }
+
+            override fun contactService(fromRoute: String) {
+                contacts += fromRoute
             }
 
             override fun forceUpdate() = error("列表视觉场景不应强更")
@@ -106,6 +123,7 @@ internal class OrderListVisualTestHost(
                 pending = null,
                 scope = scope,
                 clock = { OrderListVisualFixtures.now },
+                rateGate = rateGate,
                 bindController = { model = it as OrderListViewModel },
             )
         rule.setContent {
@@ -156,6 +174,9 @@ internal class OrderListVisualTestHost(
         successBackground = CouliColors.statusSuccessBackground
         successText = CouliColors.statusSuccessText
         secondary = CouliColors.textSecondary
+        primary = CouliColors.textPrimary
+        rebate = CouliColors.rebateText
+        errorText = CouliColors.statusErrorText
         emphasis = CouliColors.brandEmphasis
         subtle = CouliColors.brandSubtle
         warningBackground = CouliColors.statusWarningBackground
@@ -177,6 +198,7 @@ internal class OrderListVisualTestHost(
 
     override fun close() {
         if (::model.isInitialized) rule.runOnIdle { model.controller.leave() }
+        gateScope.cancel()
         cacheRoot.deleteRecursively()
         if (mask.hidden.value) mask.toggle()
         TimeZone.setDefault(oldZone)

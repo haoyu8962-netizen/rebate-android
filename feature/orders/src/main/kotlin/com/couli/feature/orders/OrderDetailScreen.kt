@@ -53,6 +53,7 @@ import com.couli.core.orders.OrderDetail
 import com.couli.core.orders.OrderDetailActions
 import com.couli.core.orders.OrderErrorAction
 import com.couli.core.orders.OrderTexts
+import com.couli.core.orders.PriceCompareAnchor
 import com.couli.core.orders.PriceCompareEntry
 import com.couli.core.orders.WhyNoRebate
 import com.couli.generated.Routes
@@ -179,7 +180,8 @@ private fun DetailContent(
         StatusCardModel(
             detail = detail,
             why = WhyNoRebate.of(detail),
-            hasHelp = PriceCompareEntry.of(detail, config.env.helpLinks(), Routes.all) != null,
+            // 挂在「比价订单」标识后面的（TAG）等详情页画出标识后再接
+            hasHelp = PriceCompareEntry.of(detail, config.env.helpLinks(), Routes.all)?.anchor == PriceCompareAnchor.REASON,
             appealPending = OrderDetailActions.of(detail).appealPendingBlock,
             cardButtons = cardButtons,
             masked = masked,

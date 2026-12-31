@@ -181,7 +181,7 @@ class OrderDetailVisualStructureTest {
         assertTrue(ai.boundsInRoot.top >= timeline.boundsInRoot.bottom)
         assertEquals(358f, ai.boundsInRoot.width / d, 1f)
         ai.assertTouch48()
-        val text = rule.onNodeWithText("问问 AI", useUnmergedTree = true)
+        val text = rule.onNodeWithText("问 AI 这笔订单", useUnmergedTree = true)
         assertEquals(
             17f,
             text

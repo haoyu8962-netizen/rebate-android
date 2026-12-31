@@ -82,7 +82,7 @@ class OrderDetailVisualRulesTest {
             val cells = (detail.first as List<*>).filterIsInstance<AmountCell>()
             val stack = (detail.second as? List<*>)?.filterIsInstance<Int>() ?: cells.indices.toList()
             assertEquals("纵排仍返利在上：$status", cells, stack.map(cells::get))
-            assertEquals("详情不能改列表默认顺序", OrderUi.cell(OrderDraftTexts, source.left), list.first.first())
+            assertEquals("详情不能改列表默认顺序", source.left?.let { OrderUi.cell(OrderDraftTexts, it) }, list.first.firstOrNull())
         }
     }
 }

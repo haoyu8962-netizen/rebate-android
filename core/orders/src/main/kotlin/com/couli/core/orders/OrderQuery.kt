@@ -18,7 +18,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * - 切子 Tab：分组回到「全部」，平台、月份、搜索词清空；筛选可叠加；
  * - 任一条件变化或下拉刷新都开新一轮（cursor 清空）；翻页带上一页的 next_cursor，为 null 时不再发请求。
  *
- * [apply] 的操作名与向量一致：set_scope、set_group、set_platform、set_month、set_q、next_page、refresh。
+ * - 清除筛选条件：分组、平台、月份一次复位，子 Tab 与搜索词保留（BR-TEXT-14 `filter.clear`）；
+ *
+ * [apply] 的操作名与向量一致：set_scope、set_group、set_platform、set_month、set_q、clear_filters、next_page、refresh。
  */
 @Suppress("TooManyFunctions") // 向量的每个操作一个入口
 class OrderQuery private constructor(
@@ -55,6 +57,7 @@ class OrderQuery private constructor(
             OP_PLATFORM -> setPlatform(value)
             OP_MONTH -> setMonth(value)
             OP_Q -> setQ(value)
+            OP_CLEAR_FILTERS -> clearFilters()
             OP_NEXT_PAGE -> nextPage(value)
             OP_REFRESH -> newRound()
             else -> Unit
@@ -89,6 +92,14 @@ class OrderQuery private constructor(
     /** 提交或清空搜索框（不是每次键入；G11）。 */
     fun setQ(value: String?) {
         q = normalizeQ(value)
+        newRound()
+    }
+
+    /** 【清除筛选条件】：三项一次复位，只开一轮查询；不动搜索词。 */
+    fun clearFilters() {
+        group = ALL
+        platform = null
+        month = null
         newRound()
     }
 
@@ -145,13 +156,14 @@ class OrderQuery private constructor(
         const val OP_PLATFORM = "set_platform"
         const val OP_MONTH = "set_month"
         const val OP_Q = "set_q"
+        const val OP_CLEAR_FILTERS = "clear_filters"
         const val OP_NEXT_PAGE = "next_page"
         const val OP_REFRESH = "refresh"
 
         /** 搜索框最多 40 个 Unicode 字符（openapi listOrders q maxLength 40，G11）。 */
         const val Q_MAX = 40
 
-        /** 状态分组（enum order_status_group，BR-TEXT-02 细则）；顺序即胶囊顺序。 */
+        /** 状态分组（enum order_status_group，BR-TEXT-02 细则）；顺序即半屏里的顺序。 */
         val GROUPS: List<String> = listOf(ALL, "estimating", "credited", "no_rebate")
         private val MONTH = Regex("^[0-9]{4}-(0[1-9]|1[0-2])$")
 

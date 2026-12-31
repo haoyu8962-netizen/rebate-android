@@ -192,7 +192,7 @@ class OrderListRowFromDetailTest {
             id: String = "ord-1",
         ) = """{"order_id":"$id","platform":"taobao","title":"样例商品 A","image_url":null,"pay_amount_fen":4560,"quantity":2,""" +
             """$number,"display_status":"$status","reason":null,"est_rebate_fen":234,"paid_at":"2026-10-08T09:05:00+08:00",""" +
-            """"is_other_product":false$amounts}"""
+            """"is_other_product":false,"is_price_compare":false$amounts}"""
 
         fun detail(
             status: String,
@@ -201,6 +201,6 @@ class OrderListRowFromDetailTest {
             number: String = SELF,
         ) = row(status, ""","actual_fen":$actual,"clawback_fen":$clawback""", number).dropLast(1) +
             ""","product_key":null,"reason_action":[],"timeline":[],"expected_credit_period":null,"credit_overdue":false,""" +
-            """"appeal_pending":false,"is_price_compare":false}"""
+            """"appeal_pending":false}"""
     }
 }

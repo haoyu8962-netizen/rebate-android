@@ -64,7 +64,7 @@ class OrderDetailVisualFixtureTest {
                 assertEquals(
                     label,
                     expectWithoutClaim(label, row.getValue("expect").jsonObject),
-                    OrderDetailActions.of(row.getValue("detail").jsonObject),
+                    OrderDetailActions.of(row.getValue("detail").jsonObject, row["appeal"]?.jsonObject),
                 )
             }
     }
@@ -111,7 +111,7 @@ class OrderDetailVisualFixtureTest {
                 count++
             }
         }
-        assertEquals("原17组244条向量，不因未知状态新红灯停止后续组", 244, count)
+        assertEquals("17 组共 266 条向量，不因未知状态新红灯停止后续组", 266, count)
     }
 
     @Test fun addedUnknownVectorsSuppressEveryReasonActionAndKeepProgressFlag() {
@@ -133,7 +133,7 @@ class OrderDetailVisualFixtureTest {
         }
     }
 
-    @Test fun pendingFixtureHasNoAppealButClientDoesNotFilterExplicitServerAppeal() {
+    @Test fun pendingAppealHidesTheAppealButtonEvenWhenTheServerStillSendsIt() {
         val pending =
             visual
                 .getValue("details")
@@ -143,7 +143,7 @@ class OrderDetailVisualFixtureTest {
         assertEquals(emptyList<String>(), OrderJson.detail(pending)!!.reasonAction)
         val supplied = JsonObject(pending + ("reason_action" to kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("APPEAL")))))
         val view = OrderDetailActions.of(OrderJson.detail(supplied)!!)
-        assertEquals(listOf("appeal"), view.buttons.map { it.actionRaw })
+        assertEquals(emptyList<String>(), view.buttons.map { it.actionRaw })
         assertTrue(view.appealPendingBlock)
     }
 

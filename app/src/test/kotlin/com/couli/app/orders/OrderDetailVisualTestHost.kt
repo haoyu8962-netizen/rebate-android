@@ -113,7 +113,7 @@ internal class OrderDetailVisualTestHost(
                 opened += route to params
             }
 
-            override fun contactService() {
+            override fun contactService(fromRoute: String) {
                 contactCount++
                 open("Help", JsonObject(emptyMap()))
             }

@@ -37,7 +37,7 @@ object OrderDraftTexts : OrderTexts {
             "order_status.CREDITING.label" to "入账核对中",
             "order_status.CREDITING.hint" to "如有疑问请联系客服",
             "order_status.RIGHTS_PENDING.label" to "售后处理中，入账暂停",
-            "order_status.RIGHTS_PENDING.hint" to "售后结束后随联盟结算入账",
+            "order_status.RIGHTS_PENDING.hint" to "售后结束后按结果处理",
             "order_status.REVIEWING.label" to "入账核对中",
             "order_status.REVIEWING.hint" to "如有疑问请联系客服",
             "order_status.NO_REBATE.label" to "本单无返利",
@@ -47,7 +47,7 @@ object OrderDraftTexts : OrderTexts {
             "order_status.CLAWED_BACK.label" to "已扣回",
             "order_status.UNKNOWN.label" to "状态更新中",
             "order_status.UNKNOWN.hint" to "请稍后查看",
-            // ---- 原因（BR-TEXT-05 细则表，G01；PUNISH 子原因 G04 不做）
+            // ---- 原因（BR-TEXT-05 细则表，G01；子原因 order_reason_sub.* 契约已有）
             "order_reason.REFUND.title" to "订单已退款或取消",
             "order_reason.REFUND.desc" to "退款或取消后平台不再支付返利",
             "order_reason.PART_REFUND.title" to "部分退款",
@@ -55,7 +55,7 @@ object OrderDraftTexts : OrderTexts {
             "order_reason.RIGHTS.title" to "发起售后维权，返利取消",
             "order_reason.RIGHTS.desc" to "售后成功后平台不再支付这笔返利",
             "order_reason.PUNISH.title" to "订单被联盟判定违规",
-            // 代拟：BR-TEXT-05 的 PUNISH 说明按 reason_sub 细分，OrderDetail 没有 reason_sub（G04），先给不带子原因的默认说明
+            // 代拟：BR-TEXT-05 的 PUNISH 说明按 reason_sub 细分，服务端没给子原因时用这句
             "order_reason.PUNISH.desc" to "如有疑问可联系客服",
             "order_reason.PRICE_COMPARE.title" to "比价订单",
             "order_reason.PRICE_COMPARE.desc" to "联盟按比价订单规则计算，返利相应降低",
@@ -81,8 +81,8 @@ object OrderDraftTexts : OrderTexts {
             "order_reason.OTHER.desc" to "可联系客服查询",
             "order_reason.clawed_back_extra" to "已从余额扣除",
             // ---- 金额格标签（G14：设计稿 Orders / OrderDetail* 原文）
-            // 代拟（APP-10 G27，鸿蒙 H06）：订单详情【问问 AI】，TODO(N-36)
-            "order_detail.ask_ai" to "问问 AI",
+            // 代拟（APP-10 G27，鸿蒙 H06）：订单详情【问 AI 这笔订单】，TODO(N-36)
+            "order_detail.ask_ai" to "问 AI 这笔订单",
             "order_amount.paid" to "实付金额",
             "order_amount.est_rebate" to "预估返",
             "order_amount.actual" to "实返",
@@ -91,29 +91,42 @@ object OrderDraftTexts : OrderTexts {
             "order_amount.est_promo" to "预估推广收益",
             "order_amount.promo" to "推广收益",
             // ---- 订单列表（设计稿 Orders、OrdersShare、OrdersEmpty、OrdersShareEmpty、OrdersSearch*、OrdersFilter*）
-            "order_list.title" to "订单",
-            "order_list.tab.self" to "自购",
-            "order_list.tab.share" to "分享",
+            "order_list.title" to "我的订单",
+            "order_list.tab.self" to "自购订单",
+            "order_list.tab.share" to "分享订单",
             // 2026-12-18 起不做订单找回，改为「订单帮助」；键名沿用本地草稿键，契约登记 order_list.help_entry 后一起换
             "order_list.find_entry" to "订单帮助",
             "order_list.search.label" to "搜索订单",
-            "order_list.search.clear" to "清除",
+            // 搜索框里叉号的读屏名；【清除搜索】是没有结果时的按钮（order_list.search.clear）
+            "order_list.search.clear_input" to "清除",
+            "order_list.sync_note" to "下单后订单通常会在一段时间内同步到这里",
             "order_list.empty.self.title" to "还没有自购订单",
             "order_list.empty.self.message" to "通过凑狸下单后，订单会显示在这里。看不到订单？点「订单帮助」查看原因。",
-            "order_list.empty.share.title" to "还没有分享订单",
-            "order_list.empty.share.message" to "好友通过你分享的商品下单后，订单会显示在这里",
+            "order_list.empty.share.title" to "暂无分享订单",
+            "order_list.empty.share.message" to "好友通过分享链接下单后，可在这里查看进度。",
             "order_list.empty.action" to "去首页逛逛",
-            "order_list.search.found" to "找到 {n} 笔订单",
+            "order_list.search.result_count" to "找到 {n} 笔订单",
             "order_list.search.none" to "没有找到相关订单",
-            "order_list.search.share_note" to "分享订单只按商品名搜索",
+            "order_list.search.share_hint" to "分享订单只按商品名搜索",
+            "order_list.search.clear" to "清除搜索",
+            "order_list.empty_filtered" to "没有找到符合条件的订单",
+            "filter.current" to "当前筛选：{conditions}",
+            "filter.separator" to "、",
+            "filter.clear" to "清除筛选条件",
+            // ---- 分享订单说明（稿 orders.shareHelp；08 没有键）
+            "order_list.share_help.title" to "分享订单说明",
+            "order_list.share_help.scope" to "好友通过你的分享链接下单后，平台同步的订单会显示在这里。你自己购买的商品请在「自购订单」查看。",
+            "order_list.share_help.missing" to "没看到订单？请先检查平台、付款月份和订单状态筛选。",
+            // 代拟：没选状态时按钮上的字与半屏标题；平台、月份用契约键
+            "order_list.filter.status" to "全部状态",
+            "order_list.filter.status_title" to "订单状态",
             "order_list.filter.all_platforms" to "全部平台",
             "order_list.filter.all_months" to "全部月份",
             "order_list.filter.month_note" to "按付款时间",
             "order_list.filter.month_item" to "{year} 年 {month} 月",
             "order_list.filter.close" to "关闭",
-            "order_list.load_more" to "上拉加载更多",
             "order_list.loading" to "加载中",
-            "order_list.end" to "没有更多了",
+            "list.no_more" to "没有更多了",
             "order_list.quantity" to "件数 {n}",
             "order_list.order_no" to "订单号 {no}",
             // 读屏：分享单脱敏号里的「*」读作「星号」（adaptation-a11y-spec §9）
@@ -144,6 +157,7 @@ object OrderDraftTexts : OrderTexts {
             "order_action.ledger" to "查看流水",
             "order_action.contact_cs" to "联系客服",
             "order_action.appeal" to "去申诉",
+            "order_action.appeal_again" to "再次申诉",
             "order_action.reauth" to "去授权",
             // ---- 时间线（BR-TEXT-02「时间线」，G01、G16）
             "order_timeline.paid" to "付款",
@@ -183,7 +197,7 @@ object OrderDraftTexts : OrderTexts {
             "order_status.CREDITED_PART_CLAWED.label" to "已结算（部分扣回）",
             "order_reason.EXPIRED_CLICK.desc" to "点击链接超过有效期才下单",
             "order_timeline.credit_expected_month" to "联盟结算",
-            "order_list.search.found" to "找到相关订单",
+            "order_list.search.result_count" to "找到相关订单",
         )
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")

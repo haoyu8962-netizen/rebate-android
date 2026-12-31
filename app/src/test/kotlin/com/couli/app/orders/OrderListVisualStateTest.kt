@@ -5,7 +5,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,13 +44,13 @@ class OrderListVisualStateTest {
 
     @Test fun emptySelfHas96IconCompactHomeActionAndHeading() = empty("self", "还没有自购订单")
 
-    @Test fun emptyShareHas96IconCompactHomeActionAndHeading() = empty("share", "还没有分享订单")
+    @Test fun emptyShareHas96IconCompactHomeActionAndHeading() = empty("share", "暂无分享订单")
 
     @Test fun searchSubmitAndClearUseExistingQueryAndCountIs12SpCentered() {
         host.launch(OrderListVisualFixtures.page("search_self"))
-        rule.onNodeWithTag(OrderTags.SEARCH).performTextInput("纯牛奶")
+        rule.searchInput().performTextInput("纯牛奶")
         assertEquals(1, host.api.calls.size)
-        rule.onNodeWithTag(OrderTags.SEARCH).performImeAction()
+        rule.searchInput().performImeAction()
         val count = rule.onNodeWithTag(OrderTags.SEARCH_FOUND).assertIsDisplayed()
         assertEquals(
             12f,
@@ -73,12 +76,102 @@ class OrderListVisualStateTest {
 
     @Test fun shareSearchEmptyShowsScopeNoteAndNoHomeAction() {
         host.launch(OrderListVisualFixtures.page("search_share_empty"), scope = "share")
-        rule.onNodeWithTag(OrderTags.SEARCH).performTextInput("不存在")
-        rule.onNodeWithTag(OrderTags.SEARCH).performImeAction()
+        rule.searchInput().performTextInput("不存在")
+        rule.searchInput().performImeAction()
         rule.onNodeWithTag(OrderTags.SEARCH_EMPTY).assertIsDisplayed()
         rule.onNodeWithText("分享订单只按商品名搜索", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithText("去首页逛逛").assertDoesNotExist()
         assertEquals(2, host.api.calls.size)
+    }
+
+    /** 三种「没有结果」：只有筛选、只有搜索、两者都有；各清各的，都不给【去首页逛逛】。 */
+    @Test fun filteredEmptyNamesTheConditionsAndEachButtonClearsOnlyItsOwn() {
+        host.launch(OrderListVisualFixtures.one())
+        host.api.success(OrderListVisualFixtures.page("list_self_empty"))
+        rule.chooseStatus("credited")
+        rule.onNodeWithText("没有找到符合条件的订单").assertIsDisplayed()
+        rule.onNodeWithText("当前筛选：已结算").assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.CLEAR_SEARCH).assertDoesNotExist()
+        rule.searchInput().performTextInput("不存在")
+        rule.searchInput().performImeAction()
+        rule.runOnIdle { host.model.controller.selectPlatform("jd") }
+        rule.waitForIdle()
+        rule.onNodeWithText("当前筛选：已结算、京东").assertIsDisplayed()
+        rule.onNodeWithText("去首页逛逛").assertDoesNotExist()
+        val before = host.api.calls.size
+        rule.onNodeWithTag(OrderTags.CLEAR_FILTERS).performClick()
+        rule.waitForIdle()
+        assertEquals("清除筛选只查一次", before + 1, host.api.calls.size)
+        val kept = host.model.controller.state.value.conditions
+        assertEquals(listOf("all", null, null, "不存在"), listOf(kept.group, kept.platform, kept.month, kept.q))
+        rule.onNodeWithText("没有找到相关订单").assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.CLEAR_FILTERS).assertDoesNotExist()
+        rule.onNodeWithTag(OrderTags.CLEAR_SEARCH).performClick()
+        rule.waitForIdle()
+        assertEquals(null, host.model.controller.state.value.conditions.q)
+        assertEquals("", host.model.input.value)
+        rule.onNodeWithTag(OrderTags.EMPTY).assertIsDisplayed()
+        assertEquals(before + 2, host.api.calls.size)
+    }
+
+    /** 【联系客服】在有订单、空态、筛选为空三种情况都有，来源写订单列表。 */
+    @Test fun contactRowIsAtTheEndOfEveryListWithTheListAsItsSource() {
+        host.launch(OrderListVisualFixtures.one())
+        rule.onNodeWithTag(OrderTags.CONTACT_CS).performScrollTo().performClick()
+        host.refresh(OrderListVisualFixtures.page("list_self_empty"))
+        rule.onNodeWithTag(OrderTags.CONTACT_CS).performScrollTo().performClick()
+        rule.chooseStatus("credited")
+        rule.onNodeWithTag(OrderTags.CONTACT_CS).performScrollTo().performClick()
+        assertEquals(List(3) { "OrderList" }, host.contacts)
+        assertTrue(host.opened.isEmpty())
+    }
+
+    /** 同步说明：没有筛选且有订单时才说；筛选、空态、出错都不说。 */
+    @Test fun syncNoteOnlyAboveAnUnfilteredListWithOrders() {
+        host.launch(OrderListVisualFixtures.one())
+        rule.onNodeWithTag(OrderTags.SYNC_NOTE).assertIsDisplayed()
+        rule.chooseStatus("estimating")
+        rule.onNodeWithTag(OrderTags.CARD_PREFIX + "A").assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.SYNC_NOTE).assertDoesNotExist()
+        rule.chooseStatus("all")
+        rule.onNodeWithTag(OrderTags.SYNC_NOTE).assertIsDisplayed()
+        host.refresh(OrderListVisualFixtures.page("list_self_empty"))
+        rule.onNodeWithTag(OrderTags.SYNC_NOTE).assertDoesNotExist()
+    }
+
+    /** 列表末尾：到底写「没有更多了」；带搜索词时换成笔数；还有下一页时两句都不写。 */
+    @Test fun endLineOnlyAfterTheLastPageAndIsReplacedByTheCountWhenSearching() {
+        host.launch(OrderListVisualFixtures.page())
+        rule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(6)
+        rule.onNodeWithTag(OrderTags.LOAD_MORE).assertExists()
+        rule.onNodeWithTag(OrderTags.END).assertDoesNotExist()
+        host.api.nextHold?.complete(Unit)
+        rule.waitForIdle()
+        rule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(7)
+        rule.onNodeWithTag(OrderTags.END).assertIsDisplayed()
+        rule.onNodeWithText("没有更多了").assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.LOAD_MORE).assertDoesNotExist()
+        host.api.success(OrderListVisualFixtures.page("search_self"))
+        rule.runOnIdle { host.model.controller.submitQuery("纯牛奶") }
+        rule.waitForIdle()
+        rule.onNodeWithText("找到 1 笔订单").assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.END).assertDoesNotExist()
+    }
+
+    /** 42901 禁用期内：清除、筛选、搜索都不可点；分享说明不受影响。 */
+    @Test fun rateLimitDisablesClearButtonsButNotTheShareHelp() {
+        host.launch(OrderListVisualFixtures.one("E"), scope = "share")
+        host.api.success(OrderListVisualFixtures.page("list_share_empty"))
+        rule.runOnIdle { host.model.controller.submitQuery("不存在") }
+        rule.chooseStatus("credited")
+        // 禁用期与详情、待跟单共用一份：别处触发后，已显示的空态原样留着，只是按钮不可点
+        rule.runOnIdle { host.rateGate.start(60_000) }
+        rule.waitForIdle()
+        rule.onNodeWithTag(OrderTags.CLEAR_FILTERS).assertIsNotEnabled()
+        rule.onNodeWithTag(OrderTags.CLEAR_SEARCH).assertIsNotEnabled()
+        rule.onNodeWithTag(OrderTags.FILTER_STATUS).assertIsNotEnabled()
+        rule.onNodeWithTag(OrderTags.SHARE_HELP).performClick()
+        rule.onNodeWithTag(OrderTags.SHARE_HELP_SHEET).assertIsDisplayed()
     }
 
     @Test fun firstPageErrorKeepsTraceAndRetryFetchesOnceWithoutFakeEmptyState() {
@@ -137,7 +230,9 @@ class OrderListVisualStateTest {
         val banner = rule.onNodeWithTag(OrderTags.STALE).assertIsDisplayed().fetchSemanticsNode()
         assertEquals(LiveRegionMode.Polite, banner.config[SemanticsProperties.LiveRegion])
         rule.onNodeWithText("09:30", substring = true, useUnmergedTree = true).assertIsDisplayed()
-        host.refresh(OrderListVisualFixtures.one())
+        host.api.success(OrderListVisualFixtures.one())
+        rule.onNode(hasText("重试") and hasClickAction() and hasAnyAncestor(hasTestTag(OrderTags.STALE))).performClick()
+        rule.waitForIdle()
         rule.onNodeWithTag(OrderTags.STALE).assertDoesNotExist()
         rule.onNodeWithTag(OrderTags.CARD_PREFIX + "A").assertIsDisplayed()
         assertEquals(2, host.api.calls.size)

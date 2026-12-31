@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.feature.orders.OrderTags
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -110,11 +112,17 @@ class OrderDetailVisualMoneyTest {
         }
     }
 
-    @Test fun unknownSuppressesNonzeroRebateActualClawbackSentinelsButKeepsPay() {
+    /** 状态认不出：实付、预估、实返、扣回都不显示，金额隐藏的眼睛也不出（BR-TEXT-02「未知编码」）。 */
+    @Test fun unknownShowsNoAmountAtAllAndNoEye() {
         host.launch(OrderDetailVisualFixtures.detail("detail_unknown"))
-        rule.detailAmount("¥19.9")
-        val values = rule.detailDrawn(OrderTags.DETAIL_AMOUNTS).map { it.result.layoutInput.text.text }.filter { it.contains("¥") }
-        assertEquals(listOf("¥19.9"), values)
+        rule.onNodeWithTag(OrderTags.DETAIL_AMOUNTS).assertDoesNotExist()
+        rule.onNodeWithTag(OrderTags.MASK).assertDoesNotExist()
+        assertFalse(
+            rule.detailDrawn().any {
+                it.result.layoutInput.text.text
+                    .contains("¥")
+            },
+        )
     }
 
     @Test fun depositRemainsVisibleWhenMaskIsOnAndHasNoRebateCell() {
@@ -123,6 +131,36 @@ class OrderDetailVisualMoneyTest {
         rule.onNodeWithTag(OrderTags.MASK).performClick()
         rule.detailAmount("¥30")
         assertFalse(rule.detailDrawn().any { it.result.layoutInput.text.text == "****" })
+    }
+
+    /** 尾款未付而失效的预售单：平台没给定金时「实付金额」整格不出，读屏也不提；「返利 ¥0」保留。 */
+    @Test fun presaleUnpaidHidesMissingPaidAmountButKeepsZeroRebate() {
+        val source = OrderDetailVisualFixtures.detail("detail_reason_06")
+        host.launch(OrderDetailVisualFixtures.change(source, "pay_amount_fen" to JsonNull))
+        rule.detailAmount("¥0")
+        rule.detailText("实付金额").assertDoesNotExist()
+        assertTrue(
+            rule.detailDrawn(OrderTags.DETAIL_AMOUNTS).none {
+                it.result.layoutInput.text.text
+                    .contains("—")
+            },
+        )
+        val reading =
+            rule
+                .onAllNodes(hasAnyAncestor(hasTestTag(OrderTags.DETAIL_STATUS)), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .joinToString(" ") { it.config.toString() }
+        assertFalse(reading.contains("暂时取不到"))
+        assertFalse(reading.contains("实付金额"))
+    }
+
+    /** 同一种订单，平台给了定金：照「实付金额」显示。 */
+    @Test fun presaleUnpaidShowsPaidDepositAsPaidAmount() {
+        val source = OrderDetailVisualFixtures.detail("detail_reason_06")
+        host.launch(OrderDetailVisualFixtures.change(source, "pay_amount_fen" to JsonPrimitive(3000)))
+        rule.detailText("实付金额").assertExists()
+        rule.detailAmount("¥30")
+        rule.detailAmount("¥0")
     }
 
     @Test fun invalidZeroAndNegativeClawbackHaveNeutralColor() {
