@@ -174,6 +174,22 @@ class TrustedWebNavigationStateTest {
         assertEquals(0, failedCount())
     }
 
+    /** 失败态盖着的是系统自带的英文错误页：读屏不能念到它，重试成功后网页恢复可读。 */
+    @Test
+    fun theCoveredErrorPageIsHiddenFromScreenReaders() {
+        start()
+        loaded()
+        assertTrue("先正：网页可读", webView().isImportantForAccessibility)
+        httpError(PAGE, SERVER_ERROR)
+        composeRule.waitForIdle()
+        assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, webView().importantForAccessibility)
+        clickRetry()
+        loaded()
+        composeRule.waitForIdle()
+        assertEquals(0, failedCount())
+        assertTrue("失败态撤掉后网页恢复可读", webView().isImportantForAccessibility)
+    }
+
     @Test
     fun backToAPageThatAlsoFailsStaysFailed() {
         start()
@@ -258,15 +274,33 @@ class TrustedWebNavigationStateTest {
     }
 
     @Test
-    fun theOverlayGivesUpAfterTenSecondsWithoutCallingItAFailure() {
+    fun aLoadThatNeverAnswersFailsAfter21SecondsAndRetryRequestsTheAddressAgain() {
         start()
-        idleFor(9)
+        idleFor(20)
         assertTrue(overlay())
+        assertEquals(0, failedCount())
         idleFor(2)
         assertFalse(overlay())
-        assertEquals("收起不等于判失败", 0, failedCount())
+        assertEquals("不留空白页", 1, failedCount())
+        // 没有提交过文档：真实 WebView 的 reload 什么都不会请求
+        val web = shadowOf(webView())
+        val reloads = web.reloadInvocations
+        clickRetry()
+        assertEquals(reloads, web.reloadInvocations)
+        assertEquals(PAGE, web.lastLoadedUrl)
+        assertTrue(overlay())
+        loaded()
+        assertEquals(0, failedCount())
+        assertFalse(overlay())
+    }
+
+    @Test
+    fun aCommittedDocumentThatIsStillLoadingAfter21SecondsIsShownInsteadOfFailing() {
+        start()
         client { onPageStarted(it, PAGE, null) }
-        assertFalse("同一次加载迟到的提交不再显示", overlay())
+        idleFor(22)
+        assertFalse(overlay())
+        assertEquals(0, failedCount())
     }
 
     @Test
@@ -500,7 +534,7 @@ class TrustedWebNavigationStateTest {
         settle()
     }
 
-    private fun overlay(): Boolean = has(LOADING)
+    private fun overlay(): Boolean = composeRule.onAllNodes(hasContentDescription(LOADING)).fetchSemanticsNodes().isNotEmpty()
 
     private fun has(text: String): Boolean = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 

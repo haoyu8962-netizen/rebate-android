@@ -44,6 +44,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
@@ -85,6 +89,7 @@ private const val TRUSTED_HOLDER_KEY = "couli_trusted_web"
 private const val EXTERNAL_HOLDER_KEY = "couli_external_web"
 private const val BACK_LABEL_KEY = "external_page.back"
 private const val TRUSTED_BACK_LABEL_KEY = "web_page.back"
+private const val MAX_TITLE_LINES = 3
 
 private fun text(key: String): String = DefaultTexts.text(key).orEmpty()
 
@@ -99,14 +104,20 @@ internal class TrustedWebHolder : WebContainerHolder() {
     var documentLoading by mutableStateOf(false)
     var controller by mutableStateOf<TrustedWebViewController?>(null)
 
-    /** 加载层此刻的文字；null 为不显示（失败态显示时一律让开）。 */
-    val loadingText: String?
-        get() =
-            when {
-                failed && !leavingFailed -> null
-                documentLoading -> h5Loading?.takeIf { it.isNotEmpty() } ?: text("state.loading")
-                else -> h5Loading
-            }
+    /** 设备此刻有没有网络（最新一次组合给的）；只用来决定失败态说哪一句。 */
+    var isOffline: () -> Boolean = { false }
+
+    /** 失败时设备没有网络：显示断网，而不是页面加载失败。 */
+    var offline by mutableStateOf(false)
+        private set
+
+    /** 页面级维护开关已关掉这个页面：显示维护页，不加载 H5。 */
+    var maintenance by mutableStateOf(false)
+
+    /** 失败态此刻是否显示：退回上一页、上一页已在加载时让给骨架。 */
+    val showsFailure: Boolean get() = failed && !(leavingFailed && documentLoading)
+    val showsSkeleton: Boolean get() = documentLoading && !showsFailure
+    val h5LoadingText: String? get() = h5Loading.takeUnless { showsFailure }
     var onOpenExternal: (String) -> Unit = {}
 
     /** 当前这份目标的可信页面槽位（F-X-25 v2：切号时槽位不变，里面的 WebView 与控制器换新）。 */
@@ -153,7 +164,7 @@ internal class TrustedWebHolder : WebContainerHolder() {
      * 后退若只是同一文档里的历史切换，不会有新文档，先收起就会露出服务器的错误正文、也没有【重试】。
      */
     fun back() {
-        val current = controller?.takeIf { it.canGoBack() } ?: return close()
+        val current = controller?.takeIf { it.canGoBack() && !maintenance } ?: return close()
         leavingFailed = failed
         current.goBack()
     }
@@ -161,8 +172,12 @@ internal class TrustedWebHolder : WebContainerHolder() {
     /** 主文档加载失败（错误正文随后仍会提交，不收回失败态）。 */
     fun onLoadFailed() {
         leavingFailed = false
+        offline = isOffline()
         failed = true
     }
+
+    /** 换了要加载的地址：可信就收起失败态，不可信直接显示失败。 */
+    fun onTargetChecked(trusted: Boolean) = if (trusted) failed = false else onLoadFailed()
 
     /** 新文档已提交：叫出加载层的那份文档已不在，不会再有人收起它（新文档的桥调用都在这之后才放行）。 */
     fun onDocumentStarted() {
@@ -208,6 +223,9 @@ data class TrustedWebTarget(
  * WebView 始终在同一个组合位置（R1-04、共性第 36 条）：immersive 只改内容区的上边距（标题栏浮在页面上或占位），错误页与加载提示
  * 都是盖在 WebView 上的覆盖层，切换时不重建 WebView、不丢地址、历史与表单。页面槽位（[TrustedWebPage]）与其 WebView、控制器归
  * [TrustedWebHolder]，出栈时拆除。
+ *
+ * 四种状态画面（app-web-page §1）：主文档加载时是骨架，断网、加载失败带【重试】，维护带【返回】。它们都盖满内容区，触摸落不到下面的
+ * 网页。标题依次取 H5 发来的标题、[defaultTitle]（H5 路由的页面名）、网页自己的标题。
  */
 @Composable
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList") // 标题栏的各个 setNavBar 参数、覆盖层与容器实例的保留
@@ -232,11 +250,21 @@ fun TrustedWebScreen(
      * （不涉及会话的独立容器、既有测试，WebView 由 [LocalWebViewFactory] 建）。
      */
     webViews: TrustedWebViewFactory? = null,
+    /** H5 没发标题时显示的页面名；null 时用网页自己的标题。 */
+    defaultTitle: String? = null,
+    /** 这个页面是否在维护（03 §8.3）：进入时与【重试】时各查一次，为 true 时不建 WebView、不加载。已经打开的页面不中途打断。 */
+    underMaintenance: () -> Boolean = { false },
+    /** 设备此刻没有网络（失败时用来区分断网与加载失败）。 */
+    isOffline: () -> Boolean = { false },
 ) {
     val holder: TrustedWebHolder = viewModel(key = TRUSTED_HOLDER_KEY)
-    if (holder.target == null) holder.target = TrustedWebTarget(url, config)
+    if (holder.target == null) {
+        holder.target = TrustedWebTarget(url, config)
+        holder.maintenance = underMaintenance()
+    }
     BindToBackStackEntry(holder)
     holder.onClose = onClose
+    holder.isOffline = isOffline
     holder.onOpenExternal = onOpenExternal
     val navBar = holder.navBar
     val base = LocalWebViewFactory.current
@@ -247,6 +275,8 @@ fun TrustedWebScreen(
     LifecycleEvents(onResume = { holder.controller?.onResume() }, onPause = { holder.controller?.onPause() })
     StatusBarAppearance(navBar.statusBarStyle)
     LaunchedEffect(holder.controller, navBar.bounce) { navBar.bounce?.let { holder.controller?.setBounce(it) } }
+    val fontScale = LocalDensity.current.fontScale
+    LaunchedEffect(holder.controller, fontScale) { holder.controller?.setFontScale(fontScale) }
     val insets = trustedWebInsets(navBar.hideBottomSafeArea, WindowInsets.safeDrawing, WindowInsets.ime)
     val density = LocalDensity.current
     var barHeight by remember { mutableStateOf(0.dp) }
@@ -260,7 +290,7 @@ fun TrustedWebScreen(
                 .testTag(TRUSTED_WEB_TAG),
     ) {
         Box(modifier = Modifier.fillMaxSize().padding(top = contentTop)) {
-            if (!holder.tornDown) {
+            if (!holder.tornDown && !holder.maintenance) {
                 key(holder.generation) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -271,30 +301,39 @@ fun TrustedWebScreen(
                             }
                             holder.currentView(context).fillParent()
                         },
+                        update = { it.hideFromAccessibility(holder.showsFailure) },
                     )
                 }
             }
-            if (holder.failed) {
-                ErrorState(
-                    modifier = Modifier.fillMaxSize().background(CouliColors.backgroundCanvas),
-                    title = text("h5.load_failed"),
-                    retry =
-                        StateAction(text("external_page.retry")) { retry(holder, retarget) },
-                )
+            when {
+                holder.maintenance -> {
+                    MaintenanceCover(onBack = holder::back)
+                }
+
+                holder.showsFailure -> {
+                    FailureCover(offline = holder.offline) {
+                        if (underMaintenance()) holder.maintenance = true else retry(holder, retarget)
+                    }
+                }
+
+                holder.showsSkeleton -> {
+                    PageSkeleton()
+                }
             }
-            holder.loadingText?.let { LoadingOverlay(it) }
+            if (!holder.maintenance) holder.h5LoadingText?.let { LoadingOverlay(it) }
         }
-        if (navBar.visible) {
+        if (navBar.visible || holder.maintenance) {
             // 沉浸：页面铺到标题栏下面，标题栏浮在页面之上（缺省透明，H5 可经 bg_color / bg_gradient 着色）；非沉浸时内容区让出标题栏高度
             Box(modifier = Modifier.fillMaxWidth().onSizeChanged { barHeight = with(density) { it.height.toDp() } }) {
                 TitleRow(
-                    title = navBar.title ?: holder.pageTitle,
+                    title = navBar.title ?: defaultTitle ?: holder.pageTitle,
                     subtitle = null,
                     onClose = holder::close.takeUnless { navBar.hideClose },
                     background = navBar.background.takeIf { it.isNotEmpty() } ?: if (navBar.immersive) emptyList() else DEFAULT_BAR,
                     textColor = navBar.textColor ?: CouliColors.textPrimary,
                     onBack = holder::back,
                     backLabelKey = TRUSTED_BACK_LABEL_KEY,
+                    wrapTitle = true,
                 )
             }
         }
@@ -356,7 +395,7 @@ private fun createTrustedPage(
         },
         destroy = page::destroy,
     )
-    holder.failed = !config.allows(url)
+    holder.onTargetChecked(config.allows(url))
     holder.loaded = page.load(url)
     holder.controller = page.controller
     return page
@@ -390,11 +429,11 @@ private fun retryLoad(
     val current = holder.target ?: return
     val fresh = retarget?.invoke()
     if (fresh != null && (!holder.loaded || fresh != current)) {
-        holder.failed = !fresh.config.allows(fresh.url)
+        holder.onTargetChecked(fresh.config.allows(fresh.url))
         holder.rebuild(fresh)
         return
     }
-    holder.failed = !current.config.allows(current.url)
+    holder.onTargetChecked(current.config.allows(current.url))
     if (!holder.failed) holder.controller?.reload()
 }
 
@@ -522,6 +561,8 @@ fun ExternalWebScreen(
         if (current != null) current.exit() else holder.back()
     }
     SystemBarsHidden(holder.fullscreen != null)
+    val fontScale = LocalDensity.current.fontScale
+    LaunchedEffect(holder.controller, fontScale) { holder.controller?.setFontScale(fontScale) }
     // nav_style（第 24 条，03 §5.1）：标题栏配色 light（缺省）/ dark；不能隐藏标题栏、主机名、返回与关闭
     val dark = navStyle == STYLE_DARK
     val barText = if (dark) CouliColors.textInverse else CouliColors.textPrimary
@@ -561,6 +602,7 @@ fun ExternalWebScreen(
                                     createExternalWebView(wrapped, holder, url, deps, factory)
                                 }.fillParent()
                         },
+                        update = { it.hideFromAccessibility(holder.failed) },
                     )
                 }
                 if (holder.failed) {
@@ -680,6 +722,8 @@ private fun TitleRow(
     secondaryColor: Color = CouliColors.textSecondary,
     onBack: (() -> Unit)? = null,
     backLabelKey: String = BACK_LABEL_KEY,
+    /** 标题最多换到 [MAX_TITLE_LINES] 行（最长的页面名在 320 宽、200% 字号下正好放下）；false 只占一行（第三方页的主机名）。 */
+    wrapTitle: Boolean = false,
     trailing: @Composable () -> Unit = {},
 ) {
     val fill =
@@ -701,7 +745,7 @@ private fun TitleRow(
         onBack?.let { back ->
             // TODO(N-22)：文案字典没有「返回」的读屏名称键；图标按钮本身有按钮角色
             CouliIconButton(
-                icon = CouliIcons.back,
+                icon = CouliIcons.systemBack,
                 label = text(backLabelKey),
                 onClick = back,
                 modifier = Modifier.testTag(BACK_TAG),
@@ -709,7 +753,14 @@ private fun TitleRow(
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = CouliTypography.title, color = textColor, maxLines = 1)
+            Text(
+                text = title,
+                style = CouliTypography.title,
+                color = textColor,
+                maxLines = if (wrapTitle) MAX_TITLE_LINES else 1,
+                overflow = if (wrapTitle) TextOverflow.Ellipsis else TextOverflow.Clip,
+                modifier = Modifier.semantics { heading() },
+            )
             subtitle?.let { Text(text = it, style = CouliTypography.footnote, color = secondaryColor, maxLines = 1) }
         }
         trailing()
@@ -752,6 +803,7 @@ private fun NoticeLayer(
     }
 }
 
+/** H5 自己叫出的等待提示（ui.showLoading）。没给文字时用「加载中」作读屏名。 */
 @Composable
 private fun LoadingOverlay(message: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -760,7 +812,8 @@ private fun LoadingOverlay(message: String) {
             modifier =
                 Modifier
                     .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.card))
-                    .padding(CouliSpacing.space4),
+                    .padding(CouliSpacing.space4)
+                    .semantics { if (message.isEmpty()) contentDescription = text("state.loading") },
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

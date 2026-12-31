@@ -53,6 +53,7 @@ interface TrustedWebCallbacks {
     /** 主框架加载失败（连不上、服务器 4xx / 5xx、证书错误被取消等）：显示原生错误页。 */
     fun onLoadFailed()
 
+    /** 主文档的标题；网页没有自己的标题时为空串（[documentTitle]）。 */
     fun onTitle(title: String) = Unit
 
     /** 主框架提交了新文档。 */
@@ -102,6 +103,7 @@ class TrustedWebViewController(
     private val loading =
         DocumentLoading(
             onChanged = callbacks::onLoadingChanged,
+            onStalled = ::onStalled,
             startTimer = { task, delay -> main.postDelayed(task, delay) },
             stopTimer = main::removeCallbacks,
         )
@@ -126,7 +128,7 @@ class TrustedWebViewController(
                     view: WebView,
                     title: String?,
                 ) {
-                    title?.let(callbacks::onTitle)
+                    title?.let { callbacks.onTitle(documentTitle(it, view.url)) }
                 }
             }
         bridgeInstalled = transport?.install(config.originRules) == true
@@ -144,8 +146,15 @@ class TrustedWebViewController(
     fun reload() {
         if (isolated || destroyed) return
         transport?.onNavigationStarting()
+        val stalled = loading.stalledUrl
+        if (stalled != null && load(stalled)) return
         loading.begin(webView.url)
         webView.reload()
+    }
+
+    /** 页面开着时系统字号变了（[applyFontScale]）。 */
+    fun setFontScale(fontScale: Float) {
+        if (!destroyed) webView.applyFontScale(fontScale)
     }
 
     /** ui.setNavBar bounce：页面滚到边缘时是否有回弹（Android 为越界滚动效果）。 */
@@ -281,6 +290,19 @@ class TrustedWebViewController(
     private fun failLoad() {
         endLoading()
         if (!isolated) callbacks.onLoadFailed()
+    }
+
+    /**
+     * 到时限仍没有新文档：停止加载并按加载失败处理。切号后在新存储上建的那份文档由协调器计时，这里只显示失败态、不替它结束
+     * （迟到的文档就绪后由 [TrustedWebCallbacks.onAuthRecovered] 收起）。
+     */
+    private fun onStalled() {
+        if (awaiting != null) {
+            if (!isolated) callbacks.onLoadFailed()
+            return
+        }
+        webView.stopLoading()
+        failLoad()
     }
 
     private fun failAwaiting() {
