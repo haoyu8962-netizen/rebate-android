@@ -106,6 +106,12 @@ object LoginTags {
     const val CODE_CELL = "login_code_cell_"
     const val RESEND = "login_resend"
 
+    /** 限流时框下（格子下）的常驻红字。 */
+    const val RATE_LIMITED = "login_rate_limited"
+
+    /** 注册被安全校验拦下之后格子下的「验证码需要重新获取」。 */
+    const val RESEND_NEEDED = "login_resend_needed"
+
     /** 求助入口（手机号页 login.help_entry、验证码页 login.code.help_entry；一页只有一个）。 */
     const val HELP = "login_help"
     const val CLOSE = "login_close"
@@ -292,10 +298,11 @@ private fun PhoneStep(
     }
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         // 发码限流只禁用「获取验证码」（重新发码）；继续输入已收到的码是独立入口，不受限流与倒计时影响（共性第 11、12、16 条）
+        val limited = state.sendLimitedSec > 0
         CouliButton(
-            text = texts.text("login.get_code"),
+            text = if (limited) WaitLabel.of(WaitLabel.GET_CODE, state.sendLimitedSec).text(texts) else texts.text("login.get_code"),
             onClick = model::onGetCode,
-            enabled = state.sendLimitedSec == 0 && state.phone.isNotBlank(),
+            enabled = !limited && PhoneNumber.isFilled(state.phone),
             loading = state.sending,
             modifier =
                 Modifier
@@ -375,6 +382,8 @@ private fun CodeStep(
         state.codeError?.let { message ->
             Text(text = message, style = CouliTypography.footnote, color = CouliColors.statusErrorText)
         }
+        if (state.resendNeeded && state.codeError == null) ResendNeededHint(texts)
+        if (state.sendLimitedSec > 0 || state.loginLimitedSec > 0) RateLimitedText(texts)
         ResendRow(model, state, texts)
     }
     // 验证码页唯一的求助入口「收不到验证码？」（坑 18、25）；受限登录不显示业务入口
@@ -470,6 +479,7 @@ private fun PhoneField(
         state.phoneError?.let { message ->
             Text(text = message, style = CouliTypography.footnote, color = CouliColors.statusErrorText)
         }
+        if (state.sendLimitedSec > 0) RateLimitedText(texts)
     }
 }
 
@@ -601,6 +611,33 @@ private fun CheckMark(checked: Boolean) {
     }
 }
 
+/** 限流的常驻红字：输入本身没有错，不给输入框标红。出现时的播报由各页的 ViewModel 发一次（绑手机页共用）。 */
+@Composable
+internal fun RateLimitedText(texts: LoginTexts) =
+    Text(
+        text = texts.text(LoginService.RATE_LIMITED_KEY),
+        style = CouliTypography.footnote,
+        color = CouliColors.statusErrorText,
+        modifier = Modifier.testTag(LoginTags.RATE_LIMITED),
+    )
+
+/** 「验证码需要重新获取」：是说明不是输错，用次要色加说明图标。 */
+@Composable
+private fun ResendNeededHint(texts: LoginTexts) =
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.testTag(LoginTags.RESEND_NEEDED),
+    ) {
+        Icon(
+            imageVector = CouliIcons.info,
+            contentDescription = null,
+            tint = CouliColors.textSecondary,
+            modifier = Modifier.size(CouliSizes.iconSmall),
+        )
+        Text(text = texts.text("login.code.resend_needed"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+    }
+
 /** 文字链接：命中区高不小于 48dp。 */
 @Composable
 private fun TextLink(
@@ -682,12 +719,10 @@ private fun CodeCells(
                 }
             }
         }
-        CouliBasicTextField(
-            value = state.code,
-            onValueChange = model::onCodeChange,
-            singleLine = true,
-            textStyle = TextStyle(color = Color.Transparent),
-            cursorBrush = SolidColor(Color.Transparent),
+        CodeTextField(
+            source = model.state,
+            code = LoginUiState::code,
+            onEdit = model::onCodeChange,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier =
                 Modifier
@@ -709,15 +744,11 @@ private fun ResendRow(
     texts: LoginTexts,
 ) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        val waiting = state.resendSec > 0
-        val limited = state.sendLimitedSec > 0
-        val label =
-            if (waiting) {
-                texts.format("login.code.countdown", mapOf("n" to state.resendSec.toString()))
-            } else {
-                texts.text("login.code.resend")
-            }
-        val enabled = !waiting && !limited && !state.sending
+        // 发码后的倒计时与限流共用一处等待文字；从手机号步【继续输入验证码】进来时，限流的剩余秒数先到
+        val waitSec = maxOf(state.resendSec, state.sendLimitedSec)
+        val waiting = waitSec > 0
+        val label = if (waiting) WaitLabel.of(WaitLabel.RESEND, waitSec).text(texts) else texts.text("login.code.resend")
+        val enabled = !waiting && !state.sending
         val style = CouliTypography.footnote.copy(fontFeatureSettings = "tnum")
         if (sendCodeAsButton()) {
             // FU-AND-ADAPT-CHECK ①：200% 下倒计时 / 重新获取改描边按钮（与绑号、换号同款），仍靠右、不缩字
@@ -733,7 +764,7 @@ private fun ResendRow(
                 text = label,
                 onClick = model::onResend,
                 enabled = enabled,
-                color = if (waiting || limited) CouliColors.textSecondary else CouliColors.textLink,
+                color = if (waiting) CouliColors.textSecondary else CouliColors.textLink,
                 style = style,
                 modifier = Modifier.testTag(LoginTags.RESEND),
             )
@@ -862,29 +893,17 @@ private fun LoginDialogs(
             )
         }
 
-        LoginDialog.BLOCKED -> {
-            CouliDialog(
-                title = texts.text("error.44001"),
-                message = texts.text("login.risk_blocked.desc"),
-                confirmText = texts.text("login.risk_blocked.ok"),
-                onConfirm = model::onDismissDialog,
-                onDismissRequest = model::onDismissDialog,
-                dismissText = texts.text("cs.appeal_entry"),
-                onDismiss = model::customerService,
-            )
+        LoginDialog.SEND_BLOCKED -> {
+            RiskDialog(model, state, texts, texts.text("login.risk_blocked.desc_send"))
         }
 
-        // 第三方登录 44001：标题 error.44001（risk_msg 未下发时的默认句），【知道了】与【联系客服申诉】（统一客服出口）；第三方登录没有
-        // 短信登录那样的专用说明句，不配说明（APP-05b 共性第 5 条，rule-gaps RISK-APPEAL）
+        LoginDialog.BLOCKED -> {
+            RiskDialog(model, state, texts, texts.text("login.risk_blocked.desc"))
+        }
+
+        // 第三方登录没有短信登录那样的专用说明句，不配说明（APP-05b 共性第 5 条，rule-gaps RISK-APPEAL）
         LoginDialog.OAUTH_BLOCKED -> {
-            CouliDialog(
-                title = texts.text("error.44001"),
-                confirmText = texts.text("login.risk_blocked.ok"),
-                onConfirm = model::onDismissDialog,
-                onDismissRequest = model::onDismissDialog,
-                dismissText = texts.text("cs.appeal_entry"),
-                onDismiss = model::customerService,
-            )
+            RiskDialog(model, state, texts, message = null)
         }
 
         LoginDialog.DELETION_PROCESSING -> {
@@ -904,6 +923,23 @@ private fun LoginDialogs(
         }
     }
 }
+
+/** 44001 弹窗：标题优先用服务端给的风险说明（[LoginUiState.riskTitleKey]），按钮【联系客服申诉】（统一客服出口）与【知道了】。 */
+@Composable
+private fun RiskDialog(
+    model: LoginViewModel,
+    state: LoginUiState,
+    texts: LoginTexts,
+    message: String?,
+) = CouliDialog(
+    title = texts.text(state.riskTitleKey ?: RISK_TITLE_KEY),
+    message = message,
+    confirmText = texts.text("login.risk_blocked.ok"),
+    onConfirm = model::onDismissDialog,
+    onDismissRequest = model::onDismissDialog,
+    dismissText = texts.text("cs.appeal_entry"),
+    onDismiss = model::customerService,
+)
 
 /** 确认框正文（整句 [bodyKey]）：《用户协议》《隐私政策》是两个可点的链接，读屏单独聚焦（共性第 8 条），各自命中区 48dp；点了只关框、打开协议页。 */
 @Composable
@@ -935,6 +971,9 @@ private const val OAUTH_MIN_WIDTH = 64
 
 /** 大屏上登录内容的最大宽度（03 §10.4「内容区限制最大宽度并水平居中」；共性第 17 条示例值 480dp）。 */
 private const val CONTENT_MAX_WIDTH = 480
+
+/** 44001 没有带风险说明时的默认标题。 */
+private const val RISK_TITLE_KEY = "error.44001"
 
 /** 协议整句（BR-TEXT-14 表 C）。 */
 private const val AGREE_TEXT_KEY = "login.agree.text"

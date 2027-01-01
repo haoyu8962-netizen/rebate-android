@@ -336,6 +336,21 @@ class BindPhoneScreenTest {
         }
     }
 
+    /** 粘贴完整的 6 位换掉已输入的几位；放不下的不截取、不改格子（与登录页同一条规则）。 */
+    @Test
+    fun pastingAWholeCodeReplacesTheTypedDigitsAndAnOverlongPasteIsIgnored() {
+        val login = LoginService(api, tokens, NoHost, pendingInvite = PendingInviteCode())
+        val service = BindPhoneService(api, tokens, login, PhoneBindingState(), NoHost)
+        val model = BindPhoneViewModel(BindPhonePageConfig(service, KeyTexts, "wechat"), SavedStateHandle())
+        model.onPageVisible()
+        model.onCodeChange("1")
+        model.onCodeChange("12")
+        model.onCodeChange("1212345678")
+        assertEquals("12", model.state.value.code)
+        model.onCodeChange("12654321")
+        assertEquals("654321", model.state.value.code)
+    }
+
     /** 共性第 29 条：绑手机提交后换了验证码，迟到的 20002 / 20003 不显示在新码上、新码保留；对照：没换码时照常显示。 */
     @Test
     fun fuand0716_29_aLateCodeErrorOfTheBindDoesNotLandOnANewlyTypedCode() {

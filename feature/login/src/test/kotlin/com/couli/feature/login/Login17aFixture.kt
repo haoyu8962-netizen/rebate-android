@@ -58,6 +58,7 @@ internal class Login17aFixture(
     /** 负向断言用即时应答让误提交也能结算；默认仍保持原有登录应答屏障。 */
     var loginAnswer: (() -> MockResponse)? = null
     var oauthAnswer: () -> MockResponse = { success() }
+    var bindAnswer: () -> MockResponse = { envelope(0, "{}") }
     val completed = mutableListOf<String>()
     private val server = MockWebServer()
 
@@ -88,6 +89,10 @@ internal class Login17aFixture(
                             oauthAnswer()
                         }
 
+                        BIND -> {
+                            bindAnswer()
+                        }
+
                         else -> {
                             envelope(0, "{}")
                         }
@@ -97,7 +102,7 @@ internal class Login17aFixture(
         server.start()
     }
 
-    private val api =
+    val api =
         ApiClient(
             identity = ClientIdentity("couli", "android", "1.0.0", "1", "official"),
             baseUrl = { server.url("/").toString() },
@@ -195,12 +200,33 @@ internal class Login17aFixture(
         submits: Boolean,
     ) {
         val before = entries.get()
-        model.onCodeChange(code)
+        edit(code)
         scheduler.runCurrent()
         if (submits) {
             until("自动登录到达真实服务") { entries.get() > before && logins.size > answered }
         } else {
             org.junit.Assert.assertEquals("输入事件处理完后不发请求", before, entries.get())
+        }
+    }
+
+    /** 把格子改成 [code]，事件与输入框给的一致：不满六位的逐位键入（接着已有的几位，或先删空），整串六位、超长或带文字的是一次放进来。 */
+    private fun edit(code: String) {
+        val current = model.state.value.code
+        val digits = code.isNotEmpty() && code.length <= CodeInput.LENGTH && code.all { it in '0'..'9' }
+        val continued = current.isNotEmpty() && code != current && code.startsWith(current)
+        when {
+            digits && continued -> {
+                (current.length + 1..code.length).forEach { model.onCodeChange(code.take(it)) }
+            }
+
+            digits && code.length < CodeInput.LENGTH && !current.startsWith(code) -> {
+                if (current.isNotEmpty()) model.onCodeChange("")
+                (1..code.length).forEach { model.onCodeChange(code.take(it)) }
+            }
+
+            else -> {
+                model.onCodeChange(code)
+            }
         }
     }
 
@@ -258,6 +284,7 @@ internal class Login17aFixture(
         const val LOGIN = "/v1/auth/login/sms"
         const val ATTEMPTS = "/v1/auth/oauth-attempts"
         const val WECHAT = "/v1/auth/login/wechat"
+        const val BIND = "/v1/me/phone"
 
         fun envelope(
             code: Int,

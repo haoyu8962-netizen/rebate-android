@@ -120,6 +120,23 @@ class LateEchoTypingTest {
         rule.waitForIdle()
     }
 
+    /** 输入法每批提交几位，界面同样收不到新值。 */
+    private fun typeInBatches(
+        tag: String,
+        vararg batches: String,
+    ) {
+        val keyboard = rule.inputConnection(tag)
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { lifecycle.lifecycle.currentState = Lifecycle.State.CREATED }
+        batches.forEach { digits ->
+            rule.runOnUiThread { keyboard.batch { digits.forEach { commitText(it.toString(), 1) } } }
+            rule.mainClock.advanceTimeByFrame()
+        }
+        rule.runOnUiThread { lifecycle.lifecycle.currentState = Lifecycle.State.RESUMED }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
     private fun shown(tag: String) =
         rule
             .onNodeWithTag(tag)
@@ -138,6 +155,18 @@ class LateEchoTypingTest {
     }
 
     @Test
+    fun loginCodeKeepsTheTypedOrder() {
+        own(f.model)
+        f.model.onToggleAgreement()
+        f.model.onGetCode()
+        f.settle()
+        show { LoginScreen(f.config) }
+        typeFast(LoginTags.CODE, "13024")
+        assertEquals("13024", shown(LoginTags.CODE))
+        assertEquals("13024", f.model.state.value.code)
+    }
+
+    @Test
     fun bindPhoneAndCodeKeepTheTypedOrder() {
         showBind()
         typeFast(BindPhoneTags.PHONE, PHONE)
@@ -145,6 +174,26 @@ class LateEchoTypingTest {
         assertEquals(PHONE, shown(BindPhoneTags.PHONE))
         assertEquals("13024", shown(BindPhoneTags.CODE))
         assertEquals(PHONE, bind.state.value.phone)
+        assertEquals("13024", bind.state.value.code)
+    }
+
+    @Test
+    fun loginCodeKeepsTheOrderOfBatchedDigits() {
+        own(f.model)
+        f.model.onToggleAgreement()
+        f.model.onGetCode()
+        f.settle()
+        show { LoginScreen(f.config) }
+        typeInBatches(LoginTags.CODE, "13", "02", "4")
+        assertEquals("13024", shown(LoginTags.CODE))
+        assertEquals("13024", f.model.state.value.code)
+    }
+
+    @Test
+    fun bindCodeKeepsTheOrderOfBatchedDigits() {
+        showBind()
+        typeInBatches(BindPhoneTags.CODE, "13", "02", "4")
+        assertEquals("13024", shown(BindPhoneTags.CODE))
         assertEquals("13024", bind.state.value.code)
     }
 

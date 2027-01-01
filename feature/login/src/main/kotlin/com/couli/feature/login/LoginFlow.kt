@@ -42,13 +42,25 @@ object PhoneNumber {
     private val ELEVEN_DIGITS = Regex("[0-9]{11}")
 
     fun normalize(raw: String): PhoneResult {
-        var text = nfkc(raw).replace(STRIP, "")
-        when {
-            text.startsWith("+86") -> text = text.substring(3)
-            text.startsWith("0086") && ELEVEN_DIGITS.matches(text.substring(4)) -> text = text.substring(4)
-            text.startsWith("86") && ELEVEN_DIGITS.matches(text.substring(2)) -> text = text.substring(2)
-        }
+        val text = localPart(raw)
         return if (PATTERN.matches(text)) PhoneResult(true, text, null) else PhoneResult(false, null, REASON_INVALID)
+    }
+
+    /**
+     * 号码填满了没有：去掉空白、连字符与国家码后是 11 位数字，不管号段对不对。【获取验证码】按它置灰；填满但号段不对的仍可点，点了在框下说明
+     * （[normalize] 才判号段）。
+     */
+    fun isFilled(raw: String): Boolean = ELEVEN_DIGITS.matches(localPart(raw))
+
+    /** 规范化的 ①～③ 步。 */
+    private fun localPart(raw: String): String {
+        val text = nfkc(raw).replace(STRIP, "")
+        return when {
+            text.startsWith("+86") -> text.substring(3)
+            text.startsWith("0086") && ELEVEN_DIGITS.matches(text.substring(4)) -> text.substring(4)
+            text.startsWith("86") && ELEVEN_DIGITS.matches(text.substring(2)) -> text.substring(2)
+            else -> text
+        }
     }
 
     /** 页面显示用的脱敏号码：138****5678（设计稿 LoginCode「验证码已发送至」）。 */
@@ -183,11 +195,67 @@ object SmsCountdown {
     private const val MAX_SECONDS = 86_400
 }
 
+/**
+ * 限流与重发倒计时的等待文字（BR-TEXT-14 细则「获取验证码被限流时的等待显示」）：[key] 是契约键，[name] 是键里的变量名，[value] 是要填的数。
+ * 60 秒以内按秒，不到 60 分钟按分钟，其余按小时；分钟、小时向上取整，不让人提前点了又被拒。
+ */
+data class WaitLabel(
+    val key: String,
+    val name: String,
+    val value: Int,
+) {
+    fun text(texts: LoginTexts): String = texts.format(key, mapOf(name to value.toString()))
+
+    companion object {
+        /** 手机号页【获取验证码】。 */
+        const val GET_CODE = "login.get_code.wait"
+
+        /** 验证码页【重新获取】、绑手机页【获取验证码】。 */
+        const val RESEND = "login.code.countdown"
+        private const val MINUTE = 60
+        private const val HOUR = 3600
+
+        /** [base] 是 [GET_CODE] 或 [RESEND]，[seconds] 是剩余秒数。 */
+        fun of(
+            base: String,
+            seconds: Int,
+        ): WaitLabel =
+            when {
+                seconds <= MINUTE -> WaitLabel(base, "n", seconds)
+                seconds < HOUR -> WaitLabel(base + "_min", "m", ceil(seconds, MINUTE))
+                else -> WaitLabel(base + "_hour", "h", ceil(seconds, HOUR))
+            }
+
+        private fun ceil(
+            seconds: Int,
+            unit: Int,
+        ): Int = (seconds + unit - 1) / unit
+    }
+}
+
 /** 验证码输入的形状（只报告原字符串，不规定 UI 清洗，rule-gaps CODE-01）。 */
 data class CodeShape(
     val complete: Boolean,
     val digitsOnly: Boolean,
 )
+
+/** 验证码框改了一次：[raw] 是改完的完整内容，[inserted] 是这次放进来的那一段（删除时为空）。 */
+internal data class CodeEdit(
+    val raw: String,
+    val inserted: String,
+) {
+    companion object {
+        /** 只知道前后内容时：去掉头尾没变的部分，剩下的是放进来的一段。 */
+        fun between(
+            current: String,
+            raw: String,
+        ): CodeEdit {
+            val head = current.commonPrefixWith(raw).length
+            val tail = current.drop(head).commonSuffixWith(raw.drop(head)).length
+            return CodeEdit(raw, raw.substring(head, raw.length - tail))
+        }
+    }
+}
 
 /** 6 位短信验证码（BR-ID-05；openapi LoginBySmsRequest.code ^[0-9]{6}$）。 */
 object CodeInput {
@@ -198,8 +266,32 @@ object CodeInput {
         return CodeShape(complete = digits && raw.length == LENGTH, digitsOnly = digits)
     }
 
-    /** 输入框的清洗：只留 ASCII 数字，最多 6 位（TODO(N-26) CODE-01：全角与粘贴策略未规定，保守只收 ASCII）。 */
-    fun sanitize(raw: String): String = raw.filter { it in '0'..'9' }.take(LENGTH)
+    /**
+     * 输入一次之后格子里留什么：[current] 是原来的内容，[edit] 是这次的改动。只认 ASCII 数字，从不截取：
+     * - 放进来的一段正好 6 位：是一次填入的完整验证码，整体换掉；
+     * - 删除、键入（输入法可能一次给几位）：总长不超过 6 位就照收；
+     * - 放不下、放进来的没有数字：保留 [current]。
+     * 系统粘贴和拖放在输入框那里按来源先拦（[CodeTextField]），不足或超过 6 位的到不了这里。
+     */
+    internal fun sanitize(
+        current: String,
+        edit: CodeEdit,
+    ): String {
+        val piece = digitsOf(edit.inserted)
+        return when {
+            piece.length == LENGTH -> piece
+            edit.inserted.isNotEmpty() && piece.isEmpty() -> current
+            else -> digitsOf(edit.raw).takeIf { it.length <= LENGTH } ?: current
+        }
+    }
+
+    /** 只有前后内容、没有选区时（[raw] 是输入框给出的完整内容）。 */
+    fun sanitize(
+        current: String,
+        raw: String,
+    ): String = sanitize(current, CodeEdit.between(current, raw))
+
+    internal fun digitsOf(text: String): String = text.filter { it in '0'..'9' }
 }
 
 /**
@@ -267,7 +359,7 @@ object LoginErrorMapper {
 
             20003 -> return LoginErrorResult(STATE_CODE_EXPIRED, key, FIELD_CODE, route)
 
-            // 发码被拦：只提示；登录（注册）被拦：LoginCodeBlocked 弹窗（不建号，验证码要重新获取）
+            // 发码被拦与登录（注册）被拦的弹窗说明不同：前者没有发出新码，后者没有建号、验证码要重新获取
             44001 -> return LoginErrorResult(if (op == LOGIN_BY_SMS) STATE_REGISTRATION_BLOCKED else "risk_blocked", key, null, route)
 
             10007 -> if (route == null) return LoginErrorResult(STATE_DELETION_PROCESSING, key, null, null)

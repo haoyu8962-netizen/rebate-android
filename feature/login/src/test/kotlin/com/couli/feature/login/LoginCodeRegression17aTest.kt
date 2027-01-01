@@ -9,7 +9,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,7 +105,7 @@ class LoginCodeRegression17aTest {
                 f.until("重发请求到达") { f.sends() == 2 }
                 assertNull(f.model.state.value.dialog)
                 assertTrue(f.model.state.value.sending)
-                f.model.onCodeChange("123")
+                f.input("123", false)
                 assertEquals("重发期间仍接收输入", "123", f.model.state.value.code)
             } finally {
                 held.countDown()
@@ -133,11 +132,13 @@ class LoginCodeRegression17aTest {
             assertEquals(LoginStep.CODE, f.model.state.value.step)
             f.advance(61_000)
             f.sendAnswer = { Login17aFixture.envelope(42901).setResponseCode(429).setHeader("Retry-After", "45") }
+            val toasts = f.model.state.value.toastId
             f.model.onResend()
             f.settle()
             assertEquals(LoginStep.CODE, f.model.state.value.step)
             assertEquals(45, f.model.state.value.sendLimitedSec)
-            assertNotNull(f.model.state.value.toast)
+            assertEquals("限流是常驻红字，不弹轻提示", toasts, f.model.state.value.toastId)
+            assertEquals("红字出现时播报", "error.42901", f.model.state.value.announce)
             val count = f.entries.get()
             f.model.onResend()
             f.settle()
@@ -161,7 +162,8 @@ class LoginCodeRegression17aTest {
             f.settle()
             assertEquals(LoginStep.PHONE, f.model.state.value.step)
             assertEquals(30, f.model.state.value.sendLimitedSec)
-            assertTrue(checkNotNull(f.model.state.value.toast).contains("error.42901"))
+            assertNull("限流是常驻红字，不弹轻提示", f.model.state.value.toast)
+            assertEquals("红字出现时播报", "error.42901", f.model.state.value.announce)
             f.model.onGetCode()
             f.settle()
             assertEquals(1, f.entries.get())

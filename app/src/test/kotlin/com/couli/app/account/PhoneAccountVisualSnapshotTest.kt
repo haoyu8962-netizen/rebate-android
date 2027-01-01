@@ -274,6 +274,7 @@ class PhoneAccountVisualSnapshotTest : AccountVisualPhoneHarness() {
     @Config(qualifiers = "w390dp-h1261dp-xhdpi")
     fun bindSent() {
         enterBind(sent = true)
+        type(BindPhoneTags.CODE, "1")
         type(BindPhoneTags.CODE, "12")
         shot("bind-phone-sent-light")
     }
