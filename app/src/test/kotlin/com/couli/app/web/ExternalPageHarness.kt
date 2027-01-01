@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
@@ -284,14 +285,36 @@ internal class ExternalPageHarness(
     /** 点一个要在新窗口打开的链接（target=_blank）：地址已经取到，处理结果还排在主线程上，[settle] 之后才轮到。 */
     fun tapNewWindowLink(url: String) {
         val view = webView()
+        rule.runOnUiThread { openWindow(view, url) }
+    }
+
+    /** 页面移出组合时，网页 [view] 又要在新窗口打开 [url]；处理结果还没轮到，页面先回来了。 */
+    fun newWindowThenUncover(
+        url: String,
+        view: WebView,
+    ) {
+        rule.mainClock.autoAdvance = false
         rule.runOnUiThread {
-            val transport = view.WebViewTransport()
-            val reply = Message.obtain(Handler(Looper.getMainLooper()), 0, transport)
-            val chrome = checkNotNull(shadowOf(view).webChromeClient)
-            assertTrue("新窗口交给容器处理", chrome.onCreateWindow(view, false, true, reply))
-            val window = checkNotNull(transport.webView)
-            assertTrue("新窗口不加载", shadowOf(window).webViewClient.shouldOverrideUrlLoading(window, PageRequest(url)))
+            openWindow(view, url)
+            shown = true
+            Snapshot.sendApplyNotifications()
+            repeat(SETTLE_ROUNDS) { rule.mainClock.advanceTimeByFrame() }
+            assertTrue("前提：页面已经回来", view.isAttachedToWindow)
         }
+        rule.mainClock.autoAdvance = true
+        settle()
+    }
+
+    private fun openWindow(
+        view: WebView,
+        url: String,
+    ) {
+        val transport = view.WebViewTransport()
+        val reply = Message.obtain(Handler(Looper.getMainLooper()), 0, transport)
+        val chrome = checkNotNull(shadowOf(view).webChromeClient)
+        assertTrue("新窗口交给容器处理", chrome.onCreateWindow(view, false, true, reply))
+        val window = checkNotNull(transport.webView)
+        assertTrue("新窗口不加载", shadowOf(window).webViewClient.shouldOverrideUrlLoading(window, PageRequest(url)))
     }
 
     /** 同一份网页里只换了地址（pushState 一类）。 */

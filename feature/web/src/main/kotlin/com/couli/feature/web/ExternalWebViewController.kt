@@ -226,15 +226,16 @@ class ExternalWebViewController(
      * 新窗口，不看是否有用户手势。同一次导航可能先后经过 shouldOverrideUrlLoading 与 shouldInterceptRequest（主框架），用
      * [firstSighting] 去重；普通子资源不经这里（只按规则拦，不上报）。
      *
-     * 命中商品页的，先记下是谁、在哪一页，再上报：上报要读账号、写磁盘，期间登录可能已经变了。[pinned] 是更早就记好的（新窗口）。
+     * 命中商品页的，先记下是谁、在哪一页，再上报：上报要读账号、写磁盘，期间登录可能已经变了。记的办法是 [entry]；新窗口
+     * 取到地址时就记好了，当时没有入口的就是没有，轮到处理时不再重取。
      */
     private fun onDocument(
         url: String,
         frame: NavFrame,
-        pinned: ExternalProducts? = null,
+        entry: () -> ExternalProducts? = pinProducts,
     ): DocumentHit {
         val decision = decide(url, frame)
-        val products = pinned ?: if (decision.actionRaw == ExternalNavAction.TO_NATIVE_PRODUCT) pinProducts() else null
+        val products = if (decision.actionRaw == ExternalNavAction.TO_NATIVE_PRODUCT) entry() else null
         if (firstSighting(url, frame)) sampleNavHost(url, frame, decision)
         return DocumentHit(decision, products)
     }
@@ -327,7 +328,7 @@ class ExternalWebViewController(
         url: String,
         products: ExternalProducts?,
     ) {
-        val hit = onDocument(url, NavFrame.NEW_WINDOW, products)
+        val hit = onDocument(url, NavFrame.NEW_WINDOW) { products }
         if (hit.loads) webView.loadUrl(url) else apply(hit, url, NavFrame.NEW_WINDOW)
     }
 

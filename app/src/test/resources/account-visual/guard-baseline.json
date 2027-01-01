@@ -1385,7 +1385,7 @@
   {"h": "ef4fb91fd56b140eab98e380f05cfde250ede5ab5b497bdab2758d5c4b034afe", "p": "app/src/test/snapshots/risk-v/RiskNoticeBanned-v2-font200-w390-light.png"},
   {"h": "f26d8d13fc8e10acf5cc6b4eb489c5ac73774f99dd1f112d8aae70f6000f9f63", "p": "app/src/test/snapshots/risk-v/RiskNoticeBanned-v2-no-subline-GR08-light.png"},
   {"h": "b5f45eb75bcb0c89f7f22cc084e026d87a16e4b7434bcb5799814e359b979671", "p": "app/src/test/snapshots/risk-v/RiskNoticeBanned-v2-w840-light.png"},
-  {"h": "be5e2f8fb75d83253b0ad22632b32c3af7c58b8c9ff3137fa3df789d9c4883d4", "p": "app/src/test/snapshots/risk-v/RiskNoticeBannedAppealing-v2-choice-not-compared-GR01-light.png"},
+  {"h": "cddb4e1e91143aa273f286ba92220cd0b89b597f704ab6d9c87ce6f19d4af1df", "p": "app/src/test/snapshots/risk-v/RiskNoticeBannedAppealing-v2-choice-not-compared-GR01-light.png"},
   {"h": "3260364421840a6321a007a139f61487e7f90ca8942161d603f3fbeae5cbeb56", "p": "app/src/test/snapshots/risk-v/RiskNoticeBannedUpheld-v2-light.png"},
   {"h": "d38e23415436b3c105e74b48facd1116cb0487b0ae808156a41c0e4bbb837ab4", "p": "app/src/test/snapshots/risk-v/RiskNoticeDark-dark.png"},
   {"h": "1dcdd4204b6305bfdbf9617b48009739f47ce043fdd2a62a4fb87731ceb232a8", "p": "app/src/test/snapshots/risk-v/RiskNoticeFrozen-font200-w320-light.png"},
@@ -2261,7 +2261,7 @@
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "1d4083979948eab7bb64a1e4167e0b6b1a961f1cbf3f7157265b2818f01d3618"
+   "h": "e49cc6bd29e38a9aefc79c79624d9cb893fecc32c84f609e8f282960df5748da"
   }
  ],
  "hostSheetCrops": [

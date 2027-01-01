@@ -1331,7 +1331,7 @@
   {"h": "3df4fdf0c0141a4a8a0b30fbf2237b3651e348705df04a9e27c75e386e909791", "p": "specs/me-vectors.json"},
   {"h": "9306dfda11365c910dce4829dd7fb7b7e7bb8ee10779093048f7a63826936605", "p": "specs/privacy-visual-vectors.json"}
  ],
- "riskHead": "c16ea035e8d55f51f01a401ac1f13bb58fe05623f7317c8be0910e7f985af08c",
+ "riskHead": "8f86b10370700a2c4bc9f62453d274cb8122699f711f9ed731efde5bdc1e5ee1",
  "riskScreenHead": "34574751672e199b53ca7a633dcb3df2aa27ea0ca3b805631667b1f40089dfce",
  "riskDialog": "d44a8f89ce40159fc287b4477920290a46aa3bdc867864ec58bc50b682da8c95",
  "riskPrimary": "valversion=state.versionvalprimaryKey=when(model.primaryRaw){RiskNoticeView.VIEW_PROGRESS->\"risk.view_progress\"RiskNoticeView.BACK_HOME->\"risk.normal.back_home\"else->\"risk.submit\"}CouliButton(text=texts.text(primaryKey),onClick={controller.primary(version)},modifier=Modifier.fillMaxWidth().testTag(MeTags.RISK_PRIMARY),",

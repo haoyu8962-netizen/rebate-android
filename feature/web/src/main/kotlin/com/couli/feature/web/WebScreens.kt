@@ -42,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -337,7 +338,8 @@ fun TrustedWebScreen(
             if (!holder.tornDown && !holder.maintenance) {
                 key(holder.generation) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        // 还没加载过内容的 WebView 会把白底画到自己范围外，盖住标题栏：裁在自己的范围里
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
                         factory = { context ->
                             val target = holder.target ?: TrustedWebTarget(url, config)
                             holder.obtainPage(context) { wrapped ->
@@ -754,9 +756,9 @@ fun ExternalWebScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (!holder.tornDown) {
                     AndroidView(
-                        // 只看不拦：触摸照常交给网页
+                        // 只看不拦：触摸照常交给网页；裁剪的理由同可信容器
                         modifier =
-                            Modifier.fillMaxSize().pointerInput(holder) {
+                            Modifier.fillMaxSize().clipToBounds().pointerInput(holder) {
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                     holder.dismissBlocked()

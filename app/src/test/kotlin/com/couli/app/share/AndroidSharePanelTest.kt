@@ -3,6 +3,7 @@ package com.couli.app.share
 import android.app.Activity
 import android.app.Application
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import android.service.chooser.ChooserResult
@@ -241,6 +242,59 @@ class AndroidSharePanelTest {
         controller.pause()
         choose(sheet)
         assertEquals(listOf(SharePanelResult.CHOSEN), results)
+    }
+
+    /** 上一次还在等选择回调时又开了一个：上一次照样按时结束，不跟着第二个面板一直等；两次各算各的。 */
+    @Test
+    fun theFirstShareSettlesOnTimeEvenWhenASecondPanelIsOpen() {
+        show("a")
+        opened()
+        controller.pause()
+        controller.resume()
+        show("b")
+        val second = opened()
+        controller.pause()
+        idleFor(SETTLE_SECONDS)
+        assertEquals("第一次按时算取消", listOf(SharePanelResult.DISMISSED), results)
+        choose(second)
+        assertEquals(listOf(SharePanelResult.DISMISSED, SharePanelResult.CHOSEN), results)
+    }
+
+    /** 第一次的选择晚到一点，第二个面板已经打开：仍算第一次的。 */
+    @Test
+    fun aChoiceForTheFirstPanelStillCountsAfterTheSecondOpened() {
+        show("a")
+        val first = opened()
+        controller.pause()
+        controller.resume()
+        show("b")
+        val second = opened()
+        controller.pause()
+        choose(first)
+        assertEquals(listOf(SharePanelResult.CHOSEN), results)
+        comeBack(second)
+        assertEquals(listOf(SharePanelResult.CHOSEN, SharePanelResult.DISMISSED), results)
+    }
+
+    /** 弹出途中系统出错：这一次失败，之后还能再分享。 */
+    @Test
+    fun aCrashWhileOpeningDoesNotBlockLaterShares() {
+        val faulty = Robolectric.buildActivity(FaultyActivity::class.java).setup()
+        panel = AndroidSharePanel { faulty.get() }
+        faulty.get().broken = true
+        val failures = mutableListOf<Throwable>()
+        scope.launch { runCatching { panel.show(Intent(Intent.ACTION_SEND), null) }.onFailure { failures += it } }
+        idle()
+        assertEquals("前提：第一次出错", 1, failures.size)
+        faulty.get().broken = false
+        show("b")
+        assertNotNull("再分享照常弹出", shadowOf(faulty.get()).nextStartedActivityForResult)
+    }
+
+    class FaultyActivity : ComponentActivity() {
+        var broken = false
+
+        override fun getApplicationContext(): Context = if (broken) error("system service died") else super.getApplicationContext()
     }
 
     @Test

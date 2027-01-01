@@ -195,6 +195,16 @@ class ExternalPageStaleHitTest {
             assertTrue("回来后再点照常进详情", reached { details().size == 1 })
         }
 
+    /** 新窗口的地址是看不见的时候取到的：轮到它时页面已经回来，也不能改算回来之后的。 */
+    @Test
+    fun aNewWindowAskedForOutOfSightStaysVoidWhenThePageIsBackBeforeItsTurn() =
+        page {
+            val hidden = webView()
+            cover()
+            newWindowThenUncover(PRODUCT, hidden)
+            assertDiscarded()
+        }
+
     // ---------------------------------------------------------------- 只进一层详情
 
     @Test

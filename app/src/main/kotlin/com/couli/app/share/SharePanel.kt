@@ -67,17 +67,33 @@ class AndroidSharePanel(
             val host = activity()?.takeIf { it.isInFront() }
             // 上一个还没盖上来（页面仍算在前台）时再点：不叠第二个
             val opening = latest?.value == Step.OPENING
-            if (host == null || opening) SharePanelResult.UNAVAILABLE else open(host, send, notice)
+            if (host == null || opening) SharePanelResult.UNAVAILABLE else track { step -> open(host, send, notice, step) }
         }
+
+    /** [block] 期间它是最近一次；怎么结束都放手，出错也不挡住以后的分享。 */
+    private suspend fun track(block: suspend (MutableStateFlow<Step>) -> SharePanelResult): SharePanelResult {
+        val step = MutableStateFlow(Step.OPENING)
+        latest = step
+        return try {
+            block(step)
+        } finally {
+            if (latest === step) latest = null
+        }
+    }
 
     private suspend fun open(
         host: Activity,
         send: Intent,
         notice: String?,
+        step: MutableStateFlow<Step>,
     ): SharePanelResult {
-        val step = MutableStateFlow(Step.OPENING).also { latest = it }
         val callback = ChosenCallback(host) { step.value = Step.CHOSEN }
-        val watcher = HostWatcher(host.javaClass) { next -> if (step.value != Step.CHOSEN) step.value = next }
+        val watcher =
+            HostWatcher(host.javaClass) { next ->
+                // 已经回来、又开了下一个面板：之后盖上、回来的是下一个，不影响这一次的结算
+                val replaced = step.value == Step.BACK && latest !== step
+                if (step.value != Step.CHOSEN && !replaced) step.value = next
+            }
         host.application.registerActivityLifecycleCallbacks(watcher)
         return try {
             val own = ComponentName(host, ShareReceiverActivity::class.java)
@@ -91,7 +107,6 @@ class AndroidSharePanel(
         } finally {
             host.application.unregisterActivityLifecycleCallbacks(watcher)
             callback.close()
-            if (latest === step) latest = null
         }
     }
 
