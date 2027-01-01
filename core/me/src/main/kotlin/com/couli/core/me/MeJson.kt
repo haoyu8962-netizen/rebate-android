@@ -39,9 +39,17 @@ object MeJson {
 
     private val APPEAL_FIELDS = listOf("appeal_id", "target_type", "target_id", "status", "content", "created_at", "closed_at")
 
+    private val BALANCE_FIELDS = listOf("available_fen", "withdrawable_fen", "estimated_total_fen")
+
     /** GET /v1/me 的 data → 只含 13 个契约字段的副本；坏数据为 null。 */
+    fun parse(value: JsonElement?): JsonObject? = read(value) { balance, field -> balance.fen(field) != null }
+
+    /** [balanceOk]：余额的一项能不能接受；其余字段两种读法完全一样。 */
     @Suppress("ReturnCount", "CyclomaticComplexMethod", "ComplexCondition") // 逐字段校验
-    fun parse(value: JsonElement?): JsonObject? {
+    private fun read(
+        value: JsonElement?,
+        balanceOk: (balance: JsonObject, field: String) -> Boolean,
+    ): JsonObject? {
         val r = value as? JsonObject ?: return null
         if (!FIELDS.all { it in r }) return null
         val userId = r.string("user_id") ?: return null
@@ -55,7 +63,7 @@ object MeJson {
         val backfill = r["invite_backfill"] as? JsonObject ?: return null
         if (backfill.bool("eligible") == null || !backfill.nullableInstant("deadline_at")) return null
         val balance = r["balance"] as? JsonObject ?: return null
-        if (listOf("available_fen", "withdrawable_fen", "estimated_total_fen").any { balance.fen(it) == null }) return null
+        if (!BALANCE_FIELDS.all { balanceOk(balance, it) }) return null
         risk(r["risk"]) ?: return null
         return JsonObject(FIELDS.associateWith { r.getValue(it) })
     }
@@ -72,8 +80,21 @@ object MeJson {
     }
 
     /** 已校验的 Me 的强类型视图（页面用）；[parse] 通过后一定成功。 */
-    fun me(value: JsonElement?): Me? {
-        val r = parse(value) ?: return null
+    fun me(value: JsonElement?): Me? = parse(value)?.let { view(it, value as JsonObject) }
+
+    /**
+     * 「我的」页用的读法（BR-TEXT-10 细则「金额缺失」）：余额三项里没有这个字段或为 null 的是缺失，那一项为 null，其余照常；类型不对、`balance` 整个没有
+     * 仍是坏数据。其他字段与 [me] 同一口径。
+     */
+    fun page(value: JsonElement?): Me? =
+        read(value) { balance, field -> (balance[field] ?: JsonNull) == JsonNull || balance.fen(field) != null }
+            ?.let { view(it, value as JsonObject) }
+
+    /** [r]：校验过的 13 个字段；[source]：接口原样的 data（取契约后加的可选字段）。 */
+    private fun view(
+        r: JsonObject,
+        source: JsonObject,
+    ): Me {
         val balance = r.getValue("balance") as JsonObject
         val risk = r.getValue("risk") as JsonObject
         return Me(
@@ -83,10 +104,11 @@ object MeJson {
             inviteCode = r.string("invite_code"),
             inviterBound = r.bool("inviter_bound") == true,
             phoneBound = r.bool("phone_bound") == true,
-            hidePromotion = (value as? JsonObject)?.string("invite_blocked_reason") == "self_minor",
-            maskedPhone = maskedPhone(value as JsonObject, r.bool("phone_bound") == true),
-            withdrawableFen = balance.fen("withdrawable_fen") ?: 0L,
-            estimatedTotalFen = balance.fen("estimated_total_fen") ?: 0L,
+            hidePromotion = source.string("invite_blocked_reason") == "self_minor",
+            maskedPhone = maskedPhone(source, r.bool("phone_bound") == true),
+            availableFen = balance.fen("available_fen"),
+            withdrawableFen = balance.fen("withdrawable_fen"),
+            estimatedTotalFen = balance.fen("estimated_total_fen"),
             riskState = risk.string("state").orEmpty(),
             reasonCategory = risk.string("reason_category"),
             frozenUntil = risk.string("frozen_until"),
@@ -173,8 +195,10 @@ data class Me(
     val inviteCode: String?,
     val inviterBound: Boolean,
     val phoneBound: Boolean,
-    val withdrawableFen: Long,
-    val estimatedTotalFen: Long,
+    /** 余额三项；接口没给的为 null（只有 [MeJson.page] 会有），不当成 0。 */
+    val availableFen: Long?,
+    val withdrawableFen: Long?,
+    val estimatedTotalFen: Long?,
     val riskState: String,
     val reasonCategory: String?,
     val frozenUntil: String?,

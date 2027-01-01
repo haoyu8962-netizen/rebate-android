@@ -96,7 +96,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Suppress("TooManyFunctions") // 验收场景逐条一个用例
+@Suppress("TooManyFunctions", "LargeClass") // 验收场景逐条一个用例
 class MeWithdrawDirectAppTest {
     @get:Rule
     val composeRule = createComposeRule()
@@ -108,6 +108,7 @@ class MeWithdrawDirectAppTest {
     private lateinit var login: AppLogin
     private lateinit var me: AppMe
     private lateinit var wallet: AppWallet
+    private lateinit var tokens: MemorySessionTokens
     private val requests = mutableListOf<String>()
 
     /** 冷启动的 GET /v1/me（AppLogin 的 phone_bound 补查、AppWallet 的实名查询）挂住，直到用例放行或测试结束。 */
@@ -118,6 +119,19 @@ class MeWithdrawDirectAppTest {
     @Volatile private var realname = "verified"
 
     @Volatile private var meDelayMs = 0L
+
+    /** 只扣住下一次 GET /v1/me（之后发出的照常回答）；[heldMe] 是被扣住的那一次。 */
+    @Volatile private var holdNextMe: CountDownLatch? = null
+
+    @Volatile private var heldMe: CountDownLatch? = null
+
+    @Volatile private var summary = SUMMARY
+
+    /** 扣住 getWalletSummary 的答复，直到用例放行。 */
+    @Volatile private var holdSummary: CountDownLatch? = null
+
+    /** 「我的」看到的版本检查结论。 */
+    @Volatile private var update = UpdateCheck.OK
 
     @Volatile private var meFailure: Int? = null
 
@@ -188,6 +202,7 @@ class MeWithdrawDirectAppTest {
                     val path = request.path.orEmpty().substringBefore('?')
                     synchronized(requests) { requests += request.method + " " + path }
                     if (path == ME_PATH && holdMe) coldStart.await(HOLD_S, TimeUnit.SECONDS)
+                    if (path == ME_PATH) awaitHeld()
                     return when (path) {
                         ME_PATH -> {
                             meFailure?.let { envelope("null", code = it, trace = FAILED_TRACE) }
@@ -195,7 +210,8 @@ class MeWithdrawDirectAppTest {
                         }
 
                         SUMMARY_PATH -> {
-                            envelope(SUMMARY)
+                            holdSummary?.await(HOLD_S, TimeUnit.SECONDS)
+                            envelope(summary)
                         }
 
                         RULES_PATH -> {
@@ -219,9 +235,16 @@ class MeWithdrawDirectAppTest {
         server.start()
     }
 
+    private fun awaitHeld() {
+        val latch = synchronized(requests) { holdNextMe.also { holdNextMe = null } } ?: return
+        heldMe = latch
+        latch.await(HOLD_S, TimeUnit.SECONDS)
+    }
+
     @After
     fun tearDown() {
         coldStart.countDown()
+        listOfNotNull(holdNextMe, heldMe, holdSummary).forEach(CountDownLatch::countDown)
         server.shutdown()
     }
 
@@ -235,7 +258,7 @@ class MeWithdrawDirectAppTest {
             }
         val privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { NOW }).also { it.coldStart() }
         val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
-        val tokens = MemorySessionTokens("access-user-one", "refresh-user-one", "full", "user-one")
+        tokens = MemorySessionTokens("access-user-one", "refresh-user-one", "full", "user-one")
         routing =
             AppRouting(
                 context,
@@ -302,7 +325,7 @@ class MeWithdrawDirectAppTest {
                     privacy = privacy,
                     store = store,
                     login = { login },
-                    updateCheck = { UpdateCheck.OK },
+                    updateCheck = { update },
                     serverForced = {},
                     writer = { false },
                     local = MeLocalStore(context),
@@ -525,12 +548,83 @@ class MeWithdrawDirectAppTest {
         assertTrue("「我的」上给出带 trace6 的错误，不静默", has(WalletTags.OPEN_ERROR) || text(FAILED_TRACE6) > 0)
     }
 
+    /** 点了【提现】、正等实名查询时，余额卡刷新成 [latest]；随后放行实名查询（[answering] 在放行之前执行）。 */
+    private fun refreshWhileRealnameIsPending(
+        latest: String,
+        answering: () -> Unit = {},
+        refreshed: () -> Boolean,
+    ) {
+        launch()
+        openMe()
+        composeRule.runOnUiThread { wallet.forgetRealname() }
+        holdNextMe = CountDownLatch(1)
+        val before = outcome()
+        tapMeWithdraw()
+        idleUntil { heldMe != null }
+        summary = latest
+        composeRule.runOnUiThread { checkNotNull(me.deps.tab.bound).refresh(pull = true) }
+        idleUntil(refreshed)
+        assertSame("实名查询没回来：还没跳转", before, outcome())
+        composeRule.runOnUiThread { assertFalse("前提：实名还没查清", wallet.realnameVerified()) }
+        answering()
+        checkNotNull(heldMe).countDown()
+    }
+
+    private fun staysAfterRefresh(
+        latest: String,
+        reason: String,
+    ) {
+        refreshWhileRealnameIsPending(latest) { text(reason) > 0 }
+        val before = outcome()
+        idleUntil { wallet.realnameVerified() }
+        settle()
+        assertSame("余额卡已经不让提现：不打开提现页", before, outcome())
+        assertTrue("留在「我的」：${stack()}", has(MeTags.ME_PAGE) && stack().isEmpty())
+        assertEquals("写明原因", 1, text(reason))
+        val button = composeRule.onNodeWithTag(MeTags.ME_WITHDRAW, useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("按钮置灰", SemanticsProperties.Disabled in button.config)
+    }
+
+    @Test
+    fun debtFoundWhileRealnameIsPendingKeepsMeOpen() =
+        staysAfterRefresh(SUMMARY.replace("\"negative_fen\":0", "\"negative_fen\":300"), "账户有待抵扣金额，抵扣完成前暂不能提现")
+
+    @Test
+    fun withdrawClosedWhileRealnameIsPendingKeepsMeOpen() =
+        staysAfterRefresh(SUMMARY.replace("\"withdraw_enabled\":true", "\"withdraw_enabled\":false"), "提现功能暂时关闭，请稍后再试")
+
+    @Test
+    fun aMissingBalanceWhileRealnameIsPendingKeepsMeOpen() =
+        staysAfterRefresh(SUMMARY.replace("\"withdrawable_fen\":1234,", ""), "内容没有加载出来，请重试")
+
+    /** 对照：刷新后仍可以提现，实名查询回来照常打开。 */
+    @Test
+    fun aHealthyRefreshWhileRealnameIsPendingStillOpensWithdraw() {
+        refreshWhileRealnameIsPending(SUMMARY.replace("\"pending_credit_fen\":0", "\"pending_credit_fen\":700")) { text("¥7") > 0 }
+        idleUntil { top() == WalletRoutes.WITHDRAW }
+    }
+
+    /** 已经不让提现之后实名查询失败：按钮置灰写着原因，不再弹查询失败。 */
+    @Test
+    fun aFailedRealnameQuerySaysNothingOnceWithdrawIsBlocked() {
+        val reason = "账户有待抵扣金额，抵扣完成前暂不能提现"
+        val debt = SUMMARY.replace("\"negative_fen\":0", "\"negative_fen\":300")
+        refreshWhileRealnameIsPending(debt, answering = { meFailure = SERVER_ERROR }) { text(reason) > 0 }
+        val before = outcome()
+        repeat(QUIET_ROUNDS) { settle() }
+        assertSame("不打开", before, outcome())
+        assertEquals("不弹查询失败", 0, text(FAILED_TRACE6))
+        assertFalse(has(WalletTags.OPEN_ERROR))
+        assertEquals(1, text(reason))
+    }
+
     /**
      * 提现页 rules 前置的 1 条集成断言（不重写提现页已有测试）：rules 拦下提现时，从「我的」进入与从钱包进入的拦截结果一致
      * （引导区文字、【提交】置灰）。
      *
      * test-change WAL-06（BR-WDR-05 细则、规格 app-wallet §2）：钱包点【提现】先问一次 rules，account_frozen 留在钱包页，所以两边一致改用
      * 当日次数用完（30303 daily_count）比；钱包一侧共两次 rules（钱包问一次、提现页自己取一次）。
+     * test-change ACCT-04（同一条细则、规格 app-me §1、§4）：「我的」点【提现】也先问一次，两边次数一样。
      */
     @Test
     fun rulesBlockFromMeMatchesRulesBlockFromWallet() {
@@ -554,27 +648,194 @@ class MeWithdrawDirectAppTest {
         idleUntil { top() == WalletRoutes.WITHDRAW && has(WalletTags.WITHDRAW_GUIDE) && has(WalletTags.WITHDRAW_SUBMIT) }
         val fromWallet = withdrawVerdict()
         assertEquals("rules 拦截结果与从钱包进入一致", fromWallet, fromMe)
-        assertEquals("「我的」不预取：只有提现页自己那一次", 1, fromMeRules)
+        assertEquals("「我的」先问一次，提现页自己再取一次", 2, fromMeRules)
         assertEquals("钱包先问一次，提现页自己再取一次", 2, count(RULES_PATH) - fromWalletBefore)
         assertTrue("引导区有文字", fromMe.size > 1)
         assertEquals("拦下时【提交】置灰", "submit_enabled=false", fromMe.last())
     }
 
-    /** 账号冻结时从「我的」进提现页：引导区有文字、【提交】置灰、只有提现页自己那一次 rules（原来与钱包一侧写在同一条里）。 */
+    /**
+     * test-change ACCT-04（BR-WDR-05 细则「冻结时的【提现】按钮」、规格 app-me §1「风控冻结」）：账号冻结时从「我的」点【提现】留在本页出一句轻提示，
+     * 不进提现页（原来断言仍进提现页、由提现页置灰【提交】）。
+     */
     @Test
-    fun frozenRulesFromMeStillBlockSubmit() {
+    fun frozenRulesFromMeStayOnMeWithANotice() {
         rules = RULES_FROZEN
         launch()
         openMe()
         val reads = count(RULES_PATH)
         val before = outcome()
         tapMeWithdraw()
-        idleUntil { outcome() !== before }
-        idleUntil { top() == WalletRoutes.WITHDRAW && has(WalletTags.WITHDRAW_GUIDE) && has(WalletTags.WITHDRAW_SUBMIT) }
-        val verdict = withdrawVerdict()
-        assertTrue("引导区有文字", verdict.size > 1)
-        assertEquals("冻结时【提交】置灰", "submit_enabled=false", verdict.last())
-        assertEquals(1, count(RULES_PATH) - reads)
+        idleUntil { count(RULES_PATH) > reads || outcome() !== before }
+        settle()
+        assertSame("不打开任何页", before, outcome())
+        assertTrue("留在「我的」：${stack()}", has(MeTags.ME_PAGE) && stack().isEmpty())
+        assertEquals("轻提示一句", 1, text(FROZEN_NOTICE))
+        assertEquals("只问一次", 1, count(RULES_PATH) - reads)
+    }
+
+    /** 「我的」接到正式网络层：读到资料后取一次钱包摘要，卡上有「其中已收货」。 */
+    @Test
+    fun meReadsTheWalletSummaryOnce() {
+        launch()
+        val before = count(SUMMARY_PATH)
+        openMe()
+        settle()
+        assertEquals("取一次摘要", 1, count(SUMMARY_PATH) - before)
+        assertEquals("其中已收货一行", 1, text(RECEIVED))
+    }
+
+    // ---------------------------------------------------------------- 余额卡显示之后会话受限、要强更、收到封禁答复
+
+    private fun openMeWithSummary() {
+        summary =
+            SUMMARY.replace(
+                "\"next_credit_period\":null,\"credit_overdue\":false",
+                "\"next_credit_period\":\"2026-11\",\"credit_overdue\":true",
+            )
+        launch()
+        openMe()
+        idleUntil { text(RECEIVED) == 1 }
+        assertEquals("前提：月份与核对中都在", listOf(1, 1), SUMMARY_LINES.map(::text))
+    }
+
+    private fun assertOnlyTheProfile(moment: String) {
+        assertEquals("$moment：不显示摘要里的几行", listOf(0, 0, 0), (SUMMARY_LINES + RECEIVED).map(::text))
+        assertTrue("$moment：资料的余额照常", has(MeTags.ME_BALANCE) && text("¥12.34") > 0)
+    }
+
+    private fun pull() = composeRule.runOnUiThread { checkNotNull(me.deps.tab.bound).refresh(pull = true) }
+
+    private fun syncAfter(change: () -> Unit) {
+        composeRule.runOnUiThread {
+            change()
+            me.syncIdentity()
+        }
+        settle()
+    }
+
+    /** 还是同一个人、同一次登录，只是现在不该取摘要了：手上的、在途的都不再用，不等回前台；恢复后能重新取。 */
+    private fun dropsTheSummaryWhile(restricted: (Boolean) -> Unit) {
+        openMeWithSummary()
+        val identity = me.identity.value
+        val held = CountDownLatch(1)
+        holdSummary = held
+        val reads = count(SUMMARY_PATH)
+        pull()
+        idleUntil { count(SUMMARY_PATH) > reads }
+        syncAfter { restricted(true) }
+        assertEquals("身份没变", identity, me.identity.value)
+        assertOnlyTheProfile("受限之后")
+        composeRule.runOnUiThread { assertFalse("在途的已取消", me.deps.balance.state.value.pending) }
+        held.countDown()
+        settle()
+        assertOnlyTheProfile("迟到的答复")
+        holdSummary = null
+        syncAfter { restricted(false) }
+        pull()
+        idleUntil { text(RECEIVED) == 1 }
+    }
+
+    /** 令牌刷新后会话只剩注销可用（BR-ID-01 细则「受限会话」）。 */
+    @Test
+    fun aSessionTurnedRestrictedDropsTheSummary() =
+        dropsTheSummaryWhile { restricted ->
+            val scope = if (restricted) "deletion_only" else "full"
+            assertTrue(tokens.replaceIf(tokens.generation, "access-$scope", "refresh-$scope", scope))
+        }
+
+    @Test
+    fun aForcedUpdateDropsTheSummary() =
+        dropsTheSummaryWhile { restricted ->
+            update = if (restricted) UpdateCheck.BELOW_MIN else UpdateCheck.OK
+        }
+
+    /** 收到 10006（只有封禁会返回，BR-ID-31）：回到「我的」时资料没读到，也不再显示之前的摘要；解封后读到资料照常取。 */
+    @Test
+    fun aBannedAnswerDropsTheSummaryEvenIfTheProfileCannotBeRead() {
+        openMeWithSummary()
+        meFailure = SERVER_ERROR
+        composeRule.runOnUiThread { me.on10006(routing.navTickets.ticket()) { true } }
+        idleUntil { top() == WalletRoutes.RISK_NOTICE }
+        composeRule.runOnUiThread { navController.popBackStack() }
+        idleUntil { stack().isEmpty() && has(MeTags.ME_WITHDRAW) }
+        settle()
+        assertOnlyTheProfile("收到封禁答复之后")
+        meFailure = null
+        pull()
+        idleUntil { text(RECEIVED) == 1 }
+    }
+
+    /** 收到 10006 时用户已经去了别处、不再落到封禁说明页：摘要照样不留。已经作废的请求收到的不算。 */
+    @Test
+    fun aBannedAnswerWithoutTheLandingStillDropsTheSummary() {
+        openMeWithSummary()
+        composeRule.runOnUiThread { me.on10006(Any()) { false } }
+        settle()
+        assertEquals("作废请求的答复不算", 1, text(RECEIVED))
+        composeRule.runOnUiThread { me.on10006(Any()) { true } }
+        settle()
+        assertTrue("没有跳转：${stack()}", stack().isEmpty())
+        assertOnlyTheProfile("收到封禁答复之后")
+    }
+
+    /** 收到封禁答复、手上的资料还写着正常：点预估的【重试】先重读资料，不再取摘要；读到的新资料说正常才取。 */
+    @Test
+    fun afterABannedAnswerRetryingTheEstimateReadsTheProfileFirst() {
+        openMeWithSummary()
+        composeRule.runOnUiThread { me.on10006(Any()) { true } }
+        settle()
+        meFailure = SERVER_ERROR
+        val summaries = count(SUMMARY_PATH)
+        val profiles = count(ME_PATH)
+        composeRule.runOnUiThread { checkNotNull(me.deps.tab.bound).retryEstimate() }
+        idleUntil { count(ME_PATH) > profiles }
+        settle()
+        assertEquals("资料没读到：不取摘要", summaries, count(SUMMARY_PATH))
+        meFailure = null
+        composeRule.runOnUiThread { checkNotNull(me.deps.tab.bound).retryEstimate() }
+        idleUntil { text(RECEIVED) == 1 }
+        assertEquals("读到正常的资料：取一次", summaries + 1, count(SUMMARY_PATH))
+    }
+
+    /** 下拉刷新的资料在封禁答复之前就发出去了，晚到时还写着正常：不算读到新资料，不取摘要；之后再读到的才算。 */
+    @Test
+    fun aProfileAskedForBeforeTheBannedAnswerDoesNotBringTheSummaryBack() {
+        openMeWithSummary()
+        val held = CountDownLatch(1)
+        holdNextMe = held
+        pull()
+        idleUntil { heldMe != null }
+        composeRule.runOnUiThread { me.on10006(Any()) { true } }
+        settle()
+        val summaries = count(SUMMARY_PATH)
+        val version = me.deps.repo.state.value.version
+        held.countDown()
+        idleUntil { me.deps.repo.state.value.version > version }
+        settle()
+        assertEquals("封禁答复之前发出的资料晚到：不取摘要", summaries, count(SUMMARY_PATH))
+        assertOnlyTheProfile("晚到的资料之后")
+        pull()
+        idleUntil { text(RECEIVED) == 1 }
+        assertEquals("之后重新读到正常的资料：取一次", summaries + 1, count(SUMMARY_PATH))
+    }
+
+    /** 封禁的人（BR-ID-31）：「我的」不取钱包摘要，也就不会被接口的 10006 带离本页；点【提现】得到 10006 时落在封禁说明页。 */
+    @Test
+    fun aBannedMemberStaysOnMeUntilTappingWithdraw() {
+        launch()
+        risk = BANNED_RISK
+        rulesCode = BANNED
+        val before = count(SUMMARY_PATH)
+        openMe()
+        settle()
+        assertEquals("不取摘要", before, count(SUMMARY_PATH))
+        assertTrue("留在「我的」：${stack()}", has(MeTags.ME_PAGE) && stack().isEmpty())
+        tapMeWithdraw()
+        idleUntil { count(RULES_PATH) > 0 || WalletRoutes.WITHDRAW in stack() }
+        settle()
+        assertEquals("落在封禁说明页", WalletRoutes.RISK_NOTICE, top())
+        assertFalse("栈里没有提现页", WalletRoutes.WITHDRAW in stack())
     }
 
     /** 钱包点【提现】得到封禁（10006，BR-ID-31）：落在封禁说明页，不进提现页。 */
@@ -607,7 +868,7 @@ class MeWithdrawDirectAppTest {
 
     private fun tapWalletWithdrawWhileBanned() {
         launch()
-        risk = """{"state":"banned","reason_category":"malicious_rights","frozen_until":null}"""
+        risk = BANNED_RISK
         rulesCode = BANNED
         tapWalletWithdraw()
     }
@@ -649,10 +910,15 @@ class MeWithdrawDirectAppTest {
         const val HOLD_S = 8L
         const val POLL_MS = 20L
         const val SETTLE_ROUNDS = 5
+        const val QUIET_ROUNDS = 5
         const val LATE_MS = 2_000L
         const val COLD_START_QUERIES = 2
         const val SERVER_ERROR = 50001
         const val BANNED = 10006
+        const val BANNED_RISK = """{"state":"banned","reason_category":"malicious_rights","frozen_until":null}"""
+        const val RECEIVED = "其中已收货"
+        val SUMMARY_LINES = listOf("最早预计", "入账核对中")
+        const val FROZEN_NOTICE = "提现已暂停，如有疑问请联系客服"
         const val ME_ROUTE = "Me"
         const val ME_PATH = "/v1/me"
         const val SUMMARY_PATH = "/v1/wallet/summary"

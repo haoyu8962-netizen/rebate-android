@@ -310,11 +310,13 @@ class AppWallet(
 
     /**
      * 经 Router 以 App 内来源打开。要实名的资金页（Withdraw、PayoutAccount、LaborAgreement）在本会话还没查过实名状态时，先取 GET /v1/me 再打开
-     * （守卫按查到的状态放行或去 RealName）。
+     * （守卫按查到的状态放行或去 RealName）。[allowed] 是发起页此刻还让不让打开：查询回来、真正跳转之前再问一次，不成立就不跳转，查询失败也不提示
+     * （发起页自己写着原因）；不给时一直成立。
      */
     fun open(
         route: String,
         params: JsonObject,
+        allowed: () -> Boolean = { true },
     ) {
         val needsRealname = Routes.spec(route)?.auth == AUTH_REALNAME
         if (needsRealname && realnameState?.first != sessionEpoch() && routing.session.value.loggedIn()) {
@@ -323,7 +325,7 @@ class AppWallet(
             val entry = navController?.currentBackStackEntry
             val origin = entry?.id
             origin?.let { openErrors.value -= it }
-            val intent = OpenIntent(route, params, origin, navGeneration)
+            val intent = OpenIntent(route, params, origin, navGeneration, allowed)
             if (entry != null) {
                 val observer =
                     androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -350,6 +352,7 @@ class AppWallet(
         val params: JsonObject,
         val origin: String?,
         val nav: Long,
+        val allowed: () -> Boolean,
     ) {
         /** 点击之后发起页经历过 ON_PAUSE（可见世代已变，共性第 57 条）。 */
         var paused = false
@@ -369,11 +372,11 @@ class AppWallet(
 
     /**
      * 查询之后的导航许可（共性第 31、37、57 条，Android R3-07）：同一发起实例、导航世代未变、点击之后没有 ON_PAUSE（可见世代未变），且此刻处于 RESUMED
-     * （ON_PAUSE 之后、ON_STOP 之前的 STARTED 不算前台）。
+     * （ON_PAUSE 之后、ON_STOP 之前的 STARTED 不算前台）；发起页此刻也还让打开（[OpenIntent.allowed]）。
      */
     @Suppress("ReturnCount") // 可见世代与发起页、无发起页、前台逐项
     private fun mayNavigate(intent: OpenIntent): Boolean {
-        if (intent.paused || !stillOnOrigin(intent)) return false
+        if (intent.paused || !intent.allowed() || !stillOnOrigin(intent)) return false
         if (intent.origin == null) return true
         return navController
             ?.currentBackStackEntry
@@ -479,7 +482,7 @@ class AppWallet(
             // 按本请求记下的拒绝原因（共性第 62 条，Android RC-04），不看回调时刻的禁用期（拒绝之后可能已到期）
             val gated = probe.gated(error) || meProbe?.gated(error) == true
             val silent = (error.kind == WalletError.CANCELLED && !gated) || error.kind == WalletError.FORCE_UPDATE
-            if (silent || !stillOnOrigin(intent)) return@launch
+            if (silent || !intent.allowed() || !stillOnOrigin(intent)) return@launch
             val notice =
                 if (gated) Notice("error.42901", ++errorSerial) else Notice(error.textKey, ++errorSerial, error.traceId, error.showTrace6)
             openErrors.value += origin to OpenError(notice) { retryOpen(origin, intent) }
@@ -494,7 +497,7 @@ class AppWallet(
         if (realnameBlocked()) return
         openErrors.value -= origin
         if (navController?.currentBackStackEntry?.id != origin) return
-        open(intent.route, intent.params)
+        open(intent.route, intent.params, intent.allowed)
     }
 
     private var errorSerial = 0L

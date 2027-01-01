@@ -1,7 +1,7 @@
 {
   "base": "6770a580c2c9eac45b47589f2b24e24b2659dbdc",
   "files": {
-    "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt": "e4e0140d3f20665fd17f015351236abd1551d4bc333f2000caefa46f6436f369",
+    "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt": "748f9baaf75272b92d3aa09d3281cca9bcdfda0e19ee17a684fa084b7dd9edf2",
     "app/src/test/kotlin/com/couli/app/AppStartupTrackerWiringTest.kt": "e717f5ef59913ec12b68ee740d47f5dd2c5584e1e19dc69244c8d3c4845589a2",
     "app/src/test/kotlin/com/couli/app/NetworkCleanupWiringTest.kt": "7ade89f0dad831df8985bd1b2fc6cbd257024ae31e3ca8c4e050460aca989908",
     "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0717Test.kt": "117104407aeb5ec236f7c7ec94f47d5c64534f762fa3c490086ada7c119367c0",

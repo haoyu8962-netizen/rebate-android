@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.couli.core.designsystem.AmountGridTone
+import com.couli.core.designsystem.AmountValue
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliFormat
@@ -50,15 +52,23 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EntryGrid
 import com.couli.core.designsystem.EntryItem
+import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.ErrorState
+import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.PageTitleBar
 import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.StateAction
+import com.couli.core.designsystem.WalletBlockFailure
+import com.couli.core.designsystem.WalletEstimateLines
+import com.couli.core.designsystem.WalletEstimateTexts
 import com.couli.core.designsystem.WalletHeroCard
+import com.couli.core.designsystem.WalletHeroFailure
 import com.couli.core.designsystem.WalletHeroTexts
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.memberCanvas
 import com.couli.core.me.GridCell
+import com.couli.core.me.MeBalance
+import com.couli.core.me.MeBalanceDisplay
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MePromotionCells
 import com.couli.core.me.MeRecordsCell
@@ -66,13 +76,18 @@ import com.couli.core.me.MeView
 import com.couli.core.me.MeViewModel
 import com.couli.core.me.NotifyGuideBar
 import com.couli.core.me.promotionEntries
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.network.CallOwnership
+import com.couli.core.wallet.MaskableAmount
+import com.couli.core.wallet.SendProbe
+import com.couli.core.wallet.WalletError
 import com.couli.core.wallet.WalletRoutes
+import com.couli.core.wallet.WithdrawTap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.longOrNull
+import kotlinx.coroutines.launch
 
 /**
  * 「我的」Tab 的执行器（brief §2.2；G04、G05、G06、G28、G31、G36）。构造时固定身份（[identity]，APP-09 第 65 条）；身份变了页面重建本执行器，旧执行器的
@@ -91,11 +106,47 @@ class MeTabController(
     /** 一次性的本页轻提示（polite 播报一次）：复制结果；本页发起的打开动作前置查询失败（[openFailed]）。 */
     val toast: StateFlow<MeNotice?> = mutableToast.asStateFlow()
 
+    private val mutableAsking = MutableStateFlow(false)
+
+    /** 【提现】正在等 getWithdrawRules 的答复。 */
+    val asking: StateFlow<Boolean> = mutableAsking.asStateFlow()
+
+    @Volatile private var tapSeq = 0L
+    private var tapOwner: CallOwnership? = null
+    private var openedAt: Long? = null
+
     /** 本执行器仍有效：没离开、身份仍是当前身份。 */
     fun alive(): Boolean = !left && identity.current(deps.env)
 
     /** 本执行器（这一次进入）仍可读取（R1-03）：离开 Tab 或身份变了即停。 */
     override fun reading(): Boolean = alive()
+
+    /** 本页读到新资料：再取一次对应的钱包摘要。 */
+    override fun profileRead() = deps.balance.load(identity, this)
+
+    /** 余额卡此刻的结论；还没有资料时为 null。 */
+    fun balance(
+        snapshot: MeSnapshot = deps.repo.state.value,
+        state: MeBalanceState = deps.balance.state.value,
+        masked: Boolean = false,
+    ): MeBalanceDisplay? {
+        val me = snapshot.me?.takeIf { snapshot.identity == identity } ?: return null
+        val own = state.takeIf { it.identity == identity } ?: MeBalanceState()
+        return MeBalance.of(me, own.summary, own.answered, own.outdated, masked, deps.clock())
+    }
+
+    private fun balanceLoading(): Boolean = deps.repo.state.value.refreshing || deps.balance.state.value.pending
+
+    /** 余额那一块的【重试】：资料与摘要都重取；上一次还在取时不重复发。 */
+    fun retryBalance() {
+        if (alive() && !balanceLoading()) deps.repo.refresh(identity, this, pull = true)
+    }
+
+    /** 预估那一块的【重试】：只重取摘要；这个账号不取摘要时重读资料。 */
+    fun retryEstimate() {
+        if (!alive() || balanceLoading()) return
+        if (!deps.balance.retryEstimate(identity, this)) deps.repo.refresh(identity, this, pull = true)
+    }
 
     /** 进入 Tab、下拉、回前台、从子页返回（G36）：读取许可绑定本执行器（这一次进入）。 */
     fun refresh(pull: Boolean = false): Boolean {
@@ -111,6 +162,7 @@ class MeTabController(
      */
     fun autoRefresh(): Boolean {
         if (!alive()) return false
+        deps.balance.sync()
         val sent = deps.env.sessionScope() != DELETION_ONLY && refresh()
         messageBadge.load()
         // 其余条件都满足、只差开关时才去读
@@ -175,7 +227,9 @@ class MeTabController(
      * （统一错误文案，5xxxx 带 trace6），不静默；执行器已失效（离开、身份变了）时丢弃。
      */
     fun openFailed(notice: MeNotice) {
-        if (alive()) mutableToast.value = notice.copy(id = ++toastIds)
+        if (!alive()) return
+        openedAt = null
+        mutableToast.value = notice.copy(id = ++toastIds)
     }
 
     /** 宫格一格（G31）：渲染时的格；执行时核对身份与格仍在当前规则里。 */
@@ -192,15 +246,74 @@ class MeTabController(
     }
 
     /**
-     * 【提现】→ Withdraw（G06 按 D10-2714 ① 更正：「我的」【提现】直达提现申请页，宫格「钱包」仍进 Wallet）：只在渲染时的快照仍是当前快照时打开。
-     * 拦截照钱包【提现】（G11），以 Me 快照实有的字段为准：负余额（balance.available_fen < 0，对应钱包摘要 negative_fen > 0）不动作；余额为 0、冻结
-     * 照常打开，能不能提由提现页 rules 决定。App 侧与钱包【提现】同一条打开路径（实名预取 + Router），这里不另写前置判断。
+     * 【提现】（规格 app-me §1；与钱包页同一套结论）：待抵扣、提现关闭、余额取不到时不受理。先问 getWithdrawRules 再定去向（[WithdrawTap]）：账号冻结的
+     * 留在本页提示一句，其余进提现页；从点到打开只受理一次。读请求在禁用期内不发，直接进提现页由它显示。[version] 是画按钮时的快照版本。
      */
     fun withdraw(version: Long) {
-        val snapshot = deps.repo.state.value
-        val me = snapshot.me
-        if (!alive() || snapshot.version != version || snapshot.identity != identity || me == null || negative(me)) return
-        deps.env.open(WalletRoutes.WITHDRAW)
+        val current = alive() && deps.repo.state.value.version == version
+        if (!current || !withdrawAllowed() || asking.value || justOpened()) return
+        if (deps.gates.read.active) {
+            openWithdraw()
+            return
+        }
+        val request = ++tapSeq
+        val probe = deps.gates.read.probe()
+        // 网络线程只核对本次点击与已发布的身份；离开、被盖住都会作废这次点击（[dropTap]）
+        val identities = deps.env.identityFlow
+        val owner = CallOwnership(deps.api.epochs(), sendAllowed = probe::allowed) { tapSeq == request && identities.value == identity }
+        tapOwner = owner
+        mutableAsking.value = true
+        deps.service.launch {
+            val result = deps.api.send(ApiCall(RULES_OPERATION, ownership = owner, expectedAccount = identity.account))
+            if (tapSeq != request) return@launch
+            tapOwner = null
+            mutableAsking.value = false
+            if (alive()) onRules(result, probe)
+        }
+    }
+
+    private fun withdrawAllowed(): Boolean = balance()?.withdrawEnabled == true
+
+    private fun openWithdraw() {
+        openedAt = deps.clock()
+        // 打开前还可能等实名查询，那时余额卡若已不让提现就不跳转
+        deps.env.openWhile(WalletRoutes.WITHDRAW) { alive() && withdrawAllowed() }
+    }
+
+    /** 刚交给导航、还没离开本页：这段时间内的点击算同一次；导航没走成、人还停在本页时，之后仍能再点。 */
+    private fun justOpened(): Boolean = openedAt?.let { deps.clock() - it in 0 until OPEN_WINDOW_MILLIS } == true
+
+    private fun onRules(
+        result: ApiResult,
+        probe: SendProbe,
+    ) {
+        if (result !is ApiResult.Success) {
+            val error = MeErrors.of(result)
+            MeReadFailure.handle(result, probe, deps.gates.read, deps.env) { 0L }
+            // 强更有自己的页面；会话结束、环境切换等作废的请求不再跳转（被限流拦下的照读取失败进提现页）
+            val dropped = error.kind == WalletError.CANCELLED && !probe.gated(error)
+            if (dropped || error.kind == WalletError.FORCE_UPDATE) return
+        }
+        val tap = WithdrawTap.of(result)
+        val notice = tap.noticeKey
+        if (tap.opensWithdraw) {
+            // 等答复期间余额可能已经刷新：此刻不能提现就不跳转
+            if (withdrawAllowed()) openWithdraw()
+        } else if (notice != null) {
+            mutableToast.value = MeNotice(notice, ++toastIds, assertive = false, lower = true)
+        }
+    }
+
+    /** 页面被盖住或退到后台：作废正在等答复的那次点击，回来也不补跳。 */
+    fun onVisible(visible: Boolean) {
+        if (visible) openedAt = null else dropTap()
+    }
+
+    private fun dropTap() {
+        tapSeq += 1
+        tapOwner?.let(deps.api::cancelOwned)
+        tapOwner = null
+        mutableAsking.value = false
     }
 
     /** 点开消息中心不代表已经读完，回来后按服务端的未读数更新。 */
@@ -235,6 +348,8 @@ class MeTabController(
         left = true
         messageBadge.cancel()
         moreServices.close()
+        dropTap()
+        deps.balance.release(this)
         deps.repo.release(this)
     }
 
@@ -244,14 +359,10 @@ class MeTabController(
         const val COPIED = "invite.copy_code.done"
         const val COPY_FAILED = "me.copy_failed"
         const val DELETION_ONLY = "deletion_only"
-        private const val BALANCE = "balance"
-        private const val AVAILABLE_FEN = "available_fen"
+        private const val RULES_OPERATION = "getWithdrawRules"
 
-        /** 负余额（D10-2714 ①）：Me 强类型视图没有 available_fen，从已校验的 raw 取（MeJson 已保证是整数分）。 */
-        private fun negative(me: com.couli.core.me.Me): Boolean {
-            val available = ((me.raw[BALANCE] as? JsonObject)?.get(AVAILABLE_FEN) as? JsonPrimitive)?.longOrNull
-            return available != null && available < 0L
-        }
+        /** 与钱包页同一时长。 */
+        private const val OPEN_WINDOW_MILLIS = 1_000L
     }
 }
 
@@ -290,6 +401,7 @@ fun MeTabScreen(
         resumes += 1
         controller.autoRefresh()
     }
+    OnVisible(controller, controller::onVisible)
     val texts = deps.texts
     val view = controller.view(snapshot, masked)
     val scroll = remember(identity) { deps.tabScroll.of(identity) }
@@ -461,15 +573,16 @@ private fun MemberBody(
                     Modifier.testTag("me.backfill"),
                 ) { controller.tap(entry) }
             }
-            HeroCard(texts, controller, view, mask, version, eye)
+            HeroCard(deps, controller, snapshot, view, mask, blocked, eye)
         }
 
         snapshot.phase == MeSnapshot.ERROR && snapshot.identity == controller.identity -> {
+            val failure = snapshot.loadFailure
             Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.ME_ERROR)) {
                 ErrorState(
-                    title = texts.text("me.load_failed"),
-                    message = snapshot.error?.message(texts),
-                    retry = StateAction(texts.text("me.retry"), enabled = !blocked) { controller.refresh() },
+                    title = texts.text(failure?.titleKey ?: MeErrors.LOAD_FAILED_KEY),
+                    message = failure?.notice?.message(texts),
+                    retry = StateAction(texts.text(RETRY_KEY), enabled = !blocked) { controller.refresh() },
                     actionModifier = Modifier.testTag(MeTags.ME_RETRY),
                 )
             }
@@ -482,96 +595,142 @@ private fun MemberBody(
 }
 
 /**
- * 余额主卡（M9–M12）：首行紧凑，眼睛保持 48 命中区，【提现】至少 96 宽。预估收益放在分隔线下，金额整段换行。
- * 眼睛切换后 polite 播报一次「金额已隐藏 / 金额已显示」（G-M13）：只在用户点眼睛、且开关确实变了时播，进入页面不播。
+ * 余额主卡（M9–M12，规格 app-me §1）：首行紧凑，眼睛保持 48 命中区，【提现】至少 96 宽；分隔线下是预估那一块。余额、预估各自取不到时只换掉自己那一块。
+ * 眼睛切换后 polite 播报一次「金额已隐藏 / 金额已显示」（G-M13）：只在用户点眼睛、且开关确实变了时播，进入页面不播；经页面宿主上的常驻 liveRegion
+ * 单一出口（评审 r1 / r2 S2）。
  */
+@Suppress("LongParameterList")
 @Composable
 private fun HeroCard(
-    texts: com.couli.core.me.MeTexts,
+    deps: MeDeps,
     controller: MeTabController,
+    snapshot: MeSnapshot,
     view: MeViewModel,
     mask: com.couli.core.clientcore.AmountMaskStore?,
-    version: Long,
+    blocked: Boolean,
     eye: MeEyeSpeaker,
 ) {
-    // 播报经页面宿主上的常驻 polite liveRegion 单一出口（评审 r1 / r2 S2），不主动播报
-    HeroCardBody(texts, controller, view, mask, version, eye::announce)
-}
-
-@Composable
-private fun HeroCardBody(
-    texts: com.couli.core.me.MeTexts,
-    controller: MeTabController,
-    view: MeViewModel,
-    mask: com.couli.core.clientcore.AmountMaskStore?,
-    version: Long,
-    announce: (String) -> Unit,
-) {
-    val withdrawable = view.withdrawableFen ?: return
-    val hidden = texts.text("me.amount_hidden")
+    val texts = deps.texts
+    val state by deps.balance.state.collectAsStateWithLifecycle()
+    val asking by controller.asking.collectAsStateWithLifecycle()
+    val balance = controller.balance(snapshot, state, view.masked) ?: return
+    val loading = snapshot.refreshing || state.pending
+    val retry =
+        StateAction(texts.text(if (loading) LOADING_KEY else RETRY_KEY), enabled = !blocked && !loading, onClick = controller::retryBalance)
+    // 隐藏时照常画遮罩，不透露取不到
+    val balanceFailed = balance.balanceFailed && !view.masked
+    val estimateFailed = balance.estimateFailed && !view.masked
+    AnnounceFailedBlocks(texts, failed = (balanceFailed || estimateFailed) && !loading)
+    val label = texts.text("me.withdrawable")
     WalletHeroCard(
         texts =
             WalletHeroTexts(
-                label = texts.text("me.withdrawable"),
-                amount = CouliFormat.money(withdrawable),
-                amountSpoken = texts.text("me.withdrawable") + " " + CouliFormat.moneySpoken(withdrawable),
+                label = label,
+                amount = balance.withdrawable.render(),
+                amountSpoken = label + " " + balance.withdrawable.spoken(texts),
                 withdraw = texts.text("me.withdraw"),
                 records = view.walletEntry()?.let { texts.text("me.balance.wallet_entry") },
                 hideLabel = texts.text("amount_mask.hide"),
                 showLabel = texts.text("amount_mask.show"),
-                hiddenSpoken = texts.text("me.withdrawable") + " " + hidden,
+                hiddenSpoken = label + " " + texts.text(AMOUNT_HIDDEN),
             ),
-        onWithdraw = { controller.withdraw(version) },
+        onWithdraw = { controller.withdraw(snapshot.version) },
         onRecords = view.walletEntry()?.let { entry -> { controller.tap(entry) } },
         amountHidden = view.masked,
         hiddenMask = MeView.MASK,
-        onToggleHidden =
-            if (mask != null) {
-                {
-                    val before = mask.hidden.value
-                    controller.toggleMask(mask)
-                    val after = mask.hidden.value
-                    if (after != before) announce(texts.text(if (after) "me.amount_hidden" else AMOUNT_SHOWN))
-                }
-            } else {
-                null
-            },
+        onToggleHidden = mask?.let { store -> { toggleMask(controller, store, texts, eye) } },
         modifier = Modifier.testTag(MeTags.ME_BALANCE),
+        withdrawEnabled = balance.withdrawEnabled,
         withdrawModifier = Modifier.widthIn(min = WITHDRAW_MIN_WIDTH).testTag(MeTags.ME_WITHDRAW),
         compactHeader = true,
         decorated = true,
-        bottom = { Estimated(texts, view, hidden) },
+        withdrawLoading = asking,
+        withdrawLoadingLabel = texts.text(LOADING_KEY),
+        failure = if (balanceFailed) blockFailure(texts, retry) else null,
+        withdrawReason = balance.reasonKey?.let(texts::text),
+        bottomOnFailure = true,
+    ) {
+        if (estimateFailed) {
+            WalletBlockFailure(
+                blockFailure(texts, retry.copy(onClick = controller::retryEstimate)),
+                modifier = Modifier.testTag(MeTags.ME_ESTIMATED),
+                pill = true,
+            )
+        } else {
+            Estimated(texts, balance)
+        }
+    }
+}
+
+/** 有一块取不到时播报一次；页面其余部分还能用，不移走焦点。 */
+@Composable
+private fun AnnounceFailedBlocks(
+    texts: com.couli.core.me.MeTexts,
+    failed: Boolean,
+) {
+    if (!failed) return
+    ErrorAnnouncement(
+        ErrorStateFocus.announcement(texts.text(MeErrors.LOAD_FAILED_KEY), texts.text(MeErrors.LOAD_FAILED_DESC_KEY)),
+        actionFocus = null,
     )
 }
 
+private fun toggleMask(
+    controller: MeTabController,
+    mask: com.couli.core.clientcore.AmountMaskStore,
+    texts: com.couli.core.me.MeTexts,
+    eye: MeEyeSpeaker,
+) {
+    val before = mask.hidden.value
+    controller.toggleMask(mask)
+    val after = mask.hidden.value
+    if (after != before) eye.announce(texts.text(if (after) AMOUNT_HIDDEN else AMOUNT_SHOWN))
+}
+
+private fun blockFailure(
+    texts: com.couli.core.me.MeTexts,
+    retry: StateAction,
+) = WalletHeroFailure(texts.text(MeErrors.LOAD_FAILED_KEY), texts.text(MeErrors.LOAD_FAILED_DESC_KEY), retry)
+
+/** 预估收益、其中已收货、最早预计几月结算、入账核对中（与钱包页同一组件）；月份与核对中不是金额，不随遮罩。 */
 @Composable
 private fun Estimated(
     texts: com.couli.core.me.MeTexts,
-    view: MeViewModel,
-    hidden: String,
+    balance: MeBalanceDisplay,
 ) {
-    val estimated = view.estimatedFen ?: return
     val label = texts.text("me.estimated")
-    androidx.compose.foundation.layout.FlowRow(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
-                    contentDescription = label + " " + if (view.masked) hidden else CouliFormat.moneySpoken(estimated)
-                }.testTag(MeTags.ME_ESTIMATED),
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, style = CouliTypography.footnote, color = CouliColors.rebateSolidText)
-        // 大字下金额优先独占一行，整行仍放不下时使用设计系统的框内横滑。
-        com.couli.core.designsystem.WholeNumberText(
-            text = if (view.masked) MeView.MASK else CouliFormat.money(estimated),
-            style = CouliTextStyles.amountBody,
-            color = CouliColors.rebateSolidText,
-        )
-    }
+    val received = balance.received
+    val plain = received != null && !received.masked && received.fen != null
+    WalletEstimateLines(
+        texts =
+            WalletEstimateTexts(
+                label = label,
+                amount = balance.estimated.render(),
+                spoken = label + " " + balance.estimated.spoken(texts),
+                received = received?.let { texts.format("wallet.received", mapOf("amount" to it.render())) },
+                receivedSpoken =
+                    received?.takeUnless { plain }?.let { texts.format("wallet.received", mapOf("amount" to it.spoken(texts))) },
+                earliest =
+                    balance.earliestMonth?.let { month ->
+                        listOf(
+                            texts.text("wallet.earliest_label"),
+                            texts.format("wallet.earliest", mapOf("month" to month)),
+                        ).joinToString(" ")
+                    },
+                checking = if (balance.checking) texts.text("wallet.overdue") else null,
+            ),
+        modifier = Modifier.fillMaxWidth().testTag(MeTags.ME_ESTIMATED),
+        tone = AmountGridTone.ON_SOLID,
+        amountMissing = !balance.estimated.masked && balance.estimated.fen == null,
+    )
 }
+
+/** 显示的字：遮罩、金额，取不到时是占位符号。 */
+private fun MaskableAmount.render(): String = maskedText ?: fen?.let(CouliFormat::money) ?: AmountValue.Missing.TEXT
+
+/** 读屏的说法：「金额已隐藏」、金额，取不到时「暂时取不到」。 */
+private fun MaskableAmount.spoken(texts: com.couli.core.me.MeTexts): String =
+    if (masked) texts.text(AMOUNT_HIDDEN) else fen?.let(CouliFormat::moneySpoken) ?: texts.text(VALUE_MISSING_KEY)
 
 /** 加载骨架（M17，无稿）：按新结构——身份卡块（56 圆 + 两条横块）→ 主卡块 → 一组宫格块；整块合并读屏「加载中」。 */
 @Composable
@@ -758,7 +917,7 @@ private const val FAVORITES = MePromotionCells.FAVORITES
 private const val BACKFILL = MePromotionCells.BACKFILL
 
 /** 只有已加载余额卡才承接钱包入口。未加载、失败时继续在宫格打开钱包。 */
-private fun MeViewModel.walletEntry(): GridCell? = grid.firstOrNull { it.route == MeView.WALLET && withdrawableFen != null }
+private fun MeViewModel.walletEntry(): GridCell? = grid.firstOrNull { it.route == MeView.WALLET && balanceCard }
 
 /** 补填提示条与收藏一行单独显示，不再占宫格。 */
 private fun MeViewModel.backfillEntry(): GridCell? = grid.firstOrNull { it.route == BACKFILL }
@@ -788,3 +947,7 @@ private val SKELETON_INVITE_WIDTH = CouliSpacing.space16 * 2 + CouliSpacing.spac
 private val SKELETON_BALANCE_HEIGHT = CouliSpacing.space16 * 2 + CouliSpacing.space12
 private val SKELETON_GRID_HEIGHT = CouliSpacing.space16 + CouliSpacing.space12 + CouliSpacing.space2
 private const val AMOUNT_SHOWN = "me.amount_shown"
+private const val AMOUNT_HIDDEN = "me.amount_hidden"
+private const val VALUE_MISSING_KEY = "state.value_missing.a11y"
+private const val LOADING_KEY = "state.loading"
+private const val RETRY_KEY = "state.retry"

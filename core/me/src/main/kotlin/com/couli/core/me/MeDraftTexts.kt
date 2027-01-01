@@ -1,5 +1,6 @@
 package com.couli.core.me
 
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.generated.DefaultTexts
 
 /** 「我的」类页面取文案的接口（BR-TEXT-12：页面不写中文，只取键）。生产由 App 组合（契约字典 → 本表 → 已有草稿表）。 */
@@ -33,7 +34,7 @@ interface MeTexts {
 object MeDraftTexts : MeTexts {
     const val NETWORK_KEY = "me.network_error"
 
-    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。 */
+    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。末尾几个是余额卡与钱包页共用的说法，直接取钱包那张表，不另写一份。 */
     val DRAFTS: Map<String, String> =
         mapOf(
             "me.title" to "我的",
@@ -172,7 +173,11 @@ object MeDraftTexts : MeTexts {
             "risk.refresh_failed" to "状态没有刷新，下面是上次读到的结果。",
             // Android 追加（代拟）：个性化开关同步失败的一次性提示（brief §2.5：本机仍按用户选择保存，不回滚）
             "privacy_center.personalization_failed" to "设置已在本机生效，同步到服务器没有成功，可以稍后再切换一次",
-        )
+        ) +
+            WalletDraftTexts.DRAFTS.filterKeys {
+                it in
+                    setOf("wallet.received", "wallet.earliest_label", "wallet.earliest", "wallet.overdue")
+            }
 
     /**
      * 页面沿用的键 → 契约字典里同一句话的正式键（账号状态页、申诉页）。这些句子只在契约里维护，草稿表不再存；页面改用正式键后删掉对应的行。

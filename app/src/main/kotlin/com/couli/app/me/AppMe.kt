@@ -372,6 +372,7 @@ class AppMe(
             mutableIdentity.value = next
         } else if (next.member) {
             deps.repo.syncMessageBadge()
+            deps.balance.sync()
         }
         // 版本状态也从这里进来：强制更新时帮助中心打不开
         cs.recheck()
@@ -477,11 +478,12 @@ class AppMe(
     private fun open(
         route: String,
         params: JsonObject = JsonObject(emptyMap()),
+        allowed: () -> Boolean = { true },
     ) {
         val funds = wallet
         if (funds != null && route == WalletRoutes.WITHDRAW) {
             walletOrigin = navController?.currentBackStackEntry?.id
-            funds.open(route, params)
+            funds.open(route, params, allowed)
             return
         }
         val request = RouteRequest(route, params, RouteSource.IN_APP)
@@ -508,7 +510,10 @@ class AppMe(
         ticket: Any?,
         stillValid: () -> Boolean,
     ) {
-        if (ticket == null || ticket != tickets.ticket() || !runCatching(stillValid).getOrDefault(false)) return
+        if (!runCatching(stillValid).getOrDefault(false)) return
+        // 只有封禁会返回 10006（BR-ID-31）：不论落不落到 RiskNotice，余额卡都不再用之前的钱包摘要，在它之后重新读到资料之前也不再取
+        deps.balance.banned()
+        if (ticket == null || ticket != tickets.ticket()) return
         val owner = computeIdentity()
         knowPenalty(owner, RiskPenalty.BANNED)
         if (Route10006.decide(topRoute().orEmpty(), forcedUpdateShowing()) != Route10006.REPLACE) return
@@ -762,6 +767,11 @@ class AppMe(
             route: String,
             params: JsonObject,
         ) = this@AppMe.open(route, params)
+
+        override fun openWhile(
+            route: String,
+            allowed: () -> Boolean,
+        ) = this@AppMe.open(route, allowed = allowed)
 
         override fun copy(text: String): Boolean = writer(text)
 

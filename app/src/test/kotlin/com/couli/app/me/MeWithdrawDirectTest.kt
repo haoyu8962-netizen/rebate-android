@@ -25,12 +25,12 @@ import org.robolectric.annotation.GraphicsMode
  * FU-AND-WITHDRAW-DIRECT（D10-2714 ① 方案 A）：「我的」余额卡【提现】直接打开提现申请页（WalletRoutes.WITHDRAW），不再经「我的 → 钱包」一跳；
  * 宫格「钱包」仍进钱包。拦截口径照钱包【提现】（WalletController.withdraw，G11），以 Me 快照里实际有的字段为准：
  * - 渲染时的快照版本不符、身份已变、游客、错误态（没有快照）→ 不动作；
- * - 负余额：Me 没有 negative_fen，按 balance.available_fen < 0 判（对应钱包摘要 negative_fen > 0）→ 不动作（执行器层拦，不只是按钮置灰）；
+ * - 负余额：balance.available_fen < 0 或钱包摘要 negative_fen > 0 → 置灰、写 error.30302，执行器层也拦；
  *   余额为 0 不算负余额，照常打开（钱包也不按 0 拦，能不能提由提现页 rules 决定）；
- * - 冻结：Me 现在没有「冻结时留本页轻提示」，不新增；照常打开提现页，冻结交给提现页 rules（30303 account_frozen）；
- * - withdrawEnabled == false：Me 快照没有 withdraw_enabled 字段，跳过（功能关闭由提现页 rules 30306 与钱包页处理）；
+ * - 冻结：不看资料里的账号状态，点了先问 getWithdrawRules，按答复定（[MeBalanceWithdrawTest]）；这里的答复都是可以提现；
+ * - 提现关闭：看钱包摘要的 withdraw_enabled（[MeBalanceWithdrawTest]）；
  * - 断网缓存态：Me 不做断网缓存（G29，MeRepository「不做断网缓存」），没有 staleAt 一类字段，跳过；刷新失败保留旧快照只给一次提示，本组不钉它。
- * 「我的」执行器只经 MeEnv.open 打开（App 侧再经 Router 与 AppWallet 的实名预取，见 MeWithdrawDirectAppTest），不另写前置判断、不发 rules / 摘要请求。
+ * 「我的」执行器只经 MeEnv.open 打开（App 侧再经 Router 与 AppWallet 的实名预取，见 MeWithdrawDirectAppTest）。
  *
  * 先红（00bdbaf）：执行器仍打开 MeView.WALLET，下面每个用例都在「应打开 Withdraw / 不应打开任何页」的断言上变红；本来就成立的拦截断言（版本、身份、
  * 游客、错误态）各带一次放行对照（恢复条件后打开的是 Withdraw），对照在 00bdbaf 上变红。
@@ -67,8 +67,7 @@ class MeWithdrawDirectTest {
                 .isEmpty(),
         )
         assertTrue("不经钱包", MeView.WALLET !in routes())
-        // 只读一次 Me；「我的」不预取 rules / 钱包摘要（PageApi 只记到 getMe）
-        host.assertReads(1)
+        host.assertReads(1, rules = 1)
     }
 
     @Test fun staleRenderedVersionDoesNothingThenCurrentVersionOpensWithdraw() {
@@ -82,7 +81,7 @@ class MeWithdrawDirectTest {
         assertTrue("渲染时的快照已过期：不动作", host.env.opened.isEmpty())
         rule.runOnIdle { host.controller.withdraw(current) }
         assertEquals("对照：当前版本打开 Withdraw", listOf(WalletRoutes.WITHDRAW), routes())
-        host.assertReads(2)
+        host.assertReads(2, rules = 1)
     }
 
     @Test fun changedIdentityDoesNothingThenNewIdentityOpensWithdraw() {
@@ -114,7 +113,7 @@ class MeWithdrawDirectTest {
         awaitLoaded()
         tapWithdraw()
         assertEquals("对照：登录后打开 Withdraw", listOf(WalletRoutes.WITHDRAW), routes())
-        host.assertReads(1)
+        host.assertReads(1, rules = 1)
     }
 
     @Test fun errorStateWithoutSnapshotDoesNothingThenLoadedOpensWithdraw() {
@@ -129,7 +128,7 @@ class MeWithdrawDirectTest {
         rule.meTag(MeTags.ME_BALANCE).assertExists()
         tapWithdraw()
         assertEquals("对照：重试成功后打开 Withdraw", listOf(WalletRoutes.WITHDRAW), routes())
-        host.assertReads(2)
+        host.assertReads(2, summaries = 1, rules = 1)
     }
 
     @Test fun negativeAvailableDoesNotOpenAnythingEvenFromTheExecutor() {
@@ -138,7 +137,9 @@ class MeWithdrawDirectTest {
         assertTrue("负余额（available_fen < 0）：点按钮不动作（或已置灰）", host.env.opened.isEmpty())
         rule.runOnIdle { host.controller.withdraw(version()) }
         assertTrue("执行器层也拦（与钱包 negativeFen > 0 同口径），不只靠按钮置灰", host.env.opened.isEmpty())
-        rule.onNodeWithText("待抵扣", substring = true).assertDoesNotExist()
+        // test-change ACCT-04：写契约 error.30302 这一句，不写待抵扣金额
+        rule.onNodeWithText("账户有待抵扣金额，抵扣完成前暂不能提现", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("待抵扣 ¥", substring = true).assertDoesNotExist()
         host.assertReads(1)
     }
 
@@ -146,15 +147,15 @@ class MeWithdrawDirectTest {
         host.launch("me_new_user")
         tapWithdraw()
         assertEquals("余额为 0 不按负余额拦，交给提现页 rules", listOf(WalletRoutes.WITHDRAW), routes())
-        host.assertReads(1)
+        host.assertReads(1, rules = 1)
     }
 
     @Test fun frozenStillOpensWithdrawAndLeavesTheBlockToRules() {
         host.launch("me_frozen")
         tapWithdraw()
-        assertEquals("冻结：照常打开提现页，由 rules 的 account_frozen 拦", listOf(WalletRoutes.WITHDRAW), routes())
-        assertNull("不新增「冻结留本页轻提示」", host.controller.toast.value)
-        host.assertReads(1)
+        assertEquals("资料写着冻结、规则说可以提现：按规则打开提现页", listOf(WalletRoutes.WITHDRAW), routes())
+        assertNull("不出冻结提示", host.controller.toast.value)
+        host.assertReads(1, rules = 1)
     }
 
     @Test fun walletGridCellStillOpensWalletWhileWithdrawOpensWithdraw() {
@@ -167,7 +168,7 @@ class MeWithdrawDirectTest {
         tapWithdraw()
         assertEquals("宫格「钱包」仍进钱包；【提现】进提现页", listOf(MeView.WALLET, WalletRoutes.WITHDRAW), routes())
         assertTrue(host.env.opened.all { it.second.isEmpty() })
-        host.assertReads(1)
+        host.assertReads(1, rules = 1)
     }
 
     private companion object {

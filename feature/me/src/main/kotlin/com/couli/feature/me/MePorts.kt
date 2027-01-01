@@ -54,6 +54,14 @@ interface MeEnv {
         params: JsonObject = JsonObject(emptyMap()),
     )
 
+    /** 同 [open]，但打开前可能还要等别的查询（如实名状态）：真正跳转时再问一次 [allowed]，不成立就留在本页、不提示。 */
+    fun openWhile(
+        route: String,
+        allowed: () -> Boolean,
+    ) {
+        if (allowed()) open(route)
+    }
+
     /** 经 APP-07 统一写入口写剪贴板（先记自写 hash 并确认落盘，记不下就不写）；返回是否写入。 */
     fun copy(text: String): Boolean
 
@@ -459,6 +467,9 @@ class MeDeps(
     /** 当前账号的「服务类推送」开关（会话级），开启通知的两处引导按它决定出不出。 */
     val servicePush: ServicePushFeed = ServicePushFeed(this)
 
+    /** 余额卡用的钱包摘要（会话级）。 */
+    val balance: MeBalanceFeed = MeBalanceFeed(this)
+
     /** 「我的」Tab 根的滚动位置（切 Tab 往返保留，R1-11）。 */
     val tabScroll: MeTabScroll = MeTabScroll()
 
@@ -509,6 +520,8 @@ data class MeNotice(
     val assertive: Boolean = true,
     /** 服务端 msg（表外码兜底，G13）。 */
     val serverMsg: String? = null,
+    /** 放在屏幕下半部、带信息图标，不挡刚点的地方。 */
+    val lower: Boolean = false,
 ) {
     /** 统一错误消息函数（brief §0「trace6」）：文案键 → 服务端 msg →「操作未完成，请稍后再试」；5xxxx 由 [ResultSignals.withTrace6] 独立追加末 6 位。 */
     fun message(texts: MeTexts): String {
@@ -525,8 +538,40 @@ data class MeNotice(
     }
 }
 
+/** 整页加载失败的标题与说明（BR-TEXT-14 表 C）。 */
+data class MeLoadFailure(
+    val titleKey: String,
+    val notice: MeNotice,
+)
+
 /** 读请求失败的分类（复用 APP-09 WalletErrors，网络错误换成本任务的键）。 */
 object MeErrors {
+    const val LOAD_FAILED_KEY = "state.load_failed.title"
+    const val LOAD_FAILED_DESC_KEY = "state.load_failed.desc"
+    private const val OFFLINE_KEY = "net.unavailable"
+    private const val OFFLINE_DESC_KEY = "net.unavailable.desc"
+    private const val TIMEOUT_KEY = "state.timeout"
+    private const val TRANSPORT_TIMEOUT = "timeout"
+    private const val TRANSPORT_DISCONNECT = "disconnect"
+
+    /**
+     * 「我的」整页加载失败怎么说（与钱包页同一分法）：断网说网络不可用，超时说网络不稳定，有错误码的用那个码的文案（5xxxx 带 trace6）；没有统一外壳的响应、
+     * 坏数据、本机没发出的说没有加载出来。
+     */
+    fun loadFailure(
+        result: ApiResult,
+        error: WalletError,
+        id: Long,
+    ): MeLoadFailure {
+        val transport = (result as? ApiResult.TransportFailure)?.kind
+        return when {
+            transport == TRANSPORT_DISCONNECT -> MeLoadFailure(OFFLINE_KEY, MeNotice(OFFLINE_DESC_KEY, id))
+            transport == TRANSPORT_TIMEOUT -> MeLoadFailure(LOAD_FAILED_KEY, MeNotice(TIMEOUT_KEY, id))
+            result is ApiResult.Failure -> MeLoadFailure(LOAD_FAILED_KEY, notice(error, id))
+            else -> MeLoadFailure(LOAD_FAILED_KEY, MeNotice(LOAD_FAILED_DESC_KEY, id))
+        }
+    }
+
     fun of(result: ApiResult): WalletError {
         val error = WalletErrors.of(result)
         return if (error.textKey == WalletErrors.NETWORK_KEY) error.copy(textKey = MeDraftTexts.NETWORK_KEY) else error

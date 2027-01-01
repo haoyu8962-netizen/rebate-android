@@ -179,7 +179,7 @@ class MeVisualSnapshotTest {
 
             host.api.hold != null -> {
                 rule.meTag(MeTags.ME_LOADING).assertExists()
-                host.assertReads(1)
+                host.assertReads(1, summaries = 0)
             }
 
             host.api.answer is ApiResult.Success -> {
@@ -190,7 +190,7 @@ class MeVisualSnapshotTest {
             else -> {
                 rule.meTag(MeTags.ME_ERROR).assertExists()
                 val limited = (host.api.answer as? ApiResult.Failure)?.code == 42901
-                host.assertReads(1, badges = if (limited) 0 else 1)
+                host.assertReads(1, badges = if (limited) 0 else 1, summaries = 0)
             }
         }
         shot(name)

@@ -84,6 +84,8 @@ data class MeViewModel(
     val masked: Boolean,
     val bell: Boolean,
     val grid: List<GridCell>,
+    /** 资料读到了，画余额卡（里面的金额可能取不到，见 [MeBalance]）。 */
+    val balanceCard: Boolean = false,
 )
 
 /**
@@ -144,11 +146,12 @@ object MeView {
             loginPrompt = false,
             inviteCode = me.string("invite_code"),
             inviterTextKey = if (me.bool("inviter_bound") == true) INVITER_BOUND_KEY else INVITER_UNBOUND_KEY,
-            withdrawableFen = balance?.fen("withdrawable_fen") ?: 0L,
-            estimatedFen = balance?.fen("estimated_total_fen") ?: 0L,
+            withdrawableFen = balance?.fen("withdrawable_fen"),
+            estimatedFen = balance?.fen("estimated_total_fen"),
             masked = masked,
             bell = bell,
             grid = cells,
+            balanceCard = true,
         )
     }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
@@ -223,8 +224,14 @@ private fun MeNoticeQueue(
         MeNoticeHost(
             message = notice.message(texts),
             id = notice.id,
-            icon = if (current?.error == false && notice.key == MeTabController.COPIED) CouliIcons.check else null,
+            icon =
+                when {
+                    notice.lower -> CouliIcons.info
+                    current?.error == false && notice.key == MeTabController.COPIED -> CouliIcons.check
+                    else -> null
+                },
             assertive = current?.error == true,
+            lower = notice.lower,
         ) { if (current?.error == true) consumeError(notice.id) else controller.consumeToast(notice.id) }
     }
 }
@@ -237,7 +244,7 @@ private data class NoticeSlot(
 /**
  * 「我的」页私有轻提示宿主（M15）：顶部、2 秒后消费；复制成功带对勾（G-M12），失败与刷新失败不带。
  * 单一播报出口（评审 r1 S2）：外观与共用 CouliToast 相同，但不主动播报，只靠 liveRegion——刷新失败 assertive、复制结果 polite。
- * 共用 CouliToast 的默认行为不变；设置一族仍用 [MeToastHost]。
+ * 共用 CouliToast 的默认行为不变；设置一族仍用 [MeToastHost]。[lower] 为 true 时放在下半部（与钱包页同一位置），图标用次文字色。
  */
 @Composable
 private fun MeNoticeHost(
@@ -245,18 +252,24 @@ private fun MeNoticeHost(
     id: Long,
     icon: ImageVector?,
     assertive: Boolean,
+    lower: Boolean,
     onDone: () -> Unit,
 ) {
     LaunchedEffect(id) {
         delay(NOTICE_MILLIS)
         onDone()
     }
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    val place =
+        if (lower) {
+            Modifier.navigationBarsPadding().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space8)
+        } else {
+            Modifier.padding(top = CouliSpacing.space12)
+        }
+    Box(modifier = Modifier.fillMaxSize().then(place), contentAlignment = if (lower) Alignment.BottomCenter else Alignment.TopCenter) {
         val shape = RoundedCornerShape(CouliRadius.button)
         Row(
             modifier =
                 Modifier
-                    .padding(top = CouliSpacing.space12)
                     .semantics { liveRegion = if (assertive) LiveRegionMode.Assertive else LiveRegionMode.Polite }
                     .testTag(MeTags.TOAST)
                     .shadow(CouliSpacing.space2, shape, ambientColor = CouliColors.textPrimary, spotColor = CouliColors.textPrimary)
@@ -267,7 +280,8 @@ private fun MeNoticeHost(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                Icon(icon, contentDescription = null, tint = CouliColors.statusSuccessText, modifier = Modifier.size(CouliSizes.iconMedium))
+                val tint = if (lower) CouliColors.textSecondary else CouliColors.statusSuccessText
+                Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CouliSizes.iconMedium))
             }
             Text(text = message, style = CouliTypography.footnote, color = CouliColors.textPrimary)
         }

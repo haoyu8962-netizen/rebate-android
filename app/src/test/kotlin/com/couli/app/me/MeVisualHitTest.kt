@@ -87,8 +87,10 @@ class MeVisualHitTest {
         ).withIndex()) {
             rule.meTouch(point)
             assertEquals(List(index + 1) { "Withdraw" }, host.env.opened.map { it.first })
+            // 刚打开后的 1 秒内算同一次点击，下一点隔开
+            rule.runOnIdle { host.now += 1_000 }
             assertEquals(false, host.mask.hidden.value)
-            host.assertReads(1)
+            host.assertReads(1, rules = index + 1)
         }
     }
 

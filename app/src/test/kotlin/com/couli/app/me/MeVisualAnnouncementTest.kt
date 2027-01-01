@@ -44,7 +44,7 @@ class MeVisualAnnouncementTest {
         assertEquals(true, text.contains("a1b2c3"))
         sampleEveryFrame()
         host.announcements.assertSingle(text, LiveRegionMode.Assertive)
-        host.assertReads(2)
+        host.assertReads(2, summaries = 1)
     }
 
     @Test fun s2CopySuccessUsesExactlyOnePoliteOutlet() {
