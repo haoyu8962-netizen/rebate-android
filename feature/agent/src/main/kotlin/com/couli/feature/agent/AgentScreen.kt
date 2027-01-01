@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,15 +28,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -55,14 +60,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.agent.AgentChipTap
 import com.couli.core.agent.AgentConsentGate
 import com.couli.core.agent.AgentController
+import com.couli.core.agent.AgentDisclaimers
+import com.couli.core.agent.AgentFeedItem
 import com.couli.core.agent.AgentPageTicket
 import com.couli.core.agent.AgentPhase
 import com.couli.core.agent.AgentRunTicket
@@ -80,6 +87,7 @@ import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EmptyState
 import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.LocalCouliAnnouncer
+import com.couli.core.designsystem.PageTitleBar
 import com.couli.core.designsystem.StateAction
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -124,6 +132,7 @@ fun AgentScreen(
                             title = texts.text(UNAVAILABLE_KEY),
                             message = texts.text("agent.unavailable_hint"),
                             icon = CouliIcons.chat,
+                            action = ui.openSearch?.let { open -> StateAction(texts.text(SEARCH_KEY), onClick = open) },
                             modifier = Modifier.fillMaxSize().testTag(AgentTags.UNAVAILABLE),
                         )
                     }
@@ -148,7 +157,7 @@ fun AgentScreen(
                         ConsentDeclined(s, controller, ui)
                     }
 
-                    s.turns.isEmpty() -> {
+                    s.feed.isEmpty() -> {
                         Welcome(s, controller, ui)
                     }
 
@@ -184,20 +193,15 @@ private fun Header(
 ) {
     val texts = ui.texts
     Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(CouliColors.backgroundCanvas)
-                .padding(start = CouliSpacing.space4, end = CouliSpacing.space2, top = CouliSpacing.space1, bottom = CouliSpacing.space1),
+        modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundCanvas).padding(vertical = CouliSpacing.space1),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
-        Row(modifier = Modifier.fillMaxWidth().heightIn(min = CouliSizes.touchTarget), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = texts.text(NAME_KEY),
-                style = CouliTypography.title,
-                color = CouliColors.textPrimary,
-                modifier = Modifier.weight(1f).semantics { heading() },
-            )
+        // 【新对话】放在标题栏旁边：标题栏按自己分到的宽度量标题，大字号换行时栏高才够
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(end = CouliSpacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PageTitleBar(title = texts.text(NAME_KEY), modifier = Modifier.weight(1f))
             if (ready) {
                 val page = s.page
                 CouliButton(
@@ -212,13 +216,22 @@ private fun Header(
         }
         if (s.filingText.isNotEmpty()) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(end = CouliSpacing.space2).testTag(AgentTags.FILING),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4).testTag(AgentTags.FILING),
                 horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
             ) {
                 s.filingText.lines().forEach { line ->
                     Text(text = line, style = CouliTypography.caption, color = CouliColors.textSecondary)
                 }
             }
+        }
+        // 佣金披露常驻页面顶部（BR-AI-10 ①），放不下就换行
+        if (ready) {
+            Text(
+                text = texts.text(AgentDisclaimers.COMMISSION),
+                style = CouliTypography.caption,
+                color = CouliColors.textSecondary,
+                modifier = Modifier.padding(horizontal = CouliSpacing.space4).testTag(AgentTags.COMMISSION),
+            )
         }
     }
 }
@@ -309,15 +322,22 @@ private fun MessageList(
         }
     }
     // 唯一的自动滚动路径（Android R1-07，A10）：读屏开启时一律不自动滚动，只播报文字；「回到底部」按钮是用户主动滚动，单独在点击里发起
+    val newest = s.clips.lastOrNull()
     LaunchedEffect(s.revision, reader, lastSize) {
+        // 用户自己点出来的一块要看得见：上滑着也滚到底
+        if (newest != null && ui.memory.clipArrived(newest.id) && newest.manual) follow = true
         if (reader) {
+            if (newest != null && !newest.loading && ui.memory.clipUnspoken(newest.id, newest.version)) {
+                val spoken = clipAnnouncement(newest)
+                announcer?.announce(spoken) ?: view.announceForAccessibility(spoken)
+            }
             if (s.announcement.isNotEmpty() && s.announcement != announcedText) {
                 announcedText = s.announcement
                 announcer?.announce(s.announcement) ?: view.announceForAccessibility(s.announcement)
             }
             return@LaunchedEffect
         }
-        if (follow && s.turns.isNotEmpty()) list.scrollToBottom(s.turns.lastIndex, animated = false)
+        if (follow && s.feed.isNotEmpty()) list.scrollToBottom(s.feed.lastIndex, animated = false)
     }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -325,12 +345,16 @@ private fun MessageList(
             modifier = Modifier.fillMaxSize().testTag(AgentTags.LIST),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
             contentPadding =
-                androidx.compose.foundation.layout
-                    .PaddingValues(CouliSpacing.space4),
+                PaddingValues(CouliSpacing.space4),
         ) {
             // 向上翻页（G08）：顶端一行「加载更早的消息」/「没有更早的消息」
             if (s.hasEarlier || s.earlierLoading || s.historyExhausted) item(key = EARLIER_ITEM_KEY) { EarlierRow(s, controller, ui.texts) }
-            items(s.turns, key = { it.key }) { turn -> AgentTurnItem(turn, s, controller, ui) }
+            items(s.feed, key = { it.key }) { item ->
+                when (item) {
+                    is AgentFeedItem.Turn -> AgentTurnItem(item.turn, s, controller, ui)
+                    is AgentFeedItem.Clip -> ClipBlock(item.clip, s, controller, ui)
+                }
+            }
         }
         // 第一条消息进入可见区（滚到顶部）：取更早一页（一次只在途一页；读取闸门期间不取，G08）
         val atTop by remember(list) { derivedStateOf { list.firstVisibleItemIndex == 0 && list.layoutInfo.totalItemsCount > 0 } }
@@ -340,38 +364,30 @@ private fun MessageList(
             }
         }
         if (!atBottom) {
-            Row(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = CouliSpacing.space3)
-                        .heightIn(min = CouliSizes.touchTarget)
-                        .border(CouliSizes.hairline, CouliColors.borderSubtle, RoundedCornerShape(CouliRadius.pill))
-                        .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.pill))
-                        .clickable(role = Role.Button, onClickLabel = ui.texts.text(BACK_KEY)) {
-                            // 用户主动回到底部：在点击里直接发起滚动（不经自动跟随的 Effect），之后恢复跟随
-                            follow = true
-                            val last = s.turns.lastIndex
-                            if (last >= 0) scope.launch { list.scrollToBottom(last, animated = true) }
-                        }.padding(horizontal = CouliSpacing.space3)
-                        .testTag(AgentTags.BACK_TO_BOTTOM),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+            SmallFloatingActionButton(
+                onClick = {
+                    // 用户主动回到底部：在点击里直接发起滚动（不经自动跟随的 Effect），之后恢复跟随
+                    follow = true
+                    val last = s.feed.lastIndex
+                    if (last >= 0) scope.launch { list.scrollToBottom(last, animated = true) }
+                },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CouliSpacing.space2).testTag(AgentTags.BACK_TO_BOTTOM),
+                shape = CircleShape,
+                containerColor = CouliColors.backgroundSurface,
+                contentColor = CouliColors.textPrimary,
             ) {
                 Icon(
                     CouliIcons.chevronDown,
-                    contentDescription = null,
-                    tint = CouliColors.textPrimary,
-                    modifier = Modifier.size(CouliSizes.iconSmall),
+                    contentDescription = ui.texts.text(BACK_KEY),
+                    modifier = Modifier.size(CouliSizes.iconMedium),
                 )
-                Text(text = ui.texts.text(BACK_KEY), style = CouliTypography.footnote, color = CouliColors.textPrimary)
             }
         }
     }
 }
 
 /**
- * 快捷胶囊与输入框（G29、G30）：粘贴只填草稿（BR-ID-16），查订单和查余额按普通消息发送，订单帮助只跳页。输入只写进渲染时的对话票据（APP-09 第 59 条）。
+ * 快捷胶囊与输入框（G29、G30）：粘贴查返利直接识别、不动草稿（BR-ID-16），查订单和查余额按普通消息发送，订单帮助只跳页。输入只写进渲染时的对话票据（APP-09 第 59 条）。
  * 发送中、42901 禁用期、AI 同意没记录成功、额度用完或会话只读时，会发消息的胶囊和发送键置灰，【订单帮助】不受影响。
  * 超过 500 字不允许发送，Core 会再拦一次。
  */
@@ -416,39 +432,22 @@ private fun Composer(
                         .testTag(AgentTags.CONTEXT),
             )
         }
-        ComposerTools(s, controller, ui) {
-            ui.paste()?.let { pasted -> if (s.page == page) write(pasted) }
-        }
+        ComposerTools(s, controller, ui)
         Row(
             modifier = Modifier.padding(horizontal = CouliSpacing.space4),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
         ) {
             val placeholder = texts.text(if (s.quotaExhausted) "agent.quota.input_disabled" else "agent.input_placeholder")
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = CouliSizes.touchTarget)
-                        .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.button))
-                        .border(CouliSizes.hairline, CouliColors.borderControl, RoundedCornerShape(CouliRadius.button))
-                        .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (draft.isEmpty()) Text(text = placeholder, style = CouliTypography.body, color = CouliColors.textSecondary)
-                BasicTextField(
-                    value = draft,
-                    onValueChange = ::write,
-                    // 只读会话（G09）同样禁用
-                    enabled = !s.quotaExhausted && s.consentGate == AgentConsentGate.CLEAR && !s.readOnly,
-                    textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
-                    cursorBrush = SolidColor(CouliColors.textPrimary),
-                    maxLines = INPUT_MAX_LINES,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submit() }),
-                    modifier = Modifier.fillMaxWidth().testTag(AgentTags.INPUT).semantics { contentDescription = placeholder },
-                )
-            }
+            MessageField(
+                value = draft,
+                onValueChange = ::write,
+                // 只读会话（G09）同样禁用
+                enabled = !s.quotaExhausted && s.consentGate == AgentConsentGate.CLEAR && !s.readOnly,
+                placeholder = placeholder,
+                onSend = ::submit,
+                modifier = Modifier.weight(1f),
+            )
             if (stop != null) {
                 CouliButton(
                     text = texts.text("agent.stop"),
@@ -464,13 +463,80 @@ private fun Composer(
     }
 }
 
+/**
+ * 输入框：Material 3 描边输入框的外框与占位，颜色、圆角和高度取本应用的（48 起，最多 4 行）。共用的 CouliTextField 限不了行数，
+ * 外部修饰符也挂不到真正的输入框上，所以这里直接用 Material 3 的装饰。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MessageField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    placeholder: String,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val colors =
+        OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = CouliColors.backgroundSurface,
+            unfocusedContainerColor = CouliColors.backgroundSurface,
+            disabledContainerColor = CouliColors.backgroundMuted,
+            focusedBorderColor = CouliColors.borderActive,
+            unfocusedBorderColor = CouliColors.borderControl,
+            disabledBorderColor = CouliColors.borderSubtle,
+            focusedPlaceholderColor = CouliColors.textSecondary,
+            unfocusedPlaceholderColor = CouliColors.textSecondary,
+            disabledPlaceholderColor = CouliColors.textSecondary,
+        )
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        textStyle = CouliTypography.body.copy(color = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary),
+        cursorBrush = SolidColor(CouliColors.brandPrimary),
+        maxLines = INPUT_MAX_LINES,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { onSend() }),
+        interactionSource = interaction,
+        modifier =
+            modifier
+                .heightIn(min = CouliSizes.touchTarget)
+                .testTag(AgentTags.INPUT)
+                .semantics { contentDescription = placeholder },
+        decorationBox = { inner ->
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = value,
+                innerTextField = inner,
+                enabled = enabled,
+                singleLine = false,
+                visualTransformation = VisualTransformation.None,
+                interactionSource = interaction,
+                placeholder = { Text(text = placeholder, style = CouliTypography.body) },
+                colors = colors,
+                contentPadding = PaddingValues(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space3),
+                container = {
+                    OutlinedTextFieldDefaults.Container(
+                        enabled = enabled,
+                        isError = false,
+                        interactionSource = interaction,
+                        colors = colors,
+                        shape = RoundedCornerShape(CouliRadius.button),
+                    )
+                },
+            )
+        },
+    )
+}
+
 @Composable
 private fun ComposerTools(
     s: AgentSnapshot,
     controller: AgentController,
     ui: AgentPageUi,
-    onPaste: () -> Unit,
 ) {
+    val pasteReady by ui.pasteReady.collectAsStateWithLifecycle()
     Row(
         modifier =
             Modifier
@@ -484,8 +550,8 @@ private fun ComposerTools(
         ToolChip(
             text = ui.texts.text("clipboard.paste_hint.agent"),
             icon = CouliIcons.link,
-            enabled = s.canCompose,
-            onClick = onPaste,
+            enabled = s.canPaste && pasteReady,
+            onClick = ui.paste,
             modifier = Modifier.testTag(AgentTags.PASTE),
             emphasis = true,
         )
@@ -666,11 +732,13 @@ private fun ToastHost(ui: AgentPageUi) {
 private const val CONTENT_MAX_WIDTH = 600
 private const val BOTTOM_SLACK_DIVISOR = 4
 private const val INPUT_MAX_LINES = 4
+
 private const val TOAST_MILLIS = 2_000L
 private const val NAME_KEY = "agent.name"
 private const val NEW_CHAT_KEY = "agent.new_chat"
 private const val UNAVAILABLE_KEY = "error.30501"
 private const val RETRY_KEY = "state.retry"
+private const val SEARCH_KEY = "agent.search"
 private const val BACK_KEY = "agent.back_to_bottom"
 private const val EARLIER_ITEM_KEY = "agent_earlier_row"
 

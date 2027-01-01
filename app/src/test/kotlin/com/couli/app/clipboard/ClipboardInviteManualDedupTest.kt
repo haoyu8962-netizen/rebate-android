@@ -190,9 +190,9 @@ class ClipboardInviteManualDedupTest {
             }
         }
 
-    /** T7：出过条之后 24 小时内，填写邀请码页「粘贴」两次都照常填码，Agent 粘贴照常拿原文，桥读取照常执行；三者都不读不写邀请记录。 */
+    /** T7：出过条之后 24 小时内，填写邀请码页「粘贴」两次都照常填码，桥读取照常执行；两者都不读不写邀请记录。 */
     @Test
-    fun fillInputAgentAndBridgeReadsAreNotDeduplicatedAndDoNotTouchTheRecord() =
+    fun fillInputAndBridgeReadsAreNotDeduplicatedAndDoNotTouchTheRecord() =
         runTest {
             Clipboard0724Fixture(this).use { f ->
                 f.system.content = ClipRead.Text(NEUTRAL)
@@ -207,10 +207,9 @@ class ClipboardInviteManualDedupTest {
                 f.now += HOUR
                 assertEquals("K7M2QX", f.clipboard.pasteInviteCode())
                 assertEquals("第二次照常预填", "K7M2QX", f.clipboard.pasteInviteCode())
-                assertEquals("Agent 粘贴原样交付", INVITE, f.clipboard.pasteForAgent())
                 f.clipboard.bridgeRead()
                 f.settle()
-                assertEquals(reads + 4, f.system.reads)
+                assertEquals(reads + 3, f.system.reads)
                 assertEquals("不写邀请记录", stored, f.disk.getString("hash." + ClipboardRecords.KEY_PROMPTED, null))
                 assertNull("都不出条", f.clipboard.result.value)
                 assertNull(f.clipboard.prompt.value)

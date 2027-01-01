@@ -799,7 +799,9 @@ private fun ProductsCard(
     modifier: Modifier,
 ) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
-        v.products.forEach { p -> ProductItem(v, p, s, controller, ui) }
+        v.products.forEach { p ->
+            ProductItem(v.card.cardId, p, s, controller, ui, onOpen = p.detail?.let { detail -> { controller.tap(detail) } })
+        }
         if (v.lines.isNotEmpty()) {
             Column(
                 modifier =
@@ -826,15 +828,17 @@ private fun ProductsCard(
 
 /**
  * 一件商品：共用列表卡的内容 + 卡内的推广标识、「这个券已领完」与【换一批】（G25）。条件标记放进共用卡的标签行，取价时间写在价格下面；
- * 点 ⓘ 打开共用说明弹窗，关闭后焦点回到 ⓘ（只存开没开，不存任何商品内容）。
+ * 点 ⓘ 打开共用说明弹窗，关闭后焦点回到 ⓘ（只存开没开，不存任何商品内容）。[onOpen]：点卡看详情，为 null 时卡片不可点。
  */
+@Suppress("LongParameterList") // 一件商品的内容与动作逐项
 @Composable
-private fun ProductItem(
-    v: AgentCardView,
+internal fun ProductItem(
+    cardId: String,
     p: AgentProductView,
     s: AgentSnapshot,
     controller: AgentController,
     ui: AgentPageUi,
+    onOpen: (() -> Unit)?,
 ) {
     val texts = ui.texts
     val mapped: MappedProductCard = ui.mapCard(p.json)
@@ -845,14 +849,12 @@ private fun ProductItem(
     val infoFocus = remember(itemId) { FocusRequester() }
     var infoOpen by rememberSaveable(itemId) { mutableStateOf(false) }
     val open =
-        p.detail?.let { detail ->
-            Modifier.clickable(role = Role.Button, onClickLabel = detail.label) { controller.tap(detail) }
-        } ?: Modifier
+        onOpen?.let { Modifier.clickable(role = Role.Button, onClickLabel = AgentJson.stringOf(p.json["title"]), onClick = it) } ?: Modifier
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .testTag(AgentTags.product(v.card.cardId, itemId))
+                .testTag(AgentTags.product(cardId, itemId))
                 .couliCard()
                 .clip(RoundedCornerShape(CouliRadius.card))
                 .then(open)
@@ -872,7 +874,7 @@ private fun ProductItem(
             variant = ProductCardVariant.AI,
             buyState = state,
             retryLaterText = override?.text ?: mapped.retryLaterText,
-            modifier = Modifier.testTag(AgentTags.buy(v.card.cardId, itemId)),
+            modifier = Modifier.testTag(AgentTags.buy(cardId, itemId)),
             onInfo = { infoOpen = true },
             infoFocus = infoFocus,
             framed = false,
@@ -898,7 +900,7 @@ private fun ProductItem(
                             variant = CouliButtonVariant.TEXT,
                             size = CouliButtonSize.COMPACT,
                             enabled = s.canCompose,
-                            modifier = Modifier.testTag(AgentTags.refresh(v.card.cardId, itemId)),
+                            modifier = Modifier.testTag(AgentTags.refresh(cardId, itemId)),
                         )
                     }
                 },
@@ -917,7 +919,7 @@ private fun ProductItem(
 }
 
 /** 口径句取字与商品卡同一处（设计系统的价格口径表），佣金披露等其余句子取字典。 */
-private fun disclaimerTexts(
+internal fun disclaimerTexts(
     keys: List<String>,
     ui: AgentPageUi,
 ): List<String> = keys.map { DisclaimerKeys.text(it) ?: ui.texts.text(it) }.filter(String::isNotEmpty)

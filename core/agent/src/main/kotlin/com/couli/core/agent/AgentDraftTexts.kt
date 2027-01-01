@@ -47,7 +47,10 @@ object AgentDraftTexts : AgentTexts {
             "agent.chip.balance" to "查余额",
             "agent.chip.balance_send" to "我余额还有多少",
             "agent.draft.context.text" to "关于这段文字",
-            "agent.draft.paste_hint" to "粘贴后点发送",
+            // ---- 粘贴查返利的结果块（来源行按 BR-TEXT-14 表 C 的原键名；「用商品名搜索」08 没有键名，与剪贴板草稿表同键同字）
+            "clipboard.sheet.title" to "你复制的商品",
+            "clipboard.sheet.title_multi" to "你复制的 {count} 件商品",
+            "clipboard.search_by_name" to "用商品名搜索",
             "agent.draft.ask_ai" to "问问 AI",
             // 代拟：读屏的「用户说」前缀与 AI 回复前缀
             "agent.draft.a11y.user_said" to "我说：{text}",

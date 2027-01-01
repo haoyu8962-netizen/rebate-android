@@ -14,6 +14,7 @@ import com.couli.core.clipboard.CandidateExtractor
 import com.couli.core.clipboard.ClipRead
 import com.couli.core.clipboard.ClipboardBridgeRead
 import com.couli.core.clipboard.ClipboardCandidate
+import com.couli.core.clipboard.ClipboardCandidates
 import com.couli.core.clipboard.ClipboardClassifier
 import com.couli.core.clipboard.ClipboardConsentRaw
 import com.couli.core.clipboard.ClipboardFingerprint
@@ -42,6 +43,7 @@ import com.couli.core.clipboard.InviteDedupPolicy
 import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.clipboard.ParseAction
 import com.couli.core.clipboard.ParseInputService
+import com.couli.core.clipboard.ParseNoticeAction
 import com.couli.core.clipboard.ParseOutcome
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
@@ -208,6 +210,7 @@ class ClipboardModalSources(
  *   24 小时候选摘要去重（持久盐 HMAC，G07 / G14）；命中候选直接 POST /v1/inputs/parse（scene=clipboard，只带候选与最小化标题，G24 不上送
  *   requestId），发出前记摘要（G08）；结果在当前有效页弹卡 1 次（G09：单卡也先在当前页弹卡，点卡才进详情）；网络异常可显式重试，复用已批准的
  *   候选（R24）。没有商品时走邀请分支（R25：独立 24 小时提示去重，自动与手动共用；商品优先；邀请码不送 parse）；
+ * - AI 助手页（[conversation]）：走同一条读取、提取、上传、核对，只是结果显示在对话里，不弹卡；
  * - 手动粘贴（[paste]、[pasteInviteCode]）：点击就读（2026-10-30 起没有用途弹层）；不查开关与轮次、不读写商品去重、不做自写排除（G14）；
  * - 原文只在内存里过一遍，不进存储、日志、导航参数与请求（R26）；识别前后都不写系统剪贴板，写只经 [writer]（先记自写 hash）；
  * - 系统分享（G19）：保留确认提示条与 scene=share_ext，分享在本轮处理时本轮跳过自动读剪贴板（协调器 markSkipped）。
@@ -278,12 +281,14 @@ class AppClipboard(
             ready = { homeRoot() && pasteAllowed() },
             limit = ::onRateLimited,
             open = ::openDetail,
-            similar = { card ->
-                val params = OpenPurchaseController.similarParams(card)
-                routing.similarOrigins.put(card, params)
-                open(SEARCH_ROUTE, params)
-            },
+            similar = ::openSimilar,
         )
+
+    private fun openSimilar(card: JsonObject): Boolean {
+        val params = OpenPurchaseController.similarParams(card)
+        routing.similarOrigins.put(card, params)
+        return open(SEARCH_ROUTE, params)
+    }
 
     /** 分享赚选品页的识别：与首页查返利同一套请求、限流和归属，只在 ShareHub 停留时有效。 */
     internal fun shareLookup(
@@ -510,7 +515,14 @@ class AppClipboard(
         val rulesRev: Long,
         val fingerprint: ClipboardFingerprint? = null,
         val summary: String? = null,
-    )
+        /** 对话页的结果用：每件商品各自的链接或口令与商品名（[LookupSource]），按上传的顺序。 */
+        val sources: List<LookupSource> = emptyList(),
+        /** 在 AI 助手页发起时，是哪一段对话（[ClipboardConversation.current]）；结果只进这一段。 */
+        val conversation: Any? = null,
+    ) {
+        /** 来源行的件数（BR-PRICE-08 细则「无返利不出卡」）：本机提取出几条就是几件，重复的算一条；不看服务端回了几条。 */
+        val count: Int get() = candidates.distinctBy { it.raw }.size
+    }
 
     /**
      * 一次在途的商品 parse（按 requestId；显式重试用自己的编号）：[live] 是网络线程也能读的归属标记，任何作废出口（离开发起页、进后台、撤回、
@@ -519,6 +531,10 @@ class AppClipboard(
     private class Flight(
         val origin: String,
         val approved: Approved,
+        /** 用户自己点的粘贴或重试。 */
+        val manual: Boolean,
+        /** 对话页里占着显示加载的那一块。 */
+        var block: Long? = null,
     ) {
         val live = AtomicBoolean(true)
         var owner: CallOwnership? = null
@@ -565,6 +581,12 @@ class AppClipboard(
             ) = deliverText(task, text)
         }
 
+    /** AI 助手页：本页的识别结果交给它显示（AppAgent 接；没接时按别的页面一样处理）。 */
+    internal var conversation: ClipboardConversation? = null
+
+    /** 在 AI 助手页发起、结果显示在对话里的任务用的页面；不是时为 null。 */
+    private fun conversationOf(origin: String): ClipboardConversation? = conversation?.takeIf { origin == AGENT_ORIGIN }
+
     /** 剪贴板识别的统一协调器（进程内一个；AppModule 的单例 AppClipboard 持有，测试与生产用同一个）。 */
     val importCoordinator: ImportCoordinator =
         ImportCoordinator(
@@ -590,7 +612,8 @@ class AppClipboard(
                     // 查返利页开着时不做自动识别：这一页只在用户点【粘贴】时读，回前台自动弹卡会盖住它并多占一次识别
                     homeRoot = homeRoot() && rebateLookup.page != RebatePage.LOOKUP,
                     ready = tabSynced && stackSynced,
-                    interactive = true,
+                    // 对话此刻显示不了结果（未开放、还在加载、只读）：不读取，等它就绪再判定（[onConversationReady]）
+                    interactive = conversationOf(currentOrigin())?.accepts() != false,
                     focused = windowFocused,
                 ),
             modal = currentModal(),
@@ -937,6 +960,13 @@ class AppClipboard(
     private fun drop(flight: Flight) {
         if (!flight.live.getAndSet(false)) return
         flight.owner?.let(api::cancelOwned)
+        releaseBlock(flight)
+    }
+
+    /** 这次查询不会再有结果：对话里的加载一并拿掉。 */
+    private fun releaseBlock(flight: Flight) {
+        flight.block?.let { conversation?.cancel(it) }
+        flight.block = null
     }
 
     private fun dropAllFlights() {
@@ -1040,6 +1070,21 @@ class AppClipboard(
         importCoordinator.onPageReady()
     }
 
+    /**
+     * AI 助手页换了一段对话：上一段里发起的识别取消，【粘贴】随即恢复；已经用掉的这一轮自动识别不重来。还没读剪贴板的那次尝试不属于哪一段
+     * 对话，照常排队。
+     */
+    internal fun onConversationChanged() {
+        if (flights.values.none { it.live.get() && !inItsConversation(it) }) return
+        leavePage(AGENT_ORIGIN)
+        importCoordinator.onPageReady()
+    }
+
+    /** AI 助手页能显示结果了（对话加载完）：同一轮再试一次。 */
+    internal fun onConversationReady() {
+        importCoordinator.onPageReady()
+    }
+
     // ---------------------------------------------------------------- 端口实现：提取、去重、邀请分支
 
     /**
@@ -1052,6 +1097,8 @@ class AppClipboard(
         text: String,
     ): ImportCandidateResult {
         val auto = task.kind == ImportTask.KIND_AUTO
+        // 读取期间对话变得显示不了结果：不上传
+        if (conversationOf(task.pageInstanceId)?.accepts() == false) return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
         // 先应用还没处理的规则快照，再记下取定候选之前的修订号（R2-05）
         applyRuleHistory()
         val rulesRev = rulesRevision.get()
@@ -1069,30 +1116,81 @@ class AppClipboard(
         if (view != null && view.fingerprint.hash(text) in view.selfWritten) return ImportCandidateResult(ImportCandidateResult.KIND_DEDUP)
         val product = CandidateExtractor.extract(text, rules, domains)
         if (product.kindRaw != ClipboardClassifier.KIND_PRODUCT || product.candidates.isEmpty()) {
-            // 只因平台被服务端关闭而没有候选：自动安静结束（只过滤、不停读取），手动提示「该平台暂不支持」（R09 ①，G18）；否则走邀请分支
-            if (!auto && CandidateExtractor.extract(text, baseRules(data), domains).kindRaw == ClipboardClassifier.KIND_PRODUCT) {
-                publishResult(ClipboardResult.Notice(task.pageInstanceId, ClipboardDraftTexts.text(PLATFORM_OFF_KEY), nextResultId()))
-            } else {
-                inviteBranch(task, text, rules, domains)
-            }
+            withoutProduct(task, text, data, domains)
             return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
         }
         // 42901 共享禁用期：自动识别不发 parse（手动入口执行层已拦）
         if (gate.active) return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
         val title = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
         val upload = product.uploadText ?: return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
+        val sources = sourcesFor(task, text, title, rules, domains)
+        val talk = conversationOf(task.pageInstanceId)?.current()
         val approved =
             if (view == null) {
-                Approved(upload, title, product.candidates, rulesRev)
+                Approved(upload, title, product.candidates, rulesRev, sources = sources, conversation = talk)
             } else {
                 // G07：候选摘要（按提取顺序去重、换行连接，不含标题与包装）的持久盐 HMAC；24 小时内同一摘要只自动识别一次
                 val summary = view.fingerprint.hash(CandidateExtractor.summaryInput(product.candidates))
                 if (records.productSeenWithin24h(view.fingerprint, summary)) return ImportCandidateResult(ImportCandidateResult.KIND_DEDUP)
-                Approved(upload, title, product.candidates, rulesRev, view.fingerprint, summary)
+                Approved(upload, title, product.candidates, rulesRev, view.fingerprint, summary, sources, talk)
             }
         approvals[task.requestId] = approved
         return ImportCandidateResult(ImportCandidateResult.KIND_CANDIDATES, product.candidates.map { it.raw })
     }
+
+    /** 内容里没有能上传的商品时怎么收：平台已关闭的说明、认不出的说明或邀请分支。都不上传。 */
+    private fun withoutProduct(
+        task: ImportTask,
+        text: String,
+        data: JsonObject,
+        domains: List<String>,
+    ) {
+        val auto = task.kind == ImportTask.KIND_AUTO
+        val rules = rulesOf(data)
+        val inConversation = conversationOf(task.pageInstanceId) != null
+        // 只因平台被服务端关闭而没有候选：自动安静结束（只过滤、不停读取），手动提示「该平台暂不支持」（R09 ①，G18）；否则走邀请分支
+        val closed = !auto && CandidateExtractor.extract(text, baseRules(data), domains).kindRaw == ClipboardClassifier.KIND_PRODUCT
+        when {
+            closed && inConversation -> {
+                val name = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
+                tellConversation(null, ParseResultAction.UNSUPPORTED, name)
+            }
+
+            closed -> {
+                publishResult(ClipboardResult.Notice(task.pageInstanceId, ClipboardDraftTexts.text(PLATFORM_OFF_KEY), nextResultId()))
+            }
+
+            // 查返利的手动粘贴什么都没认出来：说一声，搜索框留空，不上传（BR-ID-16 细则）；邀请内容归邀请分支
+            !auto && inConversation && !inviteText(text, domains, rules) -> {
+                tellConversation(null, ParseResultAction.UNRECOGNIZED, null)
+            }
+
+            else -> {
+                inviteBranch(task, text, rules, domains)
+            }
+        }
+    }
+
+    /** 结果进对话时要用的：每件商品各自的链接与商品名；只有一件时，商品名用整段文字里的那个（可能写在链接的另一行）。 */
+    private fun sourcesFor(
+        task: ImportTask,
+        text: String,
+        title: String?,
+        rules: ClipboardRules,
+        domains: List<String>,
+    ): List<LookupSource> {
+        if (conversationOf(task.pageInstanceId) == null) return emptyList()
+        val ready = ClipboardCandidates.batch(text, rules, domains).entries.filter { it.state == ClipboardCandidates.EntryState.READY }
+        val sources = ready.map(::sourceOf)
+        return if (sources.size == 1) sources.map { it.copy(title = it.title ?: title, prefill = it.prefill ?: title) } else sources
+    }
+
+    /** 好友邀请的内容（落地页或「邀请码」字样，且抽得出码）。 */
+    private fun inviteText(
+        text: String,
+        domains: List<String>,
+        rules: ClipboardRules,
+    ): Boolean = InviteCodeExtractor.extract(text) != null && ClipboardClassifier.inviteTriggered(text, domains, rules)
 
     /**
      * 邀请分支（R25、BR-INV-04）：抽到码、满足触发前提（落地页或「邀请码」字样）、游客（G23：已登录不出）→ 自动在首页根页出邀请提示条，
@@ -1176,16 +1274,18 @@ class AppClipboard(
             importCoordinator.onParsed(task, EMPTY)
             return
         }
-        launchParse(task.requestId, task.pageInstanceId, approved) { importCoordinator.onParsed(task, EMPTY) }
+        val manual = task.kind == ImportTask.KIND_MANUAL
+        // 只有用户自己点的粘贴先显示加载；自动识别有结果才出现
+        val block = if (manual) conversationOf(task.pageInstanceId)?.begin() else null
+        launchParse(task.requestId, Flight(task.pageInstanceId, approved, manual, block)) { importCoordinator.onParsed(task, EMPTY) }
     }
 
     private fun launchParse(
         key: String,
-        origin: String,
-        approved: Approved,
+        flight: Flight,
         done: () -> Unit,
     ) {
-        val flight = Flight(origin, approved)
+        val approved = flight.approved
         val owner = CallOwnership(api.epochs()) { flight.live.get() }
         // 会员发起的 parse 固定发起这一刻的账号（03 §4.2）；游客为 null，匿名照发
         val account = sessionAccount()
@@ -1219,15 +1319,147 @@ class AppClipboard(
         return flight
     }
 
-    @Suppress("ReturnCount") // 作废、本地拒绝、页面、规则逐项短路
     private fun present(flight: Flight) {
-        val outcome = flight.outcome ?: return
-        if (!flight.live.get() || outcome.dropped) return
+        val outcome = flight.outcome?.takeIf { presentable(flight, it) }
+        val page = conversationOf(flight.origin)
+        when {
+            outcome == null -> releaseBlock(flight)
+            page != null -> presentInConversation(flight, outcome, page)
+            else -> outcome.action?.let { act(it, flight.origin, cardInPlace = true, retry = flight.approved) }
+        }
+    }
+
+    /** 不是在 AI 助手页发起的，或者还在发起时的那一段对话里。 */
+    private fun inItsConversation(flight: Flight): Boolean =
+        conversationOf(flight.origin)?.let { it.current() == flight.approved.conversation } != false
+
+    @Suppress("ReturnCount") // 作废、本地拒绝、换了对话、规则逐项短路
+    private fun presentable(
+        flight: Flight,
+        outcome: ParseOutcome,
+    ): Boolean {
+        if (!flight.live.get() || outcome.dropped || !inItsConversation(flight)) return false
         // 期间发布过的规则快照逐份复核（R2-05 / FU-CLIP §2.1 第 5 条）：在途候选已不被允许的结果不呈现
         applyRuleHistory()
-        if (!flight.live.get() || flight.approved.candidates.any { !it.stillAllowed(rules()) }) return
-        if (!stillOnPage(flight.origin) || !importCoordinator.inForeground) return
-        outcome.action?.let { act(it, flight.origin, cardInPlace = true, retry = flight.approved) }
+        if (!flight.live.get() || flight.approved.candidates.any { !it.stillAllowed(rules()) }) return false
+        return stillOnPage(flight.origin) && importCoordinator.inForeground
+    }
+
+    // ---------------------------------------------------------------- AI 助手页：结果显示在对话里（BR-ID-16、BR-AI-15 细则）
+
+    private fun presentInConversation(
+        flight: Flight,
+        outcome: ParseOutcome,
+        page: ClipboardConversation,
+    ) {
+        val action = outcome.action
+        val rows = action?.let { a -> a.card?.let { listOf(ParseRow(it, null, a.hitRaw)) } ?: a.rows }.orEmpty()
+        val codes = rows.mapNotNull { it.errorCode } + listOfNotNull(action?.errorCode)
+        if (ParseResultAction.FORCE_UPDATE_CODE in codes) {
+            onForceUpdate()
+            releaseBlock(flight)
+            return
+        }
+        if (ParseResultAction.RATE_LIMITED in codes) block(action?.disableMs ?: DEFAULT_BLOCK_MS)
+        val approved = flight.approved
+        val sources = approved.sources
+        // 没有一条条的结果：整次没查成，或只有一条的错误码
+        val listed = rows.ifEmpty { listOf(ParseRow(null, action?.errorCode ?: GENERIC_ERROR, action?.hitRaw)) }
+        val found =
+            listed.mapIndexed { i, row ->
+                // 带了原链接的先按链接对；条数对不上（同款合并过）又没有原链接时不猜是哪一件
+                val source = sources.firstOrNull { it.raw == row.hitRaw } ?: sources.getOrNull(i).takeIf { sources.size == listed.size }
+                lookupItem(row.card, codeOf(row.card, row.errorCode), source, failure = outcome.failure, traceId = action?.traceId)
+            }
+        // 自动识别到不支持的链接或平台：不打扰（BR-ID-16 细则「服务端开关」）
+        val shown = if (flight.manual) found else found.filter { it.notice?.textKey != UNSUPPORTED_KEY }
+        if (shown.isEmpty()) return
+        val block = flight.block
+        flight.block = null
+        showInConversation(page, block, shown, approved.count, flight.manual, approved)
+    }
+
+    /** 没有发请求就有结论：对话里只出一句。 */
+    private fun tellConversation(
+        block: Long?,
+        code: Int,
+        prefill: String?,
+        count: Int = 1,
+    ) {
+        val item = localNotice(code, prefill?.take(SEARCH_Q_MAX))
+        conversation?.let { showInConversation(it, block, listOf(item), count, manual = true, null) }
+    }
+
+    /** [block] 为 null 时先占一块（自动识别、没有发请求的结论没有加载这一步）。 */
+    @Suppress("LongParameterList") // 一次结果的内容与来历逐项
+    private fun showInConversation(
+        page: ClipboardConversation,
+        block: Long?,
+        items: List<LookupItem>,
+        count: Int,
+        manual: Boolean,
+        approved: Approved?,
+    ) {
+        val id = block ?: page.begin() ?: return
+        val shown =
+            items.map { item ->
+                val viewable = item.card != null && item.notice == null && canViewProduct(item.card)
+                ConversationItem(item, if (viewable) ::viewInConversation else null) { runNotice(item, id, approved) }
+            }
+        page.show(id, ConversationResult(shown, count, manual))
+    }
+
+    /** 点对话里的卡看详情：点的这一刻平台仍开着、商品仍可看才打开。 */
+    private fun viewInConversation(card: JsonObject) {
+        if (stillOnPage(AGENT_ORIGIN) && canViewProduct(card)) openDetail(card)
+    }
+
+    private fun runNotice(
+        item: LookupItem,
+        block: Long,
+        approved: Approved?,
+    ) {
+        if (!stillOnPage(AGENT_ORIGIN)) return
+        when (item.notice?.action) {
+            ParseNoticeAction.SEARCH_BY_NAME -> {
+                searchByName(AGENT_ORIGIN, item.prefill)
+            }
+
+            ParseNoticeAction.SEARCH_SIMILAR -> {
+                // 同平台、按标题搜；卡上没有标题时用分享文案里的
+                val fields = listOfNotNull(item.title?.let { "title" to it }, item.platform?.let { "platform" to it })
+                openSimilar(JsonObject(item.card.orEmpty() + fields.associate { (name, value) -> name to JsonPrimitive(value) }))
+            }
+
+            ParseNoticeAction.RETRY -> {
+                if (approved != null) retryInConversation(block, approved)
+            }
+
+            null -> {
+                Unit
+            }
+        }
+    }
+
+    /**
+     * 对话里的【重试】：复用已批准的同一份候选与标题，不读此刻的剪贴板（R24）。规则期间收紧、平台已关掉识别的不再上传，按不支持说。
+     */
+    @Suppress("ReturnCount") // 限流与在途、页面、规则逐项短路
+    private fun retryInConversation(
+        block: Long,
+        approved: Approved,
+    ) {
+        val page = conversation ?: return
+        if (!pasteAllowed() || !importCoordinator.inForeground || !page.accepts()) return
+        applyRuleHistory()
+        if (!page.resume(block)) return
+        if (approved.candidates.any { !it.stillAllowed(rules()) }) {
+            tellConversation(block, ParseResultAction.UNSUPPORTED, approved.title, approved.count)
+            return
+        }
+        retrySerial += 1
+        val key = RETRY_KEY_PREFIX + retrySerial
+        launchParse(key, Flight(AGENT_ORIGIN, approved, manual = true, block)) { takeFlight(key)?.let(::present) }
     }
 
     /** 发起页 [origin] 仍是当前页、仍已同意隐私、没有敏感浮层。 */
@@ -1245,6 +1477,11 @@ class AppClipboard(
             val fill = fillCallbacks.remove(task.pageInstanceId)
             // 读不到（空、不可用）按「未识别到邀请码」交回；撤销、过期不填
             if (terminalRaw == ImportTask.TERMINAL_UNAVAILABLE && task.pageInstanceId == currentOrigin()) fill?.invoke(null)
+        }
+        // 剪贴板是空的或读不出：和认不出说同一句（BR-ID-16 细则 ①）
+        val unread = task.purpose == ImportTask.PURPOSE_PRODUCT_LOOKUP && terminalRaw == ImportTask.TERMINAL_UNAVAILABLE
+        if (unread && conversationOf(task.pageInstanceId) != null && stillOnPage(task.pageInstanceId)) {
+            tellConversation(null, ParseResultAction.UNRECOGNIZED, null)
         }
     }
 
@@ -1345,7 +1582,8 @@ class AppClipboard(
     // ---------------------------------------------------------------- 用户主动粘贴
 
     /**
-     * 用户点商品粘贴入口（[entry]：首页卡与开关关闭时首页的自绘按钮 home、SearchTyping 的「粘贴查返利」search_typing，都是 product_lookup，G25）。
+     * 用户点商品粘贴入口（[entry]：首页卡与开关关闭时首页的自绘按钮 home、SearchTyping 与 AI 助手页的「粘贴查返利」search_typing，
+     * 都是 product_lookup，G25）。
      * 已同意隐私、不在 42901 禁用期、本页没有商品 parse 在途、没有敏感浮层时受理。读取、提取、上传、出卡经协调器的
      * 手动任务（R19：不查开关与轮次、不读写去重、不做自写排除），结果绑定发起页。
      */
@@ -1390,13 +1628,6 @@ class AppClipboard(
         val text = read.text.takeIf { read.kindRaw == ImportReadResult.KIND_TEXT }
         return ManualPasteAction.decide(ManualPasteAction.ENTRY_LOGIN_INVITE, text, rules()).code
     }
-
-    /**
-     * Agent 页「粘贴查返利」（APP-10 G29，BR-ID-16：用户点击才读）：已同意隐私政策、不在 42901 禁用期、没有 parse 在途、没有授权类敏感浮层时读一次主剪贴板文字，
-     * 原样交给发起它的那一个输入框（不 parse、不记 hash、不改写剪贴板、不进日志）；读不到为 null。由用户点发送，不自动发送剪贴板内容。
-     * TODO(FU-AND-0725) AgentChat 直送：改为 product_lookup 并在对话页出卡。
-     */
-    fun pasteForAgent(): String? = pasteIntoField()
 
     /** 仅在分享选品页用户点按时填入文本。识别、生成都需要用户另行确认。 */
     internal fun pasteForShare(): String? = if (currentRoute() == "ShareHub") pasteIntoField() else null
@@ -1837,7 +2068,7 @@ class AppClipboard(
         consumeResult(result)
         retrySerial += 1
         val key = RETRY_KEY_PREFIX + retrySerial
-        launchParse(key, result.origin, plan) { takeFlight(key)?.let(::present) }
+        launchParse(key, Flight(result.origin, plan, manual = true)) { takeFlight(key)?.let(::present) }
     }
 
     /**
@@ -2110,7 +2341,11 @@ class AppClipboard(
         const val PRODUCT_DETAIL_ROUTE = "ProductDetail"
         private const val HOME_ORIGIN_PREFIX = "home:"
         private const val TAB_ORIGIN_PREFIX = "tab:"
+
+        /** AI 助手页（Tab 根页）的页面标识（[currentOrigin]）。 */
+        const val AGENT_ORIGIN = TAB_ORIGIN_PREFIX + ImportGates.ROUTE_AGENT_CHAT
         private const val UNRECOGNIZED_KEY = "error.30132"
+        private const val UNSUPPORTED_KEY = "error.30131"
         private const val PLATFORM_OFF_KEY = "clipboard.platform_off"
         private const val RETRY_KEY_PREFIX = "retry-"
 
@@ -2118,6 +2353,7 @@ class AppClipboard(
         private const val GENERIC_ERROR_KEY = ParseInputService.NETWORK_TEXT_KEY
         private const val DEFAULT_BLOCK_MS = 5_000L
         private const val SERVER_ERROR_MIN = 50_000
+        private const val GENERIC_ERROR = 50_001
 
         /** routes.json Search.q 的 maxLength。 */
         private const val SEARCH_Q_MAX = 100

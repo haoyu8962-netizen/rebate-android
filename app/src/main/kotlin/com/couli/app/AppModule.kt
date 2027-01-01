@@ -1256,7 +1256,6 @@ object AppModule {
             track = { event -> tracker.get().track(event) },
             serverForced = { update.onServerForced() },
             trade = trade,
-            paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
             // BR-AI-13 ④：版本只取上一次成功的配置（不是 configData 的生效配置——它会落到包内默认）
             consentVersion = { config.store.aiConsentVersion },
@@ -1264,6 +1263,7 @@ object AppModule {
         ).also { agent ->
             // KeystoreSessionTokens 每次进程启动从 0 开始。首拉到接线之间发生过登录或清理时也要再确认。
             agent.connect(config.store, login.phoneBinding::generation, configLoginEpoch = 0L)
+            agent.connectClipboard(clipboard)
             agent.customerService = { me.cs.open(AppAgent.AGENT_ROUTE) }
             // 同意弹窗的阻挡层（共性第 5 条）：与首页弹窗同一套来源（隐私弹窗、强更、更新提示、半屏 / 对话框）
             agent.connectBlockers({ home.blockers().isNotEmpty() }, home.blockerChanges)

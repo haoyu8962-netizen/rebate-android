@@ -27,7 +27,7 @@ enum class ImportGateDecision {
  * 自动任务的门槛判定（BR-ID-16 2026-10-30 版「自动任务的读取门槛」；03 §4.6「前台轮次与门控」；decision G05 / G10 / G11 / G22）。
  * 纯函数，不读剪贴板。判定顺序（先命中先返回）：
  * 1. 敏感路由或敏感浮层 → [ImportGateDecision.SKIP_SENSITIVE]（优先于未就绪，R13）；
- * 2. 已就绪的非目标页（0724 只有首页根页是目标，G27；AgentChat 0725 恢复）→ [ImportGateDecision.DROP_NON_TARGET]；
+ * 2. 已就绪的非目标页（目标是首页根页与 AgentChat，[target]）→ [ImportGateDecision.DROP_NON_TARGET]；
  * 3. 隐私、服务端停用本端自动读取（[autoReadEnabled]）、H5 暂停 → BLOCKED（配置只能关不能开，C5）；
  * 4. 普通互斥模态、未就绪 / 不可交互 / 未获焦 → WAIT；
  * 5. 本机开关不是关（未选择 = 开，C1）且没有还没落盘的升级迁移（C6）→ READ，否则 BLOCKED。
@@ -65,10 +65,10 @@ object ImportGates {
     fun sensitive(env: ImportEnvironment): Boolean = env.page.route in sensitiveRoutes || env.modal in sensitiveModals
 
     /**
-     * 自动读取的目标页。G11 的目标是首页根页与 AgentChat；FU-AND-0724 期间按 G27 只有首页根页（AgentChat 还没有直送渲染，读了也呈现不了，
-     * 不能读取上传而无渲染），FU-AND-0725 接入 AgentChat 直送时恢复 [ROUTE_AGENT_CHAT]（同步共享向量里两行 Android 0724 版本）。
+     * 自动读取的目标页（G11）：首页根页与 AgentChat，结果在各自页面里显示。AgentChat 此刻显示不了结果（未开放、对话还没加载完）时由页面状态报
+     * 不可交互，按未就绪等待，不读取。
      */
-    fun target(page: ImportPageScope): Boolean = page.route == ROUTE_HOME && page.homeRoot
+    fun target(page: ImportPageScope): Boolean = page.route == ROUTE_AGENT_CHAT || (page.route == ROUTE_HOME && page.homeRoot)
 
     /**
      * 服务端没有停用本端自动读取：看 features.flags 的 [FLAG_AUTO_READ] 与 features.clipboard.auto_read.android 两处，任一处明确为 false 就停；

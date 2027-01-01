@@ -202,7 +202,14 @@ class AgentController(
     private var conversation = 1L
     private var runSeq = 0L
     private var sessionId: String? = null
+
+    /** 本机查返利的结果块（BR-AI-15 细则）：随对话清空，不进发给 AI 的请求。 */
+    private val clips = AgentClips()
     private var turns: List<Turn> = emptyList()
+        set(value) {
+            clips.turnsChanged(field, value)
+            field = value
+        }
     private var active: Turn? = null
     private var quotaExhausted = false
     private var quotaLeft: Long? = null
@@ -302,6 +309,9 @@ class AgentController(
     val streamStates: List<AgentStreamState> get() = turns.map { it.state }
 
     val currentPhase: String get() = phase
+
+    /** 此刻是哪一段对话（【新对话】、会话失效之后就不同了）。 */
+    val currentPage: AgentPageTicket get() = AgentPageTicket(serial, conversation)
 
     /** 当前活动 run（测试与诊断用）。 */
     val activeRun: AgentRunTicket? get() = active?.run
@@ -2126,6 +2136,7 @@ class AgentController(
         }
         active = null
         turns = emptyList()
+        clips.clear()
         conversation += 1
         sessionId = null
         historySeq += 1
@@ -2555,6 +2566,10 @@ class AgentController(
     @Suppress("ReturnCount") // 可见性、票据、卡片依次判定
     fun buy(t: AgentBuyTap) {
         if (!visible) return
+        if (AgentClips.idOf(t.run) != null) {
+            if (clipCard(t.ref)?.let { (_, p) -> AgentJson.stringOf(p["link_id"]) } == t.linkId) deps.buy(t.product, t.ref)
+            return
+        }
         val turn = cardTurnOf(t.controller, t.conversation, t.run, t.epoch) ?: return
         cardIn(turn, t.cardId) ?: return
         deps.buy(t.product, t.ref)
@@ -2569,13 +2584,94 @@ class AgentController(
         ref: AgentProductRef,
         transform: (JsonObject) -> JsonObject,
     ) {
+        if (AgentClips.idOf(ref.run) != null) {
+            updateClipProduct(ref, transform)
+            return
+        }
         val turn = cardTurnOf(ref.controller, ref.conversation, ref.run, ref.epoch) ?: return
         val card = cardIn(turn, ref.cardId) ?: return
         val p = productsOf(turn, card).firstOrNull { AgentJson.stringOf(it["card_id"]) == ref.itemCardId } ?: return
-        val next = transform(p)
-        // 换成新报价后，旧报价的 age_sec 不再成立：不留着让卡片继续说价格是早先取的
-        val requoted = next["quoted_at"] != p["quoted_at"]
-        turn.products["${ref.cardId}#${ref.itemCardId}"] = if (requoted) JsonObject(next - "age_sec") else next
+        turn.products["${ref.cardId}#${ref.itemCardId}"] = requoted(p, transform(p))
+        publish()
+    }
+
+    /** 换成新报价后，旧报价的 age_sec 不再成立：不留着让卡片继续说价格是早先取的。 */
+    private fun requoted(
+        old: JsonObject,
+        next: JsonObject,
+    ): JsonObject = if (next["quoted_at"] != old["quoted_at"]) JsonObject(next - "age_sec") else next
+
+    // ---------------------------------------------------------------- 本机查返利的结果块（BR-ID-16、BR-AI-15 细则）
+
+    /** 对话页此刻能显示查返利的结果：对话已就绪、不是只读、AI 同意没有被拒或待定。不看当日次数与页面是否可见（发起页由剪贴板识别核对）。 */
+    fun acceptsClip(): Boolean = alive() && AgentSnapshot.acceptsClip(phase, consentGate, readOnly)
+
+    /** 新占一块，先显示加载，返回它的编号；此刻显示不了时为 null。 */
+    fun beginClip(): Long? {
+        if (!acceptsClip()) return null
+        return clips.begin(turns.lastOrNull()).also { publish() }
+    }
+
+    /** 重试第 [id] 块：原地换成加载。块已不在或还在加载时返回 false。 */
+    fun resumeClip(id: Long): Boolean = acceptsClip() && clips.resume(id).also { if (it) publish() }
+
+    /** [beginClip] 占下的那一块出结果。[count]：复制内容里有几件商品；[manual]：是用户自己点的粘贴或重试。 */
+    fun showClip(
+        id: Long,
+        items: List<AgentClipItem>,
+        count: Int,
+        manual: Boolean,
+    ) {
+        if (clips.show(id, items, count, manual)) publish()
+    }
+
+    /** 查询作废：没有结果的加载块拿掉，重试中的恢复原样。 */
+    fun cancelClip(id: Long) {
+        if (clips.cancel(id)) publish()
+    }
+
+    /** 点卡看详情。 */
+    fun openClip(t: AgentClipTap) {
+        val item = clipItem(t) ?: return
+        item.product?.let { item.open?.invoke(it) }
+    }
+
+    /** 点一句话后面的按钮（用商品名搜索、搜相似商品、重试）。 */
+    fun clipAction(t: AgentClipTap) {
+        clipItem(t)?.takeIf { it.action != null }?.act?.invoke()
+    }
+
+    /** 渲染时的票据仍指着同一块、同一版内容，且页面可见（离开页面后执行的旧回调不做事）。 */
+    private fun clipItem(t: AgentClipTap): AgentClipItem? {
+        val here = t.controller == serial && t.conversation == conversation
+        return clips
+            .find(t.clip)
+            ?.takeIf { here && visible && alive() }
+            ?.takeIf { it.version == t.version && !it.loading }
+            ?.items
+            ?.getOrNull(t.index)
+    }
+
+    /** 购买票据指的那张卡；块已换了内容、对话或卡片动作世代变了时为 null。 */
+    private fun clipCard(ref: AgentProductRef): Pair<AgentClip, JsonObject>? {
+        val clip = AgentClips.idOf(ref.run)?.let(clips::find)?.takeIf { clipCardUsable(ref) && !it.loading }
+        val item = ref.itemCardId.toIntOrNull()?.let { clip?.items?.getOrNull(it) }
+        return item?.product?.let { clip?.to(it) }
+    }
+
+    private fun clipCardUsable(ref: AgentProductRef): Boolean {
+        val here = ref.controller == serial && ref.conversation == conversation
+        return here && alive() && ref.epoch == cardEpoch
+    }
+
+    private fun updateClipProduct(
+        ref: AgentProductRef,
+        transform: (JsonObject) -> JsonObject,
+    ) {
+        val (clip, product) = clipCard(ref) ?: return
+        val shown = JsonObject(product + (AgentClipViews.CARD_ID to JsonPrimitive(ref.itemCardId)))
+        val next = requoted(shown, transform(shown))
+        clips.update(clip, ref.itemCardId.toInt(), JsonObject(next - AgentClipViews.CARD_ID))
         publish()
     }
 
@@ -2752,6 +2848,7 @@ class AgentController(
             turn.reconnect = null
         }
         turns = emptyList()
+        clips.clear()
         active = null
         consent = null
         submitting = null
@@ -2830,6 +2927,10 @@ class AgentController(
             readOnly = readOnly,
             sessionEndedText = sessionEndedText,
             reportSheet = reportSheetView(),
+            clips =
+                clips.all.map { clip ->
+                    AgentClipViews.of(clip, after = turns.indexOfFirst { it === clip.anchor } + 1, page, cardEpoch)
+                },
         )
     }
 

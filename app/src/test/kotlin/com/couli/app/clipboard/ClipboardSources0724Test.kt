@@ -156,18 +156,24 @@ class ClipboardSources0724Test {
             }
         }
 
+    /** AgentChat 回前台读一次、识别一次；同一轮切回首页不再读，也不把结果带过去（规划/03 §4.6）。 */
     @Test
-    fun g27_agentNeverReadsOrUploadsAndReturningHomeDoesNotCatchUpUntilNextRound() =
+    fun agentChatRecognizesOncePerRoundAndHomeDoesNotReadAgain() =
         runTest {
             Clipboard0724Fixture(this).use { f ->
                 f.clipboard.onShell("AgentChat", false)
                 f.foreground()
-                f.noEffects()
+                f.settle()
+                assertEquals(1, f.system.reads)
+                assertEquals(1, f.parseBodies().size)
                 f.clipboard.onActivityResumed()
                 f.clipboard.onShell("Home", false)
-                f.noEffects()
-                f.nextRound()
+                f.settle()
+                assertEquals(1, f.system.reads)
                 assertEquals(1, f.parseBodies().size)
+                assertNull("离开本页后结果不出现在首页", f.clipboard.result.value)
+                f.nextRound("https://e.tb.cn/h.GhIjKl?tk=Zw34")
+                assertEquals(2, f.parseBodies().size)
             }
         }
 

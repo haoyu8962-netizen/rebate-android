@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph
+import com.couli.app.clipboard.AppClipboard
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
@@ -37,6 +38,7 @@ import com.couli.core.agent.AgentWithdrawOutcome
 import com.couli.core.agent.toAgentResult
 import com.couli.core.clientcore.ClientEvent
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
@@ -57,6 +59,7 @@ import com.couli.feature.trade.PurchasePhase
 import com.couli.generated.DefaultTexts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -64,7 +67,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -117,8 +125,6 @@ class AppAgent(
     private val serverForced: () -> Unit,
     /** 购买（APP-06b）；没有接（只测外壳的单测）时购买按钮不可用。 */
     val trade: AppTrade?,
-    /** 「让 AI 查返利」：用户点击时读一次剪贴板文字（FU-CLIP 的读取接口与敏感页规则）。 */
-    val paste: () -> String? = { null },
     /** recordConsent 记录结果后通知变体（debug 假服务记下「AI 同意已记录 / 已撤回」）。 */
     private val consentRecorded: (Boolean) -> Unit = {},
     /** AI 同意的当前版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值，没有或不合法为 null；不含包内默认配置。 */
@@ -233,6 +239,55 @@ class AppAgent(
         blockerSource = active
         mutableBlocked.value = runCatching(active).getOrDefault(false)
         scope.launch { changes.collect { mutableBlocked.value = runCatching(blockerSource).getOrDefault(false) } }
+    }
+
+    /** 剪贴板识别（没接时【粘贴查返利】不可用）。 */
+    internal var clipboard: AppClipboard? = null
+        private set
+    private val mutablePasteReady = MutableStateFlow(false)
+
+    /** 识别此刻能用：不在限流期、没有在途的识别（【粘贴查返利】与结果块里的【重试】同步置灰）。 */
+    val pasteReady: StateFlow<Boolean> = mutablePasteReady.asStateFlow()
+
+    /** 接剪贴板识别（AppModule 与集成测试共用）：本页的【粘贴】和回前台识别都走 [clipboard] 的同一条链路，结果显示在对话里。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun connectClipboard(clipboard: AppClipboard) {
+        this.clipboard = clipboard
+        clipboard.conversation = AgentClipboardPage { mutableController.value }
+        scope.launch {
+            combine(clipboard.blocked, clipboard.busy) { blocked, busy -> !blocked && !busy }.collect { mutablePasteReady.value = it }
+        }
+        // 【新对话】、会话失效：上一段对话里发起的识别取消
+        scope.launch {
+            mutableController
+                .flatMapLatest { c -> c?.snapshot?.map { it.page } ?: flowOf(null) }
+                .distinctUntilChanged()
+                .collect { clipboard.onConversationChanged() }
+        }
+        // 对话加载完、换了账号重建之后能显示结果了：回前台那一轮还没用掉就再试一次
+        scope.launch {
+            mutableController
+                .flatMapLatest { c -> c?.snapshot?.map { c.acceptsClip() } ?: flowOf(false) }
+                .distinctUntilChanged()
+                .collect { if (it) clipboard.onConversationReady() }
+        }
+    }
+
+    /** 【粘贴查返利】：读一次剪贴板并直接识别，结果出在对话里；不填输入框、不发给 AI（BR-ID-16、BR-AI-15 细则）。 */
+    fun paste() {
+        if (!visibleNow() || mutableController.value
+                ?.snapshot
+                ?.value
+                ?.canPaste != true
+        ) {
+            return
+        }
+        clipboard?.paste(ManualPasteAction.ENTRY_SEARCH_TYPING)
+    }
+
+    /** 「未开放」时的【去搜索】。 */
+    fun openSearch() {
+        routing.router.open(RouteRequest(AppSearch.SEARCH_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
     }
 
     fun setScreenReader(on: Boolean) {

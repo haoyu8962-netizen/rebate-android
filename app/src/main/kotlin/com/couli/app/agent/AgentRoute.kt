@@ -3,6 +3,7 @@ package com.couli.app.agent
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -10,10 +11,13 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.couli.app.clipboard.AppClipboard
+import com.couli.app.clipboard.InviteConfirmInline
 import com.couli.app.search.SearchDraftTexts
 import com.couli.app.trade.TradeDraftTexts
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.AgentJson
+import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.designsystem.snackbarAnchor
@@ -68,8 +72,14 @@ fun AgentRoute(
                 },
                 purchaseOverlay = { purchase?.let { PurchaseOverlay(it, texts, buyFocus = null, toastAnchor = toastAnchor) } },
                 // open 超过 8 秒：输入区上方的超时提示条，【重试】走同一执行器的 retryAfterTimeout（原尝试、原幂等键，BR-PRICE-13，Android R1-03）
-                purchaseBanner = { Box(Modifier.snackbarAnchor(toastAnchor)) { purchase?.let { PurchaseTimeoutBanner(it, texts) } } },
-                paste = agent.paste,
+                purchaseBanner = {
+                    Column {
+                        InviteBanner(agent)
+                        Box(Modifier.snackbarAnchor(toastAnchor)) { purchase?.let { PurchaseTimeoutBanner(it, texts) } }
+                    }
+                },
+                paste = agent::paste,
+                pasteReady = agent.pasteReady,
                 visible = agent.visible,
                 blocked = agent.blocked,
                 screenReader = agent.screenReader,
@@ -78,6 +88,7 @@ fun AgentRoute(
                 memory = agent.memory,
                 readonly = readonly,
                 openOrderHelp = agent::openOrderHelp,
+                openSearch = agent::openSearch,
             )
         }
     key(controller.serial) { AgentScreen(controller, ui) }
@@ -92,6 +103,19 @@ fun agentWithdrawRowShown(agent: AppAgent): Boolean {
     }
     val shown by agent.withdrawRow.shown.collectAsStateWithLifecycle()
     return shown
+}
+
+/** 粘贴到的是好友邀请（游客）：输入区上方出确认条，与首页、搜索页同一个。 */
+@Composable
+private fun InviteBanner(agent: AppAgent) {
+    val clipboard = agent.clipboard ?: return
+    val limited by clipboard.blocked.collectAsStateWithLifecycle()
+    InviteConfirmInline(
+        clipboard,
+        origin = { it == AppClipboard.AGENT_ORIGIN },
+        enabled = !limited,
+        modifier = Modifier.padding(horizontal = CouliSpacing.space4),
+    )
 }
 
 /**

@@ -3,14 +3,11 @@ package com.couli.app.clipboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.CandidateExtractor
 import com.couli.core.clipboard.ClipboardCandidate
 import com.couli.core.clipboard.ClipboardCandidates
 import com.couli.core.clipboard.ClipboardClassifier
 import com.couli.core.clipboard.ClipboardRules
-import com.couli.core.clipboard.ClipboardText
-import com.couli.core.clipboard.ClipboardTitlePolicy
 import com.couli.core.clipboard.ParseAction
 import com.couli.core.clipboard.ParseFailure
 import com.couli.core.clipboard.ParseInputService
@@ -18,9 +15,7 @@ import com.couli.core.clipboard.ParseNotice
 import com.couli.core.clipboard.ParseNotices
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
-import com.couli.core.clipboard.ParseSubject
 import com.couli.core.designsystem.ProductCardMapper
-import com.couli.core.designsystem.RebateKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -434,42 +429,12 @@ internal class RebateLookup(
         code: Int?,
         entry: ClipboardCandidates.Entry?,
     ): LookupItem {
-        val platform = card?.let { (it["platform"] as? JsonPrimitive)?.content } ?: entry?.candidate?.platform
-        val named = (card?.get("title") as? JsonPrimitive)?.content?.takeIf(String::isNotBlank)
-        val title = named ?: entry?.let(::quotedIn)
-        val notice =
-            ParseNotices.of(
-                ParseSubject(
-                    errorCode = code,
-                    failure = failure,
-                    card = card,
-                    noRebate =
-                        card != null && ProductCardMapper
-                            .map(card, SearchDraftTexts)
-                            .data.rebate.kind == RebateKind.NONE,
-                    platform = platform,
-                    platformUnsupported = platform?.let(board.purchaseStatus) == ProductCardMapper.PURCHASE_NOT_LAUNCHED,
-                    title = title,
-                    link = entry?.candidate?.raw,
-                    traceId = response?.traceId,
-                ),
-            )
         val number = entry?.let { entries.indexOf(it) + 1 }
-        return LookupItem(number, card, notice, title, platform, title ?: entry?.let(::nameIn))
+        return board.lookupItem(card, code, entry?.let(board::sourceOf), number, failure, response?.traceId)
     }
 
-    private fun quotedIn(entry: ClipboardCandidates.Entry): String? =
-        ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(entry.text), board.rules(), board.shareDomains())
-
-    /**
-     * 这一条里的商品名（BR-TEXT-14 表 A 30132）：口令取「」内或首行，链接只取「」内——链接前后的字多半是聊天内容。
-     * 本机什么都没认出来时没有条目，也就不会把普通文字带去搜索。平台的识别关着的那一条同样只取「」内。
-     */
-    fun nameIn(entry: ClipboardCandidates.Entry): String? {
-        val token = entry.candidate?.kindRaw == ClipboardCandidate.KIND_TPWD
-        val name = if (token) ClipboardText.localPrefill(entry.text, board.rules(), board.shareDomains()) else quotedIn(entry)
-        return name?.take(SEARCH_WORD_MAX)
-    }
+    /** 这一条里的商品名（[AppClipboard.nameIn]）。 */
+    fun nameIn(entry: ClipboardCandidates.Entry): String? = board.nameIn(entry)
 
     fun rows(): List<ParseRow> {
         val result = response ?: return emptyList()
@@ -505,9 +470,6 @@ internal class RebateLookup(
     private companion object {
         val SUPPORTED = setOf("taobao", "jd", "pdd")
         const val GENERIC_ERROR = 50001
-
-        /** 搜索页参数 q 的长度上限。 */
-        const val SEARCH_WORD_MAX = 100
     }
 }
 

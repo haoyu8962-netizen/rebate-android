@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -43,6 +42,8 @@ import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliRadio
+import com.couli.core.designsystem.CouliRadioGroup
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSizes
@@ -183,16 +184,15 @@ internal fun ReportSheetHost(
                         .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
                         .padding(CouliSpacing.space3),
             )
-            Column(modifier = Modifier.selectableGroup()) {
+            CouliRadioGroup {
                 sheet.reasons.forEachIndexed { i, reason ->
-                    ReasonRow(
-                        reason,
-                        reason == sheet.selected,
+                    CouliRadio(
+                        selected = reason == sheet.selected,
+                        onClick = { controller.selectReportReason(ticket, reason) },
+                        label = reason,
                         enabled = !sheet.inFlight,
-                        modifier = Modifier.testTag(AgentTags.reportReason(i)),
-                    ) {
-                        controller.selectReportReason(ticket, reason)
-                    }
+                        modifier = Modifier.fillMaxWidth().testTag(AgentTags.reportReason(i)),
+                    )
                 }
             }
             if (sheet.reasonError) {
@@ -230,38 +230,6 @@ internal fun ReportSheetHost(
                 )
             }
         }
-    }
-}
-
-/** 原因单选行（44 命中区；读屏是单选按钮）。 */
-@Composable
-private fun ReasonRow(
-    text: String,
-    selected: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = CouliSizes.touchTarget)
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(RADIO_SIZE.dp)
-                    .border(
-                        if (selected) RADIO_SELECTED_BORDER.dp else CouliSizes.hairline,
-                        if (selected) CouliColors.brandPrimary else CouliColors.borderControl,
-                        RoundedCornerShape(CouliRadius.pill),
-                    ),
-        )
-        Text(text = text, style = CouliTypography.body, color = CouliColors.textPrimary)
     }
 }
 
@@ -399,5 +367,3 @@ private const val EARLIER_KEY = "agent.history.earlier"
 private const val NONE_KEY = "agent.history.none"
 private const val NEW_CHAT_KEY = "agent.new_chat"
 private const val SUPPLEMENT_MIN_HEIGHT = 64
-private const val RADIO_SIZE = 22
-private const val RADIO_SELECTED_BORDER = 6

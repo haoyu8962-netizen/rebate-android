@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +15,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -142,38 +143,37 @@ private fun ExampleCard(
                     color = CouliColors.borderSubtle,
                 )
             }
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = CouliSizes.touchTarget)
-                        .testTag(AgentTags.chip("example", i))
-                        .clickable(enabled = enabled, role = Role.Button, onClick = { onChip(chip) })
-                        .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
-                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    CouliIcons.chat,
-                    contentDescription = null,
-                    tint = if (enabled) CouliColors.brandEmphasis else CouliColors.textSecondary,
-                    modifier = Modifier.size(CouliSizes.iconMedium),
-                )
-                Text(
-                    text = chip.text,
-                    style = CouliTypography.body,
-                    color = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    CouliIcons.chevron,
-                    contentDescription = null,
-                    tint = CouliColors.textSecondary,
-                    modifier = Modifier.size(CouliSizes.iconSmall),
-                )
-            }
+            ExampleRow(
+                text = chip.text,
+                enabled = enabled,
+                onClick = { onChip(chip) },
+                modifier = Modifier.testTag(AgentTags.chip("example", i)),
+            )
         }
     }
+}
+
+/** 与组件库的列表行同样用 M3 `ListItem`；这里多一个行首图标。 */
+@Composable
+private fun ExampleRow(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ListItem(
+        headlineContent = { Text(text = text, style = CouliTypography.body) },
+        modifier = modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        leadingContent = { Icon(CouliIcons.chat, contentDescription = null, modifier = Modifier.size(CouliSizes.iconMedium)) },
+        trailingContent = { Icon(CouliIcons.chevron, contentDescription = null, modifier = Modifier.size(CouliSizes.iconMedium)) },
+        colors =
+            ListItemDefaults.colors(
+                containerColor = CouliColors.backgroundSurface,
+                headlineColor = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary,
+                leadingIconColor = if (enabled) CouliColors.brandEmphasis else CouliColors.textSecondary,
+                trailingIconColor = CouliColors.textSecondary,
+            ),
+    )
 }
 
 // 品牌辅色叠在表面色上，文字对比度浅色 4.83、深色 6.08，均超过 4.5。
