@@ -25,6 +25,8 @@ data class ImportEnvironment(
     val page: ImportPageScope,
     val modal: String,
     val webSuppressed: Boolean,
+    /** 到此刻为止，后台发布过几份「停用本端自动读取」的配置（只增不减）。要在 [configData] 之后取。 */
+    val autoReadStops: Long = 0,
 )
 
 /**

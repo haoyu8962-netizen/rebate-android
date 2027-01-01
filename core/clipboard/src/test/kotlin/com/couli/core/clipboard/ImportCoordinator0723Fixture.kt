@@ -53,13 +53,16 @@ internal class ImportCoordinator0723Fixture(
     val finishes = mutableListOf<Pair<ImportTask, String>>()
     var readFailure: (() -> Throwable?)? = null
     var duringRead: ((ImportTask) -> Unit)? = null
+
+    /** 每次取完状态之后执行：用来在两次读取之间改配置。 */
+    var onEnvironmentRead: (() -> Unit)? = null
     private var serial = 0
     val coordinator: ImportCoordinator =
         ImportCoordinator(
             prefs = prefs,
             environment = {
                 assertOwnerThread()
-                environment
+                environment.also { onEnvironmentRead?.invoke() }
             },
             workScope = test, // 仅有限工作；常驻 actor/Channel 循环不能挂在此 scope。
             clock = { test.testScheduler.currentTime },

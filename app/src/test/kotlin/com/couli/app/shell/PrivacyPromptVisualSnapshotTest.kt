@@ -31,6 +31,15 @@ class PrivacyPromptVisualSnapshotTest {
     @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
     fun firstNarrowFont200() = capture("first-320-font200-light", PromptStage.FIRST)
 
+    /** 没有注销入口的安装包：说明里不写注销（BR-TEXT-14 表 D `.summary_beta`）。 */
+    @Test fun firstNoDeletionLight() = capture("first-no-deletion-light", PromptStage.FIRST, deletionAvailable = false)
+
+    @Test fun firstNoDeletionDark() = capture("first-no-deletion-dark", PromptStage.FIRST, dark = true, deletionAvailable = false)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
+    fun firstNoDeletionNarrowFont200() = capture("first-no-deletion-320-font200-light", PromptStage.FIRST, deletionAvailable = false)
+
     @Test fun secondLight() = capture("second-light", PromptStage.SECOND)
 
     @Test fun secondDark() = capture("second-dark", PromptStage.SECOND, dark = true)
@@ -39,11 +48,12 @@ class PrivacyPromptVisualSnapshotTest {
         name: String,
         stage: PromptStage,
         dark: Boolean = false,
+        deletionAvailable: Boolean = true,
     ) {
         rule.setContent {
             CouliTheme(darkTheme = dark) {
                 LaunchBackdrop()
-                PrivacyPromptDialog(stage, PrivacyPromptActions({}, {}, {}, {}, {}))
+                PrivacyPromptDialog(stage, PrivacyPromptActions({}, {}, {}, {}, {}), deletionAvailable)
             }
         }
         rule.onNodeWithTag(PRIVACY_AGREE_TAG).assertIsDisplayed()

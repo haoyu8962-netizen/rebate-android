@@ -69,6 +69,8 @@ class PrivacyVisualAdaptationTest {
                 ),
             ),
         )
+        full(rule.textUnder(MeTags.ABOUT_AGREEMENT, t("settings.agreement.user")))
+        full(rule.textUnder(MeTags.ABOUT_PRIVACY, t("app_update.privacy_policy")))
         full(host.pageText(PrivacyVisualFixtures.filed))
         full(rule.textUnder(MeTags.ABOUT_COPY, t("about.copy_diagnostics")))
         full(host.pageText(t("about.copy_desc")))

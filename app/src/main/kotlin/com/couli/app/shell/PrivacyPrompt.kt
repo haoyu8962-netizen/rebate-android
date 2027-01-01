@@ -120,17 +120,19 @@ fun LaunchBackdrop() {
  * - 模态（系统 Dialog 窗口，底层不可达）；**返回键与点外部都不关闭**（DialogProperties + BackHandler 吞掉返回键）；
  * - 打开时焦点进标题（标题有 heading 语义，弹窗 paneTitle = 标题）；按钮名称即可见文字；
  * - 最大高 = 可视高度 − 2 × (安全区 + 24)：标题与按钮固定，正文与协议链接在中间滚动（200% 字号）；
- * - 二次说明另给【退出 App】（Android，privacy.btn.exit_app）。
+ * - 二次说明另给【退出 App】（Android，privacy.btn.exit_app）；
+ * - [deletionAvailable]：本安装包有没有注销入口；没有时首启说明用不写注销的那一份（BR-TEXT-14 表 D，BR-ID-27 细则）。
  */
 @Composable
 fun PrivacyPromptDialog(
     stage: PromptStage,
     actions: PrivacyPromptActions,
+    deletionAvailable: Boolean = true,
 ) {
     if (stage == PromptStage.NONE) return
     PrivacyModal(onBack = {}) {
         when (stage) {
-            PromptStage.FIRST -> FirstLaunchContent(actions)
+            PromptStage.FIRST -> FirstLaunchContent(actions, deletionAvailable)
             PromptStage.SECOND -> SecondNoticeContent(actions)
             PromptStage.NONE -> Unit
         }
@@ -171,13 +173,16 @@ private fun ScrimDim(view: View) {
 }
 
 @Composable
-private fun FirstLaunchContent(actions: PrivacyPromptActions) {
+private fun FirstLaunchContent(
+    actions: PrivacyPromptActions,
+    deletionAvailable: Boolean,
+) {
     PromptCard(
         title = DefaultTexts.text("privacy.first_launch.title").orEmpty(),
         tag = LAUNCH_PRIVACY_TAG,
         body = {
             Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-                val summary = DefaultTexts.text("privacy.first_launch.summary").orEmpty()
+                val summary = firstLaunchSummary(deletionAvailable)
                 summary.lines().forEach { PrivacyBodyText(it) }
             }
             AgreementLinks(
@@ -203,6 +208,13 @@ private fun FirstLaunchContent(actions: PrivacyPromptActions) {
         },
     )
 }
+
+private fun firstLaunchSummary(deletionAvailable: Boolean): String =
+    if (deletionAvailable) {
+        DefaultTexts.text("privacy.first_launch.summary").orEmpty()
+    } else {
+        DefaultTexts.text("privacy.first_launch.summary_beta") ?: ShellDraftTexts.FIRST_LAUNCH_SUMMARY_BETA
+    }
 
 @Composable
 private fun SecondNoticeContent(actions: PrivacyPromptActions) {

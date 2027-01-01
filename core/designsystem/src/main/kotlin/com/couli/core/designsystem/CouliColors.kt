@@ -109,6 +109,20 @@ object CouliColors {
     val sourceBorder: Color
         @Composable @ReadOnlyComposable
         get() = token("source.border")
+
+    /** 标题前平台文字标签的底色（字用 [textInverse]）；天猫只是淘宝的店铺类型，不是平台编码。 */
+    val platformTagTaobao: Color
+        @Composable @ReadOnlyComposable
+        get() = token("platform.tag.taobao")
+    val platformTagTmall: Color
+        @Composable @ReadOnlyComposable
+        get() = token("platform.tag.tmall")
+    val platformTagJd: Color
+        @Composable @ReadOnlyComposable
+        get() = token("platform.tag.jd")
+    val platformTagPdd: Color
+        @Composable @ReadOnlyComposable
+        get() = token("platform.tag.pdd")
     val buttonPrimaryDefaultBackground: Color
         @Composable @ReadOnlyComposable
         get() = token("button.primary.default.background")

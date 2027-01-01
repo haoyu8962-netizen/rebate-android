@@ -393,12 +393,12 @@ class AuthManageVisualRedLineTest {
 
     // ---------------------------------------------------------------- ⑧ 返回 / 离页
 
-    @Test fun redLine8_backButtonAndSystemBackEachCallOnBackOnce() {
+    @Test fun redLine8_backButtonCallsOnBackOnceAndSystemBackIsLeftToNavigation() {
         host.launch("normal")
         host.tap(host.back())
         assertEquals("顶栏返回 → onBack 1 次", 1, host.backs)
         host.systemBack()
-        assertEquals("系统返回 → onBack 再 1 次", 2, host.backs)
+        assertEquals("系统返回不归本页接，交给导航出栈（预测性返回）", 1, host.backs)
         counts(list = 1, what = "返回零请求")
     }
 

@@ -33,10 +33,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 
-/** 按钮种类（GUIDE §3）：主 / 次 / 文字；狸橙实底卡上的白底按钮。 */
+/** 按钮种类（GUIDE §3）：主 / 次 / 浅色次级 / 文字；狸橙实底卡上的白底按钮。 */
 enum class CouliButtonVariant {
     PRIMARY,
     SECONDARY,
+
+    /** 浅色底胶囊：列表里重复出现的按钮（商品卡购买按钮，D-15），实底留给每屏的主按钮。 */
+    TONAL,
     TEXT,
 
     /** 狸橙实底卡内：白底 + 强调字 600（GUIDE §7.1）。 */
@@ -78,7 +81,7 @@ fun CouliButton(
     val ring = focusRingVisible(interaction)
     val active = enabled && !loading
     val colors = buttonColors(variant, enabled = enabled, pressed = pressed)
-    val radius = if (pill) CouliRadius.pill else CouliRadius.button
+    val radius = if (pill || variant == CouliButtonVariant.TONAL) CouliRadius.pill else CouliRadius.button
     val shape = RoundedCornerShape(radius)
     val padding = buttonPadding(variant, size)
     val style = textStyle ?: buttonTextStyle(variant, size)
@@ -128,9 +131,17 @@ private fun buttonPadding(
     size: CouliButtonSize,
 ): PaddingValues =
     when {
-        variant == CouliButtonVariant.TEXT -> PaddingValues(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
-        size == CouliButtonSize.COMPACT -> PaddingValues(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)
-        else -> PaddingValues(horizontal = CouliSpacing.space5, vertical = CouliSpacing.space3)
+        variant == CouliButtonVariant.TEXT || variant == CouliButtonVariant.TONAL -> {
+            PaddingValues(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
+        }
+
+        size == CouliButtonSize.COMPACT -> {
+            PaddingValues(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)
+        }
+
+        else -> {
+            PaddingValues(horizontal = CouliSpacing.space5, vertical = CouliSpacing.space3)
+        }
     }
 
 private fun buttonTextStyle(
@@ -150,18 +161,24 @@ private data class ButtonColors(
 )
 
 @Composable
-private fun buttonColors(
-    variant: CouliButtonVariant,
-    enabled: Boolean,
-    pressed: Boolean,
-): ButtonColors {
-    if (!enabled && variant != CouliButtonVariant.TEXT) {
-        return ButtonColors(
+private fun disabledButtonColors(variant: CouliButtonVariant): ButtonColors =
+    if (variant == CouliButtonVariant.TONAL) {
+        ButtonColors(CouliColors.backgroundMuted, CouliColors.textSecondary, Color.Transparent)
+    } else {
+        ButtonColors(
             CouliColors.buttonPrimaryDisabledBackground,
             CouliColors.buttonPrimaryDisabledText,
             CouliColors.buttonPrimaryDisabledBackground,
         )
     }
+
+@Composable
+private fun buttonColors(
+    variant: CouliButtonVariant,
+    enabled: Boolean,
+    pressed: Boolean,
+): ButtonColors {
+    if (!enabled && variant != CouliButtonVariant.TEXT) return disabledButtonColors(variant)
     return when (variant) {
         CouliButtonVariant.PRIMARY -> {
             ButtonColors(
@@ -177,6 +194,10 @@ private fun buttonColors(
                 CouliColors.textPrimary,
                 CouliColors.borderControl,
             )
+        }
+
+        CouliButtonVariant.TONAL -> {
+            ButtonColors(CouliColors.brandSubtle, CouliColors.textLink, Color.Transparent)
         }
 
         CouliButtonVariant.TEXT -> {
@@ -276,7 +297,7 @@ fun BuyButton(
 
 /** 不可点的描边次按钮外观：surface 底 + 控件边 + 次文字色；语义与禁用的 [CouliButton] 相同（按钮角色、不可用）。 */
 @Composable
-private fun OutlinedDisabledButton(
+internal fun OutlinedDisabledButton(
     text: String,
     size: CouliButtonSize,
     modifier: Modifier = Modifier,

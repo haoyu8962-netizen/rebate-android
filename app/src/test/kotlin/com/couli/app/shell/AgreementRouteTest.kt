@@ -301,17 +301,19 @@ class AgreementRouteTest {
     // ---------------------------------------------------------------- 其余入口
 
     @Test
-    fun basicModeSettingsAndPrivacyCenterOpenTheBundledText() {
+    fun basicModeSettingsPrivacyCenterAndAboutOpenTheBundledText() {
         launch(decision = BASIC)
         assertSettingsSheet()
         assertPrivacyCenter()
+        assertAbout()
     }
 
     @Test
-    fun aConsentedGuestOpensTheBundledTextFromSettingsAndPrivacyCenter() {
+    fun aConsentedGuestOpensTheBundledTextFromSettingsPrivacyCenterAndAbout() {
         launch()
         assertSettingsSheet()
         assertPrivacyCenter()
+        assertAbout()
     }
 
     @Test
@@ -749,6 +751,17 @@ class AgreementRouteTest {
             tap(tag)
             assertBundled(type)
             back()
+        }
+        back()
+    }
+
+    private fun assertAbout() {
+        open("About")
+        mapOf(MeTags.ABOUT_AGREEMENT to "agreement", MeTags.ABOUT_PRIVACY to "privacy").forEach { (tag, type) ->
+            tap(tag)
+            assertBundled(type)
+            back()
+            assertEquals("返回后回到关于页", "About", stack().last())
         }
         back()
     }

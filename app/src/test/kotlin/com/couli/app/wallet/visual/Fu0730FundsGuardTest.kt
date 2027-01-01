@@ -110,7 +110,14 @@ class Fu0730FundsGuardTest {
         // 验证码用同一个 CodeInput，随之修正；金额输入框、请求和提交都不经过这里。文件数不变。旧值 a4280738…d58b
         // APP-16 榜单展示重钉：只为 ProductCard.kt 加可选 rank，为 NavigationComponents.kt 的顶部标签加可选平台图。
         // 默认都为空，钱包和提现不使用这两处功能。仍核对全部 48 个文件。旧值 bfa86921…8f0a
-        const val DESIGN_SYSTEM_DIGEST = "f51d3112e810dc28e7d16a762e57b47ea7d77ac59346205eb8236475d6490b50"
+        // 共用组件重钉：平台文字标签、列表商品卡、底部轻提示和骨架微光。组件库这次改了九份文件，文件数不变：
+        // CouliButtons.kt 加浅色次级 TONAL；CouliColors.kt、CouliDimens.kt 取平台标签的颜色与圆角令牌；
+        // FeedbackComponents.kt 加 CouliSnackbar 和骨架微光、骨架显示时机；NavigationComponents.kt 的 TopTabs 加 enabled（默认可用）；
+        // PriceComponents.kt、ProductCard.kt、ProductCardMapper.kt 改平台标签和列表卡版式；
+        // CouliFoundation.kt 的 CouliTag 加可选 wholeNumber（券额整段不断开，默认不变）。
+        // 钱包、提现、提现记录、收款账户和实名页加载时用的 Skeleton 现在有微光（系统关闭动画时不动）；
+        // 金额、提交和确认路径没有改。旧值 f51d3112…0b50
+        const val DESIGN_SYSTEM_DIGEST = "e86c08e04f202e1ab9d70cbfc136213db09eb3791ab81e9191a0be5a7a821849"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

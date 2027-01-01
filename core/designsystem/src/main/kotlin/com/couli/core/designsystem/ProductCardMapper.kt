@@ -2,6 +2,7 @@ package com.couli.core.designsystem
 
 import android.util.Log
 import com.couli.generated.DefaultTexts
+import com.couli.generated.Platform
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -28,6 +29,9 @@ fun interface ProductCardTexts {
 /** 文案键（三端同名）。平台名、口径按钮名、图片占位等不在契约字典里，由调用方的草稿表给（TODO(N-27)）。 */
 object ProductCardKeys {
     fun platform(platform: String): String = "platform.$platform"
+
+    /** 淘宝商品 shop_type=tmall 时标题标签写的字（BR-TEXT-14 表 C、BR-PROD-10）。 */
+    const val TAG_TMALL = "platform.tag.tmall"
 
     const val DISCLAIMER_BUTTON = "card.disclaimer_button"
     const val IMAGE_LABEL = "card.image_placeholder"
@@ -101,6 +105,7 @@ object ProductCardMapper {
     private const val AMOUNT_UNKNOWN = "amount_unknown"
     private const val PRICE_UNAVAILABLE = "price_unavailable"
     private const val OFF_SHELF = "off_shelf"
+    private const val SHOP_TMALL = "tmall"
     private const val AMOUNT_NAME = "amount"
     private const val AMOUNT_VAR = "{$AMOUNT_NAME}"
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
@@ -169,7 +174,7 @@ object ProductCardMapper {
         val quoteTime = quoted?.let { quoteTime(it, nowMillis) }
         val data =
             ProductCardData(
-                platformName = texts.text(ProductCardKeys.platform(platform)),
+                platformName = titleTag(card, platform, texts),
                 title = card.text("title").orEmpty(),
                 price = price,
                 rebate = rebate,
@@ -203,6 +208,16 @@ object ProductCardMapper {
             }
         val retryLater = if (notLaunched && !unavailable) notLaunchedText else texts.text(ProductCardKeys.RETRY_LATER)
         return MappedProductCard(data, buyState, retryLater, ctaKey, unavailable, stale)
+    }
+
+    /** 标题标签的字：淘宝店铺类型是天猫时写「天猫」，其余（含缺字段、不认识的值）写平台名；平台编码始终不变，购买与图标仍按淘宝。 */
+    private fun titleTag(
+        card: JsonObject,
+        platform: String,
+        texts: ProductCardTexts,
+    ): String {
+        val tmall = platform == Platform.TAOBAO.raw && card.text("shop_type") == SHOP_TMALL
+        return if (tmall) BUNDLED.text(ProductCardKeys.TAG_TMALL) else texts.text(ProductCardKeys.platform(platform))
     }
 
     private fun quoteTime(

@@ -73,6 +73,9 @@ class ImportCoordinator(
     private var attempt: Job? = null
     private var attemptPage: String? = null
     private var activeAuto: ImportTask? = null
+
+    /** 当前自动任务出发时的 [ImportEnvironment.autoReadStops]：之后停用过，哪怕又恢复，这一次也作废。 */
+    private var activeAutoStops = 0L
     private val manualTasks = LinkedHashMap<String, ImportTask>()
     private val queuedManual = mutableListOf<QueuedManual>()
 
@@ -128,10 +131,18 @@ class ImportCoordinator(
         cancelManual { it == pageInstanceId }
     }
 
-    /** 0722 钩子 onAutoReadDisabled 在 store 已关之后转发：只撤自动任务。 */
+    /** 用户关掉开关（store 已关之后）：只撤自动任务。 */
     fun onSwitchOff() {
         cancelAttempt()
         cancelAuto()
+    }
+
+    /**
+     * 后台第 [stops] 次停用本端自动读取：撤掉在它之前出发的自动任务，立即让出忙碌状态。恢复之后新出发的不受影响；
+     * 排队的尝试不用撤，执行时会重查开关。
+     */
+    fun onAutoReadStopped(stops: Long) {
+        if (activeAutoStops < stops) cancelAuto()
     }
 
     /**
@@ -213,7 +224,7 @@ class ImportCoordinator(
         attemptPage = null
         val current = epoch
         if (!roundOpen() || current == null || activeAuto != null) return
-        val env = environment()
+        val env = steadyEnvironment()
         when (ImportGates.decide(env, prefs)) {
             ImportGateDecision.SKIP_SENSITIVE -> {
                 round = Round.CONSUMED
@@ -240,8 +251,19 @@ class ImportCoordinator(
                         phase = PHASE_READING,
                     )
                 activeAuto = task
+                activeAutoStops = env.autoReadStops
                 read(task)
             }
+        }
+    }
+
+    /** 配置在后台线程发布：前后两次取到的停用次数相同，这份状态才是同一时刻的；不同说明取的途中停用过，重新取。 */
+    private fun steadyEnvironment(): ImportEnvironment {
+        var last = environment()
+        while (true) {
+            val next = environment()
+            if (next.autoReadStops == last.autoReadStops) return next
+            last = next
         }
     }
 
@@ -338,7 +360,7 @@ class ImportCoordinator(
 
     /**
      * 回调时的归属核对（R15，03 §4.6「回调匹配」）。requestId 已由登记表匹配；这里核对页面实例与隐私同意，自动任务另核对仍在发起时的
-     * 前台轮次、本机开关与服务端按端开关仍开、页面仍可交互。
+     * 前台轮次、本机开关与服务端按端开关仍开且出发后没停用过、页面仍可交互。
      */
     private fun stillValid(task: ImportTask): Boolean {
         val env = environment()
@@ -354,7 +376,8 @@ class ImportCoordinator(
             task.epoch == epoch &&
             env.page.interactive &&
             prefs.canAutoRead() &&
-            ImportGates.autoReadEnabled(env.configData)
+            ImportGates.autoReadEnabled(env.configData) &&
+            env.autoReadStops == activeAutoStops
 
     private fun registered(requestId: String): ImportTask? = activeAuto?.takeIf { it.requestId == requestId } ?: manualTasks[requestId]
 

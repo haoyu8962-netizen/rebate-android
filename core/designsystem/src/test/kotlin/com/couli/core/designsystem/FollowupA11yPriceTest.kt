@@ -165,7 +165,7 @@ class FollowupA11yPriceTest {
         rule.onAllNodes(hasText("预估返后", substring = true)).fetchSemanticsNodes().let { assertTrue(it.isEmpty()) }
         rule.onAllNodes(hasText("¥2.69", substring = true)).fetchSemanticsNodes().let { assertTrue("金额不出现", it.isEmpty()) }
         rule.onNodeWithText("去购买").assertExists()
-        rule.onAllNodes(hasText(PriceTerms.SETTLE_BASIS)).fetchSemanticsNodes().let { assertTrue("以结算为准照常", it.isNotEmpty()) }
+        rule.onAllNodes(hasText(PriceTerms.SETTLE_BASIS)).fetchSemanticsNodes().let { assertTrue("卡上不写以结算为准", it.isEmpty()) }
     }
 
     @Test

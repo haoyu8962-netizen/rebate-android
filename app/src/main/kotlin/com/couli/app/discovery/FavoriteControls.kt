@@ -24,6 +24,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,9 +52,9 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliLoading
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
+import com.couli.core.designsystem.CouliSnackbar
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.LoadingSize
@@ -91,7 +92,7 @@ internal fun FavoritesPage(
             ) {
                 DiscoveryItems(state, actions, Modifier.couliFocusTarget(focus).focusable(), edit)
             }
-            if (manager != null) FavoriteFeedback(manager, focus, Modifier.align(Alignment.TopCenter))
+            if (manager != null) FavoriteFeedback(manager, focus, Modifier.align(Alignment.BottomCenter))
         }
         if (edit.managing && manager != null) {
             SelectionBar(manager, edit, state.products.size, actions.blocked || state.phase == DiscoveryPhase.LOADING)
@@ -147,9 +148,11 @@ private fun FavoriteFeedback(
     modifier: Modifier,
 ) {
     var notice by remember(manager) { mutableStateOf<FavoriteNotice?>(null) }
+    var serial by remember(manager) { mutableIntStateOf(0) }
     LaunchedEffect(manager) {
         manager.notices.collectLatest { event ->
             notice = event
+            serial++
             if (event.key == "favorite.removed") {
                 withFrameNanos { }
                 focus.requestFocus()
@@ -158,10 +161,12 @@ private fun FavoriteFeedback(
             notice = null
         }
     }
+    // 页面自己有底部容器（管理态的选择栏在它下面），提示对齐列表底部即可
     notice?.let { message ->
-        CouliToast(
+        CouliSnackbar(
             message.message(),
             icon = CouliIcons.check.takeIf { message.key == "favorite.removed" },
+            announcementId = serial,
             modifier = modifier.padding(CouliSpacing.space3),
         )
     }

@@ -1,5 +1,7 @@
 package com.couli.core.designsystem
 
+import android.app.Application
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Test
@@ -259,7 +262,13 @@ class ComponentSnapshotTest {
         }
 
     @Test
-    fun feedbackAndNavigation() =
+    fun feedbackAndNavigation() {
+        // 这里不经测试时钟直接截图：关掉系统动画，骨架只有静态底色，截图才停得下来
+        Settings.Global.putFloat(
+            ApplicationProvider.getApplicationContext<Application>().contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            0f,
+        )
         snap("FeedbackNavigation") {
             NavBar(title = "钱包", backLabel = "返回", onBack = {})
             EmptyState(title = "没有找到符合条件的商品", message = "换个关键词，或放宽价格区间再试试")
@@ -286,4 +295,5 @@ class ComponentSnapshotTest {
                 onSelect = {},
             )
         }
+    }
 }

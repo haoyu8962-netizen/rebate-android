@@ -44,7 +44,7 @@ import org.robolectric.annotation.GraphicsMode
  * - 采用新按钮的调用方，键为 btn.buy.rebate 且同卡单一正额返利可见、按钮正常时，可见文字是「预估返 ¥x」，读屏保留「购买」，整卡这笔返利只出现、只播报一次；
  * - 其余状态（金额未知、需登录、缺键、无返利、区间、价格不可用、加载、禁用、稍后再试、文案被覆盖）沿用各自文字，不补零、不把返利拼回按钮；
  * - 遮罩下可见文字与读屏都不露原金额；
- * - 没有显式采用的调用方一个字都不变。
+ * - 没有显式采用的调用方按钮仍写整句。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
@@ -253,14 +253,15 @@ class B4ProductCardQuoteTest {
 
     // ---------------------------------------------------------------- 没采用的调用方
 
-    /** 剪贴板识别结果等默认调用方：同一张卡仍是「购买预估返 ¥2.69」，券前一行与返利标签都在。 */
+    /** 剪贴板识别结果等默认调用方：按钮仍是整句「购买预估返 ¥2.69」；版式与搜索卡相同，券只留标签、返利只在按钮上写一次（D-10）。 */
     @Test
-    fun callersThatDoNotOptInAreUntouched() {
+    fun callersThatDoNotOptInKeepTheFullSentence() {
         listOf(ProductCardVariant.SEARCH, ProductCardVariant.AI).forEach { variant ->
             show(Look(card("btn.buy.rebate"), quote = false, variant = variant))
             assertEquals("$variant", "购买预估返 ¥2.69", button().visible())
-            assertTrue("$variant 券前一行仍在：${allVisible()}", allVisible().contains("券前 ¥39.9 · 券 ¥10"))
-            assertEquals("$variant 返利标签与按钮各一次：${allVisible()}", 2, allVisible().count("2.69"))
+            assertFalse("$variant 没有券前一行：${allVisible()}", allVisible().contains("券前"))
+            assertEquals("$variant 券额一次：${allVisible()}", 1, allVisible().count("¥10 券"))
+            assertEquals("$variant 返利只在按钮上：${allVisible()}", 1, allVisible().count("2.69"))
         }
     }
 

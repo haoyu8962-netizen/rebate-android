@@ -411,6 +411,11 @@ class AppClipboard(
     /** 设备级开关「打开 App 自动识别剪贴板」此刻是否为开（BR-ID-16 2026-10-30 版：默认开启，从未选择也算开）。 */
     val autoSwitch: StateFlow<Boolean> = mutableAutoSwitch.asStateFlow()
 
+    private val mutableAutoReadAllowed = MutableStateFlow(ImportGates.autoReadEnabled(configData()))
+
+    /** 后台此刻没有停用本端自动读取（[ImportGates.autoReadEnabled]），随配置快照更新；只供设置项决定显不显示，不改用户的开关。 */
+    val autoReadAllowed: StateFlow<Boolean> = mutableAutoReadAllowed.asStateFlow()
+
     /**
      * 外壳此刻有别的弹窗（可关闭的更新提示等，G22）：外壳接线时给。自动识别排在它之后——它在时等待（本轮不读），它关掉后同一轮接着尝试（G31 修正）。
      * 它的显示状态一变，外壳就调 [onDialogsChanged]。
@@ -590,6 +595,7 @@ class AppClipboard(
                 ),
             modal = currentModal(),
             webSuppressed = !homeOnTop && topEntryId in suppressedWeb,
+            autoReadStops = autoReadStops.get(),
         )
 
     private fun currentRoute(): String = if (homeOnTop) tab else topRoute.orEmpty()
@@ -1433,8 +1439,18 @@ class AppClipboard(
     /** 规则修订号（R2-05）：[watchRules] 每记下一份发布的配置快照加 1。提示条、暂存分享与识别任务记下取定候选之前的修订号。 */
     private val rulesRevision = AtomicLong()
 
-    /** 已发布、还没在主线程应用的规则快照（修订号, 当时的规则），按发布顺序；逐份应用，不合并（R2-05）。 */
-    private val ruleHistory = ConcurrentLinkedQueue<Pair<Long, ClipboardRules>>()
+    /** 后台停用本端自动读取的次数：在发布线程上同步加，自动识别拿它核对出发之后有没有停用过。 */
+    private val autoReadStops = AtomicLong()
+
+    /** 发布过的一份配置快照：修订号、当时的规则；停用了本端自动读取的那一份带第几次停用，其余为 null。 */
+    private class RuleSnapshot(
+        val revision: Long,
+        val rules: ClipboardRules,
+        val autoReadStop: Long?,
+    )
+
+    /** 已发布、还没在主线程应用的快照，按发布顺序；逐份应用，不合并（R2-05）。 */
+    private val ruleHistory = ConcurrentLinkedQueue<RuleSnapshot>()
 
     private val watchedStores: MutableSet<ConfigStore> = Collections.synchronizedSet(Collections.newSetFromMap(IdentityHashMap()))
 
@@ -1446,16 +1462,24 @@ class AppClipboard(
     internal fun watchRules(store: ConfigStore) {
         if (!watchedStores.add(store)) return
         store.onEachSnapshot { snapshot ->
-            ruleHistory.add(rulesRevision.incrementAndGet() to rulesOf(snapshot.data))
+            val stop = if (ImportGates.autoReadEnabled(snapshot.data)) null else autoReadStops.incrementAndGet()
+            ruleHistory.add(RuleSnapshot(rulesRevision.incrementAndGet(), rulesOf(snapshot.data), stop))
             scope.launch { applyRuleHistory() }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            store.snapshots.collect { mutableAutoReadAllowed.value = ImportGates.autoReadEnabled(it.data) }
         }
     }
 
-    /** 主线程：按发布顺序逐份应用还没处理的规则快照——每一份只作废它发布之前就已取定候选（修订号更小）且在它之下不被允许的东西。 */
+    /**
+     * 主线程：按发布顺序逐份应用还没处理的规则快照——每一份只作废它发布之前就已取定候选（修订号更小）且在它之下不被允许的东西。
+     * 停用自动读取的那一份撤掉在它之前出发的自动任务，之后又恢复也不续上；手动任务与用户的开关不动。
+     */
     private fun applyRuleHistory() {
         while (true) {
-            val (revision, rules) = ruleHistory.poll() ?: return
-            dropDisallowed(rules, revision)
+            val snapshot = ruleHistory.poll() ?: return
+            snapshot.autoReadStop?.let(importCoordinator::onAutoReadStopped)
+            dropDisallowed(snapshot.rules, snapshot.revision)
         }
     }
 

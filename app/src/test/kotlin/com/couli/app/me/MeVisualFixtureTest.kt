@@ -87,7 +87,8 @@ class MeVisualFixtureTest {
                 // 只加了 connectOrders：待跟单卡与引导条共用一份服务类推送开关（BR-ID-13）。旧值 28f1821e…661f
                 "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "f1249f04e78cad33bc96b34cda19b3978c3356bc2d809197c0a705c270aafddf",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "feb28489a83056eea4c3bee9a10e2d5191974994052c76dc03a180b0a12df672",
+                // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "080cb0a761e9306fb833a6ec29c8bb6e7a66640835d92a6efc34b67a31db1433",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
                     "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c",

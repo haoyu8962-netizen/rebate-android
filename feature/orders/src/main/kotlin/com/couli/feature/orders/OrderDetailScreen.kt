@@ -257,7 +257,7 @@ private fun DetailBottomBar(
 }
 
 /**
- * 加载骨架（O32，按真实结构摆三块）：状态卡（图标 + 标题行、两列数字块）、商品卡（徽标、64 图 + 右列三行）、时间线 4 行（点 + 名称 + 时间）；
+ * 加载骨架（O32，按真实结构摆三块）：状态卡（图标 + 标题行、两列数字块）、商品卡（64 图 + 右列三行）、时间线 4 行（点 + 名称 + 时间）；
  * 读屏「加载中」，不画可见文字与假数据。
  */
 @Composable
@@ -286,7 +286,6 @@ private fun DetailSkeleton(texts: OrderTexts) {
             }
         }
         SkeletonCard {
-            Skeleton(Modifier.size(width = SKELETON_BADGE.dp, height = CouliSizes.tagHeight))
             Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
                 Skeleton(Modifier.size(THUMB.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
@@ -325,7 +324,6 @@ private const val SKELETON_LABEL = 48
 private const val SKELETON_AMOUNT = 96
 private const val SKELETON_VALUE = 28
 private const val SKELETON_LINE = 14
-private const val SKELETON_BADGE = 56
 private const val SKELETON_TIME = 120
 private const val THUMB = 64
 private const val TIMELINE_ROWS = 4

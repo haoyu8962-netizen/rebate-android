@@ -664,6 +664,7 @@ private fun ButtonSample(
         when (kind) {
             "primary" -> CouliButtonVariant.PRIMARY
             "secondary" -> CouliButtonVariant.SECONDARY
+            "tonal" -> CouliButtonVariant.TONAL
             "text" -> CouliButtonVariant.TEXT
             else -> CouliButtonVariant.ON_SOLID
         }
@@ -671,6 +672,7 @@ private fun ButtonSample(
         when (variant) {
             CouliButtonVariant.PRIMARY -> "获取验证码"
             CouliButtonVariant.SECONDARY -> "保存图片"
+            CouliButtonVariant.TONAL -> "预估返 ¥2.69"
             CouliButtonVariant.TEXT -> "登录遇到问题"
             CouliButtonVariant.ON_SOLID -> "提现"
         }

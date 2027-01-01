@@ -1,6 +1,10 @@
 package com.couli.core.designsystem
 
 import android.view.WindowManager
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -25,23 +30,45 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -53,10 +80,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Agent 卡片的条件标记（BR-AI-24）：符合条件 / 已放宽 / 规格待确认；文字取字典。 */
 enum class MatchBadgeKind {
@@ -201,11 +233,78 @@ private fun StateLayout(
     }
 }
 
-/** 骨架块（GUIDE §3：#EFEAE2 圆角 8，按真实布局摆）。 */
+/**
+ * 骨架块（GUIDE §3：圆角 8，按真实布局摆）：静态底色上每隔一会儿扫过一道微光。每轮先停 [SHIMMER_REST_MILLIS] 再扫，
+ * 很快就结束的加载看不到动画；系统关掉动画（动画时长缩放为 0）时只有静态底色，中途切换也立即生效。
+ */
 @Composable
 fun Skeleton(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.clip(RoundedCornerShape(CouliRadius.small)).background(CouliColors.backgroundMuted))
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(progress) {
+        val motion = coroutineContext[MotionDurationScale]
+        snapshotFlow { motion?.scaleFactor ?: 1f }.collectLatest { scale ->
+            progress.snapTo(0f)
+            if (scale > 0f) progress.animateTo(1f, SHIMMER)
+        }
+    }
+    val base = CouliColors.backgroundMuted
+    val glow = lerp(base, CouliColors.backgroundSurface, SHIMMER_STRENGTH)
+    Box(
+        modifier =
+            modifier
+                .clip(RoundedCornerShape(CouliRadius.small))
+                .background(base)
+                .drawBehind {
+                    // 只在绘制阶段读进度，不引起重组；0 与 1 时光带整条在块外
+                    val band = size.width * SHIMMER_BAND
+                    val left = (size.width + band) * progress.value - band
+                    if (left > -band) {
+                        val brush = Brush.horizontalGradient(listOf(base, glow, base), startX = left, endX = left + band)
+                        drawRect(brush, topLeft = Offset(left, 0f), size = Size(band, size.height))
+                    }
+                },
+    )
 }
+
+/**
+ * 骨架什么时候露面（design/ui-rules README §2「骨架屏」）：[loading] 持续超过 [SKELETON_DELAY_MILLIS] 才返回 true，
+ * 返回 true 后至少保持 [SKELETON_MIN_STAY_MILLIS]，很快就回来的请求不闪一下。
+ * 页面先看返回值：true 画骨架；false 且还在加载时留空；都不是才画内容。
+ */
+@Composable
+fun rememberSkeletonVisible(loading: Boolean): Boolean {
+    val latest by rememberUpdatedState(loading)
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            snapshotFlow { latest }.first { it }
+            val quick = withTimeoutOrNull(SKELETON_DELAY_MILLIS) { snapshotFlow { latest }.first { !it } }
+            if (quick == null) {
+                visible = true
+                delay(SKELETON_MIN_STAY_MILLIS)
+                snapshotFlow { latest }.first { !it }
+                visible = false
+            }
+        }
+    }
+    return visible
+}
+
+const val SKELETON_DELAY_MILLIS = 300L
+const val SKELETON_MIN_STAY_MILLIS = 300L
+
+private const val SHIMMER_REST_MILLIS = 600
+private const val SHIMMER_SWEEP_MILLIS = 1_000
+private const val SHIMMER_BAND = 0.6f
+private const val SHIMMER_STRENGTH = 0.6f
+
+private val SHIMMER =
+    infiniteRepeatable<Float>(
+        keyframes {
+            durationMillis = SHIMMER_REST_MILLIS + SHIMMER_SWEEP_MILLIS
+            0f at SHIMMER_REST_MILLIS using LinearEasing
+        },
+    )
 
 /** 列表商品卡的骨架（GUIDE §3「搜索结果加载骨架」）：图片块 + 三条横块 + 底行按钮块；[description] 为读屏「加载中」。 */
 @Composable
@@ -268,6 +367,144 @@ fun CouliToast(
         Text(text = message, style = CouliTypography.footnote, color = CouliColors.textPrimary)
     }
 }
+
+/** 底部轻提示要让开的东西（底栏、超时条、待跟单卡）：给它们最上面的那个节点挂 [snackbarAnchor]。 */
+@Stable
+class SnackbarAnchor {
+    internal var top by mutableStateOf<Float?>(null)
+}
+
+fun Modifier.snackbarAnchor(anchor: SnackbarAnchor): Modifier = this then SnackbarAnchorElement(anchor)
+
+private data class SnackbarAnchorElement(
+    val anchor: SnackbarAnchor,
+) : ModifierNodeElement<SnackbarAnchorNode>() {
+    override fun create() = SnackbarAnchorNode(anchor)
+
+    override fun update(node: SnackbarAnchorNode) = node.moveTo(anchor)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "snackbarAnchor"
+    }
+}
+
+/** 记下节点上沿；节点离开页面时清掉，轻提示回到底部。 */
+private class SnackbarAnchorNode(
+    private var anchor: SnackbarAnchor,
+) : Modifier.Node(),
+    GlobalPositionAwareModifierNode {
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        anchor.top = coordinates.positionInRoot().y
+    }
+
+    override fun onDetach() {
+        anchor.top = null
+    }
+
+    fun moveTo(next: SnackbarAnchor) {
+        if (next === anchor) return
+        next.top = anchor.top
+        anchor.top = null
+        anchor = next
+    }
+}
+
+/**
+ * 轻提示放在哪（android.md §1「轻提示」、改进稿转开发验收 V-2）：安全区内底部居中，不遮页面第一行；给了 [anchor] 就放在它上方，不遮底栏主按钮。
+ * 只占提示自己的位置，页面其余部分照常能点。页面有自己的底部容器时直接把 [CouliSnackbar] 对齐到底即可，不用这个。
+ */
+@Composable
+fun CouliSnackbarHost(
+    modifier: Modifier = Modifier,
+    anchor: SnackbarAnchor? = null,
+    snackbar: @Composable () -> Unit,
+) {
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        val origin = coordinates?.positionInRoot()?.y ?: 0f
+                        val limit = anchor?.top?.let { (it - origin - CouliSpacing.space3.toPx()).roundToInt() }
+                        val bottom = minOf(limit ?: constraints.maxHeight, constraints.maxHeight)
+                        placeable.place((constraints.maxWidth - placeable.width) / 2, (bottom - placeable.height).coerceAtLeast(0))
+                    }
+                },
+    ) { snackbar() }
+}
+
+/**
+ * 轻提示（M3 [Snackbar]，android.md §1）：只说一件已经发生的事，最多带一个文字操作。显示时机与停留多久由调用方控制，位置见 [CouliSnackbarHost]。
+ * 出现或内容变化时播报；同一句再次提示时换一个 [announcementId]（如递增计数）会再播报。用 surface 底，状态图标在浅色、深色下都看得清。
+ */
+@Composable
+fun CouliSnackbar(
+    message: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = CouliIcons.check,
+    announcementId: Any? = null,
+    iconTint: Color = CouliColors.statusSuccessText,
+    action: StateAction? = null,
+) {
+    val announcer = rememberCouliAnnouncer()
+    LaunchedEffect(message, announcementId) { announcer.announce(message) }
+    Snackbar(
+        modifier = modifier.widthIn(max = SNACKBAR_MAX_WIDTH.dp),
+        shape = RoundedCornerShape(CouliRadius.button),
+        containerColor = CouliColors.backgroundSurface,
+        contentColor = CouliColors.textPrimary,
+        action =
+            action?.let {
+                {
+                    CouliButton(
+                        text = it.label,
+                        onClick = it.onClick,
+                        variant = CouliButtonVariant.TEXT,
+                        size = CouliButtonSize.COMPACT,
+                        enabled = it.enabled,
+                    )
+                }
+            },
+    ) {
+        // 一行时是 M3 的 48 高；折成多行时上下各留 14（M3 自带 6）
+        Row(
+            modifier = Modifier.keepSnackbarInsets().padding(vertical = CouliSpacing.space2),
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(CouliSizes.iconMedium))
+            }
+            Text(text = message, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+        }
+    }
+}
+
+/**
+ * M3 把多行文字的首行基线摆在离顶 30 处，大字号会顶到上边。多行时把首行基线报成 [SNACKBAR_FIRST_LINE]（30 减去 M3 自带的 6），
+ * 文字块就从顶边排起，上下留白相同；单行不动。
+ */
+private fun Modifier.keepSnackbarInsets(): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val last = placeable[LastBaseline]
+        val lines: Map<AlignmentLine, Int> =
+            if (placeable[FirstBaseline] == last) {
+                emptyMap()
+            } else {
+                mapOf(FirstBaseline to SNACKBAR_FIRST_LINE.dp.roundToPx(), LastBaseline to last)
+            }
+        layout(placeable.width, placeable.height, lines) { placeable.place(0, 0) }
+    }
+
+private const val SNACKBAR_FIRST_LINE = 24
+
+/** M3 轻提示的最大宽度：大屏上不拉满。 */
+private const val SNACKBAR_MAX_WIDTH = 600
 
 /**
  * 居中弹窗（GUIDE §3 / §6）：白底圆角 16、内边距 20；标题 17/600 → 正文 14 → 按钮「一主一次」：放得下并排等宽（次左主右），

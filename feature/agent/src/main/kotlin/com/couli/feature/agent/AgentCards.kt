@@ -81,7 +81,6 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
@@ -879,7 +878,6 @@ private fun ProductItem(
             framed = false,
             searchRebateOnly = mapped.offersQuoteButton,
         )
-        AgentJson.stringOf(p.json["ad_label"])?.let { CouliTag(text = it, tone = CouliTagTone.NEUTRAL) }
         if (p.couponGone || p.refresh != null) {
             EndWrapRow(
                 modifier = Modifier.fillMaxWidth(),

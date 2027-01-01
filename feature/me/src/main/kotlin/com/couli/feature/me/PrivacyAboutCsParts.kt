@@ -28,6 +28,7 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.couliCard
+import com.couli.core.me.MeTexts
 
 /*
  * 隐私中心 / 关于 / 联系客服半屏的视图件（APP-12w-b，设计稿 PrivacyCenter / PrivacyCenterBasic-v2 / PrivacyCenterForceUpdate / About-v2 /
@@ -60,9 +61,24 @@ internal fun PrivacyActionCard(
     }
 }
 
-/** 关于页 App 图标（G-P10）：80 品牌色圆角块 + 组件库反白 Logo 图形（不加资源）；装饰，读屏不读。 */
-private val ABOUT_ICON_SIZE = 80.dp
-private val ABOUT_ICON_MARK = 56.dp
+private val APP_ICON_SIZE = 80.dp
+private val APP_ICON_MARK = 56.dp
+
+/** App 图标（G-P10）：80 品牌色圆角块 + 组件库反白 Logo 图形（不加资源）；装饰，读屏不读。关于页与强制更新页共用。 */
+@Composable
+fun CouliAppIcon(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.size(APP_ICON_SIZE).background(CouliColors.brandPrimary, RoundedCornerShape(CouliRadius.card)),
+        contentAlignment = Alignment.Center,
+    ) {
+        CouliLogo(
+            variant = CouliLogoVariant.MARK,
+            contentDescription = null,
+            modifier = Modifier.size(APP_ICON_MARK),
+            inverse = true,
+        )
+    }
+}
 
 /**
  * 关于页头部（P13–P15）：上 24 下 8、纵向 8、居中：App 图标 80 →「凑狸」17/600（读屏标题）→ 版本 14 次文字、等宽数字。
@@ -77,17 +93,7 @@ internal fun AboutHeader(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        Box(
-            modifier = Modifier.size(ABOUT_ICON_SIZE).background(CouliColors.brandPrimary, RoundedCornerShape(CouliRadius.card)),
-            contentAlignment = Alignment.Center,
-        ) {
-            CouliLogo(
-                variant = CouliLogoVariant.MARK,
-                contentDescription = null,
-                modifier = Modifier.size(ABOUT_ICON_MARK),
-                inverse = true,
-            )
-        }
+        CouliAppIcon()
         Text(
             text = name,
             style = CouliTextStyles.bodySemibold,
@@ -100,6 +106,39 @@ internal fun AboutHeader(
             color = CouliColors.textSecondary,
         )
     }
+}
+
+/** 协议入口卡：「用户协议」「隐私政策」两行，各打开自己的正文页；不需要登录，游客与基本模式都能看。 */
+@Composable
+internal fun AboutAgreements(
+    texts: MeTexts,
+    onOpen: (type: String) -> Unit,
+) {
+    SettingsGroup(
+        label = null,
+        first = true,
+        rows =
+            listOf(
+                {
+                    SettingsNavRow(
+                        title = texts.text("settings.agreement.user"),
+                        tag = MeTags.ABOUT_AGREEMENT,
+                        value = null,
+                        onClick = { onOpen(PrivacyCenterController.TYPE_AGREEMENT) },
+                        chevron = true,
+                    )
+                },
+                {
+                    SettingsNavRow(
+                        title = texts.text("app_update.privacy_policy"),
+                        tag = MeTags.ABOUT_PRIVACY,
+                        value = null,
+                        onClick = { onOpen(PrivacyCenterController.TYPE_PRIVACY) },
+                        chevron = true,
+                    )
+                },
+            ),
+    )
 }
 
 /**
