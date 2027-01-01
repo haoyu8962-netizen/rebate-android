@@ -38,7 +38,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * D10-1265（三端同口径，本单做）真实页面接线：共用金额件的横滑口径（[NumHint]）——极端值独占一行仍放不下才框内横滑，横滑态从开头露出、末端渐隐、
  * 有横向滚动指示器；常规金额不横滑、没有提示；读屏读完整金额。之后照常做字段断言（不断、不缩字、首尾可达）。w320 × 200%。
- * 覆盖：钱包余额卡、我的余额卡、提现页头、提现记录详情「申请金额」、放弃上一笔弹窗金额（注销页金额两列在 [NumWrapAccountPageTest]）。
+ * 覆盖：钱包余额卡、我的余额卡、提现页头、提现记录详情「实际到账」、放弃上一笔弹窗金额（注销页金额两列在 [NumWrapAccountPageTest]）。
  * 「七处都经同一个共用金额件」由语义契约 AmountOverflow 钉住：每处（含常规值）都必须在金额上声明它，缺了就红。
  */
 @RunWith(AndroidJUnit4::class)
@@ -132,13 +132,13 @@ class NumWrapAmountHintPageTest {
     ) {
         val host = WithdrawRecordsVisualTestHost(rule).also { closers += it }
         val detail = WithdrawRecordsVisualFixtures.detail("stress")
-        host.api.detailAnswers[STRESS] = WithdrawRecordsVisualFixtures.ok(JsonObject(detail + ("amount_fen" to JsonPrimitive(fen))))
+        host.api.detailAnswers[STRESS] = WithdrawRecordsVisualFixtures.ok(JsonObject(detail + ("net_fen" to JsonPrimitive(fen))))
         host.launch("stress", fontScale = FONT_SCALE, shell = true)
         host.toggle(STRESS)
         rule.onNodeWithTag(WalletTags.RECORD_DETAIL_PREFIX + STRESS, useUnmergedTree = true).performScrollTo()
-        // 字段定位与所在行检查都用整个明细块：「申请金额」标签与值同一行时须被行检查看到
+        // 字段定位与所在行检查都用整个明细块：「实际到账」标签与值同一行时须被行检查看到
         val rows = NumWrap.within(WalletTags.RECORD_DETAIL_PREFIX + STRESS)
-        judge(Place(fen, "提现记录详情申请金额", rows, rows), FOOTNOTE, expect)
+        judge(Place(fen, "提现记录详情实际到账", rows, rows), FOOTNOTE, expect)
     }
 
     private fun abandon(

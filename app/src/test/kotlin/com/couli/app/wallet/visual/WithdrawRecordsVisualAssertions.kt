@@ -49,12 +49,22 @@ internal fun Bitmap.recordColorCount(
         (bounds.top.toInt().coerceAtLeast(0) until bounds.bottom.toInt().coerceAtMost(height)).count { y -> getPixel(x, y) == color }
     }
 
+/** 卡里的一个按钮；几张卡都有同名按钮时用 [id] 指明哪一张。 */
+internal fun ComposeContentTestRule.recordTarget(
+    tag: String,
+    id: String? = null,
+): SemanticsNodeInteraction {
+    val card = id?.let { hasTestTag(tag) and hasAnyAncestor(hasTestTag(WalletTags.RECORD_PREFIX + it)) }
+    return onNode(card ?: hasTestTag(tag), useUnmergedTree = true)
+}
+
 /** 真实触摸，包含48dp扩展区；不以语义performClick冒充边缘命中。 */
 internal fun ComposeContentTestRule.touchRecordEdge(
     tag: String,
     edge: Int,
+    id: String? = null,
 ) {
-    val target = onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+    val target = recordTarget(tag, id).performScrollTo().fetchSemanticsNode()
     val b = target.touchBoundsInRoot
     val d = target.layoutInfo.density.density
     assertTrue("$tag 实际命中区至少48×48dp：$b", b.width >= 48 * d && b.height >= 48 * d)

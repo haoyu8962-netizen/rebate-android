@@ -106,6 +106,8 @@ object SensitiveOutcome {
     private const val LABOR = "labor_agreement"
     private const val ID_VERIFICATION = "id_verification"
     private const val GENERIC_SERVER = 50_001
+    private const val MAINTENANCE = 50_301
+    private const val BANK_VENDOR_KEY = "error.50301.bank_vendor"
     private const val ABANDONED_CODE = 20903
     private const val BUSY = 40901
     private const val RATE_LIMITED = 42901
@@ -170,7 +172,7 @@ object SensitiveOutcome {
             }
 
             code / 10_000 == 5 -> {
-                Outcome(ERROR_TRACE6, true, true, serverKey(code), showTrace6 = true)
+                Outcome(ERROR_TRACE6, true, true, submitServerKey(op, code), showTrace6 = true)
             }
 
             code == ABANDONED_CODE -> {
@@ -410,6 +412,20 @@ object SensitiveOutcome {
 
     /** 5xxxx：已收录且非空的用 error.<code>，未收录回落 error.50001（trace6 由统一错误消息函数另外追加）。 */
     fun serverKey(code: Int): String = "error.$code".takeIf { !DefaultTexts.text(it).isNullOrEmpty() } ?: "error.$GENERIC_SERVER"
+
+    /**
+     * 首次提交的 5xxxx 文案键：收款账号保存的 50301 是银行卡核验服务不可用（BR-TEXT-14 表 B error.50301.bank_vendor），不取无子键的 error.50301
+     * （那一句说的是购物平台维护）；其余同 [serverKey]。只换文案，不影响键的去留。
+     */
+    private fun submitServerKey(
+        op: String,
+        code: Int,
+    ): String =
+        if (op == PAYOUT_ACCOUNT && code == MAINTENANCE) {
+            BANK_VENDOR_KEY.takeIf { !DefaultTexts.text(it).isNullOrEmpty() } ?: "error.$GENERIC_SERVER"
+        } else {
+            serverKey(code)
+        }
 
     private fun errorKey(code: Int): String = "error.$code".takeIf { DefaultTexts.text(it) != null } ?: "error.$GENERIC_SERVER"
 

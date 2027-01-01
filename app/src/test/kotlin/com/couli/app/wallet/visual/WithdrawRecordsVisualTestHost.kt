@@ -38,6 +38,7 @@ import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletGates
 import com.couli.core.wallet.WalletTexts
 import com.couli.feature.wallet.PageHooks
+import com.couli.feature.wallet.SubmittedSignal
 import com.couli.feature.wallet.WalletDeps
 import com.couli.feature.wallet.WalletPageConfig
 import com.couli.feature.wallet.WalletTags
@@ -64,6 +65,9 @@ internal class WithdrawRecordsVisualTestHost(
     val env = WithdrawRecordsVisualEnv()
     var hidden = false
     var texts: WalletTexts = WalletDraftTexts
+
+    /** 提现页留下的「刚提交成功」信号；要看轻提示的用例在 [launch] 之前写它。 */
+    val submitted = SubmittedSignal()
     lateinit var controller: WithdrawRecordsController
     var colors: Map<String, Color> = emptyMap()
     private var leave: () -> Unit = {}
@@ -104,6 +108,7 @@ internal class WithdrawRecordsVisualTestHost(
                 null,
                 texts = texts,
                 clock = { WithdrawRecordsVisualFixtures.now },
+                submitted = submitted,
                 service = scope,
             )
         val params = JsonObject(focus?.let { mapOf("withdrawal_id" to JsonPrimitive(it)) }.orEmpty())

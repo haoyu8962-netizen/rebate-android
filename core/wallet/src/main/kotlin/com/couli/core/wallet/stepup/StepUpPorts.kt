@@ -59,6 +59,11 @@ interface StepUpEnv : SessionIdentitySource {
      */
     fun stepUpPhoneBound(account: String): Boolean? = if (stepUpPhone(account) != null) true else null
 
+    /**
+     * 账号绑定手机号的脱敏展示（GET /v1/me 的 masked_phone，BR-TEXT-14 表 C step_up.sms.sent_to）；取不到为 null。只用于展示，不作槽位键、不上送。
+     */
+    fun stepUpMaskedPhone(account: String): String? = null
+
     /** 10405：强制进入已有的强更分流（服务端已判定）。 */
     fun forceUpdate()
 

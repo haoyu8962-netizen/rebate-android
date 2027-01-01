@@ -32,16 +32,33 @@ class WithdrawRecordsVisualDecorationTest {
 
     @Test fun w21AllStatusPillsUseTwelveSpIconAndTokenSurfaceDark() = pills(true)
 
-    @Test fun w22ChevronIsTwentyDpAndFlipsWhenExpanded() {
+    @Test fun w22ChevronIsTwentyDpPointsRightAndTurnsDownWhenExpanded() {
         host.launch("pending")
         val tag = "record_arrow_PENDING"
         val before = arrowMask(tag)
         host.toggle("PENDING")
         val after = arrowMask(tag)
-        assertTrue("展开箭头必须朝上，不能复用朝下", before != after)
-        val reversed = before.reversed()
-        assertTrue("展开为180度翻转", reversed.zip(after).count { (a, b) -> a != b } <= before.size / 12)
+        // 尖端朝哪边，那半边的墨迹就更集中在中线附近：收起朝右、展开朝下
+        assertEquals("收起朝右", "right", direction(before))
+        assertEquals("展开朝下", "down", direction(after))
         host.assertCalls("listWithdrawals", "getWithdrawal")
+    }
+
+    /** 箭头的朝向：墨迹外框细长，尖端所在的那条边上墨迹最少。 */
+    private fun direction(mask: List<Boolean>): String {
+        val side = kotlin.math.sqrt(mask.size.toDouble()).toInt()
+        val ink = mask.indices.filter { mask[it] }.map { it % side to it / side }
+        val left = ink.minOf { it.first }
+        val right = ink.maxOf { it.first }
+        val top = ink.minOf { it.second }
+        val bottom = ink.maxOf { it.second }
+
+        fun spread(points: List<Pair<Int, Int>>) = points.maxOf { it.first + it.second } - points.minOf { it.first + it.second }
+        return if (right - left < bottom - top) {
+            if (spread(ink.filter { it.first == right }) < spread(ink.filter { it.first == left })) "right" else "left"
+        } else {
+            if (spread(ink.filter { it.second == bottom }) < spread(ink.filter { it.second == top })) "down" else "up"
+        }
     }
 
     private fun arrowMask(tag: String): List<Boolean> {

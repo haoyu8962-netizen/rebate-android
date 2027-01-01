@@ -193,6 +193,12 @@ internal class PayoutIdentityVisualHost(
         rule.waitForIdle()
     }
 
+    /** 收款账号页转入后台、回到可见。 */
+    fun shown(visible: Boolean) {
+        rule.runOnIdle { payoutModel.controller.onVisibility(visible) }
+        rule.waitForIdle()
+    }
+
     fun fillRealName() {
         type(WalletTags.REALNAME_NAME, PayoutIdentityVisualFixtures.realnameForm("name"))
         type(WalletTags.REALNAME_ID, PayoutIdentityVisualFixtures.realnameForm("idNo"))

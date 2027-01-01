@@ -52,6 +52,35 @@ class WithdrawVisualPendingTest {
         assertEquals(0, host.api.confirms.size + host.api.abandons.size)
     }
 
+    /** 规则没读到时确认上一笔：失败的原因留在页上，不随待确认卡一起消失。 */
+    @Test fun confirmFailureIsSaidWhileRulesFailedToLoad() {
+        host.api.rules = WithdrawVisualFixtures.failure()
+        pending()
+        confirmWith(20903)
+        rule.onNodeWithTag(WalletTags.WITHDRAW_LOAD_ERROR).assertExists()
+        rule.onNodeWithTag(WalletTags.WITHDRAW_ERROR).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun confirmFailureIsSaidWhileRulesAreLoading() {
+        host.api.readHold = CompletableDeferred()
+        pending()
+        confirmWith(20903)
+        rule.onNodeWithTag(WalletTags.WITHDRAW_ERROR).assertIsDisplayed()
+    }
+
+    /** 有待确认的一笔时，加载中也不画【提交】，读到之后不会少一块。 */
+    @Test fun noSubmitBarBesideThePendingCardWhileLoading() {
+        host.api.readHold = CompletableDeferred()
+        pending()
+        rule.onNodeWithText(WalletDraftTexts.text("withdraw.submit")).assertDoesNotExist()
+    }
+
+    @Test fun submitBarStaysWhileLoadingWithoutAPendingOne() {
+        host.api.readHold = CompletableDeferred()
+        host.launch()
+        rule.onNodeWithText(WalletDraftTexts.text("withdraw.submit")).assertIsDisplayed().assertIsNotEnabled()
+    }
+
     @Test fun w57NoteAndRecordsShareBottomRowAndClickOnlyNavigates() {
         pending()
         val note = rule.onNodeWithText(WalletDraftTexts.text("pending_confirm.withdraw.note"), useUnmergedTree = true).fetchSemanticsNode()
@@ -113,6 +142,18 @@ class WithdrawVisualPendingTest {
         rule.onNodeWithTag(WalletTags.PENDING_RECORDS).assertDoesNotExist()
         rule.onNodeWithTag(WalletTags.PAYOUT_CHANGE).assertIsNotEnabled()
         assertEquals(0, host.api.writes().size)
+    }
+
+    private fun confirmWith(code: Int) {
+        host.api.pendingAnswer = WithdrawVisualFixtures.failure(code)
+        host.api.pendingHold = CompletableDeferred()
+        rule.onNodeWithTag(WalletTags.PENDING_CONFIRM).performClick()
+        rule.runOnIdle {
+            host.api.pending = null
+            host.api.pendingHold!!.complete(Unit)
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag(WalletTags.PENDING_CARD).assertDoesNotExist()
     }
 
     private fun pending() {

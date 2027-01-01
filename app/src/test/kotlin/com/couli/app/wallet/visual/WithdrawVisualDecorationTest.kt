@@ -41,7 +41,8 @@ class WithdrawVisualDecorationTest {
         assertEquals(16f, card.left / d, 1f)
     }
 
-    @Test fun w52IrrevocableTwelveSecondaryAndSlaFourteen() {
+    /** 规格 app-withdraw §2「只写文字」、稿 cashForm.entry：两句时效说明同一种小灰字。 */
+    @Test fun w52BothTimingLinesAreTheSameSmallSecondaryText() {
         host.launch()
         val text =
             rule
@@ -50,14 +51,13 @@ class WithdrawVisualDecorationTest {
                 .layoutInput.style
         assertEquals(12f, text.fontSize.value, .01f)
         assertEquals(host.colors.getValue("text.secondary"), text.color)
-        assertEquals(
-            14f,
+        val sla =
             rule
                 .onNodeWithTag(WalletTags.WITHDRAW_SLA)
                 .textLayout()
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
+                .layoutInput.style
+        assertEquals(text.fontSize, sla.fontSize)
+        assertEquals(text.color, sla.color)
     }
 
     @Test fun w53RulesLinkFourteenRegular() {

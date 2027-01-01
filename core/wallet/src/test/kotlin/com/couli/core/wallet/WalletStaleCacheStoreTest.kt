@@ -68,13 +68,16 @@ class WalletStaleCacheStoreTest {
         assertFalse(file.exists())
     }
 
+    /** test-change WAL-08（BR-TEXT-10 细则「金额缺失」）：缺的是金额时其余照读、这一项没有值；缺其他必填字段仍整条按坏数据。 */
     @Test
     fun missingRequiredFieldIsBadDataNotZero() {
         val store = WalletStaleCache.Store(root)
         store.write("user-a", summary, 1L)
         val file = root.walkTopDown().first { it.name == "summary.json" }
         file.writeText(file.readText().replace("\"frozen_fen\":0,", ""))
-        assertNull("缺字段整条按坏数据，不补 0", store.read("user-a"))
+        assertEquals("缺金额不补 0", summary.copy(frozenFen = null), store.read("user-a")?.summary)
+        file.writeText(file.readText().replace("\"credit_overdue\":false,", ""))
+        assertNull("缺其他字段整条按坏数据", store.read("user-a"))
     }
 
     @Test

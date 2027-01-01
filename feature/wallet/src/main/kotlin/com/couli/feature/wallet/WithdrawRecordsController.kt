@@ -33,8 +33,14 @@ data class RecordsSnapshot(
     /** 展开后取到的详情（带 channel_order_id）。 */
     val details: Map<String, Withdrawal> = emptyMap(),
     val error: Notice? = null,
+    /** [error] 是断网或超时：有旧列表时说明这是什么时候的数据（[marksStaleData]）。 */
+    val offline: Boolean = false,
+    /** 最近一次成功取到第一页的时间；换号随快照一起清空，不写本机缓存。 */
+    val loadedAt: Long? = null,
     val refreshing: Boolean = false,
     val toast: Notice? = null,
+    /** 刚提交成功进来的那一次「已提交」；说完或离开画面即清掉。 */
+    val submitted: Notice? = null,
     val version: Long = 0,
 ) {
     companion object {
@@ -87,7 +93,13 @@ class WithdrawRecordsController(
      */
     private val roundDetails = mutableMapOf<String, Withdrawal>()
 
-    private val mutable = MutableStateFlow(RecordsSnapshot())
+    /** 「刚提交成功」只来自提现页留下的一次性信号（[SubmittedSignal]）：推送、流水带同一个单号进来取不到。 */
+    private val mutable =
+        MutableStateFlow(
+            RecordsSnapshot(
+                submitted = if (deps.submitted.take(pageOwner, focusId)) Notice(SUBMITTED_KEY, ++serial, assertive = false) else null,
+            ),
+        )
     val state: StateFlow<RecordsSnapshot> = mutable.asStateFlow()
     private val s: RecordsSnapshot get() = mutable.value
 
@@ -108,16 +120,16 @@ class WithdrawRecordsController(
     private fun identityHeld() {
         identityAborted = true
         firstPagePending = false
-        val error = WalletErrors.of(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE))
-        val message = Notice(error.textKey, ++serial, null, false)
+        val message = loadFailedNotice(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE), ++serial)
         update {
             if (it.items.isEmpty()) {
                 it.copy(
                     phase = RecordsSnapshot.ERROR,
                     error = message,
+                    offline = false,
                 )
             } else {
-                it.copy(error = message, refreshing = false)
+                it.copy(error = message, offline = false, refreshing = false)
             }
         }
     }
@@ -175,6 +187,7 @@ class WithdrawRecordsController(
                 it.copy(
                     phase = RecordsSnapshot.LOADING,
                     error = null,
+                    offline = false,
                 )
             } else {
                 it.copy(refreshing = refresh, loadingMore = false)
@@ -217,9 +230,10 @@ class WithdrawRecordsController(
                 it.copy(
                     phase = RecordsSnapshot.ERROR,
                     error = message,
+                    offline = false,
                 )
             } else {
-                it.copy(error = message, refreshing = false)
+                it.copy(error = message, offline = false, refreshing = false)
             }
         }
     }
@@ -249,16 +263,18 @@ class WithdrawRecordsController(
         epoch: Long,
         probe: SendProbe,
     ) {
-        val data = (list as? ApiResult.Success)?.let { WalletJson.withdrawalList(it.data) }
+        // 服务端给了记录、但一条都读不出：按加载失败处理，不说「还没有提现记录」
+        val page = (list as? ApiResult.Success)?.let { WalletJson.withdrawalList(it.data) }
+        val data = page?.takeUnless { it.items.isEmpty() && it.dropped > 0 }
         if (data == null) {
             val error = WalletErrors.of(list)
             if (error.kind == WalletError.CANCELLED) {
                 // 本轮列表被发送前限流拒绝（共性第 62 条）：按记下的原因结算，不看回调时刻的禁用期
-                if (probe.gated(error)) failed(WalletError(WalletError.RETRY_AFTER, "error.42901"), settled = true)
+                if (probe.gated(error)) failed(notice(RATE_KEY), offline = false)
                 return
             }
             // 共享副作用已在结果回来时结算
-            failed(error, settled = true)
+            failed(loadFailedNotice(list, ++serial, error), offline = marksStaleData(list))
             return
         }
         // 带 withdrawal_id：成功放在最前并展开；30701 或失败只显示列表，不提示
@@ -283,6 +299,8 @@ class WithdrawRecordsController(
                 // 刷新后旧详情作废（共性第 7 条）：只留本轮已接受的详情（含定位单），其余展开项按本轮重取
                 details = accepted.filterKeys { id -> items.any { item -> item.withdrawalId == id } },
                 error = null,
+                offline = false,
+                loadedAt = deps.clock(),
                 refreshing = false,
                 loadingMore = false,
                 moreError = null,
@@ -310,21 +328,27 @@ class WithdrawRecordsController(
         }
         if (!settled && error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
         if (!settled && error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-        update { it.copy(toast = Notice(error.textKey, ++serial, error.traceId, error.showTrace6)) }
+        update { it.copy(toast = loadFailedNotice(result, ++serial, error)) }
     }
 
+    /** 第一页没取到；限流、强更等共享副作用已在结果回来时结算。 */
     private fun failed(
-        error: WalletError,
-        settled: Boolean = false,
+        message: Notice,
+        offline: Boolean,
     ) {
-        if (!settled && error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
-        if (!settled && error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-        val message = Notice(error.textKey, ++serial, error.traceId, error.showTrace6)
         if (s.items.isNotEmpty()) {
             // 已有旧列表时刷新失败（共性第 29、30 条）：保留旧列表与它配套的游标（刷新期间没有发布新游标），独立显示错误与【重试】
-            update { it.copy(refreshing = false, error = message, loadingMore = false) }
+            update { it.copy(refreshing = false, error = message, offline = offline, loadingMore = false) }
         } else {
-            update { it.copy(phase = RecordsSnapshot.ERROR, error = message, refreshing = false, version = it.version + 1) }
+            update {
+                it.copy(
+                    phase = RecordsSnapshot.ERROR,
+                    error = message,
+                    offline = offline,
+                    refreshing = false,
+                    version = it.version + 1,
+                )
+            }
         }
     }
 
@@ -355,15 +379,10 @@ class WithdrawRecordsController(
             if (deps.env.sessionEpoch() != epoch) return@launch update { it.copy(loadingMore = false) }
             val data = (result as? ApiResult.Success)?.let { WalletJson.withdrawalList(it.data) }
             if (data == null) {
-                val error = WalletErrors.of(result)
-                val message =
-                    when {
-                        // 发送前被禁用期闸门拦下：按限流提示（共性第 45 条）；其余作废不提示
-                        error.kind == WalletError.CANCELLED -> if (probe.gated(error)) notice("error.42901") else null
-
-                        else -> Notice(error.textKey, ++serial, error.traceId, error.showTrace6)
-                    }
-                update { it.copy(loadingMore = false, moreError = message) }
+                val message = moreFailure(result, probe)
+                // 页脚只写「加载失败」；限流和带排查码的错误另出轻提示
+                val told = message?.takeIf { it.key == RATE_KEY || it.showTrace6 }
+                update { it.copy(loadingMore = false, moreError = message, toast = told ?: it.toast) }
                 return@launch
             }
             val known = s.items.map { it.withdrawalId }.toSet()
@@ -410,6 +429,16 @@ class WithdrawRecordsController(
         }
         update { it.copy(expanded = it.expanded + id) }
         if (id !in s.details) fetchDetail(id)
+    }
+
+    /** 金额一个都取不到的这一笔【重试】：只重取它的详情；上一次还没回来不重复发，没取到时记录和【重试】都还在。 */
+    fun retryAmounts(
+        version: Long,
+        id: String,
+    ) {
+        if (!valid(version) || s.items.none { it.withdrawalId == id && it.amountsMissing }) return
+        if (detailOwners[id]?.stillOwned?.invoke() == true) return
+        fetchDetail(id)
     }
 
     @Suppress("CyclomaticComplexMethod") // 每张单的序号、归属与结果逐项核对
@@ -494,12 +523,32 @@ class WithdrawRecordsController(
         deps.env.open(WalletRoutes.PAYOUT_ACCOUNT, EMPTY)
     }
 
+    /** 空记录页的【去提现】：能不能提由提现页的规则决定；换号、离开后旧画面的点击不生效。 */
+    fun withdraw(version: Long) {
+        if (valid(version)) deps.env.open(WalletRoutes.WITHDRAW, EMPTY)
+    }
+
     /** 【联系客服】：统一客服出口接入前经 Router 打开 Help（同 APP-08 G09）。 */
     fun contact() = deps.env.contactService(WalletRoutes.WITHDRAW_RECORDS)
 
     fun consumeToast(id: Long) {
         if (s.toast?.id == id) update { it.copy(toast = null) }
     }
+
+    private var submittedHost: Any? = null
+
+    /** 「已提交」只由第一个画它的画面说：旋转屏幕等重建出来的画面（另一个 [host]）得到 false，不从头再说。 */
+    fun claimSubmitted(host: Any): Boolean {
+        if (submittedHost == null) submittedHost = host
+        return submittedHost === host
+    }
+
+    fun consumeSubmitted() {
+        if (s.submitted != null) update { it.copy(submitted = null) }
+    }
+
+    /** 取到了、一条都没有（没取到、还在取都不算）。 */
+    fun isEmpty(): Boolean = !left && s.phase == RecordsSnapshot.EMPTY
 
     private fun valid(version: Long): Boolean = !left && s.version == version && shownEpoch == deps.env.sessionEpoch()
 
@@ -549,6 +598,17 @@ class WithdrawRecordsController(
 
     private fun notice(key: String) = Notice(key, ++serial)
 
+    /** 翻页失败的原因；null = 本次作废，不提示。 */
+    private fun moreFailure(
+        result: ApiResult,
+        probe: SendProbe,
+    ): Notice? {
+        val error = WalletErrors.of(result)
+        // 发送前被禁用期闸门拦下：按限流提示（共性第 45 条）；其余作废不提示
+        if (error.kind == WalletError.CANCELLED) return if (probe.gated(error)) notice(RATE_KEY) else null
+        return loadFailedNotice(result, ++serial, error)
+    }
+
     private inline fun update(change: (RecordsSnapshot) -> RecordsSnapshot) {
         mutable.value = change(mutable.value)
     }
@@ -556,9 +616,11 @@ class WithdrawRecordsController(
     companion object {
         const val LIST_OPERATION = "listWithdrawals"
         const val DETAIL_OPERATION = "getWithdrawal"
+        const val SUBMITTED_KEY = "withdraw_detail.submitted"
         const val COPIED_KEY = "withdraw_detail.copied"
         const val COPY_FAILED_KEY = "withdraw_detail.copy_failed"
         const val PAGE_SIZE = 20
+        private const val RATE_KEY = "error.42901"
         private const val NOT_FOUND = 30_701
         val EMPTY = JsonObject(emptyMap())
     }

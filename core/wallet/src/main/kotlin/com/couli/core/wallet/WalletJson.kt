@@ -10,22 +10,28 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 
-/** GET /v1/wallet/summary 的 data（13 个字段全部必填；金额不可空，next_credit_period、risk_paused_reason 可空）。 */
+/**
+ * GET /v1/wallet/summary 的 data（13 个字段；next_credit_period、risk_paused_reason 可空）。金额为 null = 接口没给这一项（字段为 null 或没有这个字段，
+ * BR-TEXT-10 细则「金额缺失」），与 0 不同，不补值。
+ */
 data class WalletSummary(
-    val availableFen: Long,
-    val withdrawableFen: Long,
-    val negativeFen: Long,
-    val frozenFen: Long,
-    val estimatedTotalFen: Long,
-    val estimatedFen: Long,
-    val pendingCreditFen: Long,
-    val pendingCreditPausedFen: Long,
+    val availableFen: Long?,
+    val withdrawableFen: Long?,
+    val negativeFen: Long?,
+    val frozenFen: Long?,
+    val estimatedTotalFen: Long?,
+    val estimatedFen: Long?,
+    val pendingCreditFen: Long?,
+    val pendingCreditPausedFen: Long?,
     val nextCreditPeriod: String?,
     val creditOverdue: Boolean,
-    val withdrawnFen: Long,
+    val withdrawnFen: Long?,
     val riskPausedReason: String?,
     val withdrawEnabled: Boolean,
-)
+) {
+    /** 摘要允许点【提现】：开关开着、知道可提现余额、确知没有待抵扣；依据缺一项就不允许。 */
+    val allowsWithdraw: Boolean get() = withdrawEnabled && withdrawableFen != null && negativeFen != null && negativeFen <= 0
+}
 
 /** GET /v1/withdrawals/rules 的 data（11 个字段全部必填；est_* 可空）。 */
 data class WithdrawRules(
@@ -42,18 +48,30 @@ data class WithdrawRules(
     val quickAmountsFen: List<Long>,
 )
 
+/** 打款失败核实期间有没有冻结（契约 hold_days）：正整数是冻结的天数，明确的 null 是没有冻结；没给或不合法是不知道，不当成没有冻结。 */
+sealed interface HoldDays {
+    data object None : HoldDays
+
+    data object Unknown : HoldDays
+
+    data class Days(
+        val count: Long,
+    ) : HoldDays
+}
+
 /**
  * 一张提现单（WithdrawalSummary；详情 Withdrawal 只多 [channelOrderId]）。[status]、[payoutChannel] 原样保存：不认识的状态显示「处理中」，
  * 不认识的通道（含 wechat）只显示 payout_channel_name 与脱敏串、不出操作入口（BR-TEXT-06，brief §2.1）。
+ * 四个金额各自独立：没给、为 null 或不是整数为 null（取不到），记录照留；不当 0，也不用别的金额推算（BR-TEXT-10 细则「金额缺失」）。
  */
 data class Withdrawal(
     val withdrawalId: String,
     val status: String,
     val reviewMode: String?,
-    val amountFen: Long,
-    val feeFen: Long,
-    val taxFen: Long,
-    val netFen: Long,
+    val amountFen: Long?,
+    val feeFen: Long?,
+    val taxFen: Long?,
+    val netFen: Long?,
     val payoutChannel: String,
     val payoutChannelName: String,
     val maskedAccount: String,
@@ -64,7 +82,20 @@ data class Withdrawal(
     /** 只有详情（GET /v1/withdrawals/{id}）有；列表项为 null 且 [isDetail] = false。 */
     val channelOrderId: String? = null,
     val isDetail: Boolean = false,
-)
+    /** 说明句的分支（WithdrawalSubTextBranch），原样保存；没给、类型不对为 null，按 processing 显示。以下各项同样只影响说明，不丢记录。 */
+    val subTextBranch: String? = null,
+    /** 人工审核的预计完成时间。 */
+    val reviewDeadlineMillis: Long? = null,
+    /** 微信确认收款的截止时间。 */
+    val confirmDeadlineMillis: Long? = null,
+    /** 服务端给的到账时间；没给就是没有，不用别的时间代替。 */
+    val paidAtMillis: Long? = null,
+    /** 打款失败核实期间暂不可提现的天数。 */
+    val holdDays: HoldDays = HoldDays.Unknown,
+) {
+    /** 四个金额一个都取不到：这一笔的金额换成加载失败加【重试】。 */
+    val amountsMissing: Boolean get() = amountFen == null && feeFen == null && taxFen == null && netFen == null
+}
 
 data class WithdrawalListData(
     val items: List<Withdrawal>,
@@ -110,29 +141,16 @@ data class AbandonData(
 
 /**
  * 钱包类接口的手写解析（照 APP-08 OrderJson 的先例）：必填字段缺失或类型不符 → 整条按坏数据（null），不补默认值，不把缺失当 0。
- * 列表项坏一条只丢弃这一条（[WithdrawalListData.dropped]）。
+ * 钱包摘要的金额例外：缺失只是这一项没有值（[WalletSummary]），类型不符仍整条作废。
+ * 列表项坏一条只丢弃这一条（[WithdrawalListData.dropped]）。提现单的金额取不到不算坏数据，见 [Withdrawal]。
  */
 @Suppress("TooManyFunctions", "ReturnCount") // 每种数据一个解析入口；坏数据逐项提前返回
 object WalletJson {
     const val ALIPAY = "alipay"
     const val BANK_CARD = "bank_card"
 
-    private val SUMMARY_FIELDS =
-        setOf(
-            "available_fen",
-            "withdrawable_fen",
-            "negative_fen",
-            "frozen_fen",
-            "estimated_total_fen",
-            "estimated_fen",
-            "pending_credit_fen",
-            "pending_credit_paused_fen",
-            "next_credit_period",
-            "credit_overdue",
-            "withdrawn_fen",
-            "risk_paused_reason",
-            "withdraw_enabled",
-        )
+    /** 摘要里金额以外的字段，一个都不能少。 */
+    private val SUMMARY_FIELDS = setOf("next_credit_period", "credit_overdue", "risk_paused_reason", "withdraw_enabled")
 
     private val RULES_FIELDS =
         setOf(
@@ -154,10 +172,6 @@ object WalletJson {
             "withdrawal_id",
             "status",
             "review_mode",
-            "amount_fen",
-            "fee_fen",
-            "tax_fen",
-            "net_fen",
             "payout_channel",
             "payout_channel_name",
             "masked_account",
@@ -173,17 +187,17 @@ object WalletJson {
         if (!o.keys.containsAll(SUMMARY_FIELDS)) return null
         return parse {
             WalletSummary(
-                availableFen = o.long("available_fen"),
-                withdrawableFen = o.long("withdrawable_fen"),
-                negativeFen = o.long("negative_fen"),
-                frozenFen = o.long("frozen_fen"),
-                estimatedTotalFen = o.long("estimated_total_fen"),
-                estimatedFen = o.long("estimated_fen"),
-                pendingCreditFen = o.long("pending_credit_fen"),
-                pendingCreditPausedFen = o.long("pending_credit_paused_fen"),
+                availableFen = o.amount("available_fen"),
+                withdrawableFen = o.amount("withdrawable_fen"),
+                negativeFen = o.amount("negative_fen"),
+                frozenFen = o.amount("frozen_fen"),
+                estimatedTotalFen = o.amount("estimated_total_fen"),
+                estimatedFen = o.amount("estimated_fen"),
+                pendingCreditFen = o.amount("pending_credit_fen"),
+                pendingCreditPausedFen = o.amount("pending_credit_paused_fen"),
                 nextCreditPeriod = o.nullableString("next_credit_period")?.also { require(PERIOD.matches(it)) },
                 creditOverdue = o.bool("credit_overdue"),
-                withdrawnFen = o.long("withdrawn_fen"),
+                withdrawnFen = o.amount("withdrawn_fen"),
                 riskPausedReason = o.nullableString("risk_paused_reason"),
                 withdrawEnabled = o.bool("withdraw_enabled"),
             )
@@ -248,10 +262,10 @@ object WalletJson {
                 withdrawalId = o.string("withdrawal_id").also { require(it.isNotEmpty()) },
                 status = o.string("status"),
                 reviewMode = o.nullableString("review_mode"),
-                amountFen = o.long("amount_fen"),
-                feeFen = o.long("fee_fen"),
-                taxFen = o.long("tax_fen"),
-                netFen = o.long("net_fen"),
+                amountFen = o.optionalLong("amount_fen"),
+                feeFen = o.optionalLong("fee_fen"),
+                taxFen = o.optionalLong("tax_fen"),
+                netFen = o.optionalLong("net_fen"),
                 payoutChannel = o.string("payout_channel"),
                 payoutChannelName = o.string("payout_channel_name"),
                 maskedAccount = o.string("masked_account"),
@@ -261,6 +275,11 @@ object WalletJson {
                 createdAtMillis = millis(created),
                 channelOrderId = if (detail) o.nullableString("channel_order_id") else null,
                 isDetail = detail,
+                subTextBranch = o.optionalString("sub_text_branch"),
+                reviewDeadlineMillis = o.optionalMillis("review_deadline"),
+                confirmDeadlineMillis = o.optionalMillis("confirm_deadline"),
+                paidAtMillis = o.optionalMillis("paid_at"),
+                holdDays = o.holdDays(),
             )
         }
     }
@@ -354,12 +373,30 @@ object WalletJson {
         return if (value == JsonNull) null else string(key)
     }
 
+    /** 取不到就是 null 的整数：没给、为空、字符串、小数都算，不让整条记录作废。 */
+    private fun JsonObject.optionalLong(key: String): Long? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
+
+    private fun JsonObject.holdDays(): HoldDays =
+        if (get("hold_days") == JsonNull) {
+            HoldDays.None
+        } else {
+            optionalLong("hold_days")?.takeIf { it > 0 }?.let(HoldDays::Days) ?: HoldDays.Unknown
+        }
+
+    /** 只影响说明的字段：没给、为空、类型不对都是 null，不让整条记录作废。 */
+    private fun JsonObject.optionalString(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun JsonObject.optionalMillis(key: String): Long? = optionalString(key)?.let { parse { millis(it) } }
+
     private fun JsonObject.long(key: String): Long = primitive(key).strictLong()
 
     private fun JsonObject.nullableLong(key: String): Long? {
         val value = get(key) ?: throw IllegalArgumentException(key)
         return if (value == JsonNull) null else long(key)
     }
+
+    /** 可以缺的金额：为 null 或没有这个字段都是 null。 */
+    private fun JsonObject.amount(key: String): Long? = if (key in this) nullableLong(key) else null
 
     private fun JsonObject.bool(key: String): Boolean {
         val p = primitive(key)

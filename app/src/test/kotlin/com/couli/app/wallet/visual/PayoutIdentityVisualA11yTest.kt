@@ -59,20 +59,14 @@ class PayoutIdentityVisualA11yTest {
         host.api.payout = PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout("boundAlipay"))
         host.launch(PayoutIdentityPage.PAYOUT)
         val star = t("wallet.star_spoken")
-        val account =
-            p
-                .text("138****5678")
-                .fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsProperties.ContentDescription)
-                .orEmpty()
-        assertEquals("账号读屏把 * 读成字", listOf("138****5678".replace("*", star)), account)
+        val account = "138****5678".replace("*", star)
         val payee = "**三".replace("*", star)
         val rows =
             rule
                 .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
                 .fetchSemanticsNodes()
                 .map { it.readableText() }
+        assertTrue("方式与账号一行合并读出、* 读成字：$rows", rows.any { it.contains(t("payout.channel.alipay")) && it.contains(account) })
         assertTrue("收款人一行合并读出标签与逐字值：$rows", rows.any { it.contains(t("payout.payee_label")) && it.contains(payee) })
         assertTrue("剩余次数一行合并读出：$rows", rows.any { it.contains(t("payout.remaining_label")) })
     }
@@ -85,7 +79,7 @@ class PayoutIdentityVisualA11yTest {
         val check = merged(WalletTags.CONSENT_CHECK)
         assertEquals(Role.Checkbox, check.config.getOrNull(SemanticsProperties.Role))
         assertEquals(ToggleableState.Off, check.config.getOrNull(SemanticsProperties.ToggleableState))
-        assertTrue(check.readableText().contains(t("realname.consent.check")))
+        assertTrue(check.readableText().contains(t("real_name.consent.agree")))
     }
 
     @Test fun laborCheckReadsStateAndAgreementVersion() {

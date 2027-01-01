@@ -13,6 +13,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.core.app.ApplicationProvider
 import com.couli.core.clientcore.AmountMaskStore
@@ -24,12 +26,17 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.LocalRejectReason
 import com.couli.core.network.PendingKeyRecord
 import com.couli.core.network.PendingTarget
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.StepUpTokenCache
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletGates
 import com.couli.core.wallet.WalletJson
 import com.couli.core.wallet.WalletStaleCache
+import com.couli.core.wallet.WalletTexts
+import com.couli.feature.wallet.FormOwner
 import com.couli.feature.wallet.PageHooks
 import com.couli.feature.wallet.WalletApi
 import com.couli.feature.wallet.WalletController
@@ -61,6 +68,7 @@ internal class WalletVisualTestHost(
     val env = WalletVisualEnv()
     val spoken = mutableListOf<String>()
     val cache = WalletStaleCache.Store(directory.resolve("summary"))
+    val gates = WalletGates(scope) { WalletVisualFixtures.now }
     lateinit var mask: AmountMaskStore
     lateinit var controller: WalletController
     var warning = Color.Unspecified
@@ -69,15 +77,19 @@ internal class WalletVisualTestHost(
     var solid = Color.Unspecified
     var surface = Color.Unspecified
     var primary = Color.Unspecified
+    var secondary = Color.Unspecified
     var muted = Color.Unspecified
     private var leave: () -> Unit = {}
 
+    @Suppress("LongParameterList") // 画面条件逐项给，都有默认值
     fun launch(
         name: String = "normal",
         dark: Boolean = false,
         fontScale: Float = 1f,
         hidden: Boolean = false,
         statusBar: Boolean = false,
+        texts: WalletTexts = WalletDraftTexts,
+        lifecycle: LifecycleOwner? = null,
     ) {
         TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"))
         context
@@ -92,12 +104,13 @@ internal class WalletVisualTestHost(
             WalletDeps(
                 api,
                 env,
-                WalletGates(scope) { WalletVisualFixtures.now },
+                gates,
                 StepUpTokenCache(),
                 cache,
                 mask,
                 null,
                 null,
+                texts = texts,
                 clock = { WalletVisualFixtures.now },
                 service = scope,
             )
@@ -107,6 +120,7 @@ internal class WalletVisualTestHost(
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalCouliAnnouncer provides CouliAnnouncer { spoken += it },
+                LocalLifecycleOwner provides (lifecycle ?: LocalLifecycleOwner.current),
             ) {
                 CouliTheme(darkTheme = dark) {
                     warning = CouliColors.statusWarningText
@@ -115,6 +129,7 @@ internal class WalletVisualTestHost(
                     solid = CouliColors.rebateSolidText
                     surface = CouliColors.backgroundSurface
                     primary = CouliColors.textPrimary
+                    secondary = CouliColors.textSecondary
                     muted = CouliColors.backgroundMuted
                     val model: WalletViewModel = viewModel { WalletViewModel(config) }
                     controller = model.controller
@@ -138,6 +153,21 @@ internal class WalletVisualTestHost(
         rule.waitForIdle()
     }
 
+    /** 换成另一个账号（登录世代变化），并让页面收到会话换代通知。 */
+    fun switchAccount(user: String) {
+        rule.runOnIdle {
+            env.epoch += 1
+            env.user = user
+            controller.onSessionChanged()
+        }
+        rule.waitForIdle()
+    }
+
+    fun leavePage() {
+        rule.runOnIdle { leave() }
+        rule.waitForIdle()
+    }
+
     override fun close() {
         rule.runOnIdle {
             leave()
@@ -151,11 +181,20 @@ internal class WalletVisualTestHost(
 internal class WalletVisualApi : WalletApi {
     var answer: ApiResult? = null
     var hold: CompletableDeferred<Unit>? = null
+
+    /** getWithdrawRules 的回答；[heldRules] 非 null 时每次读取登记一个待回答，由测试按顺序放行。 */
+    var rules: ApiResult = WalletVisualFixtures.rules()
+    var heldRules: MutableList<CompletableDeferred<ApiResult>>? = null
+
+    /** 真正写出的请求（发送前被限流拦下的不算）。 */
     val calls = mutableListOf<ApiCall>()
     val pendingWrites = mutableListOf<String>()
 
+    @Suppress("ReturnCount") // 发送前被拦、rules、其余读取
     override suspend fun send(call: ApiCall): ApiResult {
+        if (call.ownership?.sendAllowed?.invoke() == false) return ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
         calls += call
+        if (call.operationId == RULES) return rulesAnswer()
         hold?.await()
         return checkNotNull(answer)
     }
@@ -184,6 +223,15 @@ internal class WalletVisualApi : WalletApi {
         pendingWrites += "abandon:$operationId"
         return WalletVisualFixtures.failure()
     }
+
+    private suspend fun rulesAnswer(): ApiResult =
+        heldRules?.let { held -> CompletableDeferred<ApiResult>().also { held += it }.await() } ?: rules
+
+    fun rulesReads(): Int = calls.count { it.operationId == RULES }
+
+    companion object {
+        const val RULES = "getWithdrawRules"
+    }
 }
 
 internal class WalletVisualEnv : WalletEnv {
@@ -191,11 +239,25 @@ internal class WalletVisualEnv : WalletEnv {
     var earnings = false
     var since: String? = null
 
+    /** help_links.withdraw_rules 的文章；null 为后台没配置。 */
+    var rulesArticle: String? = null
+    var epoch = 1L
+    var user = "wallet-visual-user"
+
+    /** 账号的风控状态（null 为没读到），以及每次读取带的归属。 */
+    var risk: suspend (FormOwner) -> AccountRisk? = { null }
+    val riskReads = mutableListOf<FormOwner>()
+
+    override suspend fun accountRisk(owner: FormOwner): AccountRisk? {
+        riskReads += owner
+        return risk(owner)
+    }
+
     override fun loggedIn() = true
 
-    override fun sessionEpoch() = 1L
+    override fun sessionEpoch() = epoch
 
-    override fun account() = "wallet-visual-user"
+    override fun account() = user
 
     override fun appVersion() = "1.0.0"
 
@@ -204,7 +266,8 @@ internal class WalletVisualEnv : WalletEnv {
     override fun configData(): JsonObject =
         Json
             .parseToJsonElement(
-                """{"features":{"flags":{"earnings.dashboard.visible":$earnings}}}""",
+                """{"features":{"flags":{"earnings.dashboard.visible":$earnings}},"help_links":{""" +
+                    rulesArticle?.let { """"withdraw_rules":{"route":"Help","params":{"article_id":"$it"}}""" }.orEmpty() + "}}",
             ).jsonObject
 
     override fun open(
@@ -224,7 +287,11 @@ internal class WalletVisualEnv : WalletEnv {
 
     override fun copy(text: String) = false
 
-    override fun forceUpdate() = Unit
+    var forceUpdates = 0
+
+    override fun forceUpdate() {
+        forceUpdates += 1
+    }
 
     override fun stepUpPhone(account: String): String? = null
 }

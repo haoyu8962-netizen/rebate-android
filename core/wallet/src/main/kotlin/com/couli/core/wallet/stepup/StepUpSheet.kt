@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
@@ -64,6 +65,7 @@ import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.SendCodeButton
 import com.couli.core.designsystem.SheetHandle
 import com.couli.core.designsystem.sendCodeAsButton
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletErrors
 import com.couli.core.wallet.WalletTexts
 
@@ -100,7 +102,7 @@ fun StepUpSheet(
         // 格下一行【重新获取】的 48 命中区向下扩出的半截要落在中段裁切区内（评审 r1 S2-1）
         bodyBottomInset = CouliSpacing.space4,
         // W65：说明 / 状态句挪到标题区（标题下 8），不随中段滚动
-        subtitle = { StepUpNotice(state.phase, state.sendFailed, texts) },
+        subtitle = { StepUpNotice(state.phase, state.sendFailed, controller.maskedPhone(state), texts) },
         // 【验证并提交】在底部操作区，键盘弹起时固定可见，只有中段滚动（APP-09 共性第 11 条）
         actions = {
             CouliButton(
@@ -139,13 +141,14 @@ fun StepUpSheet(
 }
 
 /**
- * 标题下一行（W65）：已发送说明（不含号码，G16）；发送中、无号码、受限会话拒绝时换成对应状态句（文案与播报方式不变）。
- * [sendFailed]（stale / 本地拒的发送失败态，D10-1792）时不说「已发送」，这一行隐藏；普通发码失败、验证码输错不受影响。
+ * 标题下一行（W65）：「验证码将发送至 {masked_phone}」（BR-TEXT-14 表 C step_up.sms.sent_to；没有可用的脱敏号码时不出这一行）；发送中、无号码、受限会话拒绝时换成对应状态句（文案与播报方式不变）。
+ * [sendFailed]（stale / 本地拒的发送失败态，D10-1792）时这一行隐藏；普通发码失败、验证码输错不受影响。
  */
 @Composable
 private fun StepUpNotice(
     phase: String,
     sendFailed: Boolean,
+    maskedPhone: String?,
     texts: WalletTexts,
 ) {
     when (phase) {
@@ -173,12 +176,22 @@ private fun StepUpNotice(
         }
 
         else -> {
-            if (!sendFailed) {
-                Text(text = texts.text("step_up.sent"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            if (!sendFailed && maskedPhone != null) {
+                val line = texts.format("step_up.sms.sent_to", mapOf("masked_phone" to maskedPhone))
+                // 脱敏号里的「*」读作「星号」（同钱包各页；「我的」的文案表没有这个键时取钱包的）
+                val star = texts.text(STAR_SPOKEN_KEY).ifEmpty { WalletDraftTexts.text(STAR_SPOKEN_KEY) }
+                Text(
+                    text = line,
+                    style = CouliTypography.footnote,
+                    color = CouliColors.textSecondary,
+                    modifier = Modifier.semantics { contentDescription = line.replace("*", star) },
+                )
             }
         }
     }
 }
+
+private const val STAR_SPOKEN_KEY = "wallet.star_spoken"
 
 /**
  * 格下一行（W67，画板 min-height 21）：左错误（16 图标 + 14 红字，assertive 播报），右倒计时（14 次文字）或【重新获取】。

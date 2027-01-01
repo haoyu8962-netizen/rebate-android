@@ -2,33 +2,30 @@
 
 package com.couli.feature.wallet
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,20 +35,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDivider
+import com.couli.core.designsystem.CouliRadio
+import com.couli.core.designsystem.CouliRadioGroup
+import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTag
-import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.Skeleton
-import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusTarget
@@ -86,7 +81,7 @@ class PayoutAccountViewModel(
 
 /**
  * 收款账号（PayoutAccount 路由，不接受参数；设计稿 PayoutAccount、PayoutAccountBank、PayoutAccountBound、PayoutAccountBoundBank、PayoutAccountBlocked、
- * PayoutAccountPending*）：待确认卡 → 已绑定（方式、脱敏账号、开户行、收款人、本月还能变更 n 次、【更换收款账号】）或表单（支付宝 / 本人借记卡单选、
+ * PayoutAccountPending*、改进稿 cashForm.payee）：待确认卡 → 已绑定（方式与脱敏账号、收款人、本月还能变更 n 次；卡外【更换收款账号】）或表单（支付宝 / 本人借记卡单选、
  * 字段与提示）→ 底部【保存】（随键盘上移）。不显示微信零钱（排除）。
  */
 @Suppress("CyclomaticComplexMethod", "ComplexCondition") // 页面、面板、弹窗按状态逐项组合
@@ -131,12 +126,10 @@ fun PayoutAccountScreen(config: WalletPageConfig) {
         texts = texts,
         onBack = config.onBack,
         overlay = {
-            val toast = flow.toast ?: state.toast
-            toast?.let {
+            flow.toast?.let {
                 // W62：「已经处理完成」用次文字色信息图标（同提现页），其余提示不变
                 WalletToast(it.message(texts), it.id, error = false, info = it.isCompletedNotice()) {
                     controller.flow.consumeToast(it.id)
-                    controller.consumeToast(it.id)
                 }
             }
         },
@@ -168,18 +161,18 @@ fun PayoutAccountScreen(config: WalletPageConfig) {
                     // G-W13：表单在页上时，30307 / 30308 挪到姓名 / 账号字段下显示（只读错误键，不改分类），页顶不再重复
                     val placedField = flow.error?.takeIf { !boundShown }?.let { payoutErrorField(it.key, state.form.method) }
                     // W79 / W81：只按错误键换展示语气（30303 次数类 → 警告、40901 → 中性），分类、键、播报不变
-                    flow.error?.takeIf { placedField == null }?.let {
-                        ErrorBar(it, texts, WalletTags.PAYOUT_ERROR, tone = payoutErrorTone(it.key))
-                    }
-                    flow.guideRoute?.let { route -> GuideEntry(route, texts, WalletTags.FLOW_GUIDE) { controller.flow.openGuide() } }
+                    PayoutFlowNotices(controller, flow, texts, error = flow.error?.takeIf { placedField == null })
                     if (account != null && boundShown) {
                         // 构建时捕获渲染版本与这张卡的账号身份（APP-09 共性第 4、25 条），回调不在点击时读最新状态
                         val shownVersion = state.version
-                        BoundCard(
-                            account,
-                            texts,
-                            enabled = flow.pending == null && state.loadError == null,
-                        ) { controller.change(shownVersion, account) }
+                        BoundCard(account, texts)
+                        if (account.known) {
+                            ChangePayoutButton(
+                                account,
+                                texts,
+                                enabled = flow.pending == null && state.loadError == null,
+                            ) { controller.change(shownVersion, account) }
+                        }
                         // W77：「不能解绑…」在卡外，INFO 提示条
                         InfoNote(texts.text("payout.bound_note"))
                     } else {
@@ -210,21 +203,38 @@ fun PayoutAccountScreen(config: WalletPageConfig) {
             }
 
             PayoutSnapshot.ERROR -> {
-                // 待确认卡独立于收款账号的读取状态（APP-09 共性第 2 条）
-                Box(modifier = Modifier.padding(CouliSpacing.space4)) { PayoutPending(controller, flow, texts, blocked) }
-                Box(modifier = Modifier.fillMaxWidth().testTag(WalletTags.PAYOUT_LOAD_ERROR)) {
-                    ErrorState(
-                        title = texts.text("payout.load_failed"),
-                        message = state.loadError?.message(texts),
-                        retry = StateAction(texts.text("wallet.retry"), enabled = !readBlocked) { controller.retry() },
-                    )
+                // 待确认卡独立于收款账号的读取状态（APP-09 共性第 2 条）；内容可能超过一屏，整块可滚动
+                Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                    Column(
+                        modifier = Modifier.padding(CouliSpacing.space4),
+                        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+                    ) {
+                        PayoutPending(controller, flow, texts, blocked)
+                        PayoutFlowNotices(controller, flow, texts)
+                    }
+                    LoadFailed(state.loadError, texts, WalletTags.PAYOUT_LOAD_ERROR, retryEnabled = !readBlocked) { controller.retry() }
                 }
             }
 
             else -> {
-                Column(modifier = Modifier.padding(CouliSpacing.space4), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+                Column(
+                    // 位置同已绑定态：上 8、左右 16、下 16，块间 12；内容可能超过一屏，整块可滚动
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(
+                                start = CouliSpacing.space4,
+                                top = CouliSpacing.space2,
+                                end = CouliSpacing.space4,
+                                bottom = CouliSpacing.space4,
+                            ),
+                    verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+                ) {
                     PayoutPending(controller, flow, texts, blocked)
-                    Skeleton(Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space12))
+                    PayoutFlowNotices(controller, flow, texts)
+                    PayoutSkeleton(texts)
                 }
             }
         }
@@ -234,7 +244,7 @@ fun PayoutAccountScreen(config: WalletPageConfig) {
         RiskBlockedDialog(
             texts,
             dialog,
-            "payout.blocked.desc",
+            "payout_account.risk_blocked.desc",
             saveFocus,
             onOk = controller.flow::dismissRisk,
             onAppeal = controller::appeal,
@@ -253,6 +263,18 @@ fun PayoutAccountScreen(config: WalletPageConfig) {
             onCancel = controller.flow::cancelAbandon,
         )
     }
+}
+
+/** 保存 / 确认 / 放弃被拦下的错误条与手动入口。账号没读到时也要说，不吞掉。 */
+@Composable
+private fun PayoutFlowNotices(
+    controller: PayoutAccountController,
+    flow: FlowState,
+    texts: WalletTexts,
+    error: Notice? = flow.error,
+) {
+    error?.let { ErrorBar(it, texts, WalletTags.PAYOUT_ERROR, tone = payoutErrorTone(it.key)) }
+    flow.guideRoute?.let { route -> GuideEntry(route, texts, WalletTags.FLOW_GUIDE) { controller.flow.openGuide() } }
 }
 
 @Composable
@@ -326,47 +348,31 @@ private const val PAYOUT_LIMIT_KEY_PREFIX = "error.30303.payout_account_"
 private const val BUSY_KEY = "error.40901"
 
 /**
- * 已绑定（PayoutAccountBound / BoundBank，W77）：「当前收款账号」+ 右侧方式胶囊 → 账号 22/600 等宽 → 分隔线 → 明细（标签左、值右等宽）→
- * 【更换收款账号】描边次按钮。只显示服务端返回的脱敏字段；不认识的方式只显示脱敏串、不出胶囊与【更换收款账号】。
+ * 已绑定（改进稿 cashForm.payee）：标题「当前收款账号」→ 三行明细（标签左、值右）：方式与脱敏账号、收款人、本月还能变更 n 次。
+ * 只显示服务端返回的脱敏字段；不认识的方式标签写「收款账号」。【更换收款账号】在卡外（[ChangePayoutButton]）。
  */
 @Composable
 private fun BoundCard(
     account: PayoutAccountDisplay,
     texts: WalletTexts,
-    enabled: Boolean,
-    onChange: () -> Unit,
 ) {
-    WalletCard(modifier = Modifier.testTag(WalletTags.PAYOUT_BOUND)) {
-        val method =
-            when (account.methodRaw) {
-                WalletJson.ALIPAY -> texts.text("payout.channel.alipay")
-                WalletJson.BANK_CARD -> texts.text("payout.channel.bank_card")
-                else -> null
-            }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        ) {
-            Text(
-                text = texts.text("payout.current"),
-                style = CouliTypography.footnote,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            method?.let { CouliTag(text = it, tone = CouliTagTone.NEUTRAL) }
-        }
-        val value = listOfNotNull(account.bankName?.takeIf { it.isNotBlank() }, account.maskedAccount).joinToString(" ")
-        val spoken = Modifier.semantics { contentDescription = spokenMask(texts, value) }
-        if (accountHasDigit(value)) {
-            // 判据 1：银行名 + 脱敏账号经共用整段数字件，账号整段不断
-            WholeNumberText(text = value, style = CouliTextStyles.amountTitle, color = CouliColors.textPrimary, textModifier = spoken)
-        } else {
-            // 不含数字的账号（脱敏邮箱等）：普通文字照常换行，不横滑；读屏仍读完整串（见 [accountHasDigit]）
-            Text(text = value, style = CouliTextStyles.amountTitle, color = CouliColors.textPrimary, modifier = spoken)
-        }
-        CouliDivider()
-        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+    WalletCard(modifier = Modifier.testTag(WalletTags.PAYOUT_BOUND), spacing = CouliSpacing.space2) {
+        Text(
+            text = texts.text("payout.current"),
+            style = CouliTextStyles.bodySemibold,
+            color = CouliColors.textPrimary,
+            modifier = Modifier.semantics { heading() },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+            val method =
+                when (account.methodRaw) {
+                    WalletJson.ALIPAY -> texts.text("payout.channel.alipay")
+                    WalletJson.BANK_CARD -> texts.text("payout.channel.bank_card")
+                    else -> texts.text("payout.title")
+                }
+            val value = listOfNotNull(account.bankName?.takeIf { it.isNotBlank() }, account.maskedAccount).joinToString(" ")
+            // 不含数字的账号（脱敏邮箱等）按普通文字换行，不横滑（见 [accountHasDigit]）
+            LabelValue(method, value, spoken = spokenMask(texts, value), whole = accountHasDigit(value))
             account.maskedPayee?.let { payee ->
                 LabelValue(texts.text("payout.payee_label"), payee, spoken = spokenMask(texts, payee))
             }
@@ -374,27 +380,64 @@ private fun BoundCard(
                 LabelValue(texts.text("payout.remaining_label"), texts.format("payout.remaining", mapOf("n" to n.toString())))
             }
         }
-        if (account.known) {
-            // G-W21：本月更换次数为 0 时置灰并读出原因（只加拒绝；次数为 null 时不置灰，服务端 30303 兜底不变）
-            val exhausted = account.changeRemaining == 0L
-            CouliButton(
-                text = texts.text("payout.change"),
-                onClick = onChange,
-                variant = CouliButtonVariant.SECONDARY,
-                enabled = enabled && !exhausted,
-                accessibilityLabel =
-                    if (exhausted) {
-                        texts.text("payout.change") + PriceTerms.SPOKEN_PAUSE + texts.text("payout.remaining_label") +
-                            texts.format("payout.remaining", mapOf("n" to "0"))
-                    } else {
-                        null
-                    },
-                textStyle = CouliTextStyles.bodySemibold,
-                modifier = Modifier.fillMaxWidth().testTag(WalletTags.PAYOUT_CHANGE),
-            )
-        }
     }
 }
+
+/**
+ * 【更换收款账号】（改进稿 cashForm.payee）：卡外整行浅品牌色按钮。G-W21：本月更换次数为 0 时置灰并读出原因（只加拒绝；次数为 null 时不置灰，
+ * 服务端 30303 兜底不变）。
+ */
+@Composable
+private fun ChangePayoutButton(
+    account: PayoutAccountDisplay,
+    texts: WalletTexts,
+    enabled: Boolean,
+    onChange: () -> Unit,
+) {
+    val exhausted = account.changeRemaining == 0L
+    val label = texts.text("payout.change")
+    val reason =
+        texts.text("payout.remaining_label") + texts.format("payout.remaining", mapOf("n" to "0"))
+    FilledTonalButton(
+        onClick = onChange,
+        enabled = enabled && !exhausted,
+        shape = RoundedCornerShape(CouliRadius.button),
+        colors =
+            ButtonDefaults.filledTonalButtonColors(
+                containerColor = CouliColors.brandSubtle,
+                contentColor = CouliColors.brandEmphasis,
+                disabledContainerColor = CouliColors.buttonPrimaryDisabledBackground,
+                disabledContentColor = CouliColors.buttonPrimaryDisabledText,
+            ),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CouliSizes.touchTarget)
+                .semantics { if (exhausted) contentDescription = label + PriceTerms.SPOKEN_PAUSE + reason }
+                .testTag(WalletTags.PAYOUT_CHANGE),
+    ) {
+        Text(text = label, style = CouliTextStyles.bodySemibold, textAlign = TextAlign.Center)
+    }
+}
+
+/** 首次加载骨架（BR-TEXT-14 表 C state.loading）：按已绑定卡与卡外按钮的形状排，读屏只读一次「加载中」。 */
+@Composable
+private fun PayoutSkeleton(texts: WalletTexts) {
+    val loading = texts.text("state.loading")
+    Column(
+        modifier = Modifier.testTag(PAYOUT_LOADING_TAG).clearAndSetSemantics { contentDescription = loading },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        WalletCard(spacing = CouliSpacing.space4) {
+            Skeleton(Modifier.fillMaxWidth(SKELETON_TITLE).height(CouliSpacing.space6))
+            repeat(SKELETON_ROWS) { Skeleton(Modifier.fillMaxWidth().height(CouliSpacing.space4)) }
+        }
+        Skeleton(Modifier.fillMaxWidth().height(CouliSizes.touchTarget))
+    }
+}
+
+private const val SKELETON_TITLE = 0.4f
+private const val SKELETON_ROWS = 3
 
 /** 明细行（W77）：标签左（14 次文字）、值右（14 主文字等宽）；整行合并成一个读屏项，值按逐字读。 */
 @Composable
@@ -402,6 +445,7 @@ private fun LabelValue(
     label: String,
     value: String,
     spoken: String? = null,
+    whole: Boolean = true,
 ) {
     // 判据 1：值经共用整段数字件；右列放不下时整行改上下排
     KeyValueRow(
@@ -413,12 +457,16 @@ private fun LabelValue(
         centerVertically = true,
     ) {
         Text(text = label, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        WholeNumberText(
-            text = value,
-            style = TABULAR_FOOTNOTE,
-            color = CouliColors.textPrimary,
-            textAlign = TextAlign.End,
-        )
+        if (whole) {
+            WholeNumberText(
+                text = value,
+                style = TABULAR_FOOTNOTE,
+                color = CouliColors.textPrimary,
+                textAlign = TextAlign.End,
+            )
+        } else {
+            Text(text = value, style = TABULAR_FOOTNOTE, color = CouliColors.textPrimary, textAlign = TextAlign.End)
+        }
     }
 }
 
@@ -481,7 +529,7 @@ private fun PayoutFormCard(
         color = CouliColors.textSecondary,
         modifier = Modifier.padding(horizontal = CouliSpacing.space1),
     )
-    // W71：收款方式独立成卡（左右内距 16；标题上 12；两项之间 1dp 分隔线）
+    // W71：收款方式独立成卡（左右内距 16；标题上 12；两项之间 1dp 分隔线）；单选用系统控件（design/ui-rules/android.md §1「单选」）
     Column(
         modifier =
             Modifier
@@ -495,24 +543,24 @@ private fun PayoutFormCard(
             color = CouliColors.textSecondary,
             modifier = Modifier.padding(top = CouliSpacing.space3),
         )
-        Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
-            MethodOption(
-                title = texts.text("payout.alipay"),
-                desc = texts.text("payout.alipay_desc"),
+        CouliRadioGroup(modifier = Modifier.fillMaxWidth()) {
+            CouliRadio(
                 selected = form.method == WalletJson.ALIPAY,
+                onClick = { controller.chooseMethod(WalletJson.ALIPAY, owner) }.tapped(WalletTags.PAYOUT_METHOD_ALIPAY),
+                label = texts.text("payout.alipay"),
+                modifier = Modifier.methodOption(WalletTags.PAYOUT_METHOD_ALIPAY, errorOf(PayoutAccountForm.PAYOUT_METHOD)),
                 enabled = editable,
-                tag = WalletTags.PAYOUT_METHOD_ALIPAY,
-                error = errorOf(PayoutAccountForm.PAYOUT_METHOD),
-            ) { controller.chooseMethod(WalletJson.ALIPAY, owner) }
+                supportingText = texts.text("payout.alipay_desc"),
+            )
             CouliDivider()
-            MethodOption(
-                title = texts.text("payout.bank"),
-                desc = texts.text("payout.bank_desc"),
+            CouliRadio(
                 selected = form.method == WalletJson.BANK_CARD,
+                onClick = { controller.chooseMethod(WalletJson.BANK_CARD, owner) }.tapped(WalletTags.PAYOUT_METHOD_BANK),
+                label = texts.text("payout.bank"),
+                modifier = Modifier.methodOption(WalletTags.PAYOUT_METHOD_BANK, errorOf(PayoutAccountForm.PAYOUT_METHOD)),
                 enabled = editable,
-                tag = WalletTags.PAYOUT_METHOD_BANK,
-                error = errorOf(PayoutAccountForm.PAYOUT_METHOD),
-            ) { controller.chooseMethod(WalletJson.BANK_CARD, owner) }
+                supportingText = texts.text("payout.bank_desc"),
+            )
         }
         if (PayoutAccountForm.PAYOUT_METHOD in errors) {
             Box(modifier = Modifier.padding(bottom = CouliSpacing.space3)) {
@@ -584,55 +632,14 @@ private fun PayoutFormCard(
     InfoNote(texts.text(if (form.method == WalletJson.BANK_CARD) "payout.bank_note" else "payout.step_up_note"))
 }
 
-/** 收款方式单选行（W71）：24 圆（选中 7 品牌色描边、未选 1 控件边）、间距 12、标题 17（选中 600 / 未选 400）+ 说明 12；行 ≥48，上下内距 12。 */
-@Suppress("LongParameterList")
-@Composable
-private fun MethodOption(
-    title: String,
-    desc: String,
-    selected: Boolean,
-    enabled: Boolean,
+/** 收款方式一项：整行可点；收款方式组的字段错误关联到每个选项的无障碍说明（共性第 36 条）。 */
+private fun Modifier.methodOption(
     tag: String,
-    error: String? = null,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = CouliSizes.touchTarget)
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect.tapped(tag))
-                // 收款方式组的字段错误关联到每个选项的无障碍说明（共性第 36 条）
-                .semantics { if (error != null) error(error) }
-                .testTag(tag)
-                .padding(vertical = CouliSpacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(CouliSizes.iconLarge)
-                    .background(CouliColors.backgroundSurface, CircleShape)
-                    .border(
-                        if (selected) RADIO_SELECTED_RING else CouliSizes.hairline,
-                        if (selected) CouliColors.brandPrimary else CouliColors.borderControl,
-                        CircleShape,
-                    ),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RADIO_TEXT_GAP)) {
-            Text(
-                text = title,
-                style = if (selected) CouliTextStyles.bodySemibold else CouliTypography.body,
-                color = CouliColors.textPrimary,
-            )
-            Text(text = desc, style = CouliTypography.caption, color = CouliColors.textSecondary)
-        }
-    }
-}
+    error: String?,
+): Modifier =
+    fillMaxWidth()
+        .semantics { if (error != null) error(error) }
+        .testTag(tag)
 
-/** 选中圈描边 7（画板 border 7px）= 8 − 1。 */
-private val RADIO_SELECTED_RING = CouliSpacing.space2 - CouliSizes.hairline
-
-/** 单选标题与说明间 2（画板 gap 2px）。 */
-private val RADIO_TEXT_GAP = CouliSpacing.space1 / 2
+/** 收款账号首次加载骨架的测试标记。 */
+const val PAYOUT_LOADING_TAG = "payout_loading"

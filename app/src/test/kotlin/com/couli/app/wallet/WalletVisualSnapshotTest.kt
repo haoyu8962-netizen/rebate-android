@@ -6,11 +6,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.wallet.WalletTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +39,7 @@ class WalletVisualSnapshotTest {
 
     @Test fun risk() = capture("WalletRiskFrozen-v2-light", "risk")
 
-    // G-W02 不实现钱包内轻提示；这张只拍点击前入口，去向与零预取在 BehaviorTest 实点验证。
+    // 只拍点击前入口；点了之后的轻提示见 frozenNotice，去向在 WalletWithdrawTapTest 验证。
     @Test fun riskTapEntry() = capture("WalletRiskFrozenTap-entry-GW02-light", "risk")
 
     @Test fun statesDisabled() = capture("WalletStates-01-disabled-light", "disabled")
@@ -58,6 +61,62 @@ class WalletVisualSnapshotTest {
     @Test fun negativeDark() = capture("state-negative-dark", "negative", dark = true)
 
     @Test fun riskDark() = capture("state-risk-dark", "risk", dark = true)
+
+    @Test fun riskWithReason() = frozenAccount("WalletRiskFrozen-reason-light", dark = false)
+
+    @Test fun riskWithReasonDark() = frozenAccount("WalletRiskFrozen-reason-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun riskWithReasonFont200At320() = frozenAccount("WalletRiskFrozen-reason-font200-w320-light", dark = false, fontScale = 2f)
+
+    @Test fun frozenNotice() = frozenNotice(false)
+
+    @Test fun frozenNoticeDark() = frozenNotice(true)
+
+    @Test fun withdrawWaiting() {
+        host.api.heldRules = mutableListOf()
+        host.launch(statusBar = true)
+        rule.walletTag(WalletTags.WALLET_WITHDRAW).performClick()
+        shoot("WalletWithdrawWaiting-light")
+    }
+
+    @Test fun monthAndOverdue() = mixed("WalletStates-06-month-and-overdue-light", dark = false)
+
+    @Test fun monthAndOverdueDark() = mixed("WalletStates-06-month-and-overdue-dark", dark = true)
+
+    @Test fun newUser() = zero("WalletNewUser-light")
+
+    @Test fun newUserDark() = zero("WalletNewUser-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun newUserFont200At320() = zero("WalletNewUser-font200-w320-light", fontScale = 2f)
+
+    @Test fun missingBalance() = missing("WalletMissingBalance-light", balance)
+
+    @Test fun missingEverythingDark() = missing("WalletMissingAll-dark", balance + estimates, dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun missingEverythingFont200At320() = missing("WalletMissingAll-font200-w320-light", balance + estimates, fontScale = 2f)
+
+    @Test fun missingEstimates() = missing("WalletMissingEstimate-light", estimates)
+
+    @Test fun missingSingleAmounts() = missing("WalletMissingOne-light", setOf("frozen_fen", "pending_credit_fen"))
+
+    @Test fun withRulesArticle() {
+        host.env.rulesArticle = "withdraw-rules"
+        capture("WalletRulesLink-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun staleFont200At320() = stale("WalletStale-font200-w320-light", fontScale = 2f)
+
+    @Test fun offlineWithoutData() = offline("state-offline-light", dark = false)
+
+    @Test fun offlineWithoutDataDark() = offline("state-offline-dark", dark = true)
 
     @Test fun earnings() {
         host.env.earnings = true
@@ -99,10 +158,89 @@ class WalletVisualSnapshotTest {
     @Config(qualifiers = "w840dp-h1000dp-xhdpi")
     fun wide() = capture("Wallet-w840-light")
 
-    private fun stale(dark: Boolean) {
+    private fun stale(dark: Boolean) = stale("WalletStale-GW05-${if (dark) "dark" else "light"}", dark)
+
+    private fun stale(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
         host.seedCache()
         host.api.answer = WalletVisualFixtures.offline()
-        capture("WalletStale-GW05-${if (dark) "dark" else "light"}", dark = dark)
+        capture(name, dark = dark, fontScale = fontScale)
+    }
+
+    private fun offline(
+        name: String,
+        dark: Boolean,
+    ) {
+        host.api.answer = WalletVisualFixtures.offline()
+        capture(name, dark = dark)
+    }
+
+    private fun frozenAccount(
+        name: String,
+        dark: Boolean,
+        fontScale: Float = 1f,
+    ) {
+        host.env.risk = { AccountRisk("frozen", "abnormal_trade", "2026-11-15T00:00:00+08:00") }
+        capture(name, "risk", dark = dark, fontScale = fontScale)
+    }
+
+    private fun frozenNotice(dark: Boolean) {
+        host.api.rules = WalletVisualFixtures.frozenRules()
+        host.launch("risk", dark = dark, statusBar = true)
+        rule.mainClock.autoAdvance = false
+        rule.walletTag(WalletTags.WALLET_WITHDRAW).performClick()
+        shoot("WalletFrozenNotice-${if (dark) "dark" else "light"}")
+    }
+
+    private fun mixed(
+        name: String,
+        dark: Boolean,
+    ) {
+        host.api.answer = WalletVisualFixtures.ok(JsonObject(WalletVisualFixtures.summary() + ("credit_overdue" to JsonPrimitive(true))))
+        capture(name, dark = dark)
+    }
+
+    private fun zero(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.api.answer = WalletVisualFixtures.ok(WalletVisualFixtures.zero())
+        capture(name, dark = dark, fontScale = fontScale)
+    }
+
+    private val balance = setOf("withdrawable_fen")
+    private val estimates = setOf("estimated_total_fen", "estimated_fen", "pending_credit_fen", "pending_credit_paused_fen")
+
+    private fun missing(
+        name: String,
+        fields: Set<String>,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.api.answer = WalletVisualFixtures.ok(JsonObject(WalletVisualFixtures.summary("frozen") - fields))
+        capture(name, dark = dark, fontScale = fontScale)
+    }
+
+    /** 余额取不到、【重试】等待中，200% 字号：320 宽两个按钮并排，280 宽（分屏、折叠屏外屏）换行。 */
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun missingBalanceRetryingFont200At320() = retrying("WalletMissingBalance-retrying-font200-w320-light")
+
+    @Test
+    @Config(qualifiers = "w280dp-h844dp-xhdpi")
+    fun missingBalanceRetryingFont200At280() = retrying("WalletMissingBalance-retrying-font200-w280-light")
+
+    private fun retrying(name: String) {
+        host.api.answer = WalletVisualFixtures.ok(JsonObject(WalletVisualFixtures.summary() - balance))
+        host.launch(fontScale = 2f, statusBar = true)
+        host.api.hold = CompletableDeferred()
+        rule.walletText("重试").performClick()
+        rule.waitForIdle()
+        shoot(name)
     }
 
     private fun loading(dark: Boolean) {
@@ -143,6 +281,10 @@ class WalletVisualSnapshotTest {
         }
         if (host.api.hold != null) rule.onNodeWithContentDescription("加载中").assertExists()
         if (host.api.answer == WalletVisualFixtures.failure()) rule.walletTag(WalletTags.WALLET_ERROR).assertExists()
+        shoot(name)
+    }
+
+    private fun shoot(name: String) {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(300)
         rule.onRoot().captureRoboImage("src/test/snapshots/wallet-v/$name.png")

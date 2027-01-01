@@ -48,14 +48,23 @@ class WithdrawRecordsV2SemanticsTest {
         val item =
             host.controller.state.value.items
                 .single()
-        val display = WithdrawalText.of(item, null, host.texts)
+        val display = WithdrawalText.of(item, null, host.texts, WithdrawRecordsVisualFixtures.now)
         val lines = WithdrawalText.render(display, host.texts)
         val sentences = lines.flatMap { it.split(host.texts.text("withdrawal.draft.join")) }.filter(String::isNotEmpty)
         assertTrue("前置条件：至少两句才能覆盖主副文案", sentences.size >= 2)
+        // 已到账的收起行只说「实际到账 …」，「已转入…」留到展开后（提现记录规格 §2）；其余状态收起、展开念同一组句子
+        val paid = WithdrawalText.isPaid(item.status)
+        val arrival =
+            host.texts.format(
+                "withdraw_detail.net.actual",
+                mapOf("net" to CouliFormat.money(WithdrawRecordsVisualFixtures.fen(name, "net_fen"))),
+            )
+        val collapsedSentences = if (paid) listOf(arrival) + sentences.drop(1) else sentences
         val collapsed = header(id)
-        lines.forEach { assertTrue("收起卡头保留完整副文案：$it", collapsed.spoken().contains(it)) }
+        collapsedSentences.forEach { assertTrue("收起卡头保留完整副文案：$it", collapsed.spoken().contains(it)) }
+        if (paid) assertFalse("收起时不念「已转入…」", collapsed.spoken().contains(sentences.first()))
         assertEquals(host.texts.text("withdraw_records.expand"), collapsed.config[SemanticsActions.OnClick].label)
-        assertSentenceCounts(sentences)
+        assertSentenceCounts(collapsedSentences)
         host.toggle(id)
         host.assertCalls("listWithdrawals", "getWithdrawal")
         val expanded = header(id)
@@ -66,7 +75,11 @@ class WithdrawRecordsV2SemanticsTest {
                 .joinToString(PriceTerms.SPOKEN_PAUSE)
         assertEquals(host.texts.text("withdraw_records.collapse"), expanded.config[SemanticsActions.OnClick].label)
         assertEquals(host.texts.text("withdraw_records.collapse"), expanded.config[SemanticsProperties.StateDescription])
-        listOf(CouliFormat.money(item.amountFen), host.texts.text(display.titleKey), item.payoutChannelName).forEach {
+        listOf(
+            CouliFormat.money(WithdrawRecordsVisualFixtures.fen(name, "amount_fen")),
+            host.texts.text(display.titleKey),
+            item.payoutChannelName,
+        ).forEach {
             assertTrue("展开卡头仍需金额、状态、账号：$description", description.contains(it))
         }
         val channel = collapsed.config[SemanticsProperties.ContentDescription].single().split(PriceTerms.SPOKEN_PAUSE)[2]
@@ -75,7 +88,7 @@ class WithdrawRecordsV2SemanticsTest {
         assertSentenceCounts(sentences)
         sentences.forEach { assertFalse("展开头不能再重复状态块：$it", description.contains(it)) }
         host.toggle(id)
-        assertSentenceCounts(sentences)
+        assertSentenceCounts(collapsedSentences)
         host.assertCalls("listWithdrawals", "getWithdrawal")
     }
 

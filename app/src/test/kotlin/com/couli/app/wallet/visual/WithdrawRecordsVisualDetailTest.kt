@@ -32,37 +32,21 @@ class WithdrawRecordsVisualDetailTest {
 
     @After fun close() = host.close()
 
-    @Test fun w24FailureReasonAndReturnAreSeparateUnchangedLines() {
+    @Test fun w24FailureReasonAndReturnAreTwoBodyLinesInsideOneMutedBlock() {
         host.launch("failed", focus = "FAILED")
         val reason = rule.recordText("收款支付宝账号状态异常", "FAILED").assertIsDisplayed()
         val returned = rule.recordText("¥8 已退回可提现余额，可修改收款账号后重新提现", "FAILED").assertIsDisplayed()
-        assertEquals(
-            17f,
-            reason
-                .textLayout()
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
-        assertEquals(
-            host.colors.getValue("text.primary"),
-            reason
-                .textLayout()
-                .layoutInput.style.color,
-        )
-        assertEquals(
-            14f,
-            returned
-                .textLayout()
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
-        assertEquals(
-            host.colors.getValue("text.secondary"),
-            returned
-                .textLayout()
-                .layoutInput.style.color,
-        )
-        assertTrue(reason.fetchSemanticsNode().boundsInRoot.bottom <= returned.fetchSemanticsNode().boundsInRoot.top)
+        listOf(reason, returned).forEach {
+            val style = it.textLayout().layoutInput.style
+            assertEquals(14f, style.fontSize.value, .01f)
+            assertEquals(host.colors.getValue("text.primary"), style.color)
+        }
+        val first = reason.fetchSemanticsNode().boundsInRoot
+        val second = returned.fetchSemanticsNode().boundsInRoot
+        assertTrue(first.bottom <= second.top)
+        val between = Rect(first.left, first.bottom, first.right, second.top)
+        val muted = rule.productPixels().recordColorCount(between, host.colors.getValue("background.muted").toArgb())
+        assertTrue("两句在同一块浅灰底里", muted > between.width * between.height * .8f)
     }
 
     @Test fun w24FrozenSupplementIsTwelveSecondary() {
@@ -72,30 +56,34 @@ class WithdrawRecordsVisualDetailTest {
         assertEquals(host.colors.getValue("text.secondary"), frozen.layoutInput.style.color)
     }
 
-    @Test fun w25SeparatorsSeparateStatusDetailsAndService() {
+    /** 从上到下：卡头、一条分隔线、三步进度、说明、明细、小字、【修改收款账号】、【联系客服】。 */
+    @Test fun w25ExpandedCardRunsHeaderProgressSentenceDetailsNoteThenButtons() {
         host.launch("failed", focus = "FAILED")
-        val button = rule.onNodeWithTag(WalletTags.RECORD_CHANGE_ACCOUNT).fetchSemanticsNode()
-        val amount = rule.recordText("收款账号", "FAILED").fetchSemanticsNode()
-        val service = rule.onNodeWithTag(WalletTags.RECORD_CS).fetchSemanticsNode()
-        val time = rule.recordText("2026-10-08 11:30", "FAILED").fetchSemanticsNode()
-        val d = button.layoutInfo.density.density
+        val blocks =
+            listOf(
+                rule.recordText("提现 ¥8", "FAILED"),
+                rule.onNodeWithTag("record_progress"),
+                rule.recordText("收款支付宝账号状态异常", "FAILED"),
+                rule.onNodeWithTag(WalletTags.RECORD_DETAIL_PREFIX + "FAILED"),
+                rule.recordText("对结果有疑问可以联系客服", "FAILED"),
+                rule.onNodeWithTag(WalletTags.RECORD_CHANGE_ACCOUNT),
+                rule.onNodeWithTag(WalletTags.RECORD_CS),
+            ).map { it.fetchSemanticsNode() }
+        blocks.zipWithNext().forEach { (a, b) -> assertTrue("顺序不对：$a / $b", a.boundsInRoot.bottom <= b.boundsInRoot.top) }
+        val d =
+            blocks
+                .first()
+                .layoutInfo.density.density
         val card = rule.record("FAILED").fetchSemanticsNode().boundsInRoot
-        val pixels = rule.productPixels()
-        val gaps = listOf(button.boundsInRoot.bottom to amount.boundsInRoot.top, time.boundsInRoot.bottom to service.boundsInRoot.top)
-        gaps.forEach { (top, bottom) ->
-            assertTrue("分隔区须位于相邻区块之间", bottom > top)
-            val rect = Rect(card.left + 16 * d, top, card.right - 16 * d, bottom)
-            assertTrue(
-                "每条分隔线都要真实画出",
-                pixels.recordColorCount(rect, host.colors.getValue("border.subtle").toArgb()) >= rect.width * d * .75f,
-            )
-        }
+        val rect = Rect(card.left + 16 * d, blocks[0].boundsInRoot.bottom, card.right - 16 * d, blocks[1].boundsInRoot.top)
+        val line = rule.productPixels().recordColorCount(rect, host.colors.getValue("border.subtle").toArgb())
+        assertTrue("卡头与进度之间有一条分隔线", line >= rect.width * d * .75f && line <= rect.width * d * 1.5f)
     }
 
     @Test fun w26ValuesAreEndAlignedTabularWithEightDpRowGaps() {
         host.launch("independent", focus = "INDEPENDENT")
         val detailTag = WalletTags.RECORD_DETAIL_PREFIX + "INDEPENDENT"
-        val values = listOf("¥123.45", "¥1.23", "¥4.56", "¥98.76")
+        val values = listOf("¥1.23", "¥4.56", "¥98.76")
         val nodes = values.map { value -> rule.onNode(hasText(value) and hasAnyAncestor(hasTestTag(detailTag)), true) }
         nodes.forEach {
             val style = it.textLayout().layoutInput.style
@@ -122,14 +110,16 @@ class WithdrawRecordsVisualDetailTest {
         assertEquals(host.colors.getValue("text.link"), copy.layoutInput.style.color)
     }
 
-    @Test fun w28ChangeAccountIsFullWidthOutlinedBeforeDetails() {
+    @Test fun w28ChangeAccountIsAFullWidthPrimaryButtonBetweenDetailsAndService() {
         host.launch("failed", focus = "FAILED")
         val button = rule.onNodeWithTag(WalletTags.RECORD_CHANGE_ACCOUNT).fetchSemanticsNode()
         val label = rule.recordText("修改收款账号", "FAILED")
         val d = button.layoutInfo.density.density
         val card = rule.record("FAILED").fetchSemanticsNode().boundsInRoot
         val detail = rule.onNodeWithTag(WalletTags.RECORD_DETAIL_PREFIX + "FAILED").fetchSemanticsNode()
-        assertTrue("修改账号必须在明细之前", button.boundsInRoot.bottom <= detail.boundsInRoot.top)
+        val service = rule.onNodeWithTag(WalletTags.RECORD_CS).fetchSemanticsNode()
+        assertTrue("修改账号在明细之后", button.boundsInRoot.top >= detail.boundsInRoot.bottom)
+        assertTrue("修改账号在联系客服之上", button.boundsInRoot.bottom <= service.boundsInRoot.top)
         assertEquals(card.width - 32 * d, button.boundsInRoot.width, d)
         assertTrue(button.touchBoundsInRoot.height >= 48 * d)
         assertEquals(
@@ -154,10 +144,10 @@ class WithdrawRecordsVisualDetailTest {
                 button.boundsInRoot.bottom - 8 * d,
             )
         assertTrue(
-            "描边按钮内部为卡片色",
+            "主按钮实底",
             rule.productPixels().recordColorCount(
                 interior,
-                host.colors.getValue("background.surface").toArgb(),
+                host.colors.getValue("button.primary.default.background").toArgb(),
             ) > interior.width * interior.height * .65f,
         )
     }

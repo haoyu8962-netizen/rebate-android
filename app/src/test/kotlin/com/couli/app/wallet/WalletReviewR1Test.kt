@@ -721,6 +721,8 @@ class WalletReviewR1Test {
         api.of("getWalletSummary")[2].answer.complete(ok(SUMMARY))
         assertNull(wallet.state.value.error)
         wallet.withdraw(wallet.state.value.version)
+        // test-change WAL-06（BR-WDR-05 细则、规格 app-wallet §2）：点【提现】先问 getWithdrawRules，答复回来才进提现页
+        api.of(WithdrawController.RULES_OPERATION).forEach { it.answer.complete(ok(RULES_OK)) }
         assertEquals(listOf("Withdraw"), env.opened)
     }
 
@@ -773,8 +775,10 @@ class WalletReviewR1Test {
         api.of("getWalletSummary")[1].answer.complete(ApiResult.TransportFailure("timeout", null, null, false))
         assertNotNull(wallet.state.value.summary)
         assertEquals("用内存里最近一次成功的时间", loadedAt, wallet.state.value.staleAt)
+        // test-change WAL-05（规格 app-wallet §1「断网显示上次数据」2026-12-06）：旧数据时【提现】受理，问不到 rules 也进提现页
         wallet.withdraw(wallet.state.value.version)
-        assertTrue(env.opened.isEmpty())
+        api.of(WithdrawController.RULES_OPERATION).forEach { it.answer.complete(ApiResult.TransportFailure("timeout", null, null, false)) }
+        assertEquals(listOf("Withdraw"), env.opened)
     }
 
     // ---------------------------------------------------------------- 共性第 34–38 条（鸿蒙第 3 轮）

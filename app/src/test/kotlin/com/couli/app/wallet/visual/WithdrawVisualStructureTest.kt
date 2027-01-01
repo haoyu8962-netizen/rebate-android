@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.commonLayout
@@ -19,7 +22,6 @@ import com.couli.feature.wallet.WalletTags
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,14 +86,23 @@ class WithdrawVisualStructureTest {
         assertTrue(max.fontFeatureSettings.orEmpty().contains("tnum"))
     }
 
-    @Test fun w41QuickHas32VisualBut48TouchAndNoSelectionSemantics() {
+    /** 规格 app-withdraw §2「点了有选中的样子」、design/ui-rules/android.md §1（用 Material 3 筛选胶囊）：选中只看输入框里是不是这一档。 */
+    @Test fun w41QuickIsSelectedOnlyWhileTheInputEqualsItAndKeeps48Touch() {
         host.launch()
-        val chip = rule.onNodeWithTag(WalletTags.WITHDRAW_QUICK_PREFIX + "500").fetchSemanticsNode()
+        val quick = WalletTags.WITHDRAW_QUICK_PREFIX
+        listOf("500", "1000").forEach { rule.onNodeWithTag(quick + it).assertIsNotSelected() }
+        rule.onNodeWithTag(quick + "500").performClick()
+        rule.onNodeWithTag(quick + "500").assertIsSelected()
+        rule.onNodeWithTag(quick + "1000").assertIsNotSelected()
+        host.input("10")
+        rule.onNodeWithTag(quick + "500").assertIsNotSelected()
+        rule.onNodeWithTag(quick + "1000").assertIsSelected()
+        host.input("10.5")
+        rule.onNodeWithTag(quick + "1000").assertIsNotSelected()
+        val chip = rule.onNodeWithTag(quick + "500").fetchSemanticsNode()
         val d = chip.layoutInfo.density.density
-        assertEquals(32f, chip.layoutInfo.height / d, 1f)
         assertTrue(chip.touchBoundsInRoot.height >= 48 * d)
-        assertFalse(chip.config.contains(SemanticsProperties.Selected))
-        val other = rule.onNodeWithTag(WalletTags.WITHDRAW_QUICK_PREFIX + "1000").fetchSemanticsNode()
+        val other = rule.onNodeWithTag(quick + "1000").fetchSemanticsNode()
         assertRecordTargetsSeparate(chip.touchBoundsInRoot, other.touchBoundsInRoot)
     }
 
@@ -133,14 +144,30 @@ class WithdrawVisualStructureTest {
         assertEquals(0, host.api.writes().size)
     }
 
-    @Test fun w46GuideAndInputShareAmountCardBeforePayout() {
+    /** 规格 app-withdraw §1「现在不能提（余额卡下面一行）」：原因与去处在余额卡和提现金额之间，不在金额卡里。 */
+    @Test fun w46GuideSitsBetweenBalanceAndAmount() {
         host.api.rules = WithdrawVisualFixtures.ok(WithdrawVisualFixtures.rules("blocked_30304"))
         host.launch()
         val input = rule.onNodeWithTag(WalletTags.WITHDRAW_INPUT).fetchSemanticsNode()
         val guide = rule.onNodeWithTag(WalletTags.WITHDRAW_GUIDE_BUTTON).fetchSemanticsNode()
         val balance = rule.onNodeWithTag(WalletTags.WITHDRAW_BALANCE).fetchSemanticsNode()
-        val card = outerBounds(commonLayout(input.layoutInfo, guide.layoutInfo))
-        assertTrue("引导与金额须同卡，不能把余额卡也包含进来", card.top > balance.boundsInRoot.bottom)
-        assertTrue(guide.boundsInRoot.top > input.boundsInRoot.bottom)
+        val label = rule.onNodeWithText("提现金额", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("在余额卡下面", guide.boundsInRoot.top > balance.boundsInRoot.bottom)
+        assertTrue("在提现金额上面", guide.boundsInRoot.bottom < label.boundsInRoot.top)
+        assertTrue(label.boundsInRoot.top < input.boundsInRoot.top)
+    }
+
+    /** 规格 app-withdraw §1「正常可提（改进稿版式）」：余额卡、收款账号、提现金额、时效说明、【提交】。 */
+    @Test fun sectionsFollowTheSpecOrder() {
+        host.launch()
+        val tops =
+            listOf(
+                WalletTags.WITHDRAW_BALANCE,
+                WalletTags.WITHDRAW_PAYOUT,
+                WalletTags.WITHDRAW_INPUT,
+                WalletTags.WITHDRAW_SLA,
+                WalletTags.WITHDRAW_SUBMIT,
+            ).map { rule.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
+        tops.zipWithNext().forEach { (above, below) -> assertTrue("$above 应在 $below 上面", above.bottom <= below.top) }
     }
 }

@@ -160,7 +160,7 @@ class RiskVisualRiskNoticeTest {
         assertFont("值 14", 14f, value)
         assertEquals("值 500", FontWeight.Medium, value.weight())
         val sublines = WithdrawalText.render(WithdrawalText.of(WalletJson.withdrawal(item)!!, null), WalletDraftTexts)
-        assertEquals("同源副文案两行（SLA 原文 + 已冻结）", 2, sublines.size)
+        assertEquals("同源副文案三行（说明句 + SLA 原文 + 已冻结）", 3, sublines.size)
         val texts =
             rule
                 .onAllNodes(
@@ -172,14 +172,14 @@ class RiskVisualRiskNoticeTest {
                     true,
                 ).fetchSemanticsNodes()
                 .count { it.config.contains(SemanticsProperties.Text) }
-        assertEquals("行内文字节点：标签、值、SLA、已冻结", 4, texts)
+        assertEquals("行内文字节点：标签、值、说明句、SLA、已冻结", 5, texts)
         var above = value
         sublines.forEach { line ->
             val sub = rule.textUnder(MeTags.RISK_WITHDRAWALS, line)
             assertFont("副文案 12", 12f, sub)
             assertColor("副文案次文字色", host.palette.secondary, sub.color())
             assertDp("副文案右缘齐值右缘", value.glyphBox().right / d, sub.glyphBox().right / d, 1f, 1.5f)
-            assertTrue("自上而下：值 → SLA → 已冻结", above.textBox().bottom <= sub.textBox().top + 0.5f)
+            assertTrue("自上而下：值 → 说明句 → SLA → 已冻结", above.textBox().bottom <= sub.textBox().top + 0.5f)
             above = sub
         }
         val first = rule.textUnder(MeTags.RISK_WITHDRAWALS, sublines.first())

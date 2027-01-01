@@ -5,6 +5,8 @@ import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.PriceTerms
+import com.couli.core.wallet.MoneySlot
+import com.couli.core.wallet.TextLine
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletTexts
 import com.couli.core.wallet.Withdrawal
@@ -33,35 +35,8 @@ internal fun withdrawalStatusIcon(status: String): ImageVector =
         else -> CouliIcons.clock
     }
 
-/** 状态块里一句话的层级（W24）：主句 17 主文字；同一行分号后的半句 14 次文字；其余附句（时效、冻结、代扣个税）12 次文字。 */
-internal enum class RecordLineLevel {
-    LEAD,
-    FOLLOW,
-    NOTE,
-}
-
 /**
- * [WithdrawalText.render] 的结果在状态块里的分级排版（W24）：只在 `；` 处切开展示，文本一字不改；第一行切出的首段为主句，
- * 其后各段为半句，第二行起为附句。
- */
-internal fun recordStatusLines(
-    lines: List<String>,
-    join: String = defaultJoin(),
-): List<Pair<String, RecordLineLevel>> =
-    lines.flatMapIndexed { index, line ->
-        (if (join.isEmpty()) listOf(line) else line.split(join)).filter { it.isNotEmpty() }.mapIndexed { part, text ->
-            val level =
-                when {
-                    index > 0 -> RecordLineLevel.NOTE
-                    part == 0 -> RecordLineLevel.LEAD
-                    else -> RecordLineLevel.FOLLOW
-                }
-            text to level
-        }
-    }
-
-/**
- * 记录行实际画出来的副文案（W22 / W24，G-W08）：收起只取第一项（保留其内部标点，含分号）；展开按 [recordStatusLines] 拆开。
+ * 记录里实际画出来的说明（G-W08）：收起只取第一行，保留其内部标点（含分号）；展开在 `；` 处切开，一句一行，文本一字不改。
  * 完整内容另进该行读屏描述；不修改输入、不补兜底句。
  */
 @JvmOverloads
@@ -69,9 +44,14 @@ internal fun recordVisibleSubLines(
     lines: List<String>,
     expanded: Boolean,
     join: String = defaultJoin(),
-): List<String> = if (expanded) recordStatusLines(lines, join).map { it.first } else lines.take(1)
+): List<String> =
+    when {
+        !expanded -> lines.take(1)
+        join.isEmpty() -> lines
+        else -> lines.flatMap { it.split(join) }.filter { it.isNotEmpty() }
+    }
 
-/** 连接符取字典（`withdrawal.draft.join`，与 [WithdrawalText.render] 拼接时同一个键）；页面传当前字典的值。 */
+/** 说明句里两段之间的分号（字典 `withdrawal.draft.join`）；页面传当前字典的值。 */
 private fun defaultJoin(): String = WalletDraftTexts.text(JOIN_KEY)
 
 /** 列表里的一段（一个 Lazy 项）：定位置顶区单独一段；其余按原顺序把相邻同月的记录合成一段（W20）。 */
@@ -122,26 +102,6 @@ internal fun recordSections(
     return out
 }
 
-/** 一段之内再按展开与否切块：相邻收起行共用一张月卡，展开项单独成卡（G-W08）。 */
-internal fun recordBlocks(
-    items: List<Withdrawal>,
-    expanded: Set<String>,
-): List<List<Withdrawal>> {
-    val out = mutableListOf<List<Withdrawal>>()
-    var rows = mutableListOf<Withdrawal>()
-    items.forEach { item ->
-        if (item.withdrawalId in expanded) {
-            if (rows.isNotEmpty()) out += rows
-            rows = mutableListOf()
-            out += listOf(item)
-        } else {
-            rows += item
-        }
-    }
-    if (rows.isNotEmpty()) out += rows
-    return out
-}
-
 /** 渲染一张记录要的共用上下文（回调只捕获渲染时的 [RecordsSnapshot.version]，共性第 63 条）。 */
 internal class RecordRenderContext(
     val controller: WithdrawRecordsController,
@@ -161,10 +121,17 @@ internal class RecordRowView(
     private val texts = ctx.texts
     val expanded: Boolean = item.withdrawalId in ctx.state.expanded
     val shown: Withdrawal = ctx.state.details[item.withdrawalId] ?: item
-    val display: WithdrawalDisplay = WithdrawalText.of(shown, ctx.slaText, texts)
-    val lines: List<String> = WithdrawalText.render(display, texts)
-    val amount: String = CouliFormat.money(item.amountFen)
-    val title: String = texts.format("withdraw_records.item", mapOf("amount" to amount))
+    val display: WithdrawalDisplay = WithdrawalText.of(shown, ctx.slaText, texts, ctx.now)
+
+    /** 卡片底部的小字：审核时效与「已冻结」；其余（说明句、代扣个税）放在进度下面的说明块。 */
+    val notes: List<String>
+    val sentences: List<String>
+    private val amount = MoneySlot.of(item.amountFen, texts)
+    val title: String = texts.format("withdraw_records.item", mapOf("amount" to amount.shown))
+
+    /** 卡头金额的读法：取不到时不念「—」。 */
+    private val spokenTitle: String =
+        if (item.amountFen == null) texts.format("withdraw_records.item", mapOf("amount" to amount.spoken)) else title
     val status: String = texts.text(display.titleKey)
     val channel: String =
         texts.format(
@@ -176,24 +143,45 @@ internal class RecordRowView(
         )
     val toggleLabel: String = texts.text(if (expanded) "withdraw_records.collapse" else "withdraw_records.expand")
 
-    /** 整行读屏描述：标题、状态、时间与账号、完整副文案（收起时只画首句，读屏仍读全文，G-W08）。 */
-    val description: String = listOf(title, status, spokenMask(texts, channel)).plus(lines).joinToString(PriceTerms.SPOKEN_PAUSE)
+    /** 收起行画的一句：已到账只说实际到账多少（取不到就不说），「已转入…」留到展开后；其余状态画说明的第一行。 */
+    val summary: String?
+
+    /** 收起时整行的读屏描述：标题、状态、时间与账号、完整说明（画面只画一句，读屏仍读全文，G-W08）。 */
+    val description: String
 
     /**
-     * 展开卡头读屏描述（评审 r1 S2-2）：只读金额、状态、时间与账号；副文案由其下状态块逐句读一次，卡头不再重复。
+     * 展开卡头读屏描述（评审 r1 S2-2）：只读金额、状态、时间与账号；说明由其下各块逐句读一次，卡头不再重复。
      * 收起动作由卡头的点击名 / 状态描述给出。
      */
-    val headerDescription: String = listOf(title, status, spokenMask(texts, channel)).joinToString(PriceTerms.SPOKEN_PAUSE)
+    val headerDescription: String = listOf(spokenTitle, status, spokenMask(texts, channel)).joinToString(PriceTerms.SPOKEN_PAUSE)
+
+    init {
+        val (foot, main) = display.subLines.partition { it.key == WithdrawalText.SLA_KEY || it.key == WithdrawalText.FROZEN_KEY }
+        val render = { part: List<TextLine> -> WithdrawalText.render(display.copy(subLines = part), texts) }
+        notes = render(foot)
+        sentences = render(main)
+        val lines = sentences + notes
+        val spoken =
+            if (WithdrawalText.isPaid(shown.status)) {
+                val arrived = shown.netFen?.let { texts.format(WithdrawalText.NET_ACTUAL, mapOf("net" to CouliFormat.money(it))) }
+                listOfNotNull(arrived) + render(main.filter { it.key == WithdrawalText.TAX_KEY })
+            } else {
+                lines
+            }
+        summary = recordVisibleSubLines(spoken, expanded = false).firstOrNull()
+        description = listOf(spokenTitle, status, spokenMask(texts, channel)).plus(spoken).joinToString(PriceTerms.SPOKEN_PAUSE)
+    }
 
     /** 渲染时的快照版本：回调只捕获它（共性第 63 条）。 */
     val version: Long = ctx.state.version
 
-    /** 客服行说明键：认识的通道且审核中 / 已审核 / 打款中 / 打款未成功 / 未通过才有（未通过见 F-AND-82，与 iOS / 画板同）；其余 null。 */
+    /** 【联系客服】上方的说明键：认识的通道且状态认识才有；其余 null，也不出【联系客服】。 */
     val serviceHintKey: String? =
         when {
             !display.knownChannel -> null
             WithdrawalText.isReviewing(item.status) -> "withdraw.irrevocable"
             item.status == "PAYING" || item.status == "FAILED" || item.status == "REJECTED" -> "withdraw_detail.doubt"
+            WithdrawalText.isPaid(item.status) -> "withdraw_detail.doubt"
             else -> null
         }
 }
@@ -203,7 +191,7 @@ private val SHANGHAI: ZoneId = ZoneId.of("Asia/Shanghai")
 /** created_at 在 +08:00 下的（年, 月）。 */
 internal fun monthOf(millis: Long): Pair<Int, Int> = Instant.ofEpochMilli(millis).atZone(SHANGHAI).let { it.year to it.monthValue }
 
-/** 原因片段与退回片段的连接符键；只在展示时切开，不改文本。 */
+/** 说明句里原因与退回两段之间的分号；只在展示时切开，不改文本。 */
 internal const val JOIN_KEY = "withdrawal.draft.join"
 private const val FOCUS_KEY_PREFIX = "focus_"
 private const val MONTH_KEY_PREFIX = "month_"

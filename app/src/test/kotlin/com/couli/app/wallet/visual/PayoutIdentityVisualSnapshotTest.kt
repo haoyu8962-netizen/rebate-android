@@ -9,10 +9,15 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.network.ApiResult
 import com.couli.core.wallet.WalletDraftTexts
+import com.couli.feature.wallet.LABOR_LOADING_TAG
+import com.couli.feature.wallet.LABOR_RESIGN_TAG
+import com.couli.feature.wallet.PAYOUT_LOADING_TAG
 import com.couli.feature.wallet.WalletTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -22,7 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 只登记截图入口（测试作者不录基准）：§1.1 E 有效 20 张中 19 张（LaborAgreementResign 待 FU，G-W24）+ 深色 + 200% w390 / w320 + w840 + 无稿状态。
+ * 只登记截图入口（测试作者不录基准）：§1.1 E 有效 20 张 + 深色 + 200% w390 / w320 + w840 + 无稿状态。
  * 每个入口先经真实点击 / 真实回复到达状态并核对关键节点，再截图；半屏、弹窗、轻提示用 captureScreenRoboImage（含独立窗口与遮罩）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -80,7 +85,13 @@ class PayoutIdentityVisualSnapshotTest {
 
     @Test fun payoutLoadingLight() = payout("loading", "state-payout-loading-light")
 
+    @Test fun payoutLoadingDark() = payout("loading", "state-payout-loading-dark", dark = true)
+
     @Test fun payoutErrorLight() = payout("load_error", "state-payout-error-light")
+
+    @Test fun payoutOfflineLight() = payout("offline", "state-payout-offline-light")
+
+    @Test fun payoutAccountUnknownMethodLight() = payout("bound_unknown", "PayoutAccountBound-unknown_method-light")
 
     @Test
     @Config(fontScale = 2f)
@@ -89,6 +100,10 @@ class PayoutIdentityVisualSnapshotTest {
     @Test
     @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
     fun payoutBoundFont200W320() = payout("boundAlipay", "PayoutAccountBound-font200-w320", fontScale = 2f)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
+    fun payoutBoundEmailFont200W320() = payout("boundStress", "PayoutAccountBound-email-font200-w320", fontScale = 2f)
 
     @Test
     @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
@@ -150,6 +165,16 @@ class PayoutIdentityVisualSnapshotTest {
 
     @Test fun laborLoadError() = labor("load_error", "state-labor-error-light")
 
+    @Test fun laborOffline() = labor("offline", "state-labor-offline-light")
+
+    @Test fun laborResignLight() = labor("resign", "LaborAgreementResign-light")
+
+    @Test fun laborResignDark() = labor("resign", "LaborAgreementResign-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi", fontScale = 2f)
+    fun laborResignFont200W320() = labor("resign", "LaborAgreementResign-font200-w320", fontScale = 2f)
+
     @Test fun laborSigning() = labor("signing", "state-labor-signing-light")
 
     @Test fun laborSignFailed() = labor("sign_failed", "state-labor-sign-failed-light")
@@ -179,9 +204,11 @@ class PayoutIdentityVisualSnapshotTest {
         val bound = scene.startsWith("bound")
         host.api.payout =
             when {
+                scene == "bound_unknown" -> PayoutIdentityVisualFixtures.ok(unknownMethod())
                 bound -> PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout(scene))
                 scene in FORM_SCENES -> PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout("unbound"))
                 scene == "load_error" -> WithdrawVisualFixtures.failure()
+                scene == "offline" -> OFFLINE
                 else -> PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout("boundAlipay"))
             }
         if (scene in SAVE_ERROR_SCENES) {
@@ -190,7 +217,7 @@ class PayoutIdentityVisualSnapshotTest {
         if (scene.startsWith("pending") || scene in PENDING_SCENES) {
             host.api.pending = WithdrawVisualFixtures.pending(payout = true, busy = scene == "pending_busy")
         }
-        if (scene == "loading") host.api.readHold = CompletableDeferred()
+        if (scene == "loading") host.api.payoutHold = CompletableDeferred()
         host.launch(PayoutIdentityPage.PAYOUT, dark = dark, fontScale = fontScale, shell = true)
         val overlay = payoutAct(scene, bound)
         capture("payout-v", name, overlay)
@@ -238,11 +265,11 @@ class PayoutIdentityVisualSnapshotTest {
             }
 
             "loading" -> {
-                p.tag(WalletTags.PAYOUT_PAGE).assertExists()
+                p.tag(PAYOUT_LOADING_TAG).assertExists()
                 false
             }
 
-            "load_error" -> {
+            "load_error", "offline" -> {
                 p.tag(WalletTags.PAYOUT_LOAD_ERROR).assertExists()
                 false
             }
@@ -290,6 +317,8 @@ class PayoutIdentityVisualSnapshotTest {
         when (scene) {
             "loading" -> host.backends.readHold = CompletableDeferred()
             "load_error" -> host.backends.currentAnswer = WithdrawVisualFixtures.failure()
+            "offline" -> host.backends.currentAnswer = OFFLINE
+            "resign" -> host.backends.currentAnswer = PayoutIdentityVisualFixtures.ok(resignLabor())
             "signing" -> host.backends.signHold = CompletableDeferred()
             "sign_failed" -> host.backends.signAnswer = PayoutIdentityVisualFixtures.laborSignFailure()
         }
@@ -299,11 +328,19 @@ class PayoutIdentityVisualSnapshotTest {
             tap(WalletTags.LABOR_SIGN)
             assertEquals(1, host.backends.signs.size)
         }
-        if (scene == "sign_failed") p.tag(WalletTags.LABOR_ERROR).assertExists()
-        if (scene == "content") p.tag(WalletTags.LABOR_TEXT).assertExists()
-        if (scene == "release") p.tag(WalletTags.LABOR_UNAVAILABLE).assertExists()
+        LABOR_NODES[scene]?.let { p.tag(it).assertExists() }
         capture("identity-v", name, false)
     }
+
+    private fun unknownMethod(): JsonObject =
+        JsonObject(PayoutIdentityVisualFixtures.payout("boundAlipay") + ("payout_method" to JsonPrimitive("future_channel")))
+
+    /** 签过 v1、现在要签 v2：正文沿用夹具 first。 */
+    private fun resignLabor(): JsonObject =
+        JsonObject(
+            PayoutIdentityVisualFixtures.labor() +
+                mapOf("version" to JsonPrimitive("v2"), "signed_version" to JsonPrimitive("v1"), "need_sign" to JsonPrimitive(true)),
+        )
 
     private fun saveChanged() {
         tap(WalletTags.PAYOUT_CHANGE)
@@ -348,6 +385,18 @@ class PayoutIdentityVisualSnapshotTest {
     }
 
     private companion object {
+        /** 各场景截图前必须已出现的节点。 */
+        val LABOR_NODES =
+            mapOf(
+                "content" to WalletTags.LABOR_TEXT,
+                "resign" to LABOR_RESIGN_TAG,
+                "loading" to LABOR_LOADING_TAG,
+                "load_error" to WalletTags.LABOR_ERROR,
+                "offline" to WalletTags.LABOR_ERROR,
+                "sign_failed" to WalletTags.LABOR_ERROR,
+                "release" to WalletTags.LABOR_UNAVAILABLE,
+            )
+        val OFFLINE = ApiResult.TransportFailure("disconnect", null, null, false)
         val FORM_SCENES = setOf("unbound", "bank_form", "validation")
         val SAVE_ERROR_SCENES = setOf("changeLimit", "verifyLimit", "payeeMismatch", "accountTaken", "busy")
         val PENDING_SCENES = setOf("abandon", "still", "abandoned", "completed")

@@ -10,9 +10,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.numwrap.NumOverflow
+import com.couli.core.network.ApiResult
 import com.couli.feature.wallet.WalletTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -137,6 +141,78 @@ class WithdrawRecordsVisualSnapshotTest {
         capture("state-records-focused-different-month-light")
     }
 
+    @Test fun staleLight() = stale("state-records-stale-light")
+
+    @Test fun staleDark() = stale("state-records-stale-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1000dp-xhdpi")
+    fun staleFont200At320() = stale("state-records-stale-font200-w320-light", fontScale = 2f)
+
+    @Test fun offlineLight() {
+        host.api.answer = offline()
+        host.launch(shell = true)
+        rule.onNodeWithTag(WalletTags.RECORDS_ERROR).assertIsDisplayed()
+        capture("state-records-offline-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h2000dp-xhdpi")
+    fun failedFont200At320() {
+        host.launch("failed", fontScale = 2f, shell = true)
+        expand("FAILED")
+        capture("WithdrawRecordsFailed-v2-font200-w320-light")
+    }
+
+    @Test fun amountMissingLight() = amounts("state-records-amount-missing-light", "INDEPENDENT")
+
+    @Test fun amountMissingDark() = amounts("state-records-amount-missing-dark", "INDEPENDENT", dark = true)
+
+    @Test fun amountsLoadFailedLight() = amounts("state-records-amounts-load-failed-light", "FAILED")
+
+    @Test fun amountsLoadFailedDark() = amounts("state-records-amounts-load-failed-dark", "FAILED", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h2600dp-xhdpi")
+    fun amountsLoadFailedFont200At320() = amounts("state-records-amounts-load-failed-font200-w320-light", "FAILED", fontScale = 2f)
+
+    /** 第一笔缺申请金额和到账金额，第二笔四个金额都取不到，第三笔齐全；展开 [expand]。 */
+    private fun amounts(
+        name: String,
+        expand: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val some = JsonObject(WithdrawRecordsVisualFixtures.detail("independent") - setOf("amount_fen", "net_fen"))
+        val none = JsonObject(WithdrawRecordsVisualFixtures.detail("failed") - setOf("amount_fen", "fee_fen", "tax_fen", "net_fen"))
+        val items = JsonArray(listOf(some, none, WithdrawRecordsVisualFixtures.detail("paying")))
+        host.api.answer = WithdrawRecordsVisualFixtures.ok(JsonObject(mapOf("items" to items, "next_cursor" to JsonNull)))
+        host.api.detailAnswers["INDEPENDENT"] = WithdrawRecordsVisualFixtures.ok(some)
+        host.api.detailAnswers["FAILED"] = WithdrawRecordsVisualFixtures.ok(none)
+        host.launch(dark = dark, fontScale = fontScale, shell = true)
+        expand(expand)
+        capture(name)
+    }
+
+    /** 直接让控制器展开：点击会在卡头留下水波纹，它按真实时间播放，截到哪一帧不固定。真实点击在行为用例里测。 */
+    private fun expand(id: String) {
+        rule.runOnIdle { host.controller.toggle(host.controller.state.value.version, id) }
+        rule.waitForIdle()
+    }
+
+    /** 断网：旧列表上方的黄条与【重试】。 */
+    private fun stale(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.launch("list", dark = dark, fontScale = fontScale, shell = true)
+        host.refresh(offline())
+        capture(name)
+    }
+
+    private fun offline() = ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false)
+
     private fun page(
         name: String,
         fixture: String,
@@ -146,7 +222,7 @@ class WithdrawRecordsVisualSnapshotTest {
     ) {
         host.launch(fixture, dark = dark, fontScale = fontScale, shell = true)
         if (expand != null) {
-            host.toggle(expand)
+            expand(expand)
             rule.onNodeWithTag(WalletTags.RECORDS_LIST).performScrollToIndex(0)
         }
         if (fontScale == 2f) {

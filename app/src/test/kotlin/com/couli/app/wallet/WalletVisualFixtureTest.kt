@@ -27,11 +27,15 @@ class WalletVisualFixtureTest {
         }
     }
 
-    @Test fun everyMoneyFieldRejectsMissingNullAndWrongTypeInsteadOfFillingZero() {
+    /** test-change WAL-08（BR-TEXT-10 细则「金额缺失」）：缺失或 null 只是这一项没有值，不补 0；类型不对的整份作废。 */
+    @Test fun everyMoneyFieldKeepsMissingAndNullApartFromZeroAndRejectsWrongType() {
         val base = WalletVisualFixtures.summary()
         base.keys.filter { it.endsWith("_fen") }.forEach { field ->
-            assertNull("missing $field", WalletJson.summary(JsonObject(base - field)))
-            assertNull("null $field", WalletJson.summary(JsonObject(base + (field to JsonNull))))
+            listOf(JsonObject(base - field), JsonObject(base + (field to JsonNull))).forEach { data ->
+                val summary = WalletJson.summary(data)
+                assertNotNull("缺 $field 仍读得出", summary)
+                assertEquals("$field 不补 0", JsonNull, WalletJson.encode(summary!!)[field] ?: JsonNull)
+            }
             assertNull("string $field", WalletJson.summary(JsonObject(base + (field to JsonPrimitive("0")))))
         }
     }

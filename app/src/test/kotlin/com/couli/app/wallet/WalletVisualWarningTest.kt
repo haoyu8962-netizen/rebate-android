@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.wallet.WalletTags
 import org.junit.After
@@ -80,7 +82,9 @@ class WalletVisualWarningTest {
         rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsNotEnabled()
     }
 
+    // test-change WAL-08（BR-TEXT-14 表 C wallet.risk_paused.sub）：第二行只在账号冻结时有，取契约键。
     @Test fun w6RiskUsesTwoWarningColoredLinesAt14Sp() {
+        host.env.risk = { AccountRisk("frozen") }
         host.launch("risk")
         val first =
             rule
@@ -89,7 +93,7 @@ class WalletVisualWarningTest {
                 .layoutInput.style
         val second =
             rule
-                .walletText(WalletDraftTexts.text("wallet.risk_hint"))
+                .walletText(WalletDraftTexts.text("wallet.risk_paused.sub"))
                 .walletTextLayout()
                 .layoutInput.style
         assertEquals(host.warning, first.color)
@@ -108,7 +112,8 @@ class WalletVisualWarningTest {
         assertTrue("断网条应最先显示", stale.boundsInRoot.bottom <= risk.top)
         assertEquals(LiveRegionMode.Polite, stale.config.getOrNull(SemanticsProperties.LiveRegion))
         assertTrue(stale.walletReadout().contains("09:30"))
-        rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsNotEnabled()
+        // test-change WAL-05（规格 app-wallet §1「断网显示上次数据」2026-12-06）：旧数据时【提现】照常可点
+        rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsEnabled()
         host.assertSummaryReads(1)
     }
 

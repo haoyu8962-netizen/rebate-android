@@ -40,7 +40,7 @@ class WithdrawVisualBlockedTest {
         blocked("blocked_30304")
         hiddenSections()
         assertEquals(0, host.env.opened.size)
-        rule.onNodeWithText(WalletDraftTexts.text("withdraw.guide.realname")).performScrollTo().performTouchInput { click(center) }
+        rule.onNodeWithText("去实名认证").performScrollTo().performTouchInput { click(center) }
         assertEquals(listOf("RealName"), host.env.opened.map { it.first })
         assertEquals(0, host.api.writes().size)
     }

@@ -66,14 +66,14 @@ class RealNameConsentVisualTest {
 
     @Test fun w93TitleIsTwentyTwoSemibold() {
         open()
-        val style = p.style(t("realname.consent.title"))
+        val style = p.style(t("real_name.consent.title"))
         assertEquals("W93 标题 22（依赖 d 的 LockedSheet 标题样式参数）", 22f, style.fontSize.value, .01f)
         assertEquals(FontWeight.W600, style.fontWeight)
     }
 
     @Test fun w93DecorativeHandleIsDrawnAboveTitle() {
         open()
-        val title = p.text(t("realname.consent.title")).fetchSemanticsNode()
+        val title = p.text(t("real_name.consent.title")).fetchSemanticsNode()
         val d = title.layoutInfo.density.density
         val shot = rule.dialogPixels(title)
         val mapped = shot.map(title.boundsInRoot)
@@ -87,9 +87,9 @@ class RealNameConsentVisualTest {
 
     @Test fun w93BulletsHaveTwentyIconsAndSeventeenText() {
         open()
-        val title = p.text(t("realname.consent.title")).fetchSemanticsNode()
+        val title = p.text(t("real_name.consent.title")).fetchSemanticsNode()
         val shot = rule.dialogPixels(title)
-        listOf("realname.consent.item1", "realname.consent.item2", "realname.consent.item3").forEach {
+        listOf("real_name.consent.point.1", "real_name.consent.point.2", "real_name.consent.point.3").forEach {
             val text = t(it)
             val style = p.style(text)
             assertEquals("W93 要点 17：$it", 17f, style.fontSize.value, .01f)
@@ -125,7 +125,7 @@ class RealNameConsentVisualTest {
                 .fetchSemanticsNode()
                 .boundsInRoot
         assertEquals("W94 圆形 18（DS AgreementCheckRow）", 18f, circle.width / d, .5f)
-        val style = p.style(t("realname.consent.check"))
+        val style = p.style(t("real_name.consent.agree"))
         assertEquals("W94 勾选句 14", 14f, style.fontSize.value, .01f)
         assertEquals("W94 勾选句主文字色", host.color("text.primary"), style.color)
         assertTrue("W94 视觉行不被 48 命中区撑高：${check.boundsInRoot.height / d}dp", check.boundsInRoot.height <= 26 * d)
@@ -216,7 +216,7 @@ class RealNameConsentVisualTest {
     @Config(fontScale = 2f)
     fun w93Font200ContinuesIntoSheetWindow() {
         open(fontScale = 2f)
-        val title = p.text(t("realname.consent.title"))
+        val title = p.text(t("real_name.consent.title"))
         assertEquals(
             "半屏接续 200% 字号",
             2f,
@@ -226,7 +226,7 @@ class RealNameConsentVisualTest {
             .01f,
         )
         title.assertNoTextOverflow()
-        p.text(t("realname.consent.check")).assertNoTextOverflow()
+        p.text(t("real_name.consent.agree")).assertNoTextOverflow()
         val ok = p.tag(WalletTags.CONSENT_OK).fetchSemanticsNode()
         assertTrue(ok.touchBoundsInRoot.height >= 48 * ok.layoutInfo.density.density)
     }

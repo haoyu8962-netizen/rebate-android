@@ -10,6 +10,7 @@ import com.couli.core.network.PendingKeyRecord
 import com.couli.core.network.PendingTarget
 import com.couli.core.network.ReplayMode
 import com.couli.core.wallet.StepUpTokenCache
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletGates
 import com.couli.feature.wallet.FormOwner
 import com.couli.feature.wallet.RealNameBackend
@@ -18,6 +19,7 @@ import com.couli.feature.wallet.RemoteRealNameBackend
 import com.couli.feature.wallet.WalletApi
 import com.couli.feature.wallet.WalletDeps
 import com.couli.feature.wallet.WalletEnv
+import com.couli.feature.wallet.message
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -361,13 +363,61 @@ class RealnameFundsControllerTest {
 
     // ---------------------------------------------------------------- 文案分流
 
-    @Test fun e50301FallsBackToGenericErrorWithTrace() {
+    /** BR-TEXT-14 表 B 50301.realname_vendor：实名提交得到 50301 用实名核验服务那一句，附 trace_id 后 6 位；不用表 A 的「维护中」句。 */
+    @Test fun e50301NamesTheRealnameVendorWithTrace() {
         backend.replies += failure(50301)
         fill()
         attempt()
-        val notice = controller.state.value.error
-        assertEquals("D10-887 ②：实名场景回落 error.50001", "error.50001", notice?.key)
-        assertTrue("带 trace6", notice?.showTrace6 == true)
+        val notice = checkNotNull(controller.state.value.error)
+        val shown = notice.message(WalletDraftTexts)
+        assertTrue("实名核验服务不可用的那一句：$shown", shown.startsWith("实名核验服务暂时不可用，请稍后再试"))
+        assertTrue("带 trace6", notice.showTrace6)
+        assertTrue("附 trace_id 后 6 位：$shown", "000123" in shown)
+        assertFalse("不说「维护中」", "维护中" in shown)
+        assertFalse("可以改好后再提交", controller.state.value.submitting)
+        assertEquals("不出栈", 0, backs)
+    }
+
+    /** 同上：核验超时或结果未知是 50401，按表 A；其他 5xxxx 也按表 A，都不说核验服务不可用。 */
+    @Test fun otherServerErrorsKeepTheGenericSentence() {
+        listOf(50001, 50401, 59998).forEach { code ->
+            setUpFresh()
+            backend.replies += failure(code)
+            fill()
+            attempt()
+            val shown = checkNotNull(controller.state.value.error).message(WalletDraftTexts)
+            assertEquals("$code 按表 A", "出了点问题，请稍后再试（000123）", shown)
+        }
+    }
+
+    /** 断连之后得到 50301：文案换成实名核验服务那一句，幂等键的去留不变（D10-1018 沿用原键）。 */
+    @Test fun e50301AfterUnknownNamesTheVendorAndKeepsTheKey() {
+        backend.replies += transport()
+        backend.replies += failure(50301)
+        fill()
+        attempt()
+        attempt()
+        val shown = checkNotNull(controller.state.value.error).message(WalletDraftTexts)
+        assertTrue("实名核验服务不可用的那一句：$shown", shown.startsWith("实名核验服务暂时不可用，请稍后再试"))
+        attempt()
+        assertEquals(
+            "三次同一把键",
+            1,
+            backend.submits
+                .map { it.key }
+                .toSet()
+                .size,
+        )
+    }
+
+    /** 表 B 那一句只属于 submitRealname：单独同意没记下（实名没有提交）得到 50301，不说实名核验服务。 */
+    @Test fun consent50301DoesNotBlameTheRealnameVendor() {
+        backend.consent = { failure(50301) }
+        fill()
+        attempt()
+        assertEquals("同意失败不提交", listOf("consent"), backend.events)
+        val shown = checkNotNull(controller.state.value.error).message(WalletDraftTexts)
+        assertFalse("实名没有提交，不说核验服务：$shown", "实名核验服务" in shown)
     }
 
     @Test fun e10010ShowsGenericReverifyHintWithoutNavigation() {
@@ -447,6 +497,43 @@ class RealnameFundsControllerTest {
         hold.complete(ok())
         assertTrue(env.submitted.isEmpty())
         assertEquals(0, backs)
+    }
+
+    @Test fun submittedInTheBackgroundDoesNotReturnForAnotherAccount() = assertNoReturnAfterLoginChange(nextUser = "user-b")
+
+    @Test fun submittedInTheBackgroundDoesNotReturnAfterLoggingInAgain() = assertNoReturnAfterLoginChange(nextUser = "user-a")
+
+    /** 提交在途时转后台并成功，随后登录世代换成 [nextUser]：清空通知之前、之后回到可见都不返回。 */
+    private fun assertNoReturnAfterLoginChange(nextUser: String) {
+        submitInTheBackground()
+        env.user = nextUser
+        env.epoch += 1
+        controller.onVisibility(true)
+        assertEquals("页面还没清空：不返回", 0, backs)
+        controller.onSessionChanged()
+        controller.onVisibility(false)
+        controller.onVisibility(true)
+        assertEquals("清空之后：不返回", 0, backs)
+    }
+
+    @Test fun submittedInTheBackgroundReturnsOnceForTheSameLogin() {
+        submitInTheBackground()
+        controller.onVisibility(true)
+        assertEquals("同一次登录：回到可见时返回", 1, backs)
+        controller.onVisibility(false)
+        controller.onVisibility(true)
+        assertEquals("只返回一次", 1, backs)
+    }
+
+    private fun submitInTheBackground() {
+        val hold = CompletableDeferred<ApiResult>()
+        backend.hold = hold
+        fill()
+        attempt()
+        controller.onVisibility(false)
+        hold.complete(ok())
+        assertEquals("后台成功：已记实名", 1, env.submitted.size)
+        assertEquals("不可见时不返回", 0, backs)
     }
 
     // ---------------------------------------------------------------- 真实后端的请求形状（不经 UI）

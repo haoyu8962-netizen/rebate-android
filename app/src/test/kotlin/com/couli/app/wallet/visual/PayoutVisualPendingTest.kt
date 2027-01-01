@@ -2,10 +2,12 @@ package com.couli.app.wallet.visual
 
 import android.app.Application
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.productPixels
@@ -68,6 +70,32 @@ class PayoutVisualPendingTest {
                 .key,
         )
         assertEquals(0, host.api.confirms.size + host.api.writes().size)
+    }
+
+    /** 账号没读到时确认上一笔：失败的原因留在页上。 */
+    @Test fun confirmFailureIsSaidWhilePayoutFailedToLoad() {
+        launch(WithdrawVisualFixtures.failure())
+        host.api.pendingAnswer = WithdrawVisualFixtures.failure(20903)
+        host.api.pendingHold = CompletableDeferred()
+        tap(WalletTags.PENDING_CONFIRM)
+        rule.runOnIdle {
+            host.api.pending = null
+            host.api.pendingHold!!.complete(Unit)
+        }
+        rule.waitForIdle()
+        p.tag(WalletTags.PAYOUT_LOAD_ERROR).assertExists()
+        p.tag(WalletTags.PAYOUT_ERROR).performScrollTo().assertIsDisplayed()
+    }
+
+    /** 窄屏大字：待确认卡的两个按钮和【重试】都能滚到。 */
+    @Test
+    @Config(qualifiers = "w320dp-h568dp-xhdpi")
+    fun everythingIsReachableOnASmallScreenWithLargeText() {
+        host.api.pending = WithdrawVisualFixtures.pending(payout = true)
+        host.api.payout = WithdrawVisualFixtures.failure()
+        host.launch(PayoutIdentityPage.PAYOUT, fontScale = 2f)
+        p.tag(WalletTags.PENDING_ABANDON).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(WalletDraftTexts.text("wallet.retry")).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun w83PendingSummaryShowsOnlyLocalMaskedValues() {

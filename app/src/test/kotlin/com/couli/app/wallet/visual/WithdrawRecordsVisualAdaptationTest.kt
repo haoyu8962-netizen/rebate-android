@@ -86,7 +86,16 @@ class WithdrawRecordsVisualAdaptationTest {
     private fun large(dark: Boolean) {
         host.launch("stress", dark = dark, fontScale = 2f, focus = "STRESS")
         val detail = WalletTags.RECORD_DETAIL_PREFIX + "STRESS"
-        listOf("¥9999999999.99", "¥1234567.89", "¥9876543.21", "¥8765432109.87").forEach { value ->
+        val title = rule.recordText("提现 ¥9999999999.99", "STRESS").performScrollTo()
+        assertEquals(
+            2f,
+            title
+                .textLayout()
+                .layoutInput.density.fontScale,
+            .001f,
+        )
+        title.assertNoTextOverflow()
+        listOf("¥1234567.89", "¥9876543.21", "¥8765432109.87").forEach { value ->
             val text = rule.onNode(hasText(value) and hasAnyAncestor(hasTestTag(detail)), true).performScrollTo()
             assertEquals(
                 2f,

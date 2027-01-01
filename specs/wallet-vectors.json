@@ -2783,5 +2783,3382 @@
       "PayoutAccountWechatAuthFailed-v2",
       "PayoutAccountWechatBound"
     ]
-  }
+  },
+  "visualWithdrawSubText": {
+    "description": "提现记录说明句：只按服务端给的 sub_text_branch 选句（BR-WDR-25 细则分支表、BR-TEXT-06 / 07 / 08 / 11 / 12，措辞取 texts.default.json 的 withdraw_detail.sub_text.*、withdraw_reject_reason.*、withdraw_fail_reason.*）。lines 是渲染后的全文，第一句是说明句，其后依次是代扣个税，或人工审核时效、已冻结；key 是第一句的字典键。contractFields 按单号给 visualWithdrawRecords 的样例补契约必填的 8 个字段。金额没给、为 null 或不是整数算取不到：要用它的句子整条不出，其他行照旧，不推算、不补 0。hold_days 是正整数时为暂不可提现的天数，null 是没有冻结，其余取值（含没给）算不知道，整句不出。",
+    "clock": {
+      "nowMillis": 1791772200000,
+      "zone": "Asia/Shanghai"
+    },
+    "rows": [
+      {
+        "name": "processing_undecided",
+        "item": {
+          "withdrawal_id": "sub-01",
+          "status": "PENDING_REVIEW",
+          "review_mode": null,
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "processing_pending_auto_blocked",
+        "item": {
+          "withdrawal_id": "sub-02",
+          "status": "PENDING_REVIEW",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "processing_approved_auto_blocked",
+        "item": {
+          "withdrawal_id": "sub-03",
+          "status": "APPROVED",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.APPROVED.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "processing_approved_manual",
+        "item": {
+          "withdrawal_id": "sub-04",
+          "status": "APPROVED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.APPROVED.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "auto_pending",
+        "item": {
+          "withdrawal_id": "sub-05",
+          "status": "PENDING_REVIEW",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "auto_expected_soon",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计几分钟内到账",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.auto_expected_soon"
+        }
+      },
+      {
+        "name": "auto_approved",
+        "item": {
+          "withdrawal_id": "sub-06",
+          "status": "APPROVED",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "auto_expected_soon",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.APPROVED.title",
+          "lines": [
+            "预计几分钟内到账",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.auto_expected_soon"
+        }
+      },
+      {
+        "name": "auto_paying",
+        "item": {
+          "withdrawal_id": "sub-07",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "auto_expected_soon",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "预计几分钟内到账"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.auto_expected_soon"
+        }
+      },
+      {
+        "name": "manual_pending_same_year",
+        "item": {
+          "withdrawal_id": "sub-08",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-15T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-15 10:00 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "manual_pending_today_has_no_relative_word",
+        "item": {
+          "withdrawal_id": "sub-09",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-12T18:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-12 18:00 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "manual_pending_next_year_in_shanghai",
+        "item": {
+          "withdrawal_id": "sub-10",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-12-31T16:30:00Z",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 2027-01-01 00:30 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "manual_pending_config_sla",
+        "item": {
+          "withdrawal_id": "sub-11",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-15T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": "测试配置的人工审核说明",
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-15 10:00 前完成审核",
+            "测试配置的人工审核说明",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "manual_pending_blank_sla_uses_default",
+        "item": {
+          "withdrawal_id": "sub-12",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-15T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": " ",
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-15 10:00 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "manual_overdue",
+        "item": {
+          "withdrawal_id": "sub-13",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-12T09:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_overdue",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "审核时间较长，我们正在处理，结果会通知你",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_overdue"
+        }
+      },
+      {
+        "name": "channel_processing_alipay",
+        "item": {
+          "withdrawal_id": "sub-14",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "channel_processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "支付宝处理中，到账后会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.channel_processing"
+        }
+      },
+      {
+        "name": "channel_processing_bank_card",
+        "item": {
+          "withdrawal_id": "sub-15",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "bank_card",
+          "payout_channel_name": "招商银行",
+          "masked_account": "尾号 1234",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "channel_processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "招商银行处理中，到账后会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.channel_processing"
+        }
+      },
+      {
+        "name": "paying_delayed_manual",
+        "item": {
+          "withdrawal_id": "sub-16",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paying_delayed",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "到账有延迟，我们正在核实，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.paying_delayed"
+        }
+      },
+      {
+        "name": "paying_delayed_auto",
+        "item": {
+          "withdrawal_id": "sub-17",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paying_delayed",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "到账有延迟，我们正在核实，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.paying_delayed"
+        }
+      },
+      {
+        "name": "paid_api_no_tax",
+        "item": {
+          "withdrawal_id": "sub-18",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥10"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "paid_api_with_tax",
+        "item": {
+          "withdrawal_id": "sub-19",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 80,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥9.2",
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "paid_api_net_zero_is_not_missing",
+        "item": {
+          "withdrawal_id": "sub-20",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 100,
+          "fee_fen": 0,
+          "tax_fen": 100,
+          "net_fen": 0,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥0",
+            "已代扣个税 ¥1"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "paid_api_net_is_server_value",
+        "item": {
+          "withdrawal_id": "sub-21",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 12345,
+          "fee_fen": 123,
+          "tax_fen": 456,
+          "net_fen": 9876,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥98.76",
+            "已代扣个税 ¥4.56"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "paid_manual_bank_card",
+        "item": {
+          "withdrawal_id": "sub-22",
+          "status": "PAID_MANUAL",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "bank_card",
+          "payout_channel_name": "招商银行",
+          "masked_account": "尾号 1234",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_manual",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_MANUAL.title",
+          "lines": [
+            "已通过招商银行转入 尾号 1234，到账 ¥10"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_manual"
+        }
+      },
+      {
+        "name": "paid_manual_with_tax",
+        "item": {
+          "withdrawal_id": "sub-23",
+          "status": "PAID_MANUAL",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 80,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_manual",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_MANUAL.title",
+          "lines": [
+            "已通过支付宝转入 138****5678，到账 ¥9.2",
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_manual"
+        }
+      },
+      {
+        "name": "rejected_offset",
+        "item": {
+          "withdrawal_id": "sub-24",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "NEGATIVE_BALANCE",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected_offset",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "有订单被扣回，冻结金额已用于抵扣；抵扣后的余额以钱包显示为准"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected_offset"
+        }
+      },
+      {
+        "name": "rejected_RISK_SUSPECT",
+        "item": {
+          "withdrawal_id": "sub-25",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "RISK_SUSPECT",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "账户存在异常，需要核实，请联系客服；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "rejected_ORDER_ABNORMAL",
+        "item": {
+          "withdrawal_id": "sub-26",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "ORDER_ABNORMAL",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "部分订单状态待核实，请稍后重新申请；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "rejected_PAYEE_INFO_INVALID",
+        "item": {
+          "withdrawal_id": "sub-27",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_INFO_INVALID",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "收款信息有误，请核对后重新申请；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "rejected_USER_REQUEST",
+        "item": {
+          "withdrawal_id": "sub-28",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "USER_REQUEST",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "已按你的要求取消本次提现；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "rejected_OTHER",
+        "item": {
+          "withdrawal_id": "sub-29",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "OTHER",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "其他原因，请联系客服；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "rejected_returns_applied_amount_not_net",
+        "item": {
+          "withdrawal_id": "sub-30",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 10,
+          "tax_fen": 50,
+          "net_fen": 940,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "OTHER",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "其他原因，请联系客服；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected"
+        }
+      },
+      {
+        "name": "failed_account_PAYEE_NOT_EXIST",
+        "item": {
+          "withdrawal_id": "sub-31",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_NOT_EXIST",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款支付宝账号不存在；¥10 已退回可提现余额，可修改收款账号后重新提现"
+          ],
+          "showChangeAccount": true,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_account"
+        }
+      },
+      {
+        "name": "failed_account_PAYEE_USER_INFO_ERROR",
+        "item": {
+          "withdrawal_id": "sub-32",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_USER_INFO_ERROR",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款账号姓名与实名信息不一致；¥10 已退回可提现余额，可修改收款账号后重新提现"
+          ],
+          "showChangeAccount": true,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_account"
+        }
+      },
+      {
+        "name": "failed_account_PAYEE_ACCOUNT_STATUS_ERROR",
+        "item": {
+          "withdrawal_id": "sub-33",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_ACCOUNT_STATUS_ERROR",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款支付宝账号状态异常；¥10 已退回可提现余额，可修改收款账号后重新提现"
+          ],
+          "showChangeAccount": true,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_account"
+        }
+      },
+      {
+        "name": "failed_account_without_action_has_no_button",
+        "item": {
+          "withdrawal_id": "sub-34",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_NOT_EXIST",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款支付宝账号不存在；¥10 已退回可提现余额，可修改收款账号后重新提现"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_account"
+        }
+      },
+      {
+        "name": "failed_account_unknown_action_has_no_button",
+        "item": {
+          "withdrawal_id": "sub-35",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_NOT_EXIST",
+          "fail_action": "future_action",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款支付宝账号不存在；¥10 已退回可提现余额，可修改收款账号后重新提现"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_account"
+        }
+      },
+      {
+        "name": "failed_other_null_reason_uses_default",
+        "item": {
+          "withdrawal_id": "sub-36",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_other",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款渠道未能完成这笔转账；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_other"
+        }
+      },
+      {
+        "name": "failed_other_unknown_reason_uses_default",
+        "item": {
+          "withdrawal_id": "sub-37",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "FUTURE_REASON",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_other",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "收款渠道未能完成这笔转账；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_other"
+        }
+      },
+      {
+        "name": "failed_other_wechat_timeout",
+        "item": {
+          "withdrawal_id": "sub-38",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": "USER_CONFIRM_TIMEOUT",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_other",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "没有在规定时间内到微信确认收款；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_other"
+        }
+      },
+      {
+        "name": "failed_other_wechat_user_cancel",
+        "item": {
+          "withdrawal_id": "sub-39",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": "USER_REQUEST_CANCEL",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_other",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "已按你的要求取消；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_other"
+        }
+      },
+      {
+        "name": "failed_manual_with_hold",
+        "item": {
+          "withdrawal_id": "sub-40",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": 7
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "支付宝未完成转账；¥10 已退回可提现余额，核实期间 7 天内暂不可提现"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_manual"
+        }
+      },
+      {
+        "name": "failed_manual_without_hold",
+        "item": {
+          "withdrawal_id": "sub-41",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "微信零钱未完成转账；¥10 已退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.failed_manual.no_hold"
+        }
+      },
+      {
+        "name": "failed_manual_hold_days_missing",
+        "item": {
+          "withdrawal_id": "sub-42",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual"
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "failed_manual_hold_days_wrong_type",
+        "item": {
+          "withdrawal_id": "sub-43",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": "7"
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "failed_manual_hold_days_zero",
+        "item": {
+          "withdrawal_id": "sub-67",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": 0
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "failed_manual_hold_days_negative",
+        "item": {
+          "withdrawal_id": "sub-68",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": -1
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "wechat_wait_confirm",
+        "item": {
+          "withdrawal_id": "sub-44",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": "wait_user_confirm",
+          "confirm_deadline": "2026-10-13T15:00:05+08:00",
+          "sub_text_branch": "wechat_wait_confirm",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "请在 10-13 15:00 前到微信确认收款，逾期未确认会退回可提现余额"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.wechat_wait_confirm"
+        }
+      },
+      {
+        "name": "wechat_confirm_expired",
+        "item": {
+          "withdrawal_id": "sub-45",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": "wait_user_confirm",
+          "confirm_deadline": "2026-10-12T09:00:00+08:00",
+          "sub_text_branch": "wechat_confirm_expired",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "确认时间已过，正在取消这笔转账，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.wechat_confirm_expired"
+        }
+      },
+      {
+        "name": "wechat_canceling",
+        "item": {
+          "withdrawal_id": "sub-46",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": "canceling",
+          "confirm_deadline": null,
+          "sub_text_branch": "wechat_canceling",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "这笔转账正在取消，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.wechat_canceling"
+        }
+      },
+      {
+        "name": "wechat_processing",
+        "item": {
+          "withdrawal_id": "sub-47",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": "processing",
+          "confirm_deadline": null,
+          "sub_text_branch": "wechat_processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "微信处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.wechat_processing"
+        }
+      },
+      {
+        "name": "branch_null",
+        "item": {
+          "withdrawal_id": "sub-48",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": null,
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_missing",
+        "item": {
+          "withdrawal_id": "sub-49",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_empty",
+        "item": {
+          "withdrawal_id": "sub-50",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_unknown",
+        "item": {
+          "withdrawal_id": "sub-51",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "future_branch",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_wrong_type",
+        "item": {
+          "withdrawal_id": "sub-52",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": 7,
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_unknown_pending_auto_keeps_frozen",
+        "item": {
+          "withdrawal_id": "sub-53",
+          "status": "PENDING_REVIEW",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "future_branch",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_unknown_pending_manual_keeps_sla_and_frozen",
+        "item": {
+          "withdrawal_id": "sub-54",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "future_branch",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "处理中，结果会通知你",
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_unknown_rejected_does_not_claim_return",
+        "item": {
+          "withdrawal_id": "sub-55",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "OTHER",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "future_branch",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "branch_unknown_failed_keeps_button_by_fail_action",
+        "item": {
+          "withdrawal_id": "sub-56",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_NOT_EXIST",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "future_branch",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "处理中，结果会通知你"
+          ],
+          "showChangeAccount": true,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.processing"
+        }
+      },
+      {
+        "name": "deadline_null_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-57",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "deadline_missing_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-58",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "deadline_bad_time_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-59",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "not-a-time",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "deadline_wrong_type_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-60",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": 1791943200,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "人工审核，工作日 24 小时内处理，节假日顺延",
+            "¥10 已冻结"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "confirm_deadline_null_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-61",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": "wait_user_confirm",
+          "confirm_deadline": null,
+          "sub_text_branch": "wechat_wait_confirm",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "channel_name_empty_hides_sentence",
+        "item": {
+          "withdrawal_id": "sub-62",
+          "status": "PAYING",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "channel_processing",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "masked_account_empty_hides_sentence_keeps_tax",
+        "item": {
+          "withdrawal_id": "sub-63",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 80,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual"
+        }
+      },
+      {
+        "name": "unknown_status_has_no_sentence",
+        "item": {
+          "withdrawal_id": "sub-64",
+          "status": "FUTURE_STATUS",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.UNKNOWN.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "unknown_channel_shows_name_and_mask_only",
+        "item": {
+          "withdrawal_id": "sub-65",
+          "status": "PAYING",
+          "review_mode": "auto",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "future_channel",
+          "payout_channel_name": "测试收款方式",
+          "masked_account": "***1234",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "auto_expected_soon",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAYING.title",
+          "lines": [
+            "测试收款方式 ***1234"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected"
+        }
+      },
+      {
+        "name": "unknown_channel_failed_has_no_button",
+        "item": {
+          "withdrawal_id": "sub-66",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "future_channel",
+          "payout_channel_name": "测试收款方式",
+          "masked_account": "***1234",
+          "reason_code": "PAYEE_NOT_EXIST",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [
+            "测试收款方式 ***1234"
+          ],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_missing_hides_only_frozen",
+        "item": {
+          "withdrawal_id": "sub-69",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-15T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-15 10:00 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      },
+      {
+        "name": "money_amount_null_hides_rejected",
+        "item": {
+          "withdrawal_id": "sub-70",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "amount_fen": null,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "OTHER",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_missing_keeps_rejected_offset",
+        "item": {
+          "withdrawal_id": "sub-71",
+          "status": "REJECTED",
+          "review_mode": "manual",
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "NEGATIVE_BALANCE",
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "rejected_offset",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.REJECTED.title",
+          "lines": [
+            "有订单被扣回，冻结金额已用于抵扣；抵扣后的余额以钱包显示为准"
+          ],
+          "showChangeAccount": false,
+          "netKey": null,
+          "key": "withdraw_detail.sub_text.rejected_offset"
+        }
+      },
+      {
+        "name": "money_amount_string_hides_failed_account_keeps_button",
+        "item": {
+          "withdrawal_id": "sub-72",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": "1000",
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": "PAYEE_ACCOUNT_STATUS_ERROR",
+          "fail_action": "change_payout_account",
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_account",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": true,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_decimal_hides_failed_other",
+        "item": {
+          "withdrawal_id": "sub-73",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": 1000.5,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_other",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_null_hides_failed_manual_with_hold",
+        "item": {
+          "withdrawal_id": "sub-74",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": null,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": 7
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_null_hides_failed_manual_without_hold",
+        "item": {
+          "withdrawal_id": "sub-75",
+          "status": "FAILED",
+          "review_mode": "manual",
+          "amount_fen": null,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": 1000,
+          "payout_channel": "wechat",
+          "payout_channel_name": "微信零钱",
+          "masked_account": "**三",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "failed_manual",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.FAILED.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": null
+        }
+      },
+      {
+        "name": "money_amount_missing_keeps_paid_arrival",
+        "item": {
+          "withdrawal_id": "sub-76",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "fee_fen": 0,
+          "tax_fen": 80,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥9.2",
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "money_net_missing_hides_arrival_keeps_tax",
+        "item": {
+          "withdrawal_id": "sub-77",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 80,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual"
+        }
+      },
+      {
+        "name": "money_net_null_hides_paid_manual",
+        "item": {
+          "withdrawal_id": "sub-78",
+          "status": "PAID_MANUAL",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "tax_fen": 0,
+          "net_fen": null,
+          "payout_channel": "bank_card",
+          "payout_channel_name": "招商银行",
+          "masked_account": "尾号 1234",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_manual",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_MANUAL.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual"
+        }
+      },
+      {
+        "name": "money_tax_missing_hides_only_tax",
+        "item": {
+          "withdrawal_id": "sub-79",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "fee_fen": 0,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥9.2"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "money_fee_missing_changes_no_sentence",
+        "item": {
+          "withdrawal_id": "sub-80",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "amount_fen": 1000,
+          "tax_fen": 80,
+          "net_fen": 920,
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [
+            "已转入支付宝 138****5678，到账 ¥9.2",
+            "已代扣个税 ¥0.8"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual",
+          "key": "withdraw_detail.sub_text.paid_api"
+        }
+      },
+      {
+        "name": "money_all_missing_paid",
+        "item": {
+          "withdrawal_id": "sub-81",
+          "status": "PAID_API",
+          "review_mode": "manual",
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": null,
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": "2026-10-12T10:05:00+08:00",
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "paid_api",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PAID_API.title",
+          "lines": [],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.actual"
+        }
+      },
+      {
+        "name": "money_all_missing_pending_keeps_deadline_and_sla",
+        "item": {
+          "withdrawal_id": "sub-82",
+          "status": "PENDING_REVIEW",
+          "review_mode": "manual",
+          "payout_channel": "alipay",
+          "payout_channel_name": "支付宝",
+          "masked_account": "138****5678",
+          "reason_code": null,
+          "fail_action": null,
+          "created_at": "2026-10-12T10:00:00+08:00",
+          "review_deadline": "2026-10-15T10:00:00+08:00",
+          "executed_at": null,
+          "first_attempt_at": null,
+          "paid_at": null,
+          "channel_state": null,
+          "confirm_deadline": null,
+          "sub_text_branch": "manual_review_pending",
+          "hold_days": null
+        },
+        "slaText": null,
+        "expect": {
+          "titleKey": "withdrawal_status.PENDING_REVIEW.title",
+          "lines": [
+            "预计 10-15 10:00 前完成审核",
+            "人工审核，工作日 24 小时内处理，节假日顺延"
+          ],
+          "showChangeAccount": false,
+          "netKey": "withdraw_detail.net.expected",
+          "key": "withdraw_detail.sub_text.manual_review_pending"
+        }
+      }
+    ],
+    "contractFields": {
+      "PENDING": {
+        "review_deadline": "2026-10-15T10:00:00+08:00",
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "manual_review_pending",
+        "hold_days": null
+      },
+      "FAILED": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_account",
+        "hold_days": null
+      },
+      "PAID": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-09-28T09:12:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "REJECTED": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "AUTO_DECIDING": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "processing",
+        "hold_days": null
+      },
+      "AUTO_WAITING": {
+        "review_deadline": null,
+        "executed_at": "2026-10-12T10:02:00+08:00",
+        "first_attempt_at": "2026-10-12T10:02:05+08:00",
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "auto_expected_soon",
+        "hold_days": null
+      },
+      "PAYING": {
+        "review_deadline": null,
+        "executed_at": "2026-10-12T10:02:00+08:00",
+        "first_attempt_at": "2026-10-12T10:02:05+08:00",
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "channel_processing",
+        "hold_days": null
+      },
+      "APPROVED": {
+        "review_deadline": "2026-10-15T10:00:00+08:00",
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "processing",
+        "hold_days": null
+      },
+      "AUTO_REVIEW": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "auto_expected_soon",
+        "hold_days": null
+      },
+      "FAILED_OTHER": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_other",
+        "hold_days": null
+      },
+      "TAX": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-10-12T10:05:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "MANUAL": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-10-12T10:20:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_manual",
+        "hold_days": null
+      },
+      "UNKNOWN": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "processing",
+        "hold_days": null
+      },
+      "WECHAT": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_other",
+        "hold_days": null
+      },
+      "INDEPENDENT": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-10-12T10:05:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "STRESS": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-10-12T10:05:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "BOUNDARY": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-09-30T16:06:00Z",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "FOCUS": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": "2026-09-01T08:05:00+08:00",
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "paid_api",
+        "hold_days": null
+      },
+      "REJECT_NEGATIVE_BALANCE": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected_offset",
+        "hold_days": null
+      },
+      "REJECT_RISK_SUSPECT": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "REJECT_ORDER_ABNORMAL": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "REJECT_PAYEE_INFO_INVALID": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "REJECT_USER_REQUEST": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "REJECT_OTHER": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "rejected",
+        "hold_days": null
+      },
+      "FAIL_PAYEE_NOT_EXIST": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_account",
+        "hold_days": null
+      },
+      "FAIL_PAYEE_USER_INFO_ERROR": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_account",
+        "hold_days": null
+      },
+      "FAIL_PAYEE_ACCOUNT_STATUS_ERROR": {
+        "review_deadline": null,
+        "executed_at": null,
+        "first_attempt_at": null,
+        "paid_at": null,
+        "channel_state": null,
+        "confirm_deadline": null,
+        "sub_text_branch": "failed_account",
+        "hold_days": null
+      }
+    }
+  },
+  "visualWalletRiskBanner": [
+    {"name": "冻结_没有到期时间_malicious_rights", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "malicious_rights", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：异常售后维权", "opensNotice": true}},
+    {"name": "冻结_没有到期时间_fraud_invite", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "fraud_invite", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：异常邀请行为", "opensNotice": true}},
+    {"name": "冻结_没有到期时间_abnormal_trade", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "abnormal_trade", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：异常交易", "opensNotice": true}},
+    {"name": "冻结_没有到期时间_account_security", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "account_security", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：账户安全核验", "opensNotice": true}},
+    {"name": "冻结_没有到期时间_other", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "other", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：违反用户协议", "opensNotice": true}},
+    {"name": "冻结_有到期时间_同年", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "abnormal_trade", "frozen_until": "2026-11-15T00:00:00+08:00", "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：异常交易，预计 11-15 00:00 恢复", "opensNotice": true}},
+    {"name": "冻结_有到期时间_跨年", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "account_security", "frozen_until": "2027-01-05T09:30:00+08:00", "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：账户安全核验，预计 2027-01-05 09:30 恢复", "opensNotice": true}},
+    {"name": "冻结_到期时间按上海时间换算", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "abnormal_trade", "frozen_until": "2026-11-14T16:00:00Z", "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停：异常交易，预计 11-15 00:00 恢复", "opensNotice": true}},
+    {"name": "冻结_是否跨年按上海时间判断", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "abnormal_trade", "frozen_until": "2027-01-05T09:30:00+08:00", "prev_risk_state": null}, "nowIso": "2026-12-31T20:00:00Z", "expect": {"show": true, "text": "提现已暂停：异常交易，预计 01-05 09:30 恢复", "opensNotice": true}},
+    {"name": "冻结_类别不认识", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "fixture_unlisted_category", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": true}},
+    {"name": "冻结_类别不认识且有到期时间", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": "fixture_unlisted_category", "frozen_until": "2026-11-15T00:00:00+08:00", "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": true}},
+    {"name": "冻结_没有类别", "riskPausedReason": "account_frozen", "risk": {"state": "frozen", "reason_category": null, "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": true}},
+    {"name": "提现冻结记录_账号状态正常", "riskPausedReason": "account_frozen", "risk": {"state": "normal", "reason_category": null, "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": false}},
+    {"name": "账号状态正常时不用类别", "riskPausedReason": "account_frozen", "risk": {"state": "normal", "reason_category": "abnormal_trade", "frozen_until": "2026-11-15T00:00:00+08:00", "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": false}},
+    {"name": "暂停原因字段不当成类别", "riskPausedReason": "abnormal_trade", "risk": {"state": "normal", "reason_category": null, "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": false}},
+    {"name": "账号状态不认识", "riskPausedReason": "account_frozen", "risk": {"state": "fixture_unlisted_state", "reason_category": "abnormal_trade", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": false}},
+    {"name": "账号状态没读到", "riskPausedReason": "account_frozen", "risk": null, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": true, "text": "提现已暂停", "opensNotice": false}},
+    {"name": "没有暂停_账号状态正常", "riskPausedReason": null, "risk": {"state": "normal", "reason_category": null, "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": false}},
+    {"name": "没有暂停_账号状态是冻结", "riskPausedReason": null, "risk": {"state": "frozen", "reason_category": "abnormal_trade", "frozen_until": null, "prev_risk_state": null}, "nowIso": "2026-10-22T10:32:00+08:00", "expect": {"show": false}}
+  ],
+  "visualWalletWithdrawTap": [
+    {"name": "提现冻结留在本页", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "account_frozen", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": false, "noticeKey": "error.30303.account_frozen"}},
+    {"name": "可以提现", "result": {"kind": "ok", "data": {"can_withdraw": true, "block_code": null, "block_reason": null, "max_withdrawable_fen": 1000, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": [1000]}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_below_min", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "below_min", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_daily_count", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "daily_count", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_monthly_count", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "monthly_count", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_self_purchase_required", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "self_purchase_required", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_没有原因", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30303_原因不认识", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30303, "block_reason": "fixture_unlisted_reason", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "10004", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 10004, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "10006", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 10006, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30301", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30301, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30302", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30302, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30304", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30304, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30305", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30305, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30306", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30306, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30307", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30307, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30308", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30308, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "30309", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30309, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "别的码带着冻结原因", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30302, "block_reason": "account_frozen", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "可以提现却带着冻结原因", "result": {"kind": "ok", "data": {"can_withdraw": true, "block_code": null, "block_reason": "account_frozen", "max_withdrawable_fen": 1000, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": [1000]}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "余额为0", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": 30301, "block_reason": null, "max_withdrawable_fen": 0, "withdrawable_fen": 0, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "答复是空对象", "result": {"kind": "ok", "data": {}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "答复里的码是文字", "result": {"kind": "ok", "data": {"can_withdraw": false, "block_code": "30303", "block_reason": "account_frozen", "max_withdrawable_fen": 0, "withdrawable_fen": 1000, "daily_remaining": 1, "monthly_remaining": 10, "est_fee_fen": null, "est_tax_fen": null, "est_net_fen": null, "quick_amounts_fen": []}}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "断网", "result": {"kind": "transport"}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "读取失败_50001", "result": {"kind": "error", "code": 50001}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "读取失败_50301", "result": {"kind": "error", "code": 50301}, "expect": {"opensWithdraw": true, "noticeKey": null}},
+    {"name": "读取失败_42901", "result": {"kind": "error", "code": 42901}, "expect": {"opensWithdraw": true, "noticeKey": null}}
+  ],
+  "visualVendorOutcome": [
+    {
+      "name": "payout_submit_50301",
+      "op": "payout_account",
+      "phase": "submit",
+      "keyEverUnknown": false,
+      "result": {
+        "kind": "error",
+        "code": 50301,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "error_trace6",
+        "keyEnds": true,
+        "nextSubmitNewKey": true,
+        "textKey": "error.50301.bank_vendor",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "payout_submit_50401",
+      "op": "payout_account",
+      "phase": "submit",
+      "keyEverUnknown": false,
+      "result": {
+        "kind": "error",
+        "code": 50401,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "error_trace6",
+        "keyEnds": true,
+        "nextSubmitNewKey": true,
+        "textKey": "error.50401",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "payout_submit_50001",
+      "op": "payout_account",
+      "phase": "submit",
+      "keyEverUnknown": false,
+      "result": {
+        "kind": "error",
+        "code": 50001,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "error_trace6",
+        "keyEnds": true,
+        "nextSubmitNewKey": true,
+        "textKey": "error.50001",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "payout_submit_unknown_5xxxx",
+      "op": "payout_account",
+      "phase": "submit",
+      "keyEverUnknown": false,
+      "result": {
+        "kind": "error",
+        "code": 59998,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "error_trace6",
+        "keyEnds": true,
+        "nextSubmitNewKey": true,
+        "textKey": "error.50001",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "payout_confirm_50301",
+      "op": "payout_account",
+      "phase": "confirm",
+      "keyEverUnknown": true,
+      "result": {
+        "kind": "error",
+        "code": 50301,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "pending_confirm",
+        "keyEnds": false,
+        "nextSubmitNewKey": false,
+        "textKey": "pending_confirm.retry_later",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "payout_abandon_50301",
+      "op": "payout_account",
+      "phase": "abandon",
+      "keyEverUnknown": true,
+      "result": {
+        "kind": "error",
+        "code": 50301,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "pending_confirm",
+        "keyEnds": false,
+        "nextSubmitNewKey": false,
+        "textKey": "pending_confirm.retry_later",
+        "showTrace6": true
+      }
+    },
+    {
+      "name": "withdraw_confirm_50301",
+      "op": "withdraw",
+      "phase": "confirm",
+      "keyEverUnknown": true,
+      "result": {
+        "kind": "error",
+        "code": 50301,
+        "traceId": "fixture-trace-ABC123"
+      },
+      "expect": {
+        "actionRaw": "pending_confirm",
+        "keyEnds": false,
+        "nextSubmitNewKey": false,
+        "textKey": "pending_confirm.retry_later",
+        "showTrace6": true
+      }
+    }
+  ]
 }

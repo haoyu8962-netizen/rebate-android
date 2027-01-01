@@ -34,10 +34,15 @@ class WithdrawRecordsVisualFixtureTest {
     }
 
     @Test fun detailsAreValidButNeverContainUncontractedProgressFields() {
-        val forbidden = setOf("review_deadline", "needs_manual", "channel_state", "confirm_deadline", "hold_days", "paid_at")
+        // needs_manual、auto_decision 只在服务端，契约不下发；其余进度字段契约必填，样例必须带全
+        val forbidden = setOf("needs_manual", "auto_decision")
+        val required =
+            setOf("review_deadline", "executed_at", "first_attempt_at", "paid_at") +
+                setOf("channel_state", "confirm_deadline", "sub_text_branch", "hold_days")
         WithdrawRecordsVisualFixtures.details.forEach { (name, raw) ->
             assertNotNull(name, WalletJson.withdrawalDetail(raw))
             assertFalse(name, raw.jsonObject.keys.any { it in forbidden })
+            assertEquals(name, emptySet<String>(), required - raw.jsonObject.keys)
         }
     }
 
@@ -45,11 +50,11 @@ class WithdrawRecordsVisualFixtureTest {
         val expected =
             mapOf(
                 "auto_review" to "预计几分钟内到账",
-                "auto_waiting" to "处理中，结果会通知你",
-                "paying" to "处理中，结果会通知你",
+                "auto_waiting" to "预计几分钟内到账",
+                "paying" to "支付宝处理中，到账后会通知你",
                 "paid" to "已转入支付宝 138****5678，到账 ¥5",
-                "manual" to "已转入招商银行 尾号 1234，到账 ¥10",
-                "failed_other" to "¥10 已退回可提现余额",
+                "manual" to "已通过招商银行转入 尾号 1234，到账 ¥10",
+                "failed_other" to "收款渠道未能完成这笔转账；¥10 已退回可提现余额",
             )
         expected.forEach { (name, line) ->
             val item = checkNotNull(WalletJson.withdrawalDetail(WithdrawRecordsVisualFixtures.detail(name)))

@@ -51,7 +51,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * FU-AND-STEPUP-SEND-STALE-HANG 口径 3 的界面半边（补 Codex 交回的缺口：StepUpUiState 没有说明位显隐字段）。
  * 渲染真实 [StepUpSheet] 与真实 [StepUpController]，替身只管 PageApi 与身份源；不伪造 StepUpUiState。
- * 说明位 = 标题下一行（StepUpSheet.kt StepUpNotice）：现在只按 phase 选句子，READY 一律显示 step_up.sent。
+ * 说明位 = 标题下一行（StepUpSheet.kt StepUpNotice）：READY 显示 step_up.sms.sent_to 与账号的脱敏号码，没有号码不出这一行（BR-TEXT-14 表 C）。
  * 口径 3：发码失败态（stale / 本地拒，一条没发或结果不消费）说明位隐藏、格下错误提示用 wallet.network_error；正常成功说明位照常显示。
  * 成功发码后验证码输错仍显示说明（StepUpVisualBehaviorTest:165），不在本文件改口径。
  */
@@ -122,6 +122,31 @@ class StepUpStaleHangNoticeTest {
         assertTrue("成功起倒计时", sheetNodes(COUNTDOWN_TAIL, substring = true).isNotEmpty())
     }
 
+    /** BR-TEXT-14 表 C step_up.sms.sent_to：没有脱敏号码不显示这一句，也不留空号码、占位或另一句「已发送」；发码与倒计时照常。 */
+    @Test
+    fun withoutMaskedPhoneTheNoticeLineIsAbsent() {
+        env.masked = emptyMap()
+        open()
+        rule.runOnIdle { api.pending.single().complete(success()) }
+        rule.waitForIdle()
+        assertTrue("先正：发码成功起倒计时", sheetNodes(COUNTDOWN_TAIL, substring = true).isNotEmpty())
+        listOf("验证码将发送至", "验证码已发送至", "masked_phone", "null").forEach {
+            assertTrue("没有号码不出「$it」", sheetNodes(it, substring = true).isEmpty())
+        }
+    }
+
+    /** 说明句只写打开面板的那个账号的号码（BR-ID-07：不带出另一个账号的内容）。 */
+    @Test
+    fun noticeNeverShowsAnotherAccountsPhone() {
+        env.masked = mapOf("u-someone-else" to "139****1234")
+        open()
+        rule.runOnIdle { api.pending.single().complete(success()) }
+        rule.waitForIdle()
+        assertTrue("先正：半屏在", sheetNodes(COUNTDOWN_TAIL, substring = true).isNotEmpty())
+        assertTrue("不显示别的账号的号码", sheetNodes("139****1234", substring = true).isEmpty())
+        assertTrue("本账号没有号码就不出这一行", sheetNodes("验证码", substring = true).none { "发送至" in it.drawnText() })
+    }
+
     /** S2-01：本地拒绝隐藏说明位后，点击重新获取并成功回包，说明位和倒计时恢复、错误行消失。 */
     @Test
     fun localRejectThenManualRetrySuccessRestoresSentNotice() {
@@ -153,7 +178,7 @@ class StepUpStaleHangNoticeTest {
     private fun assertFailedSheet() {
         val sheets = rule.onAllNodes(hasTestTag(StepUpTags.STEP_UP_SHEET), useUnmergedTree = true).fetchSemanticsNodes()
         assertTrue("先正：半屏仍在", sheets.isNotEmpty())
-        assertTrue("口径 3：发送失败态隐藏「验证码已发送至…」说明位", sheetNodes(sentText()).isEmpty())
+        assertTrue("口径 3：发送失败态隐藏号码说明位", sheetNodes(sentText()).isEmpty())
         val expected = WalletDraftTexts.text(WalletErrors.NETWORK_KEY)
         assertNotEquals("先正：wallet.network_error 有文案", "", expected)
         val errors = errorNodes().map { it.drawnText() }
@@ -171,7 +196,7 @@ class StepUpStaleHangNoticeTest {
         rule.waitForIdle()
     }
 
-    private fun sentText(): String = WalletDraftTexts.text("step_up.sent")
+    private fun sentText(): String = SENT_TO
 
     private fun sheetNodes(
         text: String,
@@ -204,7 +229,12 @@ class StepUpStaleHangNoticeTest {
                 SessionIdentity.unknown(EPOCH)
             }
 
+        /** 账号 → 脱敏号码；缺省只有本账号有。 */
+        var masked: Map<String, String> = mapOf(ACCOUNT to "138****5678")
+
         override fun stepUpPhone(account: String): String = PHONE
+
+        override fun stepUpMaskedPhone(account: String): String? = masked[account]
 
         override fun forceUpdate() = Unit
     }
@@ -231,6 +261,7 @@ class StepUpStaleHangNoticeTest {
         const val ACCOUNT = "u-stale-hang"
         const val EPOCH = 3L
         const val PHONE = "13800005678"
+        const val SENT_TO = "验证码将发送至 138****5678"
         const val ACTION = "withdraw"
         const val COUNTDOWN_TAIL = "秒后可重新获取"
         val OWNER = FormOwner(ACCOUNT, EPOCH)

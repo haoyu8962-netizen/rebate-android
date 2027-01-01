@@ -22,7 +22,9 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.wallet.StepUpTokenCache
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletGates
+import com.couli.core.wallet.WalletTexts
 import com.couli.core.wallet.stepup.StepUpSummary
 import com.couli.feature.wallet.PageHooks
 import com.couli.feature.wallet.PayoutAccountScreen
@@ -60,7 +62,10 @@ internal class WithdrawVisualTestHost(
     private var payoutPage = false
     private var leave: () -> Unit = {}
     val flow: SensitiveFlow get() = if (payoutPage) payoutModel.controller.flow else model.controller.flow
-    val deps =
+
+    /** 要换文案来源的用例在 [launch] 之前改它；缺省与生产相同。 */
+    var texts: WalletTexts = WalletDraftTexts
+    val deps by lazy {
         WalletDeps(
             api,
             env,
@@ -70,10 +75,12 @@ internal class WithdrawVisualTestHost(
             null,
             null,
             null,
+            texts = texts,
             clock = { WithdrawVisualFixtures.now },
             newKey = { "visual-created-${++keys}" },
             service = scope,
         )
+    }
     var keys = 0
         private set
 

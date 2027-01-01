@@ -433,10 +433,6 @@ internal object NumWrapSourceGuard {
             "withdraw_records.item",
             "withdrawal.draft.channel",
             "withdrawal.draft.frozen",
-            "withdrawal.draft.paid",
-            "withdrawal.draft.returned",
-            "withdrawal.draft.returned.change_account",
-            "withdrawal.draft.tax",
         )
 
     /** 裸文字组件（会在任意字符处折行、或单行被裁）。 */

@@ -6,6 +6,7 @@ import com.couli.core.network.ApiResult
 import com.couli.core.network.PageApi
 import com.couli.core.network.PendingKeyRecord
 import com.couli.core.network.PendingTarget
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.StepUpTokenCache
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletGates
@@ -133,6 +134,9 @@ interface WalletEnv : StepUpEnv {
     /** Earnings 路由在本端的 since（G20；现在三端都为 null）。 */
     fun earningsSince(): String?
 
+    /** [owner] 这个账号的风控状态（getMe 的 risk）；读不到、字段缺失、会话已换都为 null。 */
+    suspend fun accountRisk(owner: FormOwner): AccountRisk? = null
+
     /** 经 Router 以 App 内来源打开（路由名都在 routes.json）。 */
     fun open(
         route: String,
@@ -184,7 +188,7 @@ interface WalletEnv : StepUpEnv {
     fun realnameSubmitted(owner: FormOwner) = realnameChanged()
 
     /**
-     * 收款账号保存成功：从 Withdraw 进来的出栈回发起页，从别处进来的停在本页（brief §2.7）。返回是否已出栈。[entryId] 是发起的收款账号页条目
+     * 收款账号保存成功：返回上一页，不论从哪里进来（docs/changes/20261229、app-payout-account.md）。返回是否已出栈。[entryId] 是发起的收款账号页条目
      * （共性第 50 条）：只出栈它本身，且它必须是栈顶。
      */
     fun payoutSaved(entryId: String?): Boolean = false
@@ -214,6 +218,8 @@ class WalletDeps(
     val sms: SmsDeadlines = SmsDeadlines(),
     /** 钱包摘要的失效通知（APP-09 共性第 53 条；App 建一份，[WalletEnv.markWalletDirty] 按会话归属发出，钱包页订阅）。 */
     val walletDirty: WalletDirtySignals = WalletDirtySignals(),
+    /** 「刚提交成功，正要进提现记录」的一次性信号（App 建一份；提现页写，紧接着新开的提现记录页取走）。 */
+    val submitted: SubmittedSignal = SubmittedSignal(),
     /**
      * 会话级的执行作用域（App 建一份，主线程；APP-09 共性第 40 条）：已发出的写请求（提交、保存、确认、放弃）与发码在这里执行，结果的共享结算
      * （禁用期、发码倒计时、step-up token、钱包刷新标记、未决记录通知）不随页面 / ViewModel 的作用域取消而丢失；页面只按自己是否仍有效更新界面。
@@ -228,6 +234,36 @@ class WalletDeps(
 
 /** 表单与渲染快照所属的账号与登录世代（APP-09 共性第 52、65 条；挪到 core:wallet 与「我的」共用）。 */
 typealias FormOwner = com.couli.core.wallet.stepup.FormOwner
+
+/**
+ * 提现提交成功后要在提现记录页说的那一次「已提交」（BR-TEXT-14 表 C withdraw_detail.submitted）。只在内存、只能取一次：提现页换页之前 [arm]，换页被拒就
+ * [clear]，随后新开的提现记录页用 [take] 取走。推送、流水也会带同一个单号打开提现记录，所以不看路由参数，只看这里。
+ * 绑定提交时的账号与登录世代，换号后取不到。只在主线程使用。
+ */
+class SubmittedSignal {
+    private var armed: Pair<FormOwner, String?>? = null
+
+    fun arm(
+        owner: FormOwner,
+        withdrawalId: String?,
+    ) {
+        armed = owner to withdrawalId
+    }
+
+    fun clear() {
+        armed = null
+    }
+
+    /** [owner] 刚提交成功 [withdrawalId] 这一笔时返回 true；无论对不对得上，信号都到此为止。 */
+    fun take(
+        owner: FormOwner,
+        withdrawalId: String?,
+    ): Boolean {
+        val matched = owner.account != null && armed == owner to withdrawalId
+        armed = null
+        return matched
+    }
+}
 
 /**
  * 钱包摘要的失效通知（APP-09 共性第 53 条，Android R3-02，BR-WDR-04、G19）：提现成功（含放弃得到 completed 成功）的共享结算按点击时的会话归属发一次
@@ -291,6 +327,8 @@ class PageHooks(
     val bindIdentity: (onIdentity: (identity: com.couli.core.network.SessionIdentity, changed: Boolean) -> Unit) -> Unit = {},
     /** 自动恢复页面（进程被回收后重开）先等本轮版本检查结果。 */
     val restoreGate: (suspend () -> Unit)? = null,
+    /** 提现记录页登记「此刻是不是取到了、但一条都没有」：从这样的空页去提现，成功后空页和表单一起换掉（规格 app-withdraw-records）。 */
+    val bindEmptyRecords: (isEmpty: () -> Boolean) -> Unit = {},
 )
 
 /** 测试与冒烟用的标记。 */
@@ -312,12 +350,15 @@ object WalletTags {
     const val WALLET_STALE = "wallet_stale"
     const val WALLET_ERROR = "wallet_error"
     const val WALLET_RETRY = "wallet_retry"
+    const val WALLET_GO_HOME = "wallet_go_home"
     const val WALLET_REFRESH_ERROR = "wallet_refresh_error"
     const val RECORDS_REFRESH_ERROR = "records_refresh_error"
     const val PAYOUT_REFRESH_ERROR = "payout_refresh_error"
     const val ENTRY_ORDERS = "wallet_entry_orders"
     const val ENTRY_LEDGER = "wallet_entry_ledger"
     const val ENTRY_EARNINGS = "wallet_entry_earnings"
+    const val ENTRY_PAYOUT = "wallet_entry_payout"
+    const val ENTRY_HELP = "wallet_entry_help"
     const val HELP_PREFIX = "wallet_help_"
     const val HELP_SHEET = "wallet_help_sheet"
     const val HELP_OK = "wallet_help_ok"
@@ -332,6 +373,9 @@ object WalletTags {
     const val WITHDRAW_ESTIMATE = "withdraw_estimate"
     const val WITHDRAW_CALCULATING = "withdraw_calculating"
     const val WITHDRAW_PAYOUT = "withdraw_payout"
+
+    /** 收款账号那一格没取到（与读到时的 [WITHDRAW_PAYOUT] 同一位置）；【重试】是它加 [RETRY_SUFFIX]。 */
+    const val WITHDRAW_PAYOUT_ERROR = "withdraw_payout_error"
     const val WITHDRAW_SLA = "withdraw_sla"
     const val WITHDRAW_SUBMIT = "withdraw_submit"
     const val WITHDRAW_GUIDE = "withdraw_guide"

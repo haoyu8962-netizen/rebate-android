@@ -182,7 +182,7 @@ internal class StepUpVisualKit(
     fun titleNode(action: String = "withdraw"): SemanticsNode =
         node(inSheet(hasText(title(action)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)), "标题（heading）")
 
-    fun sentNode(): SemanticsNode = node(inSheet(hasText(WalletDraftTexts.text("step_up.sent"))), "「验证码已发送至你绑定的手机号」")
+    fun sentNode(): SemanticsNode = node(inSheet(hasText(SENT_TO)), "「$SENT_TO」（BR-TEXT-14 表 C step_up.sms.sent_to）")
 
     fun countdownNode(): SemanticsNode = node(inSheet(hasText(COUNTDOWN_TAIL, substring = true)), "「n 秒后可重新获取」倒计时（login.code.countdown）")
 
@@ -203,6 +203,7 @@ internal class StepUpVisualKit(
         const val SCRIM_WHITE = "step_up_scrim_white"
         const val COUNTDOWN_TAIL = "秒后可重新获取"
         const val FULL_COUNTDOWN = "60 秒后可重新获取"
+        const val SENT_TO = "验证码将发送至 138****5678"
     }
 }
 

@@ -6,6 +6,7 @@ import com.couli.core.network.CallEpochs
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.PendingKeyRecord
 import com.couli.core.network.PendingTarget
+import com.couli.core.network.SessionIdentity
 import com.couli.feature.wallet.WalletApi
 import com.couli.feature.wallet.WalletEnv
 import kotlinx.coroutines.CompletableDeferred
@@ -25,6 +26,7 @@ internal class WithdrawVisualApi : WalletApi {
     var pending: PendingKeyRecord? = null
     var readHold: CompletableDeferred<Unit>? = null
     var estimateHold: CompletableDeferred<Unit>? = null
+    var payoutHold: CompletableDeferred<Unit>? = null
     var writeHold: CompletableDeferred<Unit>? = null
     var pendingHold: CompletableDeferred<Unit>? = null
     var pendingAnswer: ApiResult = WithdrawVisualFixtures.failure(40901)
@@ -49,7 +51,10 @@ internal class WithdrawVisualApi : WalletApi {
             }
 
             "getPayoutAccount" -> {
-                payout
+                // 答复与挂起都按发出那一刻取：之后改 [payout] / [payoutHold] 不影响已在途的这一次
+                val answer = payout
+                payoutHold?.await()
+                answer
             }
 
             "createWithdrawal", "savePayoutAccount" -> {
@@ -121,11 +126,20 @@ internal class WithdrawVisualEnv : WalletEnv {
     val appeals = mutableListOf<String>()
     val dirty = mutableListOf<Pair<String, Long>>()
 
+    /** 收款账号保存成功后「返回上一页」的次数。 */
+    var payoutReturns = 0
+        private set
+
     override fun loggedIn() = true
 
     override fun sessionEpoch() = epoch
 
     override fun account() = user
+
+    /** 会话此刻读不出来（身份未知）。 */
+    var unreadable = false
+
+    override fun identitySnapshot(): SessionIdentity = if (unreadable) SessionIdentity.unknown(epoch) else super.identitySnapshot()
 
     override fun appVersion() = "1.0.0"
 
@@ -159,6 +173,23 @@ internal class WithdrawVisualEnv : WalletEnv {
         replaced += route to params
     }
 
+    /** 换页是否受理（false = 导航拒绝，提现页仍在）。 */
+    var acceptReplace = true
+
+    override fun replaceTopAccepted(
+        route: String,
+        params: JsonObject,
+        entryId: String?,
+    ): Boolean {
+        if (acceptReplace) replaceTop(route, params, entryId)
+        return acceptReplace
+    }
+
+    override fun payoutSaved(entryId: String?): Boolean {
+        payoutReturns += 1
+        return true
+    }
+
     override fun contactService(fromRoute: String) {
         appeals += fromRoute
     }
@@ -175,4 +206,6 @@ internal class WithdrawVisualEnv : WalletEnv {
     override fun forceUpdate() = Unit
 
     override fun stepUpPhone(account: String): String = "13800005678"
+
+    override fun stepUpMaskedPhone(account: String): String? = "138****5678".takeIf { account == user }
 }

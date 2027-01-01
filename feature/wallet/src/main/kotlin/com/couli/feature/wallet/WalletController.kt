@@ -6,13 +6,17 @@ import com.couli.core.network.CallOwnership
 import com.couli.core.network.IdentityVerdict
 import com.couli.core.network.LocalRejectReason
 import com.couli.core.network.SessionIdentity
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.EarningsEntry
+import com.couli.core.wallet.HelpLink
 import com.couli.core.wallet.SendProbe
 import com.couli.core.wallet.WalletError
 import com.couli.core.wallet.WalletErrors
 import com.couli.core.wallet.WalletJson
 import com.couli.core.wallet.WalletRoutes
 import com.couli.core.wallet.WalletSummary
+import com.couli.core.wallet.WithdrawTap
+import com.couli.generated.Routes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,18 +25,20 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 钱包页的一次状态快照。[staleAt] 非 null = 断网显示的是缓存（WalletStale，【提现】置灰）。 */
+/** 钱包页的一次状态快照。[staleAt] 非 null = 显示的是上次的数据（WalletStale）。 */
 data class WalletSnapshot(
     val phase: String = LOADING,
     val summary: WalletSummary? = null,
     val staleAt: Long? = null,
-    /** [staleAt] 的原因是网络不可用（「网络不可用，以下为…」）；false 为其他读取失败（中性的「更新于 HH:mm」，共性第 38 条）。 */
+    /** [staleAt] 的原因是断网或超时（「网络不可用，以下为…」）；false 为其他读取失败（中性的「更新于 HH:mm」，共性第 38 条）。 */
     val staleNetwork: Boolean = true,
     val error: Notice? = null,
     val refreshing: Boolean = false,
     val version: Long = 0,
-    /** 一次性提示（刷新失败但有数据时）。 */
+    /** 一次性提示（点【提现】得到「提现已暂停」时）。 */
     val toast: Notice? = null,
+    /** 账号的风控状态；没有暂停、还没读到或读不到时为 null。 */
+    val risk: AccountRisk? = null,
 ) {
     companion object {
         const val LOADING = "loading"
@@ -44,8 +50,9 @@ data class WalletSnapshot(
 /**
  * 钱包页执行器（Wallet 路由；BR-FUND-18、BR-TEXT-01，brief §2.2，G10、G11、G20、G22、G23）。
  * - 摘要只取服务端字段（[com.couli.core.wallet.WalletSummaryView]）；进入、下拉、回到本页（返回、回前台）各取一次，不轮询；
- * - 断网缓存（G22）：只有传输层失败才用缓存，显示 WalletStale（role=status）并置灰【提现】；5xxxx 不用缓存，显示错误态带 trace6；
- *   成功时更新缓存（按账号隔离）；
+ * - 断网缓存（G22）：只有传输层失败才用缓存，显示 WalletStale（role=status）；5xxxx 不用缓存，显示错误态带 trace6；成功时更新缓存（按账号隔离）；
+ * - 【提现】（BR-WDR-05 细则）：每次点都先问 getWithdrawRules，账号提现冻结留在本页提示，其余进提现页（[WithdrawTap]）；
+ * - 有风控暂停时另取账号的风控状态，写原因与到期时间（BR-TEXT-23 细则）；取不到就只写「提现已暂停」；
  * - 42901：读请求共享禁用期（下拉、【重试】置灰，执行层也拦）；10405 强制进入强更。
  * 请求绑定页面与会话世代；会话换代时同步清掉已显示的摘要并按新会话重取。只在主线程使用。
  */
@@ -76,6 +83,9 @@ class WalletController(
     var identityAborted: Boolean = false
         private set
 
+    /** 有一次整页读取还没有结果（被预估区【重试】取代的也算，直到有读取结果）。 */
+    private var pageReadPending = false
+
     /** 当前显示的摘要属于哪个会话世代（按钮执行前核对）。 */
     private var shownEpoch = Long.MIN_VALUE
 
@@ -87,6 +97,21 @@ class WalletController(
     private val s: WalletSnapshot get() = mutable.value
 
     val blocked: StateFlow<Boolean> get() = deps.gates.read.blocked
+
+    private val asking = MutableStateFlow(false)
+
+    /** 点了【提现】、正在问 getWithdrawRules：按钮显示加载，期间不再受理。 */
+    val withdrawing: StateFlow<Boolean> = asking.asStateFlow()
+
+    /** 这次点【提现】的序号与请求归属；作废后迟到的答复不提示、不跳转。 */
+    private var tapSeq = 0L
+    private var tapOwner: CallOwnership? = null
+
+    /** 交给导航去打开提现页的时刻；回到本页、换账号时清掉。 */
+    private var openedAt: Long? = null
+
+    /** 账号风控状态读取的序号：只收最新一次。 */
+    private var riskSeq = 0L
 
     val alive: Boolean get() = !left
 
@@ -113,7 +138,13 @@ class WalletController(
         load()
     }
 
-    fun load(refresh: Boolean = false) {
+    fun load(refresh: Boolean = false) = read(refresh, estimateOnly = false)
+
+    /** [estimateOnly]：预估区【重试】触发的读取（[retryEstimate]），失败只影响预估区；成功与整页读取一样整份更新。 */
+    private fun read(
+        refresh: Boolean,
+        estimateOnly: Boolean,
+    ) {
         if (left) return
         if (!deps.env.loggedIn()) {
             update { WalletSnapshot(version = it.version + 1) }
@@ -129,6 +160,7 @@ class WalletController(
             return
         }
         val request = ++seq
+        if (!estimateOnly) pageReadPending = true
         val page = pageOwner
         val epoch = page.epoch
         update { if (it.summary == null) it.copy(phase = WalletSnapshot.LOADING, error = null) else it.copy(refreshing = refresh) }
@@ -148,7 +180,19 @@ class WalletController(
                 identityFailed()
                 return@launch
             }
-            onResult(result, epoch, probe)
+            pageReadPending = false
+            onResult(result, epoch, probe, estimateOnly)
+        }
+    }
+
+    /** 有风控暂停时取这个账号的风控状态（规格 app-wallet §4）；回来之前保留上一次的，读不到就清掉（只写「提现已暂停」）。 */
+    private fun readRisk() {
+        val request = ++riskSeq
+        val page = pageOwner
+        scope.launch {
+            val risk = deps.env.accountRisk(page)
+            if (left || riskSeq != request || pageOwner != page || deps.env.sessionEpoch() != page.epoch) return@launch
+            update { it.copy(risk = risk) }
         }
     }
 
@@ -157,6 +201,7 @@ class WalletController(
         result: ApiResult,
         epoch: Long,
         probe: SendProbe,
+        estimateOnly: Boolean,
     ) {
         val summary = (result as? ApiResult.Success)?.let { WalletJson.summary(it.data) }
         if (summary != null) {
@@ -164,47 +209,69 @@ class WalletController(
             deps.cache?.write(pageOwner.account, summary, deps.clock(), pagePartition)
             lastSuccessAt = deps.clock()
             shownEpoch = epoch
-            update { WalletSnapshot(WalletSnapshot.CONTENT, summary, version = it.version + 1) }
+            val paused = summary.riskPausedReason != null
+            update {
+                WalletSnapshot(
+                    WalletSnapshot.CONTENT,
+                    summary,
+                    version = it.version + 1,
+                    toast = it.toast,
+                    risk = it.risk.takeIf { paused },
+                )
+            }
+            if (paused) readRisk() else riskSeq += 1
             return
         }
         val error = WalletErrors.of(result)
         if (error.kind == WalletError.CANCELLED) {
             // 本请求被发送前限流拒绝（共性第 62 条）：按拒绝原因结算，不看回调时刻的禁用期（可能已到期）
-            if (probe.gated(error)) failed(WalletError(WalletError.RETRY_AFTER, "error.42901"), epoch)
+            if (probe.gated(error)) rateLimited(epoch, estimateOnly)
             update { it.copy(refreshing = false) }
             return
         }
-        failed(error, epoch)
+        failed(error, epoch, estimateOnly, loadFailedNotice(result, ++ids, error), stale = marksStaleData(result))
     }
 
+    /** [estimateOnly]：只由预估区【重试】触发的读取。[stale]：旧数据标成「网络不可用，以下为…」（[marksStaleData]），否则显示 [message]。 */
     private fun failed(
         error: WalletError,
         epoch: Long,
+        estimateOnly: Boolean,
+        message: Notice,
+        stale: Boolean,
     ) {
         if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
         if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-        val message = Notice(error.textKey, ++ids, error.traceId, error.showTrace6)
         val shown = s.summary?.takeIf { shownEpoch == epoch }
+        if (estimateOnly && shown != null) {
+            // 规格 app-wallet §2 预估区：只有这一块说没取到，余额主卡、【提现】与原有的提示条维持原样
+            update { it.copy(refreshing = false) }
+            return
+        }
         val transport = error.kind == WalletError.TRANSPORT
         // 只有传输层失败才用缓存（G22）；5xxxx 不用缓存、不伪装成余额为 0
         val cached = if (transport && shown == null) deps.cache?.read(pageOwner.account, pagePartition) else null
         when {
-            transport && shown != null -> {
-                // 断网保留旧摘要一律进 stale（共性第 32 条）：更新时间取内存里最近一次成功（或之前已显示的缓存时间），【提现】置灰
+            shown != null -> {
+                // 已有旧数据时读取失败：保留数据并标更新时间（共性第 38 条，含 5xxxx、42901、坏数据），时间取内存里最近一次成功（或之前已显示的缓存时间）。
+                // 断网一律进 stale（共性第 32 条）；其余用中性文案，独立显示错误（带 trace6）与【重试】，旧数据不再算「当前」，【提现】置灰（共性第 30 条）
                 val at = s.staleAt ?: lastSuccessAt ?: deps.clock()
-                update { it.copy(staleAt = at, staleNetwork = true, refreshing = false, error = null, version = it.version + 1) }
+                val shownError = message.takeUnless { stale }
+                update { it.copy(staleAt = at, staleNetwork = stale, refreshing = false, error = shownError, version = it.version + 1) }
             }
 
             cached != null -> {
                 shownEpoch = epoch
-                update { WalletSnapshot(WalletSnapshot.CONTENT, cached.summary, cached.fetchedAt, version = it.version + 1) }
-            }
-
-            shown != null -> {
-                // 已有旧数据时读取失败（共性第 30 条）：保留数据，独立显示错误（带 trace6）与【重试】；旧数据不再算「当前」，【提现】置灰
-                // 所有保留旧数据的失败分支都标更新时间（共性第 38 条，含 5xxxx、42901、坏数据），中性文案、不说成网络不可用
-                val at = s.staleAt ?: lastSuccessAt ?: deps.clock()
-                update { it.copy(staleAt = at, staleNetwork = false, refreshing = false, error = message, version = it.version + 1) }
+                update {
+                    WalletSnapshot(
+                        WalletSnapshot.CONTENT,
+                        cached.summary,
+                        cached.fetchedAt,
+                        staleNetwork = stale,
+                        error = message.takeUnless { stale },
+                        version = it.version + 1,
+                    )
+                }
             }
 
             else -> {
@@ -218,7 +285,15 @@ class WalletController(
      * 【提现】置灰），没有摘要的进错误态；下一次成功读取后恢复。
      */
     private fun gated() {
-        failed(WalletError(WalletError.RETRY_AFTER, "error.42901"), pageOwner.epoch)
+        rateLimited(pageOwner.epoch, estimateOnly = false)
+    }
+
+    private fun rateLimited(
+        epoch: Long,
+        estimateOnly: Boolean,
+    ) {
+        val error = WalletError(WalletError.RETRY_AFTER, "error.42901")
+        failed(error, epoch, estimateOnly, Notice(error.textKey, ++ids), stale = false)
     }
 
     /**
@@ -231,8 +306,8 @@ class WalletController(
     private fun identityFailed() {
         identityAborted = true
         shownEpoch = Long.MIN_VALUE
-        val error = WalletErrors.of(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE))
-        update { WalletSnapshot(WalletSnapshot.ERROR, error = Notice(error.textKey, ++ids, null, false), version = it.version + 1) }
+        val message = loadFailedNotice(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE), ++ids)
+        update { WalletSnapshot(WalletSnapshot.ERROR, error = message, version = it.version + 1) }
     }
 
     /** 本页固定身份与一份快照的比较（[SessionIdentity.verdictFor]，含持久化世代；FU-AND-0717 第 3 轮唯一的判定）。只比较，不赋值。 */
@@ -290,13 +365,95 @@ class WalletController(
         return true
     }
 
+    /** 页面上的【重试】：上一次还在取时不重复发。 */
+    fun retry() {
+        if (s.refreshing || s.phase == WalletSnapshot.LOADING) return
+        refresh()
+    }
+
+    /**
+     * 预估区的【重试】：重取同一个接口，失败时只有预估区说没取到（BR-TEXT-10 细则「金额缺失」）。整页读取还没有结果时点的（如提现成功后正在重取），
+     * 取代的是那次整页读取，失败仍按整页算。
+     */
+    fun retryEstimate() {
+        if (s.refreshing || s.summary == null || deps.gates.read.active) return
+        read(refresh = true, estimateOnly = !pageReadPending)
+    }
+
     // ---------------------------------------------------------------- 按钮（回调带渲染时的版本）
 
-    /** 【提现】：只按摘要判断（G11）；断网缓存态置灰。能不能提由 Withdraw 页的 rules 决定。 */
+    /**
+     * 【提现】：待抵扣、提现关闭、余额取不到、读取失败留下的旧数据不受理；断网显示上次数据时照常可点（规格 app-wallet §1），提现页自己重新取资格。
+     * 先问 getWithdrawRules 再定去向，从点到打开只受理一次；读请求在禁用期内不发，直接进提现页由它显示。
+     */
     fun withdraw(version: Long) {
-        val summary = current(version) ?: return
-        if (s.staleAt != null || s.error != null || !summary.withdrawEnabled || summary.negativeFen > 0) return
+        if (current(version) == null || !withdrawAllowed() || asking.value || justOpened()) return
+        if (deps.gates.read.active) {
+            openWithdraw()
+            return
+        }
+        val request = ++tapSeq
+        val page = pageOwner
+        val probe = deps.gates.read.probe()
+        val owner =
+            CallOwnership(deps.api.epochs(), sendAllowed = probe::allowed) {
+                !left && tapSeq == request && deps.env.sessionEpoch() == page.epoch
+            }
+        tapOwner = owner
+        asking.value = true
+        scope.launch {
+            val result = deps.api.send(ApiCall(WithdrawController.RULES_OPERATION, ownership = owner, expectedAccount = page.account))
+            if (tapSeq != request) return@launch
+            tapOwner = null
+            asking.value = false
+            if (left || pageOwner != page || deps.env.sessionEpoch() != page.epoch) return@launch
+            onRules(result, probe)
+        }
+    }
+
+    /** 按最新的摘要与错误状态，此刻能不能去提现页。 */
+    private fun withdrawAllowed(): Boolean = s.error == null && s.summary?.allowsWithdraw == true
+
+    private fun openWithdraw() {
+        openedAt = deps.clock()
         deps.env.open(WalletRoutes.WITHDRAW, EMPTY)
+    }
+
+    /** 刚交给导航、还没离开本页。只挡 [OPEN_WINDOW_MILLIS]：导航没走成、人还停在本页时，【提现】仍能再点。 */
+    private fun justOpened(): Boolean = openedAt?.let { deps.clock() - it in 0 until OPEN_WINDOW_MILLIS } == true
+
+    private fun onRules(
+        result: ApiResult,
+        probe: SendProbe,
+    ) {
+        if (result !is ApiResult.Success) {
+            val error = WalletErrors.of(result)
+            if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
+            if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
+            // 强更有自己的页面；会话结束、环境切换等作废的请求不再跳转（被限流拦下的照读取失败进提现页）
+            val dropped = error.kind == WalletError.CANCELLED && !probe.gated(error)
+            if (dropped || error.kind == WalletError.FORCE_UPDATE) return
+        }
+        val tap = WithdrawTap.of(result)
+        val notice = tap.noticeKey
+        if (tap.opensWithdraw) {
+            // 等答复期间摘要可能已经刷新：此刻不能提现就不跳转
+            if (withdrawAllowed()) openWithdraw()
+        } else if (notice != null) {
+            update { it.copy(toast = Notice(notice, ++ids)) }
+        }
+    }
+
+    /** 页面被盖住或退到后台：作废正在等答复的那次点击，回来也不补跳（APP-09 共性第 57 条）。 */
+    fun onVisible(visible: Boolean) {
+        if (visible) openedAt = null else dropTap()
+    }
+
+    private fun dropTap() {
+        tapSeq += 1
+        tapOwner?.let(deps.api::cancelOwned)
+        tapOwner = null
+        asking.value = false
     }
 
     fun openRecords() = deps.env.open(WalletRoutes.WITHDRAW_RECORDS, EMPTY)
@@ -306,6 +463,23 @@ class WalletController(
     fun openLedger() = deps.env.open(WalletRoutes.LEDGER, EMPTY)
 
     fun openRiskNotice() = deps.env.open(WalletRoutes.RISK_NOTICE, EMPTY)
+
+    /** 收款账号：没实名的由路由守卫先带去实名。 */
+    fun openPayout() = deps.env.open(WalletRoutes.PAYOUT_ACCOUNT, EMPTY)
+
+    fun openHome() = deps.env.open(WalletRoutes.HOME, EMPTY)
+
+    /** 提现规则文章（与提现页同一个入口）；后台没配置时为 null，不显示这一行。 */
+    fun helpTarget(): HelpLink.Target? =
+        HelpLink.target(
+            deps.env.configData()?.get(WithdrawController.HELP_LINKS) as? JsonObject,
+            HelpLink.WITHDRAW_RULES,
+            Routes.all,
+        )
+
+    fun openHelp() {
+        helpTarget()?.let { deps.env.open(it.route, it.params) }
+    }
 
     fun openEarnings() {
         if (earningsVisible()) deps.env.open(WalletRoutes.EARNINGS, EMPTY)
@@ -340,7 +514,10 @@ class WalletController(
         pageOwner = FormOwner.of(identity)
         shownEpoch = Long.MIN_VALUE
         seq += 1
+        riskSeq += 1
         cancelAll()
+        dropTap()
+        openedAt = null
         update { WalletSnapshot(version = it.version + 1) }
         load()
     }
@@ -349,7 +526,9 @@ class WalletController(
         if (left) return
         left = true
         seq += 1
+        riskSeq += 1
         cancelAll()
+        dropTap()
     }
 
     private fun cancelAll() {
@@ -365,6 +544,9 @@ class WalletController(
     companion object {
         const val OPERATION = "getWalletSummary"
         const val EARNINGS_FLAG = "earnings.dashboard.visible"
+
+        /** 打开提现页之后这段时间内的点击算同一次（与详情页【分享赚】同一时长）。 */
+        private const val OPEN_WINDOW_MILLIS = 1_000L
         val EMPTY = JsonObject(emptyMap())
     }
 }

@@ -61,8 +61,13 @@ internal fun assertWalletGap(
     density: Float,
 ) = assertEquals("画板间距（dp）", expectedDp, actualPx / density, 2f)
 
-internal fun WalletVisualTestHost.assertSummaryReads(count: Int) {
-    assertEquals("钱包只可发送摘要读取；不得加 rules / getMe / 写请求", List(count) { "getWalletSummary" }, api.calls.map { it.operationId })
+/** [rules]：点【提现】发出的 getWithdrawRules 次数（BR-WDR-05 细则、规格 app-wallet §4：只在点【提现】时读，进页不预取）。 */
+internal fun WalletVisualTestHost.assertSummaryReads(
+    count: Int,
+    rules: Int = 0,
+) {
+    val expected = List(count) { "getWalletSummary" } + List(rules) { WalletVisualApi.RULES }
+    assertEquals("钱包只可发送摘要读取和点【提现】时的 rules；不得另加写请求", expected, api.calls.map { it.operationId }.sorted())
     assertTrue("不得确认/放弃未决资金请求", api.pendingWrites.isEmpty())
 }
 

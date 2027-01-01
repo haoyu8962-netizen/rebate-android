@@ -21,20 +21,36 @@ class Fu0730FundsGuardTest {
             mapOf(
                 // 重钉（负责人 2026-12-24 同意改提现提交）：submit 多收一个「画按钮时屏幕上的金额」，与此刻的金额不同就不发；
                 // 金额规则、估算、请求内容没有改。【提交】回调行同时多带 shownFen。旧值 e54e41fb…30ae
+                // 重钉（提现页新版式）：收款账号没读到结论时不能提交（BR-WDR-02 细则），条件只加严；不能提时的去处按钮；提交成功的「已提交」改由提现记录页说一次。
+                // 请求内容、幂等键、待确认的判定没有改。旧值 0b92a82b…568d
+                // 重钉（钱包收尾）：回到前台补做的提交成功跳转先核对还是不是同一次登录；读取失败的说法改用钱包包里统一的一处。
+                // 请求内容、幂等键、待确认的判定没有改。旧值 35627135…d561
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt" to
-                    "0b92a82b2879d3f86708479a831e11fbb84a88e412e8b809ee6262b11a4a568d",
+                    "b4f1dea476e4beb2e6d3281af5b538e6216b8ca62d2b724a203555c93e24fcf2",
+                // 重钉：只在 WalletRoutes 加一个路由名 HOME（钱包页新用户【去首页逛逛】用），金额规则一行没改。旧值 633e202f…bb8d
+                // 重钉（提现页新版式）：只改 WithdrawBlockGuide 的按钮文案键和去处（BR-TEXT-14 表 B、表 C），金额输入与估算规则没有改。旧值 633e202f…bb8d
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawLogic.kt" to
-                    "633e202fb0f5b0a60ef41b70eeb266dd99a34e11da11dca45c1496fa4a14bb8d",
+                    "d1312fd2c0b59a8aefcf1730011fd663c4ea82ab494e3f4689790ac24ed1d6f8",
+                // 重钉（提现页新版式）：取走一次性的「已提交」、报告本页是不是空的；读取与展开没有改。旧值 3a518649…8661
+                // 重钉（提现记录规格 §3）：记下断网与最近一次取到列表的时间，空记录可以去提现；请求、归属和收款账号判断没有改。旧值 3a518649…8661
+                // 重钉（提现记录规格 §1、§4）：四个金额都取不到的那一笔可以单独重取详情；读取超时说网络不稳定。列表、翻页、归属没有改。旧值 8cbbb2aa…2168
+                // 重钉（钱包收尾）：读取失败的说法和断网判断改用钱包包里统一的一处。列表、翻页、归属、详情重取没有改。旧值 aa79cae8…6723
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsController.kt" to
-                    "3a5186491f9da46544d25822ad36569bf389dfcaa0fa19cdcc3c321cf20e8661",
+                    "ff17a653329bb250d8d8b01054d6cdfdf5fa3ff9feca2369b5281fa327942ea6",
+                // 重钉（BR-WDR-25）：说明句按服务端给的 sub_text_branch 选，客户端不判断条件；金额仍只取服务端字段。旧值 d21a60f5…8f7e
+                // 重钉（BR-TEXT-10 细则「金额缺失」、BR-WDR-25）：金额或冻结天数取不到时整句不出；加金额位的「—」写法。金额仍只取服务端字段。旧值 5f3902d2…5028
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawalText.kt" to
-                    "d21a60f5a84c2757ddc8607db9e3fa376d16e476a7622fd5bfd0aea6aad88f7e",
+                    "a9ed21346b6fb137cc69d80482fd4af15d956b9fc0bce0c0092deb67a40569ab",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY 改收款令牌按业务摘要绑定（提现回到改前行为，WithdrawController 未变）
                 // re-pin（负责人 2026-12-24 同意改提现提交步骤）：10002 / 10402 自动重发用完后改了金额再提交，结束旧键、用新键发新内容（BR-WDR-07）
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt" to
                     "c4637889fedb2cb506c778cf481257a32c8243f4a129da84b9ccf159a2e94ea0",
+                // 重钉（提现页新版式）：契约里已有的键改读契约，草稿删掉；新增 withdraw.go_real_name、withdraw_detail.submitted 两个草稿键。旧值 acba4a6c…7cba
+                // 重钉：说明句改用契约字典，去掉不再用的草稿句，加到账时间与三步进度的说法。旧值 acba4a6c…7cba
+                // 重钉：钱包首页的草稿键增删（暂停原因与到期时间、新用户说明），提现页的键没有变。旧值 acba4a6c…7cba
+                // 重钉：实名单独同意、收款账号风控说明、二次验证号码句改读契约字典的键，对应草稿与不再显示的几句草稿一并删除；提现文案没有改
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletTexts.kt" to
-                    "acba4a6c6183795189f800f87c70ba46b0f2d903c195913f4079558db0c87cba",
+                    "bbc6fb95f370b67c3d472ab4461af6553dfd294e48e190ed2d3766e1a9ed8db0",
             )
         expected.forEach { (path, sha) -> assertEquals("零改动：$path", sha, sha256(File(root, path).readBytes())) }
     }
@@ -80,7 +96,9 @@ class Fu0730FundsGuardTest {
             "ctx.controller.copy(version, id)",
             "ctx.controller::contact",
         ).forEach { assertEquals("展开卡回调逐字不变、各一处：$it", 1, count(s, it)) }
-        listOf("item.amountFen", "item.feeFen", "item.netFen").forEach { assertEquals("明细金额取服务端字段：$it", 1, count(s, it)) }
+        listOf("item.feeFen", "item.netFen").forEach { assertEquals("明细金额取服务端字段：$it", 1, count(s, it)) }
+        // 申请金额只在卡头「提现 ¥x」（提现记录规格 §2 字段表），明细不再写一行
+        assertEquals("明细不重复申请金额", 0, count(s, "item.amountFen"))
         assertEquals("不推算金额（明细里不出现分的加减）", 0, Regex("""Fen\s*[-+]\s*\w""").findAll(s).count())
     }
 
@@ -119,7 +137,12 @@ class Fu0730FundsGuardTest {
         // 金额、提交和确认路径没有改。旧值 f51d3112…0b50
         // 「更多服务」下发图标与徽标（BR-TEXT-29 / 30）重钉：只改 WalletComponents.kt，宫格的 EntryItem 加可选的 image、badge，默认都为空；
         // 钱包和提现不传，画面不变。文件数不变。旧值 f51d3112…0b50
-        const val DESIGN_SYSTEM_DIGEST = "44bba9ceb3b9a98381fe560379687c66027e89844c502ead8ff6ad54543c5118"
+        // 钱包首页重钉：只给 WalletComponents.kt 的余额主卡加【提现】的等待状态（withdrawLoading，默认关），提现页不用。文件数不变。旧值 f51d3112…0b50
+        // 钱包首页重钉（BR-TEXT-10 细则「金额缺失」、规格 app-wallet §6 V-3）：只改 WalletComponents.kt——数字格加「取不到」一种取值，余额主卡加可选的
+        // 加载失败（failure，默认无），问号加可选的焦点目标（helpFocus，默认无）；提现页都不用。文件数不变。旧值 0344a955…952f
+        // 钱包首页重钉（规格 app-wallet §6 大字号与窄屏）：只改 WalletComponents.kt——余额主卡右侧的按钮放不下一行时换行；放得下时版式不变，
+        // 提现页不用主卡。文件数不变。旧值 d57949de…70cf
+        const val DESIGN_SYSTEM_DIGEST = "51192ada9faecbbeb8fb30832820a67ac5e67d07108f71cb3f1bdc79c6cd59b7"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

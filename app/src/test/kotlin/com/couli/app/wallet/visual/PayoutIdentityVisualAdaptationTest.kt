@@ -139,7 +139,7 @@ class PayoutIdentityVisualAdaptationTest {
         text.assertNoTextOverflow()
         val layout = text.textLayout()
         assertEquals("真 200%", 2f, layout.layoutInput.density.fontScale, .01f)
-        assertTrue("账号不缩字（22 起）", layout.layoutInput.style.fontSize.value >= 22f)
+        assertEquals("账号不缩字（明细行 14）", 14f, layout.layoutInput.style.fontSize.value, .01f)
         p.text("**三").performScrollTo().assertNoTextOverflow()
         p.text(t("payout.remaining_label")).assertNoTextOverflow()
         val change = p.tag(WalletTags.PAYOUT_CHANGE).performScrollTo()

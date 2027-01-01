@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,7 +168,7 @@ private fun ConsentSheet(
     // 渲染这张同意面板时的表单身份（共性第 63 条）
     val owner = state.owner
     LockedSheet(
-        title = texts.text("realname.consent.title"),
+        title = texts.text("real_name.consent.title"),
         tag = WalletTags.CONSENT_SHEET,
         closeLabel = null,
         onClose = controller::declineConsent,
@@ -180,13 +181,13 @@ private fun ConsentSheet(
             // W93：纵排两按钮（主在上），间距 12、同宽
             Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
                 CouliButton(
-                    text = texts.text("realname.consent.ok"),
+                    text = texts.text("real_name.consent.continue"),
                     onClick = { controller.agreeAndSubmit(owner) }.tapped(WalletTags.CONSENT_OK),
                     enabled = state.consentChecked,
                     modifier = Modifier.fillMaxWidth().testTag(WalletTags.CONSENT_OK),
                 )
                 CouliButton(
-                    text = texts.text("realname.consent.cancel"),
+                    text = texts.text("real_name.consent.cancel"),
                     onClick = controller::declineConsent,
                     variant = CouliButtonVariant.SECONDARY,
                     modifier = Modifier.fillMaxWidth().testTag(WalletTags.CONSENT_CANCEL),
@@ -214,7 +215,7 @@ private fun ConsentSheet(
         AgreementCheckRow(
             checked = state.consentChecked,
             onCheckedChange = { toggle() },
-            text = AnnotatedString(texts.text("realname.consent.check")),
+            text = AnnotatedString(texts.text("real_name.consent.agree")),
             modifier = Modifier.fillMaxWidth().testTag(WalletTags.CONSENT_CHECK),
             textStyle = CouliTypography.footnote,
             textColor = CouliColors.textPrimary,
@@ -269,9 +270,9 @@ private fun ConsentItem(
 private val CONSENT_ITEMS: List<Pair<String, ImageVector>>
     get() =
         listOf(
-            "realname.consent.item1" to CouliIcons.user,
-            "realname.consent.item2" to CouliIcons.shieldCheck,
-            "realname.consent.item3" to CouliIcons.info,
+            "real_name.consent.point.1" to CouliIcons.user,
+            "real_name.consent.point.2" to CouliIcons.shieldCheck,
+            "real_name.consent.point.3" to CouliIcons.info,
         )
 
 /** 20 图标与 17/25.5 首行居中：(25.5 − 20) / 2 ≈ 3。 */
@@ -297,16 +298,17 @@ class LaborAgreementViewModel(
 }
 
 /**
- * 劳务协议签署（LaborAgreement 路由，只有 in_app，不接受参数；设计稿 LaborAgreement）：说明 → 协议名与版本 → 全文区（可滚动、读屏能完整读到）→ 已签版本的
- * 查看位置 → 勾选（默认不勾）→【同意并签署】。Release 全文区「协议正文暂未提供」、按钮置灰（G02）。
+ * 劳务协议签署（LaborAgreement 路由，只有 in_app，不接受参数；设计稿 LaborAgreement）：说明（签过旧版本时换成改版提示，BR-WDR-31）→ 协议名与版本 → 全文区
+ * （可滚动、读屏能完整读到）→ 勾选（默认不勾）→【同意并签署】。Release 全文区「协议正文暂未提供」、按钮置灰（G02）。
  */
 @Composable
 fun LaborAgreementScreen(config: WalletPageConfig) {
     val model: LaborAgreementViewModel = viewModel { LaborAgreementViewModel(config) }
     val controller = model.controller
-    // 渲染时取出的普通快照（共性第 63 条）：勾选、签署回调只捕获这份协议的身份
+    // 渲染时取出的普通快照（共性第 63 条）：勾选、签署回调只捕获这份协议的身份与读取序号
     val state = controller.state.collectAsStateWithLifecycle().value
     val owner = state.owner
+    val read = state.read
     val blocked =
         config.deps.gates.labor.blocked
             .collectAsStateWithLifecycle()
@@ -324,14 +326,20 @@ fun LaborAgreementScreen(config: WalletPageConfig) {
                     .padding(start = CouliSpacing.space4, top = CouliSpacing.space2, end = CouliSpacing.space4),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
-            // W96：说明句 14 次文字、卡外左缩进 4
-            Text(
-                text = texts.text("labor.intro"),
-                style = CouliTypography.footnote,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.padding(horizontal = CouliSpacing.space1),
-            )
-            state.error?.let { ErrorBar(it, texts, WalletTags.LABOR_ERROR) }
+            if (state.resign) {
+                // 签过旧版本、需要重签（BR-TEXT-14 表 C labor_agreement.resign_hint）：代替首次签署的说明句
+                StatusBar(texts.text("labor_agreement.resign_hint"), LABOR_RESIGN_TAG, textStyle = CouliTextStyles.footnoteMedium)
+            } else {
+                // W96：说明句 14 次文字、卡外左缩进 4
+                Text(
+                    text = texts.text("labor.intro"),
+                    style = CouliTypography.footnote,
+                    color = CouliColors.textSecondary,
+                    modifier = Modifier.padding(horizontal = CouliSpacing.space1),
+                )
+            }
+            // 协议没取到时由全文区的整块错误说明；这里只给签署失败
+            state.error?.takeIf { state.phase != LaborSnapshot.ERROR }?.let { ErrorBar(it, texts, WalletTags.LABOR_ERROR) }
             WalletCard {
                 // W98：文档图标（次文字色）+ 间距 12 + 协议名 17/600、版本 12 次文字（照画板 24 图标）
                 Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3), verticalAlignment = Alignment.CenterVertically) {
@@ -355,14 +363,15 @@ fun LaborAgreementScreen(config: WalletPageConfig) {
                 when (state.phase) {
                     LaborSnapshot.CONTENT -> {
                         val label = texts.text("labor.fulltext_label")
-                        // W99：全文区高 360、内边距 16、浅灰底，可滚动（200% 下仍可滚动）
+                        // W99：全文区高 360、内边距 16、浅灰底，可滚动（200% 下仍可滚动）；换了一份全文从头读起
+                        val reading = key(read) { rememberScrollState() }
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
                                     .height(FULLTEXT_HEIGHT.dp)
                                     .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
-                                    .verticalScroll(rememberScrollState())
+                                    .verticalScroll(reading)
                                     .semantics { contentDescription = label }
                                     .testTag(WalletTags.LABOR_TEXT)
                                     .padding(CouliSpacing.space4),
@@ -381,25 +390,26 @@ fun LaborAgreementScreen(config: WalletPageConfig) {
                     }
 
                     LaborSnapshot.ERROR -> {
-                        CouliButton(text = texts.text("wallet.retry"), onClick = controller::load, variant = CouliButtonVariant.SECONDARY)
+                        LoadFailed(state.error, texts, WalletTags.LABOR_ERROR, retryEnabled = true) { controller.load() }
                     }
 
                     else -> {
-                        Skeleton(Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space12))
+                        // 首次加载（BR-TEXT-14 表 C state.loading）：按全文区的大小排骨架
+                        val loading = texts.text("state.loading")
+                        Skeleton(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(FULLTEXT_HEIGHT.dp)
+                                .testTag(LABOR_LOADING_TAG)
+                                .semantics { contentDescription = loading },
+                        )
                     }
                 }
             }
-            // W101：已签说明 12 次文字、卡外左缩进 4
-            Text(
-                text = texts.text("labor.signed_note"),
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.padding(horizontal = CouliSpacing.space1),
-            )
         }
         BottomAction {
             // W100：DS 圆形 18 勾选、14 主文字；登记的仍是 () -> Unit（WalletPageWiringTest 强转）。读屏另带协议版本号（brief §4.2）
-            val toggle = { controller.toggle(owner) }.tapped(WalletTags.LABOR_CHECK)
+            val toggle = { controller.toggle(owner, read) }.tapped(WalletTags.LABOR_CHECK)
             val sentence = texts.text("labor.check")
             val spoken = state.version?.let { sentence + PriceTerms.SPOKEN_PAUSE + texts.format("labor.version", mapOf("version" to it)) }
             AgreementCheckRow(
@@ -411,13 +421,13 @@ fun LaborAgreementScreen(config: WalletPageConfig) {
                         .fillMaxWidth()
                         .then(if (spoken != null) Modifier.semantics { contentDescription = spoken } else Modifier)
                         .testTag(WalletTags.LABOR_CHECK),
-                enabled = state.phase == LaborSnapshot.CONTENT,
+                enabled = state.phase == LaborSnapshot.CONTENT && !state.signed,
                 textStyle = CouliTypography.footnote,
                 textColor = CouliColors.textPrimary,
             )
             CouliButton(
                 text = texts.text("labor.sign"),
-                onClick = { controller.sign(owner) }.tapped(WalletTags.LABOR_SIGN),
+                onClick = { controller.sign(owner, read) }.tapped(WalletTags.LABOR_SIGN),
                 enabled = controller.signEnabled && !blocked,
                 loading = state.signing,
                 modifier = Modifier.fillMaxWidth().testTag(WalletTags.LABOR_SIGN),
@@ -443,3 +453,7 @@ private fun BottomAction(content: @Composable () -> Unit) {
 }
 
 private const val FULLTEXT_HEIGHT = 360
+
+/** 劳务协议首次加载骨架、改版提示的测试标记。 */
+const val LABOR_LOADING_TAG = "labor_loading"
+const val LABOR_RESIGN_TAG = "labor_resign_hint"

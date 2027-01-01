@@ -12,6 +12,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -43,7 +44,11 @@ class LaborVisualTest {
 
     @Test fun w96IntroIsFourteenSecondaryIndentedFourOutsideCard() = footnote("labor.intro", 14f)
 
-    @Test fun w101SignedNoteIsTwelveSecondaryIndentedFourOutsideCard() = footnote("labor.signed_note", 12f)
+    /** BR-TEXT-12 细则：文案里叫用户去的入口必须真的能用；设置里还没有已签协议的查看入口，不出这句。 */
+    @Test fun signedNoteDoesNotPointToAMissingEntry() {
+        host.launch(PayoutIdentityPage.LABOR)
+        assertEquals(0, rule.onAllNodesWithText("查看已签版本", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
 
     @Test fun w98DocumentIconLeadsNameAndVersionLineIsTwelveSecondary() {
         host.launch(PayoutIdentityPage.LABOR)
@@ -149,7 +154,7 @@ class LaborVisualTest {
             host.backends.signs,
         )
         assertEquals("成功后出栈一次（回 Withdraw，不重放）", 1, host.backs)
-        assertEquals(1, host.backends.reads)
+        assertEquals("进入一次、签署成功后再取一次", 2, host.backends.reads)
         assertEquals("签署不走提现写接口", 0, host.api.writes().size)
     }
 

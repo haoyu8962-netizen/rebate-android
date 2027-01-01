@@ -7,7 +7,9 @@ import com.couli.core.network.ReplayMode
 import java.io.File
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -33,19 +35,44 @@ internal object WalletVisualFixtures {
             .getValue(name)
             .jsonObject
 
+    /** 新用户：每一项金额都是 0，没有可排的月份。 */
+    fun zero(): JsonObject =
+        JsonObject(
+            summary().mapValues { (key, value) -> if (key.endsWith("_fen")) JsonPrimitive(0) else value } +
+                ("next_credit_period" to JsonNull),
+        )
+
     fun ok(data: JsonObject = summary()): ApiResult = ApiResult.Success(data, TRACE, null)
 
     fun offline(): ApiResult = ApiResult.TransportFailure("disconnect", null, null, pendingKeyUnknown = false)
 
-    fun failure(): ApiResult =
+    fun failure(code: Int = 50001): ApiResult =
         ApiResult.Failure(
-            50001,
+            code,
             "",
             JsonObject(emptyMap()),
             TRACE,
-            ErrorEffect(50001, ErrorEffectKind.GENERIC_ERROR, ReplayMode.NONE, false, null),
+            ErrorEffect(code, ErrorEffectKind.GENERIC_ERROR, ReplayMode.NONE, false, null),
             null,
         )
+
+    /** getWithdrawRules 的一份完整答复；[code] 为 null 即可以提现。 */
+    fun rules(
+        code: Int? = null,
+        reason: String? = null,
+    ): ApiResult =
+        ApiResult.Success(
+            Json.parseToJsonElement(
+                """{"can_withdraw":${code == null},"block_code":$code,"block_reason":${reason?.let { "\"$it\"" }},""" +
+                    """"max_withdrawable_fen":${if (code == null) 1234 else 0},"withdrawable_fen":1234,"daily_remaining":1,""" +
+                    """"monthly_remaining":10,"est_fee_fen":null,"est_tax_fen":null,"est_net_fen":null,"quick_amounts_fen":[]}""",
+            ),
+            TRACE,
+            null,
+        )
+
+    /** 提现被冻结阻断（风控冻结与提现冻结记录对外都是这一个答复）。 */
+    fun frozenRules(): ApiResult = rules(30303, "account_frozen")
 
     private fun instant(key: String): Long = OffsetDateTime.parse(visual.getValue(key).jsonPrimitive.content).toInstant().toEpochMilli()
 }

@@ -10,6 +10,9 @@ import com.couli.app.product.assertNoTextOverflow
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.me.MeTags
+import com.couli.feature.wallet.WalletTags
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,17 +61,19 @@ class FuRiskWdrTest {
         host.launchRisk()
         val item = FuRiskWdr.fixturePending
         val sub = FuRiskWdr.sublines(item, null)
-        assertEquals("先正：同源期望 = [原文整句, ¥10 已冻结]", listOf(FuRiskWdr.ORIGINAL_SLA, "${CouliFormat.money(1_000)} 已冻结"), sub)
+        // 这份样例没有 sub_text_branch：说明句按「处理中」，审核时效与已冻结照写（BR-WDR-25、BR-TEXT-06 / 07）
+        val expected = listOf("处理中，结果会通知你", FuRiskWdr.ORIGINAL_SLA, "${CouliFormat.money(1_000)} 已冻结")
+        assertEquals("先正：同源期望 = [说明句, 原文整句, ¥10 已冻结]", expected, sub)
         assertEquals("原文常量与草稿表同源", FuRiskWdr.ORIGINAL_SLA, WalletDraftTexts.text("withdraw.sla_default"))
         val rows = rule.wdrRows()
         assertEquals("只一笔在途（PAID_API 不显示）", 1, rows.size)
-        assertEquals("行内依次：标签、值、SLA、已冻结", listOf(FuRiskWdr.label, FuRiskWdr.value(item)) + sub, rows.single().wdrTexts())
+        assertEquals("行内依次：标签、值、说明句、SLA、已冻结", listOf(FuRiskWdr.label, FuRiskWdr.value(item)) + sub, rows.single().wdrTexts())
         assertEquals("原文整句恰 1 处，且在提现行内", 1, rule.wdrText(FuRiskWdr.ORIGINAL_SLA).size)
         assertEquals("整页原文整句恰 1 处", 1, rule.wdrCountExact(FuRiskWdr.ORIGINAL_SLA))
-        assertEquals("「¥10 已冻结」恰 1 处", 1, rule.wdrCountExact(sub[1]))
+        assertEquals("「¥10 已冻结」恰 1 处", 1, rule.wdrCountExact(sub.last()))
         val terminal = CouliFormat.money(RiskVisualFixtures.expectFen("terminalWithdrawalAmount"))
         assertEquals("PAID_API 那笔的任何文字 0 处（含副文案「已转入…」）", 0, rule.wdrCountContaining(terminal))
-        assertEquals("截止时刻永不显示", 0, rule.wdrCountContaining("前完成审核"))
+        assertEquals("服务端没给预计完成时间就不写", 0, rule.wdrCountContaining("前完成审核"))
     }
 
     @Test fun frozenPageShowsTheSameSublines() {
@@ -92,17 +97,37 @@ class FuRiskWdrTest {
                 row.wdrTexts(),
             )
         }
-        // 先正：五态的期望确实各不相同（manual / null → SLA；auto → 几分钟；PAYING → 处理中；wechat → 通道名 + 脱敏串）
+        // 先正：五态的期望确实各不相同（按服务端给的分支；不认识的通道 → 通道名 + 脱敏串）
         val expected = FuRiskWdr.mixedShown.map { FuRiskWdr.sublines(it, null) }
-        assertEquals("manual", FuRiskWdr.ORIGINAL_SLA, expected[0].first())
-        assertEquals("auto", WalletDraftTexts.text("withdraw.sla_text_auto"), expected[1].first())
-        assertEquals("PAYING", listOf(WalletDraftTexts.text("withdrawal.draft.processing")), expected[2])
-        assertEquals("不认识的通道", listOf("微信 wx****0000"), expected[3])
-        assertEquals("review_mode=null 按人工审核", FuRiskWdr.ORIGINAL_SLA, expected[4].first())
-        assertEquals("SLA 只出现在 manual 与 null 两行", 2, rule.wdrCountExact(FuRiskWdr.ORIGINAL_SLA))
+        assertEquals("manual", "预计 11-06 10:00 前完成审核", expected[0].first())
+        assertEquals("auto", "预计几分钟内到账", expected[1].first())
+        assertEquals("PAYING", listOf("支付宝处理中，到账后会通知你"), expected[2])
+        assertEquals("不认识的通道", listOf("其他渠道 no****0000"), expected[3])
+        assertEquals("review_mode=null 还没判定", listOf("处理中，结果会通知你", "¥50 已冻结"), expected[4])
+        assertEquals("SLA 只出现在转人工的一行", 1, rule.wdrCountExact(FuRiskWdr.ORIGINAL_SLA))
         FuRiskWdr.mixedHidden.forEach { item ->
             assertEquals("终态 / 表外状态整单不显示：${item["status"]}", 0, rule.wdrCountContaining(CouliFormat.money(FuRiskWdr.fen(item))))
         }
+    }
+
+    /** 封禁期间也要看得到这笔在途提现（BR-ID-31 细则）：金额取不到时行还在、状态照写，不补 0，不说冻结了多少（BR-TEXT-10 / 12）。 */
+    @Test fun rowStaysWithItsStatusWhenTheAmountIsUnavailable() {
+        val item = FuRiskWdr.item("a1", "PENDING_REVIEW", "auto", 1_000, branch = "auto_expected_soon")
+        wdr.launch(listOf(JsonObject(item - "amount_fen")))
+        val texts = rule.wdrRows().map { it.wdrTexts().joinToString("；") }
+        assertEquals("行还在：$texts", 1, texts.size)
+        assertTrue(texts.single(), "审核中" in texts.single())
+        assertTrue(texts.single(), "预计几分钟内到账" in texts.single())
+        listOf("¥", "已冻结", "null", "{").forEach { assertFalse("不应有「$it」：$texts", it in texts.single()) }
+        // 画面写「—」，读屏整行读一次、不念符号（BR-TEXT-10 细则「金额缺失」）
+        assertTrue(texts.single(), "—" in texts.single())
+        val spoken =
+            rule
+                .wdrRows(merged = true)
+                .single()
+                .config[SemanticsProperties.ContentDescription]
+                .single()
+        assertTrue(spoken, "暂时取不到" in spoken && "审核中" in spoken && "预计几分钟内到账" in spoken && "—" !in spoken)
     }
 
     @Test fun anUnknownDeadlineFieldIsNeverShown() {
@@ -128,7 +153,7 @@ class FuRiskWdrTest {
         val item = FuRiskWdr.fixturePending
         wdr.launch(listOf(item), FuRiskWdr.config(FuRiskWdr.CONFIG_SLA))
         val expected = FuRiskWdr.sublines(item, FuRiskWdr.CONFIG_SLA)
-        assertEquals("先正：同源期望首行 = 注入值", FuRiskWdr.CONFIG_SLA, expected.first())
+        assertEquals("先正：同源期望的时效行 = 注入值", FuRiskWdr.CONFIG_SLA, expected[1])
         assertEquals(listOf(FuRiskWdr.label, FuRiskWdr.value(item)) + expected, rule.wdrRows().single().wdrTexts())
         assertEquals("注入值逐字恰 1 处", 1, rule.wdrText(FuRiskWdr.CONFIG_SLA).size)
         assertEquals("原文 0 处", 0, rule.wdrCountContaining(FuRiskWdr.ORIGINAL_SLA))
@@ -146,9 +171,13 @@ class FuRiskWdrTest {
     @Test fun riskAndRecordsPagesShowTheSameSlaForTheSameWithdrawal() {
         val item = FuRiskWdr.fixturePending
         val id = (item.getValue("withdrawal_id") as JsonPrimitive).content
+        wdr.records.detailAnswers[id] = RiskVisualFixtures.ok(JsonObject(item + ("channel_order_id" to JsonNull)))
         wdr.launch(listOf(item), FuRiskWdr.config(FuRiskWdr.CONFIG_SLA), withRecords = true)
-        wdr.settle("提现记录页已显示这一单") { wdr.recordTextCount(id, FuRiskWdr.CONFIG_SLA) > 0 }
-        assertEquals("记录页（收起态首行）= 注入值", 1, wdr.recordTextCount(id, FuRiskWdr.CONFIG_SLA))
+        wdr.settle("提现记录页已显示这一单") { wdr.has(WalletTags.RECORD_PREFIX + id) }
+        // 记录页的审核时效在展开卡底部
+        wdr.tap(WalletTags.RECORD_PREFIX + id)
+        wdr.settle("提现记录已展开") { wdr.recordTextCount(id, FuRiskWdr.CONFIG_SLA) > 0 }
+        assertEquals("记录页（展开后的时效行）= 注入值", 1, wdr.recordTextCount(id, FuRiskWdr.CONFIG_SLA))
         assertEquals("封禁页同一单 = 同一注入值（同源同值）", 1, rule.wdrText(FuRiskWdr.CONFIG_SLA).size)
         assertEquals("两页都没有原文", 0, rule.wdrCountContaining(FuRiskWdr.ORIGINAL_SLA))
         assertEquals(
@@ -160,6 +189,16 @@ class FuRiskWdrTest {
                 .wdrTexts()
                 .drop(2),
         )
+    }
+
+    /** 封禁期间看提现进度（BR-ID-31 细则）：服务端给了预计完成时间，这里和提现记录页说同一句。 */
+    @Test fun reviewDeadlineReadsTheSameAsTheRecordsPage() {
+        val id = (FuRiskWdr.reviewing.getValue("withdrawal_id") as JsonPrimitive).content
+        wdr.launch(listOf(FuRiskWdr.reviewing), withRecords = true)
+        wdr.settle("提现记录页已显示这一单") { wdr.has(WalletTags.RECORD_PREFIX + id) }
+        val sentence = "预计 11-06 10:00 前完成审核"
+        assertEquals("记录页收起行", 1, wdr.recordTextCount(id, sentence))
+        assertEquals("封禁页同一句", 1, rule.wdrText(sentence).size)
     }
 
     @Test fun nonStringConfigValueFallsBackToTheOriginal() {

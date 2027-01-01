@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 /** 实名页状态。[name]、[idNo] 是用户填写的原文（只在内存；不进 SavedStateHandle、日志与截图）。 */
 data class RealNameSnapshot(
@@ -52,7 +53,8 @@ data class RealNameSnapshot(
  * 幂等键与规范化后的请求体绑定，同一个键绝不配另一份请求体：
  * - 结果未知（断连）、10001 / 10005、10004 id_verification（重开单独同意，同意后原键重放）：保留原键，表单不变再提交沿用；表单改了旧键作废（D10-887 ③）。
  * - 40901：不是终态，保持在途，退避后原键原体自动重发、不重记同意（连首发 6 秒内最多 4 次，D10-887 ⑤）；用完停下、出 error.40901、保留原键。
- * - 结果未知后再拿到 10405 / 5xxxx / 42901 不结束键（D10-1018，核验按次计费）；其余错误结束本次键，下次用新键。50301 回落 error.50001 + trace6（D10-887 ②）。
+ * - 结果未知后再拿到 10405 / 5xxxx / 42901 不结束键（D10-1018，核验按次计费）；其余错误结束本次键，下次用新键。实名提交的 50301 是实名核验服务不可用
+ *   （BR-TEXT-14 表 B error.50301.realname_vendor + trace6）。
  *
  * 成功后本会话按已实名放行、复查 GET /v1/me、清掉已填内容、出栈回发起页（G05，不重放）；结果只给表单固定的身份。只在主线程使用。
  */
@@ -221,13 +223,16 @@ class RealNameController(
 
     /** 页面可见性（共性第 37、41 条）：实名完成后的出栈只在页面此刻可见时做，否则回到可见再做。 */
     private var visible = true
-    private var deferredBack = false
+
+    /** 延后的返回所属的身份；回到可见时仍是同一表单身份、同一次登录才执行。 */
+    private var deferredBack: FormOwner? = null
 
     fun onVisibility(shown: Boolean) {
         visible = shown
-        if (!shown || left || !deferredBack) return
-        deferredBack = false
-        onBack()
+        if (!shown || left) return
+        val owner = deferredBack ?: return
+        deferredBack = null
+        if (owns(owner)) onBack()
     }
 
     /** 实名成功：清掉已填的姓名与身份证号，按表单固定身份记已实名并复查 realname_status，出栈回发起页。 */
@@ -236,7 +241,7 @@ class RealNameController(
         val owner = s.owner
         mutable.value = RealNameSnapshot(done = Notice(DONE_KEY, ++serial, assertive = false), owner = owner)
         deps.env.realnameSubmitted(owner)
-        if (visible) onBack() else deferredBack = true
+        if (visible) onBack() else deferredBack = owner
     }
 
     /** 同意记录或实名提交的失败结算。[keyApplies]：实名提交的结果才动保留的键（同意失败时键没用过）。 */
@@ -266,31 +271,40 @@ class RealNameController(
             s.copy(
                 submitting = false,
                 // 带 fields 的 20001 由字段旁提示承担，页内错误条只给没有字段的错误（向量 e20001_field_*）
-                error = noticeFor(error, code, probe).takeIf { fields.isEmpty() },
+                error = noticeFor(result, error, probe, keyApplies).takeIf { fields.isEmpty() },
                 fieldErrors = fields,
                 fieldErrorId = if (fields.isEmpty()) s.fieldErrorId else serial,
                 lockedToday = s.lockedToday || code == DAILY_LIMIT,
             )
     }
 
-    /** 错误条：发送前被禁用期拦下出 42901；被作废的结果不显示；50301 回落 error.50001 + trace6（D10-887 ②）；其余按码。 */
+    /** 错误条：发送前被禁用期拦下出 42901；被作废的结果不显示；50301 见 [maintenanceKey]，都带 trace6；其余按码。 */
     private fun noticeFor(
+        result: ApiResult,
         error: WalletError,
-        code: Int?,
         probe: SendProbe,
+        submitted: Boolean,
     ): Notice? {
+        val code = (result as? ApiResult.Failure)?.code
         val gated = probe.gated(error)
         if (error.kind == WalletError.CANCELLED && !gated) return null
         val key =
             when {
                 gated -> "error.42901"
-                code == MAINTENANCE -> "error.50001"
+                code == MAINTENANCE -> maintenanceKey(submitted)
                 code == FIELD_ERROR -> "error.20001"
                 code != null && DefaultTexts.text("error.$code") != null && code / 10_000 != 5 -> "error.$code"
-                else -> error.textKey
+                else -> writeFailedKey(result, error)
             }
         return Notice(key, serial, error.traceId, error.showTrace6)
     }
+
+    /**
+     * 50301 的文案键（BR-TEXT-14 表 B）：实名提交时是实名核验服务不可用；同意记录没有核验方，用通用服务端错误。不取无子键的 error.50301
+     * （那一句说的是购物平台维护）。
+     */
+    private fun maintenanceKey(submitted: Boolean): String =
+        REALNAME_VENDOR_KEY.takeIf { submitted && !DefaultTexts.text(it).isNullOrEmpty() } ?: "error.50001"
 
     /** 请求体只认 id_no、name 两个字段；服务端若带了别的字段名，当作没有字段错误（走错误条，不让用户看不到反馈）。 */
     private fun ApiResult.Failure?.fieldNames(): List<String> =
@@ -308,7 +322,7 @@ class RealNameController(
     /** 会话换代，按调用方那一份快照 [identity] 重建表单身份（FU-AND-0717 第 3 轮：App 下发的那份，不另读一次）。 */
     fun onSessionChanged(identity: SessionIdentity) {
         if (left) return
-        deferredBack = false
+        deferredBack = null
         retained = null
         if (s.consentOpen) deps.env.sensitiveOverlay(false)
         mutable.value = RealNameSnapshot(owner = FormOwner.of(identity))
@@ -355,6 +369,7 @@ class RealNameController(
         private const val BUSY_CODE = 40901
         private const val CONSENT_REQUIRED = 10004
         private const val MAINTENANCE = 50301
+        private const val REALNAME_VENDOR_KEY = "error.50301.realname_vendor"
         private const val CONSENT_ID_VERIFICATION = "id_verification"
 
         /** 40901 后自动重发前的等待：发出时刻约 0、1、2.5、4.5 秒，连首发共 4 次、都在 6 秒内（D10-887 ⑤，三端一致）。 */
@@ -398,9 +413,15 @@ data class LaborSnapshot(
     val sha256: String? = null,
     val checked: Boolean = false,
     val signing: Boolean = false,
+    /** 签过更早的版本、当前版本需要重新签署（need_sign=true 且 signed_version 是另一个版本）：说明句换成改版提示。只用于展示，不影响能不能签。 */
+    val resign: Boolean = false,
+    /** 当前版本已经签过（need_sign=false 且 signed_version 就是 [version]，或刚在本页签成）：每个版本各签一次（BR-WDR-31），只展示全文，不能再勾选、签署。 */
+    val signed: Boolean = false,
     val error: Notice? = null,
     /** 这份协议内容所属的账号与登录世代（APP-09 共性第 52 条）：读取时绑定，【同意并签署】回调带上它。 */
     val owner: FormOwner = FormOwner(null, Long.MIN_VALUE),
+    /** 这份全文来自第几次读取：勾选、签署回调带上画出时的这个值，换了一份全文就不再受理。 */
+    val read: Long = 0,
 ) {
     companion object {
         const val LOADING = "loading"
@@ -412,7 +433,7 @@ data class LaborSnapshot(
 
 /**
  * 劳务协议签署执行器（LaborAgreement 路由，只有 in_app；BR-WDR-31，FUND-05，G02）：全文可滚动、可被读屏完整读到；勾选默认不勾，勾选后
- * 【同意并签署】可用；签署成功后出栈回 Withdraw（不重放、由用户再点【提交】）。接口契约没有（G02）：只由 Debug 假服务实现（[LaborBackend]）；
+ * 【同意并签署】可用；签署成功后再取一次协议核对，然后出栈回 Withdraw（不重放、由用户再点【提交】）。接口契约没有（G02）：只由 Debug 假服务实现（[LaborBackend]）；
  * Release 全文区显示「协议正文暂未提供」，【同意并签署】置灰，不发请求。sha256 取服务端返回的值原样回传。只在主线程使用。
  */
 @Suppress("TooManyFunctions") // 页面每个入口一个函数（含统一的身份恢复入口）
@@ -447,15 +468,18 @@ class LaborAgreementController(
     val state: StateFlow<LaborSnapshot> = mutable.asStateFlow()
     private val s: LaborSnapshot get() = mutable.value
 
-    val signEnabled: Boolean get() = s.phase == LaborSnapshot.CONTENT && s.checked && !s.signing && !deps.gates.labor.active
+    val signEnabled: Boolean get() = s.phase == LaborSnapshot.CONTENT && s.checked && !s.signed && !s.signing && !deps.gates.labor.active
 
     /**
      * 读取（进入、【重试】、会话换代后）。FU-AND-0717 第 3 轮：先取**一份**快照与本页固定身份比较——已确认换代不读（交给清空通知按新身份重读）；未知期
      * 取得的身份第一次确认按它接管；本页身份没建立（仍未知）：不读，进可重试的错误态（不再停在没有出口的加载中）；只是这次读不出（未知）而本页身份已知：照常
      * 按本页身份读。结果到达后只比较本进程登录世代与序号（账号变化在本进程一定伴随登录世代变化），不再另读账号。
      */
+    fun load() = load(null)
+
+    /** [signError]：版本已变时重读协议，读到新全文后继续显示的那条签署错误。 */
     @Suppress("ReturnCount") // 没有后端、已离页、身份三个出口
-    fun load() {
+    private fun load(signError: Notice?) {
         val backend = deps.labor ?: return
         if (left) return
         val now = deps.env.identitySnapshot()
@@ -472,13 +496,13 @@ class LaborAgreementController(
         if (loadOwner.account == null) return identityHeld(loadOwner)
         // 读取请求序号（APP-09 共性第 19 条同类）：重试、会话换代各发一次时，只收最新一次
         val request = ++loadSeq
-        mutable.value = s.copy(phase = LaborSnapshot.LOADING, error = null)
+        mutable.value = s.copy(phase = LaborSnapshot.LOADING, error = signError)
         scope.launch {
             val result = backend.current()
             if (left || loadSeq != request) return@launch
             // 仍是最新一次而本进程登录世代已变（换代还没确认）：不停在加载中
             if (deps.env.sessionEpoch() != sendEpoch) return@launch identityHeld(loadOwner)
-            onLoaded(result, loadOwner)
+            onLoaded(result, loadOwner, signError)
         }
     }
 
@@ -486,31 +510,60 @@ class LaborAgreementController(
     private fun onLoaded(
         result: ApiResult,
         loadOwner: FormOwner,
+        signError: Notice?,
     ) {
-        val data = (result as? ApiResult.Success)?.data as? JsonObject
-        val version = data.text("version")
-        val text = data.text("text")
-        val sha = data.text("text_sha256")
+        val content = content(result, loadOwner)
         mutable.value =
-            if (version != null && text != null && sha != null) {
-                LaborSnapshot(LaborSnapshot.CONTENT, version, text, sha, owner = loadOwner)
+            if (content != null) {
+                // 已签当前版本：没有要签的，签署错误不再适用
+                content.copy(error = signError.takeUnless { content.signed })
             } else {
-                // 读取错误统一处理（共性第 3 条）：42901 更新共享截止时间、10405 进强更、5xxxx 带 trace6
-                val error = WalletErrors.of(result)
-                if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
-                if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
+                val error = readFailed(result)
                 LaborSnapshot(
                     LaborSnapshot.ERROR,
-                    error = Notice(error.textKey, ++serial, error.traceId, error.showTrace6),
+                    error = loadFailedNotice(result, ++serial, error),
                     owner = loadOwner,
                 )
             }
     }
 
+    /** 读到的协议内容（[loadSeq] 就是这次读取）；没成功、解析不了为 null。 */
+    @Suppress("ReturnCount") // 三个必填字段逐项
+    private fun content(
+        result: ApiResult,
+        loadOwner: FormOwner,
+    ): LaborSnapshot? {
+        val data = (result as? ApiResult.Success)?.data as? JsonObject
+        val version = data.text("version") ?: return null
+        val text = data.text("text") ?: return null
+        val sha = data.text("text_sha256") ?: return null
+        val signedVersion = data.text("signed_version")
+        val needSign = data.needSign()
+        return LaborSnapshot(
+            LaborSnapshot.CONTENT,
+            version,
+            text,
+            sha,
+            // signed_version 缺失或为 null 是从未签过，不推断
+            resign = needSign == true && signedVersion != null && signedVersion != version,
+            signed = needSign == false && signedVersion == version,
+            owner = loadOwner,
+            read = loadSeq,
+        )
+    }
+
+    /** 读取错误统一处理（共性第 3 条）：42901 更新共享截止时间、10405 进强更、5xxxx 带 trace6。 */
+    private fun readFailed(result: ApiResult): WalletError {
+        val error = WalletErrors.of(result)
+        if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
+        if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
+        return error
+    }
+
     /** 身份暂时确认不了：可重试的错误态（不发布协议内容）。 */
     private fun identityHeld(owner: FormOwner) {
-        val error = WalletErrors.of(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE))
-        mutable.value = LaborSnapshot(LaborSnapshot.ERROR, error = Notice(error.textKey, ++serial, null, false), owner = owner)
+        val message = loadFailedNotice(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE), ++serial)
+        mutable.value = LaborSnapshot(LaborSnapshot.ERROR, error = message, owner = owner)
     }
 
     /**
@@ -542,18 +595,29 @@ class LaborAgreementController(
         }
     }
 
-    /** 勾选回调带渲染这份协议时的身份（共性第 59 条）：换代后到达的旧勾选不作用于新会话读到的协议。 */
-    fun toggle(owner: FormOwner = s.owner) {
-        if (owner != s.owner || !owner.current(deps.env)) return
-        if (s.phase == LaborSnapshot.CONTENT && !s.signing) mutable.value = s.copy(checked = !s.checked)
+    /** 勾选回调带渲染这份协议时的身份（共性第 59 条）与读取序号 [read]：换代后、换了全文后到达的旧勾选不作用于现在这份协议。 */
+    fun toggle(
+        owner: FormOwner = s.owner,
+        read: Long = s.read,
+    ) {
+        if (!shows(owner, read)) return
+        if (s.phase == LaborSnapshot.CONTENT && !s.signed && !s.signing) mutable.value = s.copy(checked = !s.checked)
     }
 
-    /** [owner] 是渲染这份协议时的身份（共性第 52 条）：不是当前会话的（会话已换、清空通知还没执行）不签。 */
+    /** 页面上仍是 [owner] 在第 [read] 次读取得到的那份协议，且仍是当前会话。 */
+    private fun shows(
+        owner: FormOwner,
+        read: Long,
+    ): Boolean = owner == s.owner && read == s.read && owner.current(deps.env)
+
+    /** [owner]、[read] 是渲染这份协议时的身份（共性第 52 条）与读取序号：会话已换（清空通知还没执行）、已换了全文的不签。 */
     @Suppress("ReturnCount", "CyclomaticComplexMethod") // 逐项提前返回；发送前核对与结果分支
-    fun sign(owner: FormOwner = s.owner) {
+    fun sign(
+        owner: FormOwner = s.owner,
+        read: Long = s.read,
+    ) {
         val backend = deps.labor ?: return
-        if (!signEnabled || left) return
-        if (owner != s.owner || !owner.current(deps.env)) return
+        if (!signEnabled || left || !shows(owner, read)) return
         val version = s.version ?: return
         val sha = s.sha256 ?: return
         // 固定表单身份的账号与会话世代（共性第 39、52 条）：发送前再核对，会话已换的不发
@@ -568,14 +632,42 @@ class LaborAgreementController(
             }
             val result = backend.sign(version, sha)
             if (left || deps.env.sessionEpoch() != sendEpoch) return@launch
-            if (result is ApiResult.Success) {
-                mutable.value = s.copy(signing = false)
-                // 出栈回 Withdraw 是导航：页面此刻不可见时留到回到可见再做（共性第 37、41 条）
-                if (visible) onBack() else deferredBack = true
-                return@launch
-            }
-            onSignFailed(result)
+            if (result is ApiResult.Success) confirmSigned(backend, version, owner) else onSignFailed(result)
         }
+    }
+
+    /**
+     * 签署成功后再取一次协议，以服务端记录为准（signLaborAgreement 说明）：期间保持签署中，不能再点。有比刚签的 [version] 更新、并写明需要签的版本时显示
+     * 那一版，由用户重新阅读、勾选；其余（更旧的记录、同一版、不需要签、复查失败）都按已签成功回上一页，提现由用户再点【提交】。
+     */
+    private suspend fun confirmSigned(
+        backend: LaborBackend,
+        version: String,
+        owner: FormOwner,
+    ) {
+        val request = ++loadSeq
+        val result = backend.current()
+        if (left || loadSeq != request || deps.env.sessionEpoch() != owner.epoch) return
+        val latest = content(result, owner)
+        if (latest == null) readFailed(result)
+        val needSign = ((result as? ApiResult.Success)?.data as? JsonObject).needSign() == true
+        if (latest != null && needSign && newer(latest.version, version)) {
+            mutable.value = latest
+            return
+        }
+        mutable.value = s.copy(signing = false, signed = true)
+        // 出栈回 Withdraw 是导航：页面此刻不可见时留到回到可见再做（共性第 37、41 条）
+        if (visible) onBack() else deferredBack = owner
+    }
+
+    /** 协议版本按整数比大小（契约 getLaborAgreement 的 version 是整数）；有一个不是整数就不算更新。 */
+    private fun newer(
+        latest: String?,
+        signed: String,
+    ): Boolean {
+        val next = latest?.toIntOrNull()
+        val current = signed.toIntOrNull()
+        return next != null && current != null && next > current
     }
 
     private fun onSignFailed(result: ApiResult) {
@@ -584,18 +676,35 @@ class LaborAgreementController(
             deps.gates.labor.start(error.disableMillis.takeIf { it > 0 } ?: SensitiveOutcome.DEFAULT_RETRY_MS)
         }
         if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-        mutable.value = s.copy(signing = false, error = Notice(error.textKey, ++serial, error.traceId, error.showTrace6))
+        val notice = Notice(writeFailedKey(result, error), ++serial, error.traceId, error.showTrace6)
+        if (staleVersion(result)) {
+            // 签的已不是当前版本（BR-WDR-31、signLaborAgreement 的 10004）：放下旧全文与勾选，重读当前版本，由用户重新阅读、勾选后再签；不自动重签
+            mutable.value = LaborSnapshot(LaborSnapshot.LOADING, error = notice, owner = s.owner)
+            load(notice)
+            return
+        }
+        mutable.value = s.copy(signing = false, error = notice)
+    }
+
+    /** 10004 指向劳务协议（没带 consent_type 也按它：本接口的 10004 只有这一种）；指向别的同意事项时不重读协议。 */
+    private fun staleVersion(result: ApiResult): Boolean {
+        val failure = (result as? ApiResult.Failure)?.takeIf { it.code == CONSENT_REQUIRED } ?: return false
+        val type = failure.effect.consentType ?: failure.data.text("consent_type")
+        return type == null || type == LABOR_CONSENT
     }
 
     private var visible = true
-    private var deferredBack = false
+
+    /** 延后的返回所属的身份；回到可见时仍是同一页面身份、同一次登录才执行。 */
+    private var deferredBack: FormOwner? = null
 
     /** 页面可见性（共性第 37、41 条）。 */
     fun onVisibility(shown: Boolean) {
         visible = shown
-        if (!shown || left || !deferredBack) return
-        deferredBack = false
-        onBack()
+        if (!shown || left) return
+        val owner = deferredBack ?: return
+        deferredBack = null
+        if (owner == pageOwner && owner.current(deps.env)) onBack()
     }
 
     fun onSessionChanged() = onSessionChanged(deps.env.identitySnapshot())
@@ -603,7 +712,7 @@ class LaborAgreementController(
     /** 会话换代，按调用方那一份快照 [identity] 重建页面身份（FU-AND-0717 第 3 轮：App 下发的那份，不另读一次）。 */
     fun onSessionChanged(identity: SessionIdentity) {
         if (left) return
-        deferredBack = false
+        deferredBack = null
         pageOwner = FormOwner.of(identity)
         mutable.value = LaborSnapshot(phase = if (deps.labor == null) LaborSnapshot.UNAVAILABLE else LaborSnapshot.LOADING)
         load()
@@ -615,4 +724,12 @@ class LaborAgreementController(
     }
 
     private fun JsonObject?.text(key: String): String? = (this?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** need_sign；缺失或类型不对为 null。 */
+    private fun JsonObject?.needSign(): Boolean? = (this?.get("need_sign") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+
+    private companion object {
+        const val CONSENT_REQUIRED = 10004
+        const val LABOR_CONSENT = "labor_agreement"
+    }
 }

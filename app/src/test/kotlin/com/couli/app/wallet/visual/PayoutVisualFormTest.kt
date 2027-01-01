@@ -8,12 +8,12 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.font.FontWeight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.productPixels
 import com.couli.core.wallet.PayoutAccountForm
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.wallet.WalletTags
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -29,6 +29,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1100dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Suppress("TooManyFunctions") // 每个版式点与场景一个用例
 class PayoutVisualFormTest {
     @get:Rule val rule = createComposeRule()
     private val host by lazy { PayoutIdentityVisualHost(rule) }
@@ -89,33 +90,34 @@ class PayoutVisualFormTest {
         assertTrue("W71 单选卡与表单卡之间必须露出画布（独立两张卡），实际画布行=${canvasRows / d}dp", canvasRows >= 4 * d)
     }
 
-    @Test fun w71SelectedRadioIsTwentyFourWithSevenBrandRingAndUnselectedTwentyFourControlRing() {
+    /** 单选用系统控件（design/ui-rules/android.md §1「单选」）：选中圈用选中控件色，未选圈用控件描边色，都不再是手画的 7dp 圆环。 */
+    @Test fun methodRadiosAreSystemControlsInTokenColours() {
         unbound()
         val d = density()
         val pixels = rule.productPixels()
         val alipay = p.tag(WalletTags.PAYOUT_METHOD_ALIPAY).fetchSemanticsNode().boundsInRoot
-        val ring = pixels.boxOf(Rect(alipay.left, alipay.top, alipay.left + 30 * d, alipay.bottom), host.color("brand.primary").argb(), 30)
-        assertNotNull("选中圈用品牌色", ring)
-        ring!!
-        assertEquals("W71 选中圈 24dp 宽", 24f, ring.width / d, 1f)
-        assertEquals("W71 选中圈 24dp 高", 24f, ring.height / d, 1f)
-        assertTrue("圈心留白", near(pixels.pixel(ring.center.x, ring.center.y), host.color("background.surface").argb(), 12))
+        val ring =
+            pixels.boxOf(
+                Rect(alipay.left, alipay.top, alipay.left + 48 * d, alipay.bottom),
+                host.color("control.checked").argb(),
+                30,
+            )
+        assertNotNull("选中圈用选中控件色", ring)
+        assertEquals("系统单选圈 20dp", 20f, ring!!.width / d, 1.5f)
+        assertTrue("系统单选有圆心", near(pixels.pixel(ring.center.x, ring.center.y), host.color("control.checked").argb(), 12))
         assertTrue(
-            "W71 选中描边 7dp：距外缘 5dp 处仍是品牌色",
-            near(pixels.pixel(ring.left + 5 * d, ring.center.y), host.color("brand.primary").argb(), 30),
+            "圆心与外圈之间留白",
+            near(pixels.pixel(ring.left + 3.5f * d, ring.center.y), host.color("background.surface").argb(), 24),
         )
         val bank = p.tag(WalletTags.PAYOUT_METHOD_BANK).fetchSemanticsNode().boundsInRoot
-        val idle = pixels.boxOf(Rect(bank.left, bank.top, bank.left + 30 * d, bank.bottom), host.color("border.control").argb(), 30)
+        val idle = pixels.boxOf(Rect(bank.left, bank.top, bank.left + 48 * d, bank.bottom), host.color("border.control").argb(), 30)
         assertNotNull("未选圈用控件描边色", idle)
-        assertEquals("W71 未选圈也是 24dp", 24f, idle!!.width / d, 1f)
+        assertEquals(20f, idle!!.width / d, 1.5f)
     }
 
-    @Test fun w71SelectedTitleIsSemiboldUnselectedRegularDescriptionTwelve() {
+    @Test fun methodTitleIsSeventeenAndDescriptionTwelve() {
         unbound()
-        val selected = p.style(t("payout.alipay"))
-        assertEquals(17f, selected.fontSize.value, .01f)
-        assertEquals("W71 选中项 600", FontWeight.W600, selected.fontWeight)
-        assertEquals("W71 未选项 400", FontWeight.W400, p.style(t("payout.bank")).fontWeight ?: FontWeight.W400)
+        listOf("payout.alipay", "payout.bank").forEach { assertEquals(17f, p.style(t(it)).fontSize.value, .01f) }
         val desc = p.style(t("payout.alipay_desc"))
         assertEquals(12f, desc.fontSize.value, .01f)
         assertEquals(host.color("text.secondary"), desc.color)
@@ -254,6 +256,56 @@ class PayoutVisualFormTest {
         rule.mainClock.advanceTimeBy(300)
         rule.waitForIdle()
         assertEquals("首个错误字段只播报一次", 1, host.spoken.count { it == t("error.20001") })
+    }
+
+    // ---------------------------------------------------------------- 后台里保存成功，回来才返回
+
+    @Test fun savedInTheBackgroundReturnsOnceForTheSameLogin() {
+        savedInTheBackground()
+        host.shown(true)
+        assertEquals("同一次登录：返回一次", 1, host.env.payoutReturns)
+        host.shown(false)
+        host.shown(true)
+        assertEquals("不再多退一页", 1, host.env.payoutReturns)
+    }
+
+    @Test fun savedInTheBackgroundDoesNotReturnForAnotherAccount() = noReturnAfterALogin("another-visual-user")
+
+    /** 同一账号重新登录也算换代。 */
+    @Test fun savedInTheBackgroundDoesNotReturnAfterLoggingInAgain() = noReturnAfterALogin(host.env.user)
+
+    /** 登录已变，清空通知到达之前、之后回到可见，都不替新的登录返回。 */
+    private fun noReturnAfterALogin(user: String) {
+        savedInTheBackground()
+        rule.runOnIdle {
+            host.env.user = user
+            host.env.epoch += 1
+        }
+        host.shown(true)
+        assertEquals("页面还没清空：不返回", 0, host.env.payoutReturns)
+        host.shown(false)
+        rule.runOnIdle { host.payoutModel.controller.onSessionChanged() }
+        host.shown(true)
+        assertEquals("页面清空之后：不返回", 0, host.env.payoutReturns)
+    }
+
+    /** 填好、点保存，保存在途时页面转入后台，保存成功到达。 */
+    private fun savedInTheBackground() {
+        unbound()
+        host.type(WalletTags.PAYOUT_LOGON, "fixture@example.com")
+        host.type(WalletTags.PAYOUT_PAYEE, "测试三")
+        val hold = CompletableDeferred<Unit>()
+        host.api.writeHold = hold
+        host.api.write = PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout("boundAlipay"))
+        p.tag(WalletTags.PAYOUT_SAVE).performTouchInput { click(center) }
+        rule.waitForIdle()
+        assertEquals("前提：保存在途", 1, host.api.writes().size)
+        host.shown(false)
+        hold.complete(Unit)
+        rule.waitForIdle()
+        val saved = host.payoutModel.controller.state.value
+        assertEquals("前提：保存已成功，已显示绑定的账号", true, saved.account?.bound)
+        assertEquals("不可见时不返回", 0, host.env.payoutReturns)
     }
 
     private fun infoBar(text: String) {
