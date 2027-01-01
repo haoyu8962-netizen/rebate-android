@@ -85,7 +85,8 @@ class MeVisualFixtureTest {
                 // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
                 // 撤回同意：发撤回请求出错或被取消，本地撤回照样做完；请求内容与先后没有变。旧值 c041eb01…ec27
                 // 只加了 connectOrders：待跟单卡与引导条共用一份服务类推送开关（BR-ID-13）。旧值 28f1821e…661f
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "f1249f04e78cad33bc96b34cda19b3978c3356bc2d809197c0a705c270aafddf",
+                // 首页「我的返利」：多持有一个只读的订单读取（HomeOrderFeed），身份变化时跟着清掉；其余没有变。旧值 28f1821e…661f
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "5e5d29aae1e4fc16779a40db3d6ff67b9627415c22969bb26390e43315f8193f",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "080cb0a761e9306fb833a6ec29c8bb6e7a66640835d92a6efc34b67a31db1433",

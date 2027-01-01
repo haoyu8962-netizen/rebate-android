@@ -39,6 +39,7 @@ import com.couli.app.clipboard.RebatePage
 import com.couli.app.shell.HOME_SEARCH_ENTRY_TAG
 import com.couli.app.shell.inAppRequest
 import com.couli.core.clipboard.ClipRead
+import com.couli.core.clipboard.ClipboardUi
 import com.couli.core.designsystem.DeckSurface
 import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
@@ -217,14 +218,9 @@ class RebateHomeTest {
         rule.onNodeWithTag("rebate.deck").assertDoesNotExist()
         rule.onNodeWithTag("rebate.card.0").assertIsDisplayed()
         rule.onAllNodesWithText(RebateCopy.GUIDE).assertCountEquals(2)
-        rule.onNodeWithText(RebateCopy.ORDERS).performClick()
+        rule.onAllNodesWithText(RebateCopy.GUIDE)[1].performClick()
         rule.waitForIdle()
-        assertEquals(
-            "OrderList",
-            host.routing.router.lastOutcome.value
-                ?.request
-                ?.route,
-        )
+        assertEquals(RebatePage.GUIDE, host.clipboard.rebateLookup.page)
     }
 
     @Test fun theRailShowsLivePlatformsAndOperatorShortcutsCoverTheRest() {
@@ -355,6 +351,12 @@ class RebateHomeTest {
         rule.onNodeWithText(RebateCopy.chapterTitle(1)).assertIsDisplayed()
     }
 
+    /** 首页上方那一条分享提示里的【查返利】（搜索栏和卡片上也有同名按钮）；按钮的名字在读屏名里。 */
+    private fun sharePrompt() =
+        rule
+            .onNodeWithTag(ClipboardUi.PROMPT_ACTION)
+            .assertContentDescriptionEquals(ClipboardDraftTexts.text("clipboard.share_prompt.action"))
+
     /** 试搜后去购物 App 把商品分享回来：回到首页就看到【查返利】提示，不被课程页盖住；读到哪一课还记得。 */
     @Test fun aSharedProductIsOfferedOnTheHomePageAfterPractising() {
         openGuide()
@@ -364,7 +366,7 @@ class RebateHomeTest {
         share(LINK)
         assertTrue(checkNotNull(host.clipboard.prompt.value).share)
         assertNull(host.clipboard.rebateLookup.page)
-        rule.onNodeWithText(ClipboardDraftTexts.text("clipboard.share_prompt.action")).assertIsDisplayed()
+        sharePrompt().assertIsDisplayed()
         rule.onNodeWithText(RebateCopy.GUIDE).performClick()
         rule.onNodeWithText(RebateCopy.resume(1)).assertExists()
     }
@@ -387,7 +389,7 @@ class RebateHomeTest {
         assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
         share(LINK)
         assertNull(host.clipboard.rebateLookup.page)
-        rule.onNodeWithText(ClipboardDraftTexts.text("clipboard.share_prompt.action")).assertIsDisplayed()
+        sharePrompt().assertIsDisplayed()
     }
 
     /** 没有订单和余额流水的去处时，不给点了没用的按钮，只写怎么走过去。 */

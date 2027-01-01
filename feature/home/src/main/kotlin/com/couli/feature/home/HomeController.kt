@@ -124,6 +124,9 @@ class HomeController(
     var scrollIndex: Int = 0
     var scrollOffset: Int = 0
 
+    /** 列表已经为它回过顶部的那条头部提示的编号；与滚动位置放在一起，列表重建（切 Tab、子页返回、旋转）后同一条不再回顶。 */
+    var revealedHeader: Long? = null
+
     /** 商品卡口径说明弹层的文案（界面取）。 */
     val cardTexts: com.couli.core.designsystem.ProductCardTexts get() = deps.cardTexts
 

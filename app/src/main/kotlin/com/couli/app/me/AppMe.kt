@@ -16,6 +16,7 @@ import com.couli.app.routing.RouteDestination
 import com.couli.app.share.AppShare
 import com.couli.app.share.BACKFILL
 import com.couli.app.share.HUB
+import com.couli.app.share.HomeOrderFeed
 import com.couli.app.wallet.AppWallet
 import com.couli.core.agent.AgentCancelDispatch
 import com.couli.core.agent.AgentOwnershipEvent
@@ -238,6 +239,9 @@ class AppMe(
             service = scope,
         )
 
+    /** 首页「我的返利」要跟进的那一笔订单（会话级，随身份清掉）。 */
+    internal val homeOrder = HomeOrderFeed(deps)
+
     // ---------------------------------------------------------------- 推送上报
 
     val push: PushTokenReporter =
@@ -318,6 +322,7 @@ class AppMe(
                 if (previous.member) closeLoginOnlyPages()
             }
             if (next.epochs != previous.epochs) deps.repo.reset(next)
+            homeOrder.clear()
             mutableIdentity.value = next
         } else if (next.member) {
             deps.repo.syncMessageBadge()

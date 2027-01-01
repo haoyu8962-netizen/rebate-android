@@ -1,5 +1,6 @@
 package com.couli.app.home
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,10 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,18 +45,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.R
 import com.couli.app.clipboard.AppClipboard
-import com.couli.app.clipboard.ClipboardDraftTexts
-import com.couli.app.clipboard.ClipboardScreens
+import com.couli.app.clipboard.RebateLookup
 import com.couli.app.clipboard.RebatePage
 import com.couli.core.clipboard.ClipboardRules
-import com.couli.core.clipboard.ClipboardUi
-import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
@@ -74,13 +74,12 @@ internal fun RebatePlatforms(board: AppClipboard) {
     Column(Modifier.fillMaxWidth()) {
         EndWrapRow(
             start = {
-                val accent = CouliColors.brandEmphasis
-                val title =
-                    buildAnnotatedString {
-                        append(RebateCopy.HOME)
-                        addStyle(SpanStyle(color = accent), length - RebateCopy.HOME_ACCENT.length, length)
-                    }
-                Text(title, Modifier.semantics { heading() }, color = CouliColors.textPrimary, style = CouliTypography.heading)
+                Text(
+                    RebateCopy.HOME,
+                    Modifier.semantics { heading() },
+                    color = CouliColors.textPrimary,
+                    style = CouliTypography.heading,
+                )
             },
             end = {
                 Row(
@@ -96,22 +95,26 @@ internal fun RebatePlatforms(board: AppClipboard) {
     }
 }
 
-@Composable
-internal fun RebateHome(
-    board: AppClipboard,
-    onOrders: () -> Unit,
-) {
-    val desk = board.rebateLookup
-    val guide = { desk.show(RebatePage.GUIDE) }
-    Column(Modifier.fillMaxWidth()) {
-        val cards =
-            listOf(
-                DeckCard(RebateCopy.ORDER_TITLE, RebateCopy.ORDER_NOTE, RebateCopy.ORDERS, CouliIcons.orders, onOrders),
-                DeckCard(RebateCopy.GUIDE_TITLE, RebateCopy.GUIDE_NOTE, RebateCopy.GUIDE, CouliIcons.help, guide),
-            )
-        RebateDeck(cards, first = { RebateEntryCard(board) })
-    }
-}
+/** 首页固定的几张卡。运营下发的卡以后接在这份列表里，卡组本身不用改（点开都不读剪贴板，D-29）。 */
+internal fun homeDeck(desk: RebateLookup): List<DeckCard> =
+    listOf(
+        DeckCard(
+            id = "lookup",
+            title = RebateCopy.CHECK_TITLE,
+            note = RebateCopy.CHECK_NOTE,
+            action = RebateCopy.CHECK,
+            surface = DeckSurface.LOOKUP,
+            art = R.drawable.rebate_ticket,
+        ) { desk.show(RebatePage.LOOKUP) },
+        DeckCard(
+            id = "guide",
+            title = RebateCopy.GUIDE_TITLE,
+            note = RebateCopy.GUIDE_NOTE,
+            action = RebateCopy.GUIDE,
+            surface = DeckSurface.GUIDE,
+            icon = CouliIcons.help,
+        ) { desk.show(RebatePage.GUIDE) },
+    )
 
 @Composable
 internal fun PlatformRail(board: AppClipboard) {
@@ -153,46 +156,72 @@ internal fun PlatformStrip(
     }
 }
 
+/**
+ * 卡组里的一张卡，整张只去一个地方。[id] 稳定不变，用它记住看到哪一张。
+ * 有排期的卡给 [startsAt] / [endsAt]（毫秒）和写在卡上的 [dates]，不在期内就不出；去不了、缺图的卡由调用方不放进列表。
+ */
 internal data class DeckCard(
+    val id: String,
     val title: String,
     val note: String,
     val action: String,
-    val icon: ImageVector,
+    val surface: DeckSurface,
+    @DrawableRes val art: Int? = null,
+    val icon: ImageVector? = null,
+    val dates: String? = null,
+    val startsAt: Long? = null,
+    val endsAt: Long? = null,
     val open: () -> Unit,
-)
+) {
+    fun live(now: Long): Boolean = (startsAt == null || now >= startsAt) && (endsAt == null || now < endsAt)
+}
 
+/** 卡组停在哪一张（卡的编号）。切 Tab、进子页、转屏后回来还是那一张；那张撤下了就从第一张开始。 */
+internal class DeckMemory {
+    var cardId: String? = null
+}
+
+/** 左右滑的互动卡组：不自动轮播；只有一张时不倾斜、没有圆点；一张都没有时整组不占位置。 */
 @Composable
 internal fun RebateDeck(
     cards: List<DeckCard>,
-    first: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    memory: DeckMemory = remember { DeckMemory() },
+    now: () -> Long = System::currentTimeMillis,
 ) {
-    val offset = if (first == null) 0 else 1
-    if (cards.isEmpty()) {
-        first?.invoke()
-        return
-    }
-    if (LocalDensity.current.fontScale > LARGE_TEXT) {
-        first?.invoke()
-        cards.forEach { card ->
-            CouliButton(card.action, card.open, Modifier.fillMaxWidth(), variant = CouliButtonVariant.TEXT)
+    // 点开时发现已经过期：不打开，重新挑一遍还在期内的卡
+    var stale by remember { mutableIntStateOf(0) }
+    val shown = remember(cards.map { Triple(it.id, it.startsAt, it.endsAt) }, stale) { cards.filter { it.live(now()) }.map { it.id } }
+    val live = cards.filter { it.id in shown }
+    if (live.isEmpty()) return
+    val open = { card: DeckCard -> if (card.live(now())) card.open() else stale += 1 }
+    Column(modifier.fillMaxWidth()) {
+        if (LocalDensity.current.fontScale > LARGE_TEXT) {
+            DeckPage(live.first(), 0, open)
+            live.drop(1).forEach { card ->
+                CouliButton(card.action, { open(card) }, Modifier.fillMaxWidth(), variant = CouliButtonVariant.TEXT)
+            }
+        } else {
+            key(shown) { DeckPages(live, memory, open) }
         }
-        return
-    }
-    key(cards.map { it.title }, offset) {
-        DeckPages(cards, offset, first)
     }
 }
 
 @Composable
 private fun DeckPages(
     cards: List<DeckCard>,
-    offset: Int,
-    first: (@Composable () -> Unit)?,
+    memory: DeckMemory,
+    open: (DeckCard) -> Unit,
 ) {
-    val pager = rememberPagerState { cards.size + offset }
+    val pager = rememberPagerState(cards.indexOfFirst { it.id == memory.cardId }.coerceAtLeast(0)) { cards.size }
     val scope = rememberCoroutineScope()
+    val ids = cards.map { it.id }
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { memory.cardId = ids.getOrNull(it) } }
     Box(Modifier.fillMaxWidth()) {
-        if (pager.pageCount > 1) {
+        if (cards.size > 1) {
+            // 后面露出来的两个角用前一张、后一张的底色
+            val previous = cards[(pager.currentPage + cards.size - 1) % cards.size]
+            val next = cards[(pager.currentPage + 1) % cards.size]
             val shape = RoundedCornerShape(CouliRadius.panel)
             Box(
                 Modifier
@@ -200,7 +229,7 @@ private fun DeckPages(
                     .padding(top = CouliSpacing.space8, bottom = CouliSpacing.space1)
                     .rotate(-DECK_TILT)
                     .clip(shape)
-                    .deckSurface(DeckSurface.GUIDE),
+                    .deckSurface(previous.surface),
             )
             Box(
                 Modifier
@@ -208,57 +237,85 @@ private fun DeckPages(
                     .padding(start = CouliSpacing.space12, top = CouliSpacing.space8)
                     .rotate(DECK_TILT)
                     .clip(shape)
-                    .deckSurface(DeckSurface.ORDERS),
+                    .deckSurface(next.surface),
             )
         }
-        HorizontalPager(pager, Modifier.testTag("rebate.deck").fillMaxWidth()) { index ->
-            Box(Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space3)) {
-                if (index < offset) {
-                    first?.invoke()
-                } else {
-                    DeckPage(cards[index - offset], index)
-                }
-            }
+        HorizontalPager(pager, Modifier.testTag("rebate.deck").fillMaxWidth(), key = { cards[it].id }) { index ->
+            Box(Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space3)) { DeckPage(cards[index], index, open) }
         }
     }
-    if (pager.pageCount > 1) {
-        DeckNavigation(pager.pageCount, pager.currentPage) { index -> scope.launch { pager.animateScrollToPage(index) } }
+    if (cards.size > 1) {
+        DeckNavigation(cards.size, pager.currentPage) { index -> scope.launch { pager.animateScrollToPage(index) } }
     }
 }
 
+/** 整张卡是一个按钮，读屏读成一句；右下的白色胶囊只是样子。 */
 @Composable
 private fun DeckPage(
     card: DeckCard,
     index: Int,
+    open: (DeckCard) -> Unit,
 ) {
-    val art =
-        when (index) {
-            0 -> DeckSurface.LOOKUP
-            1 -> DeckSurface.ORDERS
-            else -> DeckSurface.GUIDE
-        }
-    Column(
+    BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .heightIn(min = CARD_HEIGHT.dp)
             .clip(RoundedCornerShape(CouliRadius.panel))
-            .deckSurface(art)
-            .clickable(role = Role.Button, onClick = card.open)
+            .deckSurface(card.surface)
             .testTag("rebate.card.$index")
-            .padding(CouliSpacing.space5),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .clickable(role = Role.Button) { open(card) },
+        propagateMinConstraints = true,
     ) {
-        Text(card.title, style = CouliTypography.title, color = Color.White)
-        Text(card.note, style = CouliTypography.footnote, color = Color.White)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Icon(card.icon, null, Modifier.size(CouliSizes.iconLarge), tint = Color.White)
-            Text(
-                card.action,
-                Modifier.background(Color.White, CircleShape).padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
-                color = art.start,
-                style = CouliTextStyles.footnoteSemibold,
+        val art = card.art?.takeIf { maxWidth >= ART_MIN_WIDTH.dp && LocalDensity.current.fontScale <= ART_MAX_SCALE }
+        if (art != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+                Image(painterResource(art), null, Modifier.size(126.dp, 112.dp).testTag("rebate.art"))
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(
+                Modifier
+                    .padding(end = if (art != null) ART_TEXT_INSET else CouliSpacing.space0)
+                    .padding(top = CouliSpacing.space3),
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            ) {
+                Text(card.title, style = CouliTypography.title, color = Color.White)
+                Text(card.note, style = CouliTextStyles.footnoteSemibold, color = Color.White)
+            }
+            EndWrapRow(
+                modifier = Modifier.padding(top = CouliSpacing.space2),
+                start = { DeckFooter(card) },
+                end = { DeckPill(card) },
             )
         }
+    }
+}
+
+/** 左下角：有排期的写起止日期，没有的只放一个图标。 */
+@Composable
+private fun DeckFooter(card: DeckCard) {
+    if (card.icon == null && card.dates == null) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+        card.icon?.let { Icon(it, null, Modifier.size(CouliSizes.iconMedium), tint = Color.White) }
+        card.dates?.let { Text(it, style = CouliTextStyles.footnoteSemibold, color = Color.White) }
+    }
+}
+
+@Composable
+private fun DeckPill(card: DeckCard) {
+    val ink = card.surface.start
+    Row(
+        Modifier
+            .heightIn(min = CouliSizes.visualTarget)
+            .background(Color.White, CircleShape)
+            .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(card.action, color = ink, style = CouliTextStyles.footnoteSemibold)
+        Icon(CouliIcons.chevron, null, Modifier.size(CouliSizes.iconSmall), tint = ink)
     }
 }
 
@@ -294,86 +351,3 @@ private const val ART_MAX_SCALE = 1.16f
 
 /** 插画占掉的宽度：标题区让开它。 */
 private val ART_TEXT_INSET = 102.dp
-
-@Composable
-private fun RebateEntryCard(board: AppClipboard) {
-    val blocked by board.blocked.collectAsStateWithLifecycle()
-    val busy by board.busy.collectAsStateWithLifecycle()
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = CARD_HEIGHT.dp)
-            .clip(RoundedCornerShape(CouliRadius.panel))
-            .deckSurface(DeckSurface.LOOKUP)
-            .testTag(ClipboardUi.HOME_PASTE_CARD),
-        propagateMinConstraints = true,
-    ) {
-        val showArt = maxWidth >= ART_MIN_WIDTH.dp && LocalDensity.current.fontScale <= ART_MAX_SCALE
-        if (showArt) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
-                Image(
-                    painterResource(R.drawable.rebate_ticket),
-                    null,
-                    Modifier.size(126.dp, 112.dp).testTag(ClipboardUi.HOME_PASTE_ILLUSTRATION),
-                )
-            }
-        }
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(
-                Modifier
-                    .padding(end = if (showArt) ART_TEXT_INSET else CouliSpacing.space0)
-                    .clickable(role = Role.Button) { board.rebateLookup.show(RebatePage.LOOKUP) }
-                    .padding(top = CouliSpacing.space3),
-                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-            ) {
-                Text(
-                    RebateCopy.CHECK_TITLE,
-                    Modifier.semantics { heading() },
-                    style = CouliTypography.title,
-                    color = Color.White,
-                )
-                Text(RebateCopy.CHECK_NOTE, style = CouliTextStyles.footnoteSemibold, color = Color.White)
-            }
-            EndWrapRow(
-                start = {
-                    Row(
-                        Modifier
-                            .heightIn(min = CouliSizes.touchTarget)
-                            .testTag("rebate.card.0")
-                            .clickable(role = Role.Button) { board.rebateLookup.show(RebatePage.LOOKUP) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-                    ) {
-                        Icon(CouliIcons.link, null, Modifier.size(CouliSizes.iconSmall), tint = Color.White)
-                        Text(RebateCopy.MANUAL, style = CouliTypography.footnote, color = Color.White)
-                    }
-                },
-                end = { PastePill(!blocked && !busy) { board.paste(ManualPasteAction.ENTRY_HOME) } },
-            )
-        }
-    }
-}
-
-@Composable
-private fun PastePill(
-    enabled: Boolean,
-    paste: () -> Unit,
-) {
-    Row(
-        Modifier
-            .heightIn(min = CouliSizes.touchTarget)
-            .clip(CircleShape)
-            .background(if (enabled) Color.White else CouliColors.buttonPrimaryDisabledBackground)
-            .testTag(ClipboardScreens.HOME_PASTE_BUTTON)
-            .clickable(role = Role.Button, enabled = enabled, onClick = paste)
-            .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val ink = if (enabled) DeckSurface.LOOKUP.start else CouliColors.buttonPrimaryDisabledText
-        Text(ClipboardDraftTexts.text("clipboard.paste_entry"), color = ink, style = CouliTextStyles.footnoteSemibold)
-        Icon(CouliIcons.chevron, null, Modifier.size(CouliSizes.iconSmall), tint = ink)
-    }
-}

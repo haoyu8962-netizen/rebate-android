@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,7 +96,8 @@ private const val CONTENT_MAX_WIDTH = 600
  * 存在控制器里（切 Tab、从子页返回保持）。
  *
  * [header] 是列表最上方的客户端原生项（APP-11v G-V02：App 传入剪贴板提示条、游客价值卡、粘贴卡；键一律用 [HomeListKeys.header]）：与 SDUI 卡、页脚同一个
- * 滚动列表、同一个下拉刷新（刷新只刷 SDUI，原生项的状态不归控制器管）。[footer] 是列表最底部的附加项（HomePreview 的「被丢弃的卡」列表）。
+ * 滚动列表、同一个下拉刷新（刷新只刷 SDUI，原生项的状态不归控制器管）。[headerReveal] 是头部里要让用户看见的那条提示的编号：换成新的编号时列表回到顶部，
+ * 同一编号只回一次，变成 null 时列表不动。[footer] 是列表最底部的附加项（HomePreview 的「被丢弃的卡」列表）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,6 +106,7 @@ fun HomeSduiScreen(
     signals: HomeSignals,
     modifier: Modifier = Modifier,
     header: LazyListScope.() -> Unit = {},
+    headerReveal: Long? = null,
     footer: LazyListScope.() -> Unit = {},
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
@@ -114,7 +117,9 @@ fun HomeSduiScreen(
         if (state.loadFailed) {
             // 最后防线（G16 ⑦）：包内默认也解码失败。原生头部照常显示（顶部原生区不属 SDUI）；整体可滚动（短视口、200% 字号下【重试】也够得着，
             // 共性第 31 条），限宽居中
-            LazyColumn(modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val listState = rememberLazyListState()
+            RevealHeader(controller, listState, headerReveal)
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 header()
                 item(key = HomeListKeys.extra("load_failed")) {
                     ErrorState(
@@ -131,7 +136,15 @@ fun HomeSduiScreen(
             }
         } else {
             key(render) {
-                HomeList(controller, state, active = visible && !reader, reader = reader, header = header, footer = footer)
+                HomeList(
+                    controller,
+                    state,
+                    active = visible && !reader,
+                    reader = reader,
+                    header = header,
+                    headerReveal = headerReveal,
+                    footer = footer,
+                )
             }
         }
         state.toast?.let { toast ->
@@ -150,6 +163,7 @@ private fun HomeList(
     active: Boolean,
     reader: Boolean,
     header: LazyListScope.() -> Unit,
+    headerReveal: Long?,
     footer: LazyListScope.() -> Unit,
 ) {
     val render = state.render
@@ -160,6 +174,7 @@ private fun HomeList(
             controller.scrollOffset = listState.firstVisibleItemScrollOffset
         }
     }
+    RevealHeader(controller, listState, headerReveal)
     // 用户在首页滚动过（G16 ③）
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.filter { it }.first()
@@ -209,6 +224,20 @@ private fun HomeList(
                 footer()
             }
         }
+    }
+}
+
+/** 头部有新的一条提示时回到列表顶部。直接改首项位置、不走滚动动作，不算「用户滚动过」（G16 ③）。 */
+@Composable
+private fun RevealHeader(
+    controller: HomeController,
+    listState: LazyListState,
+    reveal: Long?,
+) {
+    LaunchedEffect(controller, listState, reveal) {
+        if (reveal == null || reveal == controller.revealedHeader) return@LaunchedEffect
+        controller.revealedHeader = reveal
+        listState.requestScrollToItem(0)
     }
 }
 

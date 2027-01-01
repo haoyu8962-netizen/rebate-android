@@ -641,10 +641,11 @@ class AppClipboardIntegrationTest {
         foreground(cold = true)
         assertEquals("开关关闭：回前台不读", 0, system.reads)
         assertFalse(promptShown())
-        composeRule.onAllNodesWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertCountEquals(1)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsDisplayed()
+        // 首页的查返利卡只有一张，点它只打开查返利页，不读剪贴板
+        composeRule.onAllNodesWithTag(LOOKUP_CARD).assertCountEquals(1)
+        composeRule.onNodeWithTag(LOOKUP_CARD).assertIsDisplayed()
 
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
+        pasteHome()
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         assertEquals("点了才读", 1, system.reads)
         assertEquals(1, parseRequests().size)
@@ -880,8 +881,7 @@ class AppClipboardIntegrationTest {
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
         idleUntil { clipboard.blocked.value }
         val reads = system.reads
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
-        composeRule.waitForIdle()
+        pasteHome()
         assertEquals("限流中点粘贴卡：不读、不发", reads, system.reads)
         assertEquals(1, parseRequests().size)
         assertEquals(0, system.writes)
@@ -971,8 +971,7 @@ class AppClipboardIntegrationTest {
         copy("邀请码 K7M2QX https://share.example.test/i/K7M2QX")
         foreground(cold = true)
         assertEquals("开关关闭：回前台不读", 0, system.reads)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
-        composeRule.waitForIdle()
+        pasteHome()
         idleUntil { activeApiCalls.get() == 0 && !clipboard.busy.value }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("邀请落地页不上传 parse", 0, parseRequests().size)
@@ -1043,14 +1042,17 @@ class AppClipboardIntegrationTest {
         pasteHome()
         idleUntil { clipboard.parseCount == 1 }
         assertTrue(clipboard.busy.value)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsNotEnabled()
         val reads = system.reads
         pasteHome()
         assertEquals("同页同目的连点不能再次读", reads, system.reads)
         assertEquals(1, clipboard.parseCount)
         composeRule.runOnUiThread { reply.complete(transportFailure()) }
         idleUntil { !clipboard.busy.value }
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsEnabled()
+        // 恢复后再点：重新读一次、发一次
+        gatedQueue.addLast(CompletableDeferred(transportFailure()))
+        pasteHome()
+        idleUntil { clipboard.parseCount == 2 && !clipboard.busy.value }
+        assertEquals(reads + 1, system.reads)
     }
 
     /** R1-05 反向：手动商品 parse 在途：已经退役的商品提示回调不得发请求，同页再次点击也不读不发。 */
@@ -1318,8 +1320,7 @@ class AppClipboardIntegrationTest {
         launch(session = SessionState.PHONE_BOUND)
         foreground(cold = true)
         copy("https://share.example.test/i/K7M2QX")
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
-        composeRule.waitForIdle()
+        pasteHome()
         idleUntil { activeApiCalls.get() == 0 && !clipboard.busy.value }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("邀请落地页不上传 parse", 0, parseRequests().size)
@@ -1334,7 +1335,7 @@ class AppClipboardIntegrationTest {
         // App 在前台（剪贴板还是空的：首页这次自动读取什么都不出）
         foreground(cold = true)
         copy("【淘宝】$LINK 「降噪蓝牙耳机」 好友邀请你 https://share.example.test/i/K7M2QX 邀请码 K7M2QX")
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
+        pasteHome()
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         val body = parseRequests().single()
         assertEquals("只上传商品片段", "$LINK\n降噪蓝牙耳机", ((Json.parseToJsonElement(body) as JsonObject)["text"] as JsonPrimitive).content)
@@ -1353,7 +1354,7 @@ class AppClipboardIntegrationTest {
         assertEquals(0, parseRequests().size)
         assertNull(clipboard.result.value)
         assertFalse("空内容不自动导航", "Search" in routes())
-        composeRule.onNodeWithTag(ClipboardUi.HOME_PASTE_CARD).assertIsDisplayed()
+        composeRule.onNodeWithTag(LOOKUP_CARD).assertIsDisplayed()
     }
 
     @Test
@@ -1467,8 +1468,10 @@ class AppClipboardIntegrationTest {
         assertTrue("行内 42901 启动禁用期", clipboard.blocked.value)
         composeRule.runOnUiThread { clipboard.consumeResult(checkNotNull(clipboard.result.value)) }
         composeRule.waitForIdle()
+        composeRule.runOnUiThread { routing.router.open(RouteRequest(SEARCH, JsonObject(emptyMap()), RouteSource.IN_APP)) }
+        composeRule.waitForIdle()
         val reads = system.reads
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsNotEnabled()
+        composeRule.onNodeWithTag(ClipboardUi.PASTE_ENTRY).assertIsNotEnabled()
         composeRule.runOnUiThread { clipboard.paste(ManualPasteAction.ENTRY_HOME) }
         assertEquals("禁用期内执行层不读", reads, system.reads)
         assertEquals(1, parseRequests().size)
@@ -1508,9 +1511,9 @@ class AppClipboardIntegrationTest {
         val rightGap = root.right - area.right
         assertTrue("水平居中：左 $leftGap、右 $rightGap", (leftGap - rightGap).value in -1f..1f)
         composeRule.onNodeWithTag(HomeTags.LIST).assert(hasScrollAction())
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(LOOKUP_CARD).performScrollTo().assertIsDisplayed()
         copy(LINK)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performScrollTo().performClick()
+        pasteHome()
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         composeRule.onNodeWithTag(ClipboardScreens.CARD_LIST).assertIsDisplayed()
         composeRule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).assertIsDisplayed()
@@ -1522,9 +1525,9 @@ class AppClipboardIntegrationTest {
     fun smallWindowBigFontHomeClipboardAreaScrolls() {
         launchForManualPaste()
         composeRule.onNodeWithTag(HomeTags.LIST).assert(hasScrollAction())
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(LOOKUP_CARD).performScrollTo().assertIsDisplayed()
         copy(LINK)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
+        pasteHome()
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         composeRule.onNodeWithTag(ClipboardScreens.CARD_LIST).assertIsDisplayed()
         composeRule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).assertIsDisplayed()
@@ -1886,6 +1889,9 @@ class AppClipboardIntegrationTest {
         const val LINKS_PATH = "/v1/links/"
         const val SMS_PATH = "/v1/auth/sms-codes"
         const val SEARCH = "Search"
+
+        /** 首页卡组的第一张：查返利。 */
+        const val LOOKUP_CARD = "rebate.card.0"
         const val FIFTY_ONE = 51
         val HOME_MAX_WIDTH = 600.dp
         const val AUTH_SHEET_CLOSE = "关闭"

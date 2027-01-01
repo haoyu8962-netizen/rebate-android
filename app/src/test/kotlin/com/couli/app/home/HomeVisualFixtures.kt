@@ -31,7 +31,7 @@ internal object HomeVisualFixtures {
     const val NOW = 1_791_604_800_000L
     const val GUEST_CARD = "home_guest_value"
     const val GUEST_LOGIN = "home_guest_login"
-    const val PASTE_ILLUSTRATION = "home_paste_illustration"
+    const val LOOKUP_ART = "rebate.art"
 
     fun page(name: String): JsonObject {
         val start = File(System.getProperty("user.dir") ?: ".").canonicalFile

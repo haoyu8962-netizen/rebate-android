@@ -58,10 +58,6 @@ object ClipboardUi {
     const val PROMPT_MESSAGE = "clipboard_prompt_message"
     const val PROMPT_DETAIL = "clipboard_prompt_detail"
     const val PASTE_ENTRY = "clipboard_paste_entry"
-    const val HOME_PASTE_CARD = "clipboard_home_paste_card"
-
-    /** 首页粘贴卡右侧的示意插图（装饰，读屏隐藏）。 */
-    const val HOME_PASTE_ILLUSTRATION = "home_paste_illustration"
 }
 
 /**

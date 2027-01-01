@@ -3,7 +3,7 @@
 //   InviteCodeExtractor、自写记录 ClipboardWriteLedger、24 小时提示记录 PromptHistory、parse 结果映射 ParseResultAction、手动粘贴
 //   ManualPasteAction、邀请确认去向 InviteConfirmAction；
 // - Android 读取时机 ClipboardWatcher（回前台后第一次获得窗口焦点读 1 次）、系统剪贴板端口 SystemClipboard、ParseInputService；
-// - 界面组件 ClipboardPromptBar、PasteEntry、HomePasteCard（文案由 App 给，本模块不写中文）。
+// - 界面组件 ClipboardPromptBar、PasteEntry（文案由 App 给，本模块不写中文）。
 plugins {
     alias(libs.plugins.couli.android.library)
     alias(libs.plugins.couli.android.compose)

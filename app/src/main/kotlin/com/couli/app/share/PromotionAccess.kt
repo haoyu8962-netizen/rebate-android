@@ -25,6 +25,7 @@ import com.couli.core.designsystem.NavBar
 import com.couli.core.me.GridCell
 import com.couli.core.me.Me
 import com.couli.core.me.MeDraftTexts
+import com.couli.core.me.MeView
 import com.couli.core.me.promotionEntries
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeIdentity
@@ -37,6 +38,8 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val PROMOTION_RESTRICTED = 30413
 internal const val HUB = "ShareHub"
 internal const val BACKFILL = "InviteBackfill"
+internal const val INVITE = "InviteShare"
+private const val ORDER_DETAIL = "OrderDetail"
 
 internal class PromotionAccess(
     val deps: MeDeps,
@@ -94,6 +97,29 @@ internal class PromotionAccess(
     }
 }
 
+/** 首页「我的返利」能不能给这个账号看：本人、仍在登录、不在注销冷静期。 */
+internal fun PromotionAccess.member(): Boolean = reading() && deps.env.sessionScope() != "deletion_only"
+
+/** 「我的返利」右上角去哪：收益看板放行了去收益看板，没放行去钱包（两者都不看推广资格）。 */
+internal fun PromotionAccess.benefitsRoute(): String? {
+    val routes = deps.env.availableRoutes()
+    return when {
+        MeView.EARNINGS in routes && deps.env.earningsFlag() == true -> MeView.EARNINGS
+        MeView.WALLET in routes -> MeView.WALLET
+        else -> null
+    }
+}
+
+internal fun PromotionAccess.openBenefits(route: String) {
+    if (member() && route == benefitsRoute()) deps.env.open(route)
+}
+
+internal fun PromotionAccess.openOrder(id: String) {
+    if (member() && ORDER_DETAIL in deps.env.availableRoutes()) {
+        deps.env.open(ORDER_DETAIL, JsonObject(mapOf("order_id" to JsonPrimitive(id))))
+    }
+}
+
 internal fun PromotionAccess.entries(): List<GridCell> =
     current()?.promotionEntries(deps.env.availableRoutes(), deps.env.earningsFlag()).orEmpty()
 
@@ -139,50 +165,45 @@ internal fun detailShareCheck(me: AppMe): () -> Boolean {
 }
 
 /**
- * 首页「我的返利」卡随分享赚一起开放：分享赚的路由在本构建打不开时（正式包里契约的 since 还是 null），首页不加这张卡，也不为它取本人资料。
- * 卡片现在只有账户级的预估合计，和定稿的「单笔订单进度」还有差距（接口没有这项数据），放不放进正式包由负责人定。
+ * 首页「我的返利」：一笔要跟进的订单、右上角的收益看板或钱包、分享赚和邀请好友。每一格各看各的路由，分享赚、收益看板没放行时
+ * 只是不出那一格，订单和邀请照常。订单什么时候取由首页决定，这里只画。
  */
-internal fun homeBenefitsOpen(routes: Set<String>): Boolean = HUB in routes
-
 @Composable
 internal fun HomePromotions(
     me: AppMe,
-    orders: () -> Unit,
+    guide: () -> Unit,
 ) {
     WithAccount(me) { access, snapshot ->
+        val order by me.homeOrder.state.collectAsStateWithLifecycle()
         // 遮罩状态取不到时按「隐藏」处理
         val hidden =
             me.mask
                 ?.hidden
                 ?.collectAsStateWithLifecycle()
                 ?.value ?: true
-        HomePromotionsContent(access, snapshot, hidden, orders)
+        HomePromotionsContent(access, snapshot, order, hidden, guide)
     }
 }
 
-/** 取到本人、当前这个账号的资料后才画；金额遮罩打开时不把金额交给卡片。 */
+/** 只画当前这个账号的东西：订单结果和本人资料都要对得上账号，对不上就当没取到。金额遮罩打开时金额不进任何文字。 */
 @Composable
 internal fun HomePromotionsContent(
     access: PromotionAccess,
     snapshot: MeSnapshot,
+    order: HomeOrderState,
     hidden: Boolean,
-    orders: () -> Unit,
+    guide: () -> Unit,
 ) {
-    val account = access.current()
-    if (account != null && snapshot.identity == access.user && snapshot.phase == MeSnapshot.CONTENT) {
-        HomeBenefits(
-            actions = access.entries(),
-            inviteReady = account.inviteCode != null,
-            estimate = if (hidden) null else account.estimatedTotalFen,
-            open = access::open,
-            orders =
-                if ("OrderList" in access.deps.env.availableRoutes()) {
-                    { if (access.current() != null && "OrderList" in access.deps.env.availableRoutes()) orders() }
-                } else {
-                    null
-                },
-        )
-    }
+    if (!access.member()) return
+    // 推广入口看本人资料里的资格，资料没取到就先不出
+    val loaded = snapshot.identity == access.user && snapshot.phase == MeSnapshot.CONTENT
+    HomeBenefits(
+        shortcuts = if (loaded) access.entries().mapNotNull { it.route } else emptyList(),
+        link = access.benefitsRoute(),
+        order = if (ORDER_DETAIL in access.deps.env.availableRoutes()) order.of(access.user) else HomeOrder.Missing,
+        hidden = hidden,
+        actions = HomeBenefitsActions(access::open, access::openBenefits, access::openOrder, guide),
+    )
 }
 
 @Composable

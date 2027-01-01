@@ -19,7 +19,6 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.ClipboardResult
-import com.couli.app.clipboard.ClipboardScreens
 import com.couli.app.shell.HOME_SEARCH_ENTRY_TAG
 import com.couli.core.clipboard.ClipRead
 import com.couli.core.clipboard.ClipboardUi
@@ -50,11 +49,11 @@ class HomeVisualStructureTest {
     fun close() = host.close()
 
     @Test
-    fun promptGuestPasteSduiAndFooterShareOneVerticalListWhileSearchStaysPinned() {
+    fun promptDeckGuestSduiAndFooterShareOneVerticalListWhileSearchStaysPinned() {
         host.launch(level = HomeLevel.GUEST)
         showInvite()
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertCountEquals(1)
-        listOf(ClipboardUi.PROMPT_BAR, HomeVisualFixtures.GUEST_CARD, ClipboardUi.HOME_PASTE_CARD).forEach {
+        listOf(ClipboardUi.PROMPT_BAR, LOOKUP_CARD, HomeVisualFixtures.GUEST_CARD).forEach {
             rule.onNodeWithTag(it).assert(inList)
         }
         val search = rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG)
@@ -62,8 +61,8 @@ class HomeVisualStructureTest {
         val before = search.fetchSemanticsNode().boundsInRoot
         val prompt = rule.onNodeWithTag(ClipboardUi.PROMPT_BAR).fetchSemanticsNode().boundsInRoot
         val guest = rule.onNodeWithTag(HomeVisualFixtures.GUEST_CARD).fetchSemanticsNode().boundsInRoot
-        val paste = rule.onNodeWithTag(ClipboardUi.HOME_PASTE_CARD).fetchSemanticsNode().boundsInRoot
-        assertTrue("提示条 → 价值卡 → 粘贴卡", prompt.bottom <= guest.top && guest.bottom <= paste.top)
+        val deck = rule.onNodeWithTag(LOOKUP_CARD).fetchSemanticsNode().boundsInRoot
+        assertTrue("提示条 → 卡组 → 登录引导", prompt.bottom <= deck.top && deck.bottom <= guest.top)
         val list = rule.onNodeWithTag(HomeTags.LIST)
         list.performScrollToNode(hasTestTag(HomeTags.CARD_PREFIX + "grid"))
         rule.onNodeWithTag(HomeTags.CARD_PREFIX + "grid").assert(inList)
@@ -94,16 +93,16 @@ class HomeVisualStructureTest {
         assertEquals(reads, host.system.reads)
         assertEquals(apiCalls, host.api.calls.size)
         rule.onNodeWithTag(HomeVisualFixtures.GUEST_CARD).assertExists()
-        rule.onAllNodesWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertCountEquals(1)
+        rule.onAllNodesWithTag(LOOKUP_CARD).assertCountEquals(1)
     }
 
     @Test
     @Config(qualifiers = "w320dp-h480dp-xhdpi")
-    fun narrowFont200CanReachPasteAndFooterWithoutASecondScroller() {
+    fun narrowFont200CanReachTheLookupCardAndFooterWithoutASecondScroller() {
         host.launch(level = HomeLevel.GUEST, fontScale = 2f)
         val list = rule.onNodeWithTag(HomeTags.LIST)
-        list.performScrollToNode(hasTestTag(ClipboardScreens.HOME_PASTE_BUTTON))
-        rule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsDisplayed()
+        list.performScrollToNode(hasTestTag(LOOKUP_CARD))
+        rule.onNodeWithTag(LOOKUP_CARD).assertIsDisplayed()
         list.performScrollToNode(hasTestTag(HomeTags.DISCLAIMER))
         rule.onNodeWithTag(HomeTags.DISCLAIMER).assertIsDisplayed()
         rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).assertIsDisplayed()
@@ -115,7 +114,7 @@ class HomeVisualStructureTest {
     fun largeScreenCentersNativeAndSduiContentWithin600Dp() {
         host.launch(level = HomeLevel.GUEST)
         val root = rule.onRoot().getUnclippedBoundsInRoot()
-        listOf(ClipboardUi.HOME_PASTE_CARD, HomeVisualFixtures.GUEST_CARD, HomeTags.CARD_PREFIX + "icons").forEach { tag ->
+        listOf(LOOKUP_CARD, HomeVisualFixtures.GUEST_CARD, HomeTags.CARD_PREFIX + "icons").forEach { tag ->
             val bounds = rule.onNodeWithTag(tag).getUnclippedBoundsInRoot()
             assertTrue("$tag 限宽 600dp", bounds.width.value <= 600f)
             assertEquals("$tag 水平居中", (root.left + root.right).value / 2, (bounds.left + bounds.right).value / 2, 1f)
@@ -128,5 +127,9 @@ class HomeVisualStructureTest {
             host.clipboard.paste(ManualPasteAction.ENTRY_HOME)
         }
         host.idle()
+    }
+
+    private companion object {
+        const val LOOKUP_CARD = "rebate.card.0"
     }
 }
