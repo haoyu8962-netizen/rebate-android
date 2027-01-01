@@ -148,7 +148,9 @@ class AuthManageVisualSourceContractTest {
         assertEquals("不再自拼返回按钮", 0, count(source, "CouliIconButton("))
         val navigation = File(root, "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt").readText()
         val navBar = navigation.substringAfter("fun NavBar(").substringBefore("fun PageTitleBar(")
-        assertTrue(squeezed(navBar).contains("Icon(CouliIcons.systemBack,contentDescription=backLabel,"))
+        assertTrue("默认是系统返回图标", squeezed(navBar).contains("navigationIcon:ImageVector=CouliIcons.systemBack,"))
+        assertTrue(squeezed(navBar).contains("Icon(navigationIcon,contentDescription=backLabel,"))
+        assertEquals("本页不换图标", 0, count(source, "navigationIcon"))
     }
 
     @Test fun viewWritesNoChineseAndNoTextKeys() {

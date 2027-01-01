@@ -5,12 +5,12 @@
   {"h": "a0ad1f6bfcdc30c594fe3a0de17d1c196dd958718804cee28fd4b57db4864d81", "p": "app/src/main/kotlin/com/couli/app/AppStartup.kt"},
   {"h": "c742721e056764261710fcaa130aafc3bf5eb3d403792272c6558db116c00b1c", "p": "app/src/main/kotlin/com/couli/app/CouliApplication.kt"},
   {"h": "1e0710fd3dde6cc5efbaa7756c29d2065ee3f3b282c10e62d041966842c877ed", "p": "app/src/main/kotlin/com/couli/app/CredentialBarrierWiring.kt"},
-  {"h": "d3e78e2e111b9d3de6e3764e0e2d29f53c9a1b1e2a0aee3785952ecaeadd61dc", "p": "app/src/main/kotlin/com/couli/app/MainActivity.kt"},
+  {"h": "906d785cc03598fd578d7415c08fe466091b947fc1904a00c4a3cae1900ed935", "p": "app/src/main/kotlin/com/couli/app/MainActivity.kt"},
   {"h": "cddf1b5111eae52a008882567c77a0099606804d1bf02b59013aae73dfdcd25f", "p": "app/src/main/kotlin/com/couli/app/RootScreen.kt"},
   {"h": "b3823cd9edbbe7d3356574c1f965844af41f9f997d16ef009878461c1a4d665b", "p": "app/src/main/kotlin/com/couli/app/SessionCacheReconciler.kt"},
   {"h": "492c8be920e59d93abf15b46117bf68684951d673265a943721fe9847ef5d724", "p": "app/src/main/kotlin/com/couli/app/account/AppAccount.kt"},
   {"h": "1161c2176791a91c10d02907acaa1d975be60408ac1feb84b673301052f47a09", "p": "app/src/main/kotlin/com/couli/app/agent/AgentRoute.kt"},
-  {"h": "35f06fe83d453649459331111c5edd2fd936a77a4093b783ae9d0df1f2dc9819", "p": "app/src/main/kotlin/com/couli/app/agent/AppAgent.kt"},
+  {"h": "1825f47a2f32174238b1cc517640039a52b4f88078b8c0542489e1cc520b0692", "p": "app/src/main/kotlin/com/couli/app/agent/AppAgent.kt"},
   {"h": "942f2e24fc536dce38ffc7321899528b60afdf34ef6a7a45e95830473c028708", "p": "app/src/main/kotlin/com/couli/app/clientcore/AppConfig.kt"},
   {"h": "f44648867fbe913883f95016ff596821cea5e48aadcd5f78ef967c07c2dc3700", "p": "app/src/main/kotlin/com/couli/app/clientcore/AppTracker.kt"},
   {"h": "93dbec0eed47fc27fd48662bc668f4b9f65ec55a05d30758e734271f50bb2378", "p": "app/src/main/kotlin/com/couli/app/clientcore/PermissionHost.kt"},
@@ -33,13 +33,13 @@
   {"h": "4db93bd68c710481bc092e2d466bc4e5424cfd26b19b255bc147e46d6dae0eee", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "86df6d022dfd0e971c979e569d7036cb07c5b4a41c9300aea1cef2e44eb370fc", "p": "app/src/main/kotlin/com/couli/app/orders/AppOrders.kt"},
+  {"h": "6d3f684ec076adadc18b2489e0734d46debd06d166997232092e4e2e7fe5c7e2", "p": "app/src/main/kotlin/com/couli/app/orders/AppOrders.kt"},
   {"h": "86119d11981712ddd67eec93c0ab7aff1fa668e98b2b2b826bcbe6f6ac8563b8", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
   {"h": "2dbbba22ea63179f42b82655bd34578f0dc1e1f943a0e6d3a2bd9717931d22bf", "p": "app/src/main/kotlin/com/couli/app/routing/AppNavHost.kt"},
   {"h": "45e36d126f8102e36b207ec5b3f3cf54e387fdb22941be1765eef8156534aa03", "p": "app/src/main/kotlin/com/couli/app/routing/AppRouting.kt"},
   {"h": "abb8c6317be825b0f135ba202a00d91f94a269f8d8dd804aa121cad499006666", "p": "app/src/main/kotlin/com/couli/app/routing/LaunchIntentSanitizer.kt"},
   {"h": "55af752a19dd3f4a0107b27472ed12ea04e6566d22a0b2cdb399dd86aa3be330", "p": "app/src/main/kotlin/com/couli/app/routing/NavTickets.kt"},
-  {"h": "97a216255cbcf8ce484c40913d665d23b6e85bce8ad80fa1c1a45ad6f76d854d", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
+  {"h": "7fdeccc7750776da228ed48029125d68d77cf6e336d274beed5c4b1c59c95f0a", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
   {"h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
   {"h": "197cabc71feedb4e5fd2932a6817f3717eceb2a1bf68efd4dadacd08af9e1c4b", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "b9742a11cda5152dd57281ca579c11fa78735456bed4b9444d95f1a8b0499779", "p": "app/src/main/kotlin/com/couli/app/shell/AppShellUpdate.kt"},
@@ -1019,13 +1019,13 @@
   {"h": "6f2a17fe6227fde68ccdf18fec9dc5af1f38ac75f03b30d2d46fd6a4c95e2219", "p": "app/src/test/snapshots/ds02/WalletHeroCard/wallet-zero-light.png"},
   {"h": "1e7e431b944f848599e64eec1c9701657e9986be1ffc4ea686303f0457d31401", "p": "app/src/test/snapshots/home-v/Guest-v3-dark.png"},
   {"h": "75c9547edaed0e0e76a5ad132272ad11b6fc878d797bf41721ef61a8c67f7f4d", "p": "app/src/test/snapshots/home-v/HomeClipboardCard-v3-font200-w320-dark.png"},
-  {"h": "a5493788fd506135e47827e6c8c812b031a16ac9bfd68faf2a5ebffb3bac80ad", "p": "app/src/test/snapshots/home-v/HomeClipboardCard-v3-light.png"},
-  {"h": "35148046851d9cad43e867ac3f457483aff946e2e5450f834a9d84173452e028", "p": "app/src/test/snapshots/home-v/HomeClipboardCardDark-v3-dark.png"},
-  {"h": "1d19814a20a2f6e6518d271913634610a188e1c290fbbdcebb34c9565bb955a1", "p": "app/src/test/snapshots/home-v/HomeClipboardInvite-v3-light.png"},
-  {"h": "f94a910d1c51689faf75468857ac0b8bcfa0bf257c95a790db353ef77cb75b68", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-1-light.png"},
-  {"h": "3ba94c685fc010e610276fdbdc204ad08936800487ee085265f398b02cfa1985", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-4-light.png"},
-  {"h": "33495b5465a874f7535c0ba88951a7db675a6aefdf824a96134d48b4608d798f", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-5-light.png"},
-  {"h": "a191615d67520f8f9d2a6ffb592cbd47a52cc6e7ace5058e4423503c92726ac8", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-6-fixture-light.png"},
+  {"h": "052d4e0fd31d48f217d4bff7ec0df4a5ba3c7f6890999ce85b3591668619a986", "p": "app/src/test/snapshots/home-v/HomeClipboardCard-v3-light.png"},
+  {"h": "a51b102a7070831fe282902762639c6c2ed71ef4a020ab7d77fec88acc79016e", "p": "app/src/test/snapshots/home-v/HomeClipboardCardDark-v3-dark.png"},
+  {"h": "7a98455eb53729fd874ca5cd330d7be4f4b4bb429d2cb6f273008520f0c3a479", "p": "app/src/test/snapshots/home-v/HomeClipboardInvite-v3-light.png"},
+  {"h": "e3d8b9dcc704489b33cfec55a39c6c4810fa07083a9469fd7f0a7ffbf8342ed0", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-1-light.png"},
+  {"h": "d020fab83165f66231c57b704fd96d3b06821dc801e8a1615be44de0f3c335b6", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-4-light.png"},
+  {"h": "a4d2e18eac7165cd5b830fce70e4e83cbaa4141b7d7c22bf7be74f96bea9ed65", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-5-light.png"},
+  {"h": "1dda201916b8b4a68d0935caf54138c04762ab93b9146b3725d85a1eb1bd4d1b", "p": "app/src/test/snapshots/home-v/HomeClipboardResults-v3-6-fixture-light.png"},
   {"h": "5644345cf63bbb64f295d365d653dc89e8c60241b5eee7d78cfe993b26c5da60", "p": "app/src/test/snapshots/home-v/HomeGuest-v3-light.png"},
   {"h": "f2284f920ba058cac11c9404d143a8197b56a7d0f1fb7b19d611538680358574", "p": "app/src/test/snapshots/home-v/Main-v3-dark.png"},
   {"h": "dafb5a60b8132e4dba6ac1c612e97fea90ac2c1af7a6af46e6d049f2093b406c", "p": "app/src/test/snapshots/home-v/Main-v3-font200-w320-light.png"},
@@ -1917,7 +1917,7 @@
   {"h": "6547b1b9790119e610e25bcc2b7bccdfd331785b4055d53d98675b5735796abf", "p": "core/network/src/main/kotlin/com/couli/core/network/RequestHeaderPolicy.kt"},
   {"h": "bed88ac0bda2e1e765e47dc8c9ace0288d52f400ef440801851cf141bef386a3", "p": "core/network/src/main/kotlin/com/couli/core/network/RequestSigner.kt"},
   {"h": "45bacf65f6bb99dcb8e7908e4c5e8b66c1d942b1fad9b542d08f06556ba91282", "p": "core/network/src/main/kotlin/com/couli/core/network/RetryAfterGate.kt"},
-  {"h": "bb0c1036afbdbc251aba4b12e45c1d8cf08985ddb7e2d419c7d29f9f0a81fefd", "p": "core/network/src/main/kotlin/com/couli/core/network/SecureStorage.kt"},
+  {"h": "159be8f8f9011c3c9560f1e846149c80294580cc690a5f7f8cbf72c73254092c", "p": "core/network/src/main/kotlin/com/couli/core/network/SecureStorage.kt"},
   {"h": "d821116ea48a0d3e83d4cd7447d9e7716940c3fe37f34ce36c8db235aa7d2550", "p": "core/network/src/main/kotlin/com/couli/core/network/SessionRevocation.kt"},
   {"h": "6b5f80073a1f79ef7f2bf2b8bfc01c8d81fb41022e015fdfabe99726a101d963", "p": "core/network/src/test/kotlin/com/couli/core/network/ApiClientCrossPlatformLessonsTest.kt"},
   {"h": "1225e43106cb411beb0b156167bfb6dfa5dc8394d6acbcf18d093adaf1483b38", "p": "core/network/src/test/kotlin/com/couli/core/network/ApiClientIntegrationTest.kt"},
@@ -2247,15 +2247,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "9814e27aa7a1388708a0aa56288cf152dbf3244b9aa89802fbe7533035759d2c"
+   "h": "8137f12e71e345c38b82a74ef5265f5fcbb131cc65ca19dbff7efe895e8d36cb"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "fa564d7380b203756673a227fc17687d5ae1eda933480fce90dd6f9a29e953b8"
+   "h": "47f998a53621823beee1bb06cc31a259da71af40666af4c2bde98dd1da8f725f"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "653f72dd852e059a449f9aa9e5c91568f37726ca084e74fe29812072a01db81a"
+   "h": "098798496fbf2e148c255483fd7be21bb03f3ae0889749029b546dba7769792a"
   }
  ],
  "hostSheetCrops": [
