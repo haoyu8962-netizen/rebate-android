@@ -282,6 +282,11 @@ class OrderDetailLayoutTest {
         apart(OrderTags.DETAIL_CONTACT_CS, OrderTags.DETAIL_HELP)
     }
 
+    @Test fun amountRetryDoesNotShareATouchTargetWithTheEye() {
+        launch(NO_REBATE, "pay_amount_fen" to JsonNull)
+        apart(OrderTags.DETAIL_AMOUNT_RETRY, OrderTags.MASK)
+    }
+
     private fun apart(
         first: String,
         second: String,

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -99,7 +100,8 @@ private fun DetailAmountError(
     onRetry: () -> Unit,
 ) {
     EndWrapRow(
-        modifier = Modifier.fillMaxWidth().testTag(OrderTags.DETAIL_AMOUNT_ERROR),
+        // 上面标题行的眼睛按钮命中区向下溢出：让出一格，不与【重试】的命中区重叠
+        modifier = Modifier.fillMaxWidth().padding(top = CouliSpacing.space1).testTag(OrderTags.DETAIL_AMOUNT_ERROR),
         start = {
             Text(text = texts.text(OrderUi.LOAD_FAILED_KEY), style = CouliTypography.footnote, color = CouliColors.textSecondary)
         },

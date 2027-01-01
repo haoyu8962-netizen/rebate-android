@@ -96,6 +96,20 @@ class RiskAppealUnknownPenaltyTest {
         assertEquals(listOf("Wallet"), host.env.opened)
     }
 
+    /** 是否已恢复只看本次 getMe 的 risk.state：上一次处罚撤销了，现在冻结（或冻结正在申诉），就不说已恢复，出口是【联系客服】。 */
+    @Test fun aPassedAppealOnAnAccountFrozenAgainDoesNotSayItRecovered() {
+        kit.server(risk("frozen"), appeal("revoked"))
+        kit.openAppeal()
+        assertHistoryResult()
+        assertTrue("现在的处罚可以申诉", host.has(MeTags.APPEAL_AGAIN))
+    }
+
+    @Test fun aPassedAppealWhileTheNewFreezeIsBeingAppealedDoesNotSayItRecovered() {
+        kit.server(appealing("frozen"), appeal("revoked"))
+        kit.openAppeal()
+        assertHistoryResult()
+    }
+
     // ---------------------------------------------------------------- 申诉被维持：【退出登录】只给仍受限的人
 
     @Test fun anUpheldAppealOnARecoveredAccountDoesNotOfferToLogOut() = upheldAfterRecovery(entered10006 = false)
@@ -164,6 +178,14 @@ class RiskAppealUnknownPenaltyTest {
         assertFalse("不引导去钱包", host.has(MeTags.APPEAL_ACTION_PREFIX + "go_wallet"))
         kit.assertNoWayToAppeal("已恢复正常")
         kit.assertNeverSays("提交申诉")
+    }
+
+    private fun assertHistoryResult() {
+        assertTrue(host.has(MeTags.APPEAL_RESULT))
+        kit.assertNeverSays("提现已恢复", "账号限制已解除", "相关限制已解除", "站内信", "去钱包")
+        assertFalse("不引导去钱包", host.has(MeTags.APPEAL_ACTION_PREFIX + "go_wallet"))
+        host.tap(MeTags.APPEAL_ACTION_PREFIX + "contact_cs")
+        assertEquals(listOf("Appeal"), host.env.cs)
     }
 
     private fun passedAfter(prev: String) {

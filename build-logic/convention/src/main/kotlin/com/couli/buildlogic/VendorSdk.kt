@@ -339,8 +339,11 @@ private fun insideRepo(
     repoRoot: File?,
 ): List<String> {
     val repo = repoRoot?.canonicalFile ?: return emptyList()
-    if (dir.canonicalFile.startsWith(repo)) return listOf("SDK 目录在仓库里，必须放在仓库外面")
-    return entries.filter { File(dir, it.path).canonicalFile.startsWith(repo) }.map { "${it.path} 指回了仓库里，必须放在仓库外面" }
+    return if (dir.canonicalFile.startsWith(repo)) {
+        listOf("SDK 目录在仓库里，必须放在仓库外面")
+    } else {
+        entries.filter { File(dir, it.path).canonicalFile.startsWith(repo) }.map { "${it.path} 指回了仓库里，必须放在仓库外面" }
+    }
 }
 
 /** 清单里二进制所在的各个目录（如 aar/）下，不在清单里的文件也算不对（多放、放错版本都要报出来）。 */

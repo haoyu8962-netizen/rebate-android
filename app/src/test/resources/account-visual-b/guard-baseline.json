@@ -275,7 +275,7 @@
   {"h": "c41c93fe3a5920710417586a95ca309a6f5aaf4697590a7b7efc73e4c1bb5be5", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualAssertions.kt"},
   {"h": "a1efccaa5acb7e192ac08354479d98e901dd2cb010c9dfc3988a85884af00e59", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualBehaviorTest.kt"},
   {"h": "a792cb273175cc65a418906427d3a1f34aa448ece68ee7429d97143e215da98b", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualEnv.kt"},
-  {"h": "d2ff748293c7f5a9d00bf656d84fdaf180bb6319b9e006d3a33b917c79cb1e04", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtureTest.kt"},
+  {"h": "d2ed8738fdf3a67a1f0e3d6d00e1e756eb32ad6a042e1fa266b568fe5dff6eb9", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtureTest.kt"},
   {"h": "0d12f7479f1be2037aaa2255f6984077d11f4c7703516194d265330af13a0eb2", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtures.kt"},
   {"h": "68537431cc9da67fa0766f070db261ac2cf56d69fc87528e6478ec48d41e5e95", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualGuideTest.kt"},
   {"h": "b40a7edcd7ec395a7d9af035b3dc7d0b5a631413150d8149c45060bbfaa99a83", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualHitTest.kt"},
@@ -2297,7 +2297,7 @@
   {"h": "944ce61ab811d71f86148f37df1f4ea6494cece17062d7499b99fc1b64816c83", "p": "core/me/src/main/kotlin/com/couli/core/me/MeDraftTexts.kt"},
   {"h": "4d78c450a6f63d3d1657532fb46bfaa432ff954ad06289e9faa0565595e841a5", "p": "core/me/src/main/kotlin/com/couli/core/me/MeJson.kt"},
   {"h": "93e43e7b5b63b8957ff4cb2f42c0f1b386c542665f8d0085c45e99809869823c", "p": "core/me/src/main/kotlin/com/couli/core/me/MeLocalStore.kt"},
-  {"h": "1959e4e2619a9430687d7673233c6113be0635b3e5458c863f1774c8c8184717", "p": "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt"},
+  {"h": "28b8a4ed801ecdcd29481b1fc84314900b044846077814056409625857b8a971", "p": "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt"},
   {"h": "b23540f8943411a820ed397ccaa9a449f8770afa178b3d4992465f76804899e8", "p": "core/me/src/main/kotlin/com/couli/core/me/PushReportPolicy.kt"},
   {"h": "ac4bf5ba6fc6083e70f24b08978ec3f9aef13aaeeda1718fda70bc0f9ae0bb36", "p": "core/me/src/main/kotlin/com/couli/core/me/account/AccountDraftTexts.kt"},
   {"h": "730be575f0d157b3db1a62ed543bfa167146cd66d71f1880ab87ea7197912966", "p": "core/me/src/main/kotlin/com/couli/core/me/account/AccountEntries.kt"},
@@ -3589,19 +3589,19 @@
  "mergedB": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "58a26f585521b2445217df3bb60fe6624b59ec2efb555833543ddb69d2574f06"
+   "h": "43846c631d69e5de8874ae4247d984dcc7a7b8c6e609788badd735ccbbd036b5"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "c5d392142d9a71859baacfa9bf49d633567384699317d24d5e248c39e8348f69"
+   "h": "2a8b640d7247008066eb556c50c5c660839e7990c6faa7474e4ba6c0795f5767"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "6093897a2c41344d9b49f0fabb2368ab2f9ca1ee9624b58c22e159643119f9ac"
+   "h": "2b41a322a30a1f6e550d6757671cb36d1b386af2f15262d8cb2788773a8f73f3"
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "6267b4fbe25703496c3ae71264473a46a0f2f6a9c1ead746cee7e23843baf414"
+   "h": "8d0faf6e3f447488f7c2dbf94680eb54debf519dd33c526227a793df7353c229"
   }
  ],
  "hostSheetCrops": [

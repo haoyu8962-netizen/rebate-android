@@ -922,7 +922,7 @@ object AppealCopy {
         taobaoInvalid: Boolean,
     ): List<String> =
         when {
-            penalty == RiskPenalty.FROZEN -> {
+            restored(state) && penalty == RiskPenalty.FROZEN -> {
                 listOf("appeal.lifted.note.frozen")
             }
 
@@ -949,7 +949,7 @@ object AppealCopy {
         state: String?,
     ): List<String> =
         when {
-            penalty == RiskPenalty.FROZEN -> listOf("go_wallet")
+            restored(state) && penalty == RiskPenalty.FROZEN -> listOf("go_wallet")
             restored(state) -> listOf("start", "view_messages")
             else -> listOf("contact_cs")
         }
