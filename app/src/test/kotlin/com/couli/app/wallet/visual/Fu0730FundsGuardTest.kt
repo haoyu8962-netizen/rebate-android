@@ -117,7 +117,9 @@ class Fu0730FundsGuardTest {
         // CouliFoundation.kt 的 CouliTag 加可选 wholeNumber（券额整段不断开，默认不变）。
         // 钱包、提现、提现记录、收款账户和实名页加载时用的 Skeleton 现在有微光（系统关闭动画时不动）；
         // 金额、提交和确认路径没有改。旧值 f51d3112…0b50
-        const val DESIGN_SYSTEM_DIGEST = "e86c08e04f202e1ab9d70cbfc136213db09eb3791ab81e9191a0be5a7a821849"
+        // 「更多服务」下发图标与徽标（BR-TEXT-29 / 30）重钉：只改 WalletComponents.kt，宫格的 EntryItem 加可选的 image、badge，默认都为空；
+        // 钱包和提现不传，画面不变。文件数不变。旧值 f51d3112…0b50
+        const val DESIGN_SYSTEM_DIGEST = "24eea810fb79a1661eafd2be6d883d9c7c33c71259c1de8dafadd5310c3b09a7"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

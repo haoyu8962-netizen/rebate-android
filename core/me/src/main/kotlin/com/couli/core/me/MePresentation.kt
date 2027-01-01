@@ -1034,11 +1034,11 @@ object Route10006 {
 
 /**
  * 本任务新增的本机数据何时清（G29）：设备级（引导条关闭时刻、个性化）只在撤回同意时清；会话级（推送上报状态、Me 快照、昵称与申诉草稿）在退出、
- * 换账号、会话失效、撤回同意、切换环境时清；回后台都不清。
+ * 换账号、会话失效、撤回同意、切换环境时清；回后台都不清。「更多服务」的本机缓存（[MeLocalStore.services]）按账号存，也算会话级。
  */
 object MeLocalData {
     val DEVICE_ITEMS: Set<String> = setOf("guide_bar_closed_at", "personalization")
-    val SESSION_ITEMS: Set<String> = setOf("push_report_state", "me_snapshot", "nickname_draft", "appeal_draft")
+    val SESSION_ITEMS: Set<String> = setOf("push_report_state", "me_snapshot", "nickname_draft", "appeal_draft", "more_services")
     val SESSION_EVENTS: Set<String> = setOf("logout", "account_switch", "session_invalid", "consent_revoked", "env_switch")
 
     fun clearsOn(

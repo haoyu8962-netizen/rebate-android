@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.me.AndroidMeSystem
 import com.couli.core.network.DeviceCredentials
+import com.couli.core.network.RequestSigner
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
@@ -15,6 +16,8 @@ import java.net.Proxy
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -27,6 +30,7 @@ import okhttp3.Call
 import okhttp3.Dns
 import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -37,6 +41,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -223,6 +228,292 @@ class AppProductImagesCacheTest {
         respond = { cacheable() }
         assertNotNull(images.get())
         assertEquals(2, requests)
+    }
+
+    // ---------------------------------------------------------------- 带摘要的下发图标（BR-TEXT-24 / 30）
+
+    private fun AppProductImages.verified(
+        bytes: ByteArray = PNG,
+        path: String = "icon.png",
+    ) = runBlocking { loadVerified(url(path), RequestSigner.sha256Hex(bytes)) }
+
+    @Test
+    fun aVerifiedIconIsShownAndKept() {
+        val images = loader()
+        val icon = images.verified()
+        assertNotNull(icon)
+        assertSame(icon, images.verified())
+        assertNotNull("重开从磁盘取，照样核对", loader().verified())
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun anIconThatDoesNotMatchItsDigestIsNeverShown() {
+        respond = { cacheable(byteArrayOf(1, 2, 3)) }
+        val images = loader()
+        assertNotNull("同一地址不核对摘要时能解出来", images.get("icon.png"))
+        assertNull("内存里没核对过的那张不能顶替", images.verified())
+        assertEquals("对不上的不留在磁盘上", emptyList<File>(), icons())
+        val before = requests
+        assertNotNull(loader().get("icon.png"))
+        assertEquals("同一地址的商品图有自己的一份，不受影响", before, requests)
+        respond = { cacheable() }
+        assertNotNull("服务恢复后马上能取到", images.verified())
+    }
+
+    /** 图标目录里的文件，含还没改名的临时文件。 */
+    private fun icons(): List<File> = File(directory, "icons").listFiles().orEmpty().toList()
+
+    /** 磁盘上存好一张图标和同一地址的商品图，然后服务端不再给图。 */
+    private fun keepAnIconAndAnOrdinaryImage() {
+        val images = loader()
+        assertNotNull(images.verified())
+        assertNotNull(images.get("icon.png"))
+        assertEquals(1, icons().size)
+        respond = { MockResponse().setResponseCode(503) }
+    }
+
+    private fun assertTheOrdinaryImageIsStillOnTheDisk() {
+        val before = requests
+        assertNotNull(loader().get("icon.png"))
+        assertEquals("商品图从磁盘取，没有重新下载", before, requests)
+    }
+
+    /** 磁盘上那份内容变了（摘要对不上）：删掉这个图标文件，别的图片不动；服务恢复后重新取、重新存。 */
+    @Test
+    fun aDamagedIconFileIsDeletedAndNothingElse() {
+        keepAnIconAndAnOrdinaryImage()
+        icons().single().writeBytes(BROKEN)
+        assertNull(loader().verified())
+        assertEquals(emptyList<File>(), icons())
+        assertTheOrdinaryImageIsStillOnTheDisk()
+        respond = { cacheable() }
+        assertNotNull(loader().verified())
+        assertArrayEquals(PNG, icons().single().readBytes())
+    }
+
+    /** 摘要对得上但解不开：同样只删这个图标文件。 */
+    @Test
+    fun anIconFileThatCannotBeDecodedIsDeletedAndNothingElse() {
+        keepAnIconAndAnOrdinaryImage()
+        assertNull(loader(decode = { null }).verified())
+        assertEquals(emptyList<File>(), icons())
+        assertTheOrdinaryImageIsStillOnTheDisk()
+    }
+
+    /** 写进磁盘的那一刻归属变了：不交出，内存和磁盘都不留。 */
+    @Test
+    fun anIconWhoseOwnerChangesWhileItIsWrittenIsKeptNowhere() {
+        val images = loader()
+        val changed = AtomicBoolean()
+        val icon =
+            runBlocking {
+                images.loadVerified(url("icon.png"), RequestSigner.sha256Hex(PNG)) {
+                    if (icons().isNotEmpty()) changed.set(true)
+                    changed.get()
+                }
+            }
+        assertTrue("归属确实在写盘时变了", changed.get())
+        assertNull(icon)
+        assertEquals(0, images.memoryBytes)
+        assertEquals(emptyList<File>(), icons())
+    }
+
+    /** 新旧两个身份同时在取同一张图标，旧的写盘时身份已换、新的刚好存完：旧的只收回自己那份，新的内存和磁盘都还在。 */
+    @Test
+    fun anOlderOwnerNeverRemovesTheIconANewerOwnerJustKept() {
+        val arrived = List(2) { CountDownLatch(1) }
+        val released = List(2) { CountDownLatch(1) }
+        val count = AtomicInteger()
+        respond = {
+            val order = count.getAndIncrement()
+            arrived.getOrNull(order)?.countDown()
+            released.getOrNull(order)?.await(WAIT_SECONDS, TimeUnit.SECONDS)
+            cacheable()
+        }
+        val images = loader()
+        val sha256 = RequestSigner.sha256Hex(PNG)
+        val changed = AtomicBoolean()
+        val newerDone = CountDownLatch(1)
+        // 旧身份的文件一出现在磁盘上，就让新身份那份做完（写入是串行的话等不到，到点继续）
+        val olderOwner = {
+            if (icons().isNotEmpty() && changed.compareAndSet(false, true)) {
+                released[1].countDown()
+                newerDone.await(BODY_SECONDS, TimeUnit.SECONDS)
+            }
+            if (changed.get()) "user-two" else "user-one"
+        }
+        runBlocking {
+            val older = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { images.loadVerified(url("icon.png"), sha256, olderOwner) }
+            assertTrue(arrived[0].await(WAIT_SECONDS, TimeUnit.SECONDS))
+            val newer =
+                async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) {
+                    images.loadVerified(url("icon.png"), sha256) { "user-two" }.also { newerDone.countDown() }
+                }
+            assertTrue(arrived[1].await(WAIT_SECONDS, TimeUnit.SECONDS))
+            released[0].countDown()
+            assertNull("旧身份的不交出", older.await())
+            val kept = newer.await()
+            assertNotNull(kept)
+            assertEquals("磁盘上是新身份那份", listOf(PNG.toList()), icons().map { it.readBytes().toList() })
+            assertSame("内存里也是", kept, images.loadVerified(url("icon.png"), sha256) { "user-two" })
+        }
+        assertEquals(2, requests)
+    }
+
+    /** 每次网络读完、请求结束时，磁盘上有哪些条目。 */
+    private fun watched(
+        seen: MutableCollection<String>,
+        headers: CountDownLatch = CountDownLatch(1),
+    ): OkHttpClient =
+        http()
+            .newBuilder()
+            .eventListener(
+                object : EventListener() {
+                    override fun responseHeadersEnd(
+                        call: Call,
+                        response: Response,
+                    ) = headers.countDown()
+
+                    override fun responseBodyEnd(
+                        call: Call,
+                        byteCount: Long,
+                    ) = look()
+
+                    override fun callEnd(call: Call) = look()
+
+                    private fun look() {
+                        seen += entries().map { it.name }
+                    }
+                },
+            ).build()
+
+    @Test
+    fun anIconThatFailsItsCheckNeverTouchesTheDisk() {
+        respond = { cacheable(byteArrayOf(1, 2, 3)) }
+        val seen = CopyOnWriteArraySet<String>()
+        assertNull(loader(watched(seen)).verified())
+        assertEquals(1, requests)
+        assertEquals("没核对过的内容从头到尾都不在磁盘上", emptySet<String>(), seen.toSet())
+        assertEquals(emptyList<File>(), entries())
+    }
+
+    @Test
+    fun anIconStillDownloadingIsNotOnTheDisk() {
+        respond = { cacheable().setBodyDelay(BODY_SECONDS, TimeUnit.SECONDS) }
+        val headers = CountDownLatch(1)
+        val images = loader(watched(CopyOnWriteArraySet(), headers))
+        runBlocking {
+            val icon =
+                async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { images.loadVerified(url("icon.png"), RequestSigner.sha256Hex(PNG)) }
+            assertTrue("应答头已到，正文还没到", headers.await(WAIT_SECONDS, TimeUnit.SECONDS))
+            Thread.sleep(SHORT_MILLIS)
+            assertEquals("这时进程结束也不留下没核对的内容", emptyList<File>(), entries())
+            icon.cancelAndJoin()
+        }
+        Thread.sleep(SHORT_MILLIS)
+        assertEquals("中途取消也一样", emptyList<File>(), entries())
+        assertEquals(0, images.memoryBytes)
+    }
+
+    @Test
+    fun anIconDecodedAfterTheSourceChangedIsNotStored() {
+        val images =
+            loader(decode = {
+                source = OTHER_REAL
+                ImageBitmap(1, 1)
+            })
+        assertNull(images.verified())
+        assertEquals(0, images.memoryBytes)
+        assertEquals(emptyList<File>(), entries())
+    }
+
+    /** 商品图照旧落盘，不受同一地址正在下载的图标影响。 */
+    @Test
+    fun anOrdinaryImageIsStillKeptWhileAnIconOfTheSameAddressDownloads() {
+        val held = Held { cacheable() }
+        respond = held.respond
+        val images = loader()
+        runBlocking {
+            val icon =
+                async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { images.loadVerified(url("icon.png"), RequestSigner.sha256Hex(PNG)) }
+            held.awaitRequest()
+            val ordinary = async(Dispatchers.IO, CoroutineStart.UNDISPATCHED) { images.load(url("icon.png")) }
+            held.release.countDown()
+            assertNotNull(icon.await())
+            assertNotNull(ordinary.await())
+        }
+        val before = requests
+        assertNotNull(loader().get("icon.png"))
+        assertEquals("重开从磁盘取", before, requests)
+    }
+
+    /** 地址自己带 #摘要 的商品图，和核对过的图标不是同一份。 */
+    @Test
+    fun anAddressWithAFragmentIsNeverTakenForACheckedIcon() {
+        val fragment = "icon.png#" + RequestSigner.sha256Hex(PNG)
+        respond = { cacheable(byteArrayOf(1, 2, 3)) }
+        val images = loader()
+        assertNotNull(images.get(fragment))
+        assertNull("没核对过的那张不能当图标用", images.verified())
+        respond = { cacheable() }
+        assertNotNull(images.verified())
+    }
+
+    /** 先核对过图标，再按带 #摘要 的地址取商品图：各取各的。 */
+    @Test
+    fun aCheckedIconIsNotHandedOutForAnAddressWithAFragment() {
+        val images = loader()
+        val icon = images.verified()
+        assertNotNull(icon)
+        val ordinary = images.get("icon.png#" + RequestSigner.sha256Hex(PNG))
+        assertNotNull(ordinary)
+        assertNotSame(icon, ordinary)
+    }
+
+    @Test
+    fun aNoStoreIconIsShownButNeverWritten() {
+        respond = { noStore() }
+        assertNotNull(loader().verified())
+        assertEquals(emptyList<File>(), entries())
+    }
+
+    /** 先存图标、后第一次用到商品图缓存，图标还在；清除缓存时两样一起删。 */
+    @Test
+    fun aKeptIconStaysUntilTheCacheIsCleared() {
+        val images = loader()
+        assertNotNull(images.verified())
+        assertNotNull(images.get())
+        assertNotNull(loader().verified())
+        assertEquals("图标没有重新下载", 2, requests)
+        assertTrue(images.clearDisk())
+        assertEquals(emptyList<File>(), entries())
+    }
+
+    @Test
+    fun aMissingIconIsNull() {
+        respond = { MockResponse().setResponseCode(404) }
+        assertNull(loader().verified())
+    }
+
+    @Test
+    fun anSvgIconIsNotEvenRequested() {
+        assertNull(loader().verified(path = "icon.svg"))
+        assertEquals(0, requests)
+    }
+
+    @Test
+    fun anIconRequestCarriesNoIdentity() {
+        assertNotNull(loader().verified())
+        val sent = checkNotNull(server.takeRequest(WAIT_SECONDS, TimeUnit.SECONDS))
+        // 走 HTTP/2 时有冒号开头的伪头，只是请求行
+        val names =
+            sent.headers
+                .names()
+                .map { it.lowercase() }
+                .filterNot { it.startsWith(":") }
+        assertEquals(emptyList<String>(), names - setOf("host", "connection", "accept-encoding", "user-agent"))
+        assertTrue(sent.getHeader("User-Agent").orEmpty().startsWith("okhttp/"))
     }
 
     // ---------------------------------------------------------------- 清除缓存（AC-S1-137）
@@ -479,6 +770,7 @@ class AppProductImagesCacheTest {
         const val CALLERS = 10
         const val WAIT_SECONDS = 10L
         const val SHORT_MILLIS = 300L
+        const val BODY_SECONDS = 2L
         const val MB = 1024 * 1024
         const val MAX_BYTES = 5 * MB
         const val BIG = 200_000

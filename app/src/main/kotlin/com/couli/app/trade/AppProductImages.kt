@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.couli.core.designsystem.ProductImageLoader
+import com.couli.core.network.RequestSigner
 import java.io.File
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
@@ -55,18 +56,26 @@ class AppProductImages(
             .build()
     private val disk = cacheDir?.let { ProductImageDisk(client, it) }
     private val cache =
-        object : LruCache<String, ImageBitmap>(memoryLimit) {
+        object : LruCache<Key, ImageBitmap>(memoryLimit) {
             override fun sizeOf(
-                key: String,
+                key: Key,
                 value: ImageBitmap,
             ): Int = value.bytes()
         }
 
-    /** 同一地址的在途工作；键带来源，不同来源的请求不合并。 */
+    /**
+     * 同一地址的在途工作；键带来源，不同来源的请求不合并。[sha256] 非空时取回的字节要先对上它（[loadVerified]），[owner] 是发起时的归属，
+     * 不同归属的下载不合并。
+     */
     private data class Key(
         val source: String,
         val url: String,
-    )
+        val sha256: String? = null,
+        val owner: Any? = null,
+    ) {
+        /** 内存里的键：地址和摘要是分开的两项，没核对过的位图不会被当成核对过的交出去。 */
+        val memory: Key get() = copy(owner = null)
+    }
 
     /** 页面只是等待者，下载与解码挂在这里（IO 线程）；加载器与进程同寿，不需要关。 */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -92,7 +101,7 @@ class AppProductImages(
     private fun sourceNow(): String = runCatching(source).getOrDefault(UNKNOWN_SOURCE)
 
     /** 现值与 [cachedSource] 不同就先清空缓存（切环境、关替身之后旧位图不再交出）。 */
-    private fun cacheFor(now: String): LruCache<String, ImageBitmap> =
+    private fun cacheFor(now: String): LruCache<Key, ImageBitmap> =
         synchronized(cache) {
             if (now != cachedSource) {
                 cache.evictAll()
@@ -102,32 +111,115 @@ class AppProductImages(
         }
 
     @Suppress("ReturnCount") // 非 https、来源未知、命中缓存、取图四个出口
-    override suspend fun load(url: String): ImageBitmap? {
+    private suspend fun find(
+        url: String,
+        sha256: String?,
+        owner: () -> Any?,
+    ): ImageBitmap? {
         if (!url.startsWith(HTTPS)) return null
         val started = sourceNow()
         if (started == UNKNOWN_SOURCE) return null
-        cacheFor(started).get(url)?.let { return it }
-        val key = Key(started, url)
-        return images.run(key) { produce(key) }?.takeIf { sourceNow() == started }
+        val key = Key(started, url, sha256, owner())
+        val valid = { sourceNow() == started && owner() == key.owner }
+        cacheFor(started).get(key.memory)?.let { return it }
+        return images.run(key) { if (sha256 == null) produce(key, valid) else produceVerified(key, valid) }?.takeIf { valid() }
+    }
+
+    override suspend fun load(url: String): ImageBitmap? = find(url, null) { null }
+
+    /**
+     * 下发的小图标（「更多服务」、平台标识等，BR-TEXT-24 / 30）：同 [load]，另外核对内容摘要 [sha256]（64 位小写十六进制），对不上按取不到处理，
+     * 磁盘上那份也不留。下载不走自动的磁盘缓存，核对、解码都通过才写。[owner] 是此刻的归属（在后台线程读）：途中变了就不交、不缓存。
+     * 本端解不开 SVG，不发请求，由页面显示占位图标。
+     */
+    suspend fun loadVerified(
+        url: String,
+        sha256: String,
+        owner: () -> Any? = { null },
+    ): ImageBitmap? = if (url.endsWith(SVG)) null else find(url, sha256, owner)
+
+    /** 查过内存之后、登记之前，上一次下载可能刚好完成。 */
+    private fun finished(key: Key): ImageBitmap? = synchronized(cache) { if (cachedSource == key.source) cache.get(key.memory) else null }
+
+    /** 解码之后放进内存；途中来源或归属变了为 false：丢弃，不交、不缓存。 */
+    private fun remember(
+        key: Key,
+        image: ImageBitmap,
+        valid: () -> Boolean,
+    ): Boolean =
+        synchronized(cache) {
+            val current = valid() && cachedSource == key.source
+            // LruCache 放进一张超过上限的会把别的全挤掉
+            if (current && image.bytes() <= memoryLimit) cache.put(key.memory, image)
+            current
+        }
+
+    /** 不是能用的图：HTTP 缓存里这个地址的那份也不留。 */
+    private fun dropStored(key: Key) {
+        key.url.toHttpUrlOrNull()?.let { diskFor(key)?.drop(diskKey(key, it)) }
     }
 
     @Suppress("ReturnCount") // 刚好已有、取不到、来源已变、解不出、成功
-    private suspend fun produce(key: Key): ImageBitmap? {
-        // 查过内存之后、登记之前，上一次下载可能刚好完成
-        synchronized(cache) { if (cachedSource == key.source) cache.get(key.url) else null }?.let { return it }
+    private suspend fun produce(
+        key: Key,
+        valid: () -> Boolean,
+    ): ImageBitmap? {
+        finished(key)?.let { return it }
         val bytes = downloads.run(key) { fetch(key) } ?: return null
         // 等待期间（取图在途）环境或替身许可变了：丢弃
-        if (sourceNow() != key.source) return null
+        if (!valid()) return null
         val image = decode(bytes)
+        if (image == null) dropStored(key)
+        return image?.takeIf { remember(key, it, valid) }
+    }
+
+    /** 归属已经变了：收回刚放进内存的这一张；别人放的同名的不动。 */
+    private fun forget(
+        key: Key,
+        image: ImageBitmap,
+    ) {
+        synchronized(cache) { if (cache.get(key.memory) === image) cache.remove(key.memory) }
+    }
+
+    private class Icon(
+        val bytes: ByteArray,
+        /** 从磁盘读到的那一份；刚下载的为 null。 */
+        val stored: ProductImageDisk.StoredIcon?,
+        /** 刚下载的，而且应答头许可存。 */
+        val storable: Boolean,
+    )
+
+    /** 磁盘上那份；摘要对不上就删掉，按没有处理。 */
+    private fun storedIcon(
+        key: Key,
+        disk: ProductImageDisk,
+        name: String,
+    ): Icon? {
+        val stored = disk.icon(name) ?: return null
+        val intact = RequestSigner.sha256Hex(stored.bytes) == key.sha256
+        if (!intact) disk.dropIcon(name, stored)
+        return if (intact) Icon(stored.bytes, stored, storable = false) else null
+    }
+
+    @Suppress("ReturnCount") // 刚好已有、取不到、来源或归属已变、摘要不对或解不出、解码或写盘期间变了、成功
+    private suspend fun produceVerified(
+        key: Key,
+        valid: () -> Boolean,
+    ): ImageBitmap? {
+        finished(key)?.let { return it }
+        val disk = diskFor(key)
+        val name = RequestSigner.sha256Hex("${key.sha256}|${key.source}|${key.url}".toByteArray())
+        val icon = disk?.let { storedIcon(key, it, name) } ?: fetchIcon(key) ?: return null
+        if (!valid()) return null
+        val image = if (RequestSigner.sha256Hex(icon.bytes) == key.sha256) decode(icon.bytes) else null
         if (image == null) {
-            key.url.toHttpUrlOrNull()?.let { diskFor(key)?.drop(diskKey(key, it)) }
+            icon.stored?.let { disk?.dropIcon(name, it) }
             return null
         }
-        // 解码期间变了：丢弃，不交、不缓存
-        synchronized(cache) {
-            if (sourceNow() != key.source || cachedSource != key.source) return null
-            // LruCache 放进一张超过上限的会把别的全挤掉
-            if (image.bytes() <= memoryLimit) cache.put(key.url, image)
+        if (!remember(key, image, valid)) return null
+        if (icon.storable && disk?.keepIcon(name, icon.bytes, valid) == false) {
+            forget(key, image)
+            return null
         }
         return image
     }
@@ -180,7 +272,13 @@ class AppProductImages(
     private suspend fun fetch(key: Key): ByteArray? =
         exchange(key, limited = true, failed = { null }) { if (it.isProductImage()) it.body.bytesWithinLimit() else null }
 
-    /** 发一次请求，[read] 在应答所在的线程读内容；断网、超时、读到一半出错都交给 [failed]。[limited] 为 false 时不套客户端的整次超时。 */
+    private suspend fun fetchIcon(key: Key): Icon? =
+        exchange(key, limited = true, failed = { null }) { response ->
+            val bytes = if (response.isProductImage()) response.body.bytesWithinLimit() else null
+            bytes?.let { Icon(it, stored = null, storable = !response.cacheControl.noStore) }
+        }
+
+    /** 发一次请求（带摘要的不经过磁盘缓存），[read] 在应答所在的线程读内容；断网、超时、读到一半出错都交给 [failed]。[limited] 为 false 时不套客户端的整次超时。 */
     private suspend fun <T> exchange(
         key: Key,
         limited: Boolean,
@@ -188,7 +286,7 @@ class AppProductImages(
         read: (Response) -> T?,
     ): T? {
         val url = key.url.toHttpUrlOrNull() ?: return null
-        val store = diskFor(key)
+        val store = if (key.sha256 == null) diskFor(key) else null
         val request = Request.Builder().url(url).get()
         if (store != null) request.cacheUrlOverride(diskKey(key, url))
         val call = (store?.client ?: client).newCall(request.build())
@@ -229,6 +327,7 @@ class AppProductImages(
         const val REAL_SOURCE_SUFFIX = "|real"
         private const val UNKNOWN_SOURCE = "(unknown)"
         private const val HTTPS = "https://"
+        private const val SVG = ".svg"
         private const val TIMEOUT_SECONDS = 15L
         private const val SOURCE_PARAMETER = "couli_image_source"
 

@@ -1,5 +1,6 @@
 package com.couli.feature.me
 
+import androidx.compose.ui.graphics.ImageBitmap
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLevel
 import com.couli.core.me.MeLocalStore
@@ -65,6 +66,24 @@ interface MeEnv {
 
     /** 仅宿主已接入运营服务读取时启用。 */
     fun moreServicesEnabled(): Boolean = false
+
+    /** 「更多服务」本机缓存的归属（环境 + [identity] 的账号 + 这一次登录）；null = 不读也不存。 */
+    fun servicesOwner(identity: MeIdentity): String? = null
+
+    /** 站内网页的参数能不能打开：和 Router 用同一份可信来源（BR-TEXT-30）。 */
+    fun webPageAllowed(params: JsonObject): Boolean = false
+
+    /** 取一张带内容摘要的下发图片；取不到、摘要对不上、格式解不开都是 null（显示占位图标）。不带登录态和账号信息。 */
+    suspend fun verifiedImage(
+        url: String,
+        sha256: String,
+    ): ImageBitmap? = null
+
+    /** 下发的一格不合格、没有显示：只报页面版本和原因。 */
+    fun serviceDropped(
+        pageVersion: Int,
+        reason: String,
+    ) = Unit
 
     /** 收益看板开关（features.flags earnings.dashboard.visible；G31，没有为 null）。 */
     fun earningsFlag(): Boolean?
