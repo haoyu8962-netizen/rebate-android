@@ -1539,7 +1539,7 @@ class AppMeIntegrationTest {
         idleUntil { has(MeTags.PRIVACY_ENABLE_FULL) }
         assertFalse(has(MeTags.PRIVACY_SWITCH))
         assertFalse(has(MeTags.PRIVACY_WITHDRAW))
-        assertTrue("系统权限一节基本模式同样能看（AC-S1-135）", has(MeTags.PRIVACY_PERMISSIONS))
+        assertFalse("本端没有要向用户申请的权限：系统权限整节不显示（BR-ID-13 细则）", has(MeTags.PRIVACY_PERMISSIONS))
         assertEquals(
             "没有发 getMe、recordConsent、推送上报",
             0,

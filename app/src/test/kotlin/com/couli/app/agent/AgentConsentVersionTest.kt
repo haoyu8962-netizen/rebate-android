@@ -48,6 +48,10 @@ class AgentConsentVersionTest {
     private val service = CallSiteServer { "null" }
     private val fetches = mutableListOf<(ConfigReply) -> Unit>()
     private val logs: MutableList<String> = Collections.synchronizedList(mutableListOf())
+    private var env = "test"
+
+    /** 服务端记下同意或撤回、结果回到主线程的那一刻。 */
+    private var recorded: () -> Unit = {}
     private var now = IdentityGapsConsentSupport.NOW
     private val loadFailed get() = DefaultTexts.text("state.load_failed.desc")
 
@@ -159,6 +163,29 @@ class AgentConsentVersionTest {
         assertEquals(List(2) { consent("1", accepted = true) }, sent())
     }
 
+    /** 另一个归属（这里是另一个环境）的撤回落定时已经换回来了：此刻这个人同意过哪一版照旧记着，再被要求同意仍先拉最新配置。 */
+    @Test
+    fun someoneElsesWithdrawalDoesNotForgetTheVersionAgreedHere() {
+        launch(ok("1"))
+        agreeOnce(1)
+        env = "other"
+        agent.sync()
+        recorded = {
+            env = "test"
+            agent.sync()
+        }
+        agent.withdrawConsent(agent.openWithdrawConfirm { true }!!, { true }) {}
+        CallSiteIdentityPin.idleUntil { logs.any { it.startsWith("agent consent withdraw ok=true") } }
+        recorded = {}
+        CallSiteIdentityPin.settle()
+
+        lapseAgain()
+        agree()
+        CallSiteIdentityPin.settle()
+        assertEquals("先拉一次", 1, fetches.size)
+        assertEquals("拉回来之前不提交", listOf(consent("1", accepted = true), consent("1", accepted = false)), sent())
+    }
+
     @Test
     fun leavingThePageWhileRefetchingSubmitsNothing() {
         val ways =
@@ -259,12 +286,13 @@ class AgentConsentVersionTest {
                 routing = world.routing,
                 privacy = world.privacy,
                 port = { port },
-                envKey = { "test" },
+                envKey = { env },
                 configData = { store.snapshots.value.data },
                 mask = MutableStateFlow(false),
                 track = {},
                 serverForced = {},
                 trade = null,
+                consentRecorded = { recorded() },
                 consentVersion = { store.aiConsentVersion },
                 refreshConfig = store::refresh,
                 clock = { now },

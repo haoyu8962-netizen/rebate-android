@@ -60,8 +60,9 @@ class MeVisualFixtureTest {
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
+                // 隐私中心：撤回确认框与卡片说明按情形取句（BR-TEXT-14 表 D），「系统权限」没有条目时整节不显示（BR-ID-13 细则）；「我的」与设置没有变。旧值 28b8a4ed…a971
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "dc4d244cd9bf25dd4c8906332238f6d9e0984b4e6b3b00999c362e9a1ccdddd2",
+                    "1447557f1761dff3784ea0b49939963716241d45599de494eb17121090030777",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
@@ -99,7 +100,9 @@ class MeVisualFixtureTest {
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1",
+                // 【撤回 AI 服务同意】该不该出由 agentRow 现给，不出时整组不画（BR-AI-13 细则），结果提示由 settingsNotice 交给设置页的页面级提示；其他页面没有变。
+                // 旧值 cb129171…50e1
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "d7d0533dc564d5c7acef7e2b71fd168a89b27bb63080936b4f66a0032bf47e4b",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 // 「更多服务」：多一个取图端口，转给商品图加载器并核对摘要；清除缓存没有变。旧值 784c786d…352c
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to

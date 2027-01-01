@@ -29,6 +29,9 @@ internal class PrivacyVisualEnv : MeEnv {
     var entries: List<JsonObject> = emptyList()
     var statuses: Map<String, String> = emptyMap()
     var forceContext = false
+
+    /** 本端能打开的路由；没有 DeleteAccount 即没有注销入口的安装包（BR-ID-27 细则）。 */
+    var routes: Set<String> = setOf("Agreement", "Help", "DeleteAccount")
     var registered = true
     var legalVersion: Int? = 3
     var appSettings = 0
@@ -57,7 +60,7 @@ internal class PrivacyVisualEnv : MeEnv {
 
     override fun configData(): JsonObject? = config
 
-    override fun availableRoutes() = setOf("Agreement", "Help", "DeleteAccount")
+    override fun availableRoutes() = routes
 
     override fun earningsFlag(): Boolean? = null
 

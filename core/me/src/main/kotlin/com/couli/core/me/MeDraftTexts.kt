@@ -94,7 +94,15 @@ object MeDraftTexts : MeTexts {
             "privacy_center.personalization" to "个性化推荐",
             "privacy_center.personalization_desc" to "关闭后，首页推荐不再参考你的浏览、搜索和点击记录",
             "privacy_center.withdraw_title" to "撤回同意",
-            "privacy_center.withdraw_desc" to "撤回后本机会退出登录并进入基本模式，只能浏览。要删除账号请使用账号注销",
+            "privacy_center.withdraw_desc" to "撤回后本机会退出登录并进入基本模式，只能浏览",
+            // 没登录、从强更页进来时的卡片说明：取确认框同一情形那一句的说法；08 还没登记键名
+            "privacy_center.withdraw_desc_guest" to "撤回后本机会进入基本模式，只能浏览",
+            "privacy_center.withdraw_desc_update" to "撤回后，更新完要重新同意隐私政策才能使用完整功能",
+            // BR-TEXT-14 表 D：确认框正文在没有注销入口的安装包、没登录、从强更页进来时各用一句；契约字典补上同名键后自动取字典
+            "privacy.withdraw.confirm.body_beta" to "撤回后本机会退出登录并进入基本模式，只能浏览。账号和数据不会删除",
+            "privacy.withdraw.confirm.body_guest" to "撤回后本机会进入基本模式，只能浏览",
+            "privacy.withdraw.confirm.body_update" to
+                "撤回后，更新完要重新同意隐私政策才能使用完整功能。已登录的会退出登录，账号和数据不会删除",
             "privacy_center.withdraw" to "撤回同意",
             "privacy_center.withdraw_failed" to "撤回没有生效，请稍后再试",
             "privacy_center.basic_title" to "开启完整功能",

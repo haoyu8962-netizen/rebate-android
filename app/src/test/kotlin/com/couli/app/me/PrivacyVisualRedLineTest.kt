@@ -188,9 +188,12 @@ class PrivacyVisualRedLineTest {
         assertTrue("不导航、不发请求", host.env.opened.isEmpty() && host.api.calls.isEmpty())
     }
 
-    @Test fun redLine4AndroidContractHasNoPermissionRowsButKeepsTheSection() {
+    /** 本端没有要向用户申请的权限：整节不显示，不留标题和说明（BR-ID-13 细则、AC-S1-135）。 */
+    @Test fun redLine4AndroidContractHasNoPermissionRowsSoTheSectionIsAbsent() {
         host.launchPrivacy()
-        assertTrue("系统权限一节仍在（AC-S1-135）", host.has(MeTags.PRIVACY_PERMISSIONS))
+        assertFalse("系统权限一节不显示（AC-S1-135）", host.has(MeTags.PRIVACY_PERMISSIONS))
+        assertEquals("不留标题", 0, host.count(AppMeTexts.text("privacy.system_permissions.title")))
+        assertEquals("不留说明", 0, host.count(AppMeTexts.text("privacy.system_permissions.hint")))
         assertFalse("G-P15 不注入假条目", host.has(MeTags.PRIVACY_PERMISSION_PREFIX + "push"))
         assertFalse(host.has(MeTags.PRIVACY_PERMISSION_PREFIX + "photos"))
     }

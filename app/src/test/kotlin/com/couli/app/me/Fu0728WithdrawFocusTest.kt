@@ -37,7 +37,7 @@ import org.robolectric.shadows.ShadowDialog
  * 打开确认框用按钮节点的语义点击（不经触摸按下，避免「触摸即聚焦」掩盖缺陷）；焦点断言前推进 Compose 主时钟与主线程 Looper 各 [SETTLE_MS]
  * （CouliDialog 标题焦点 150ms、组件库 RestoreFocusOnDispose 300ms 均在内）。测试环境的 withdrawConsent 只记账、不进入撤回中，【撤回同意】仍可聚焦。
  * 另守「冻结确认框块之外实现」：PrivacyCenter.kt 里 controller::askWithdraw 恰 1 处、cancelWithdraw(confirm) 恰 2 处、confirmWithdraw(confirm) 恰 1 处，
- * 确认框块（`val confirm = state.confirm` 起到 CouliDialog 调用结束）与底版逐字一致。
+ * 确认框块（`val confirm = state.confirm` 起到 CouliDialog 调用结束）除正文取哪一句外与底版逐字一致。
  * 底版：四条焦点用例红（关闭后无焦点），源码条款绿；实现后全绿。变异：去掉按钮处的焦点请求 → 焦点用例红。
  */
 @RunWith(AndroidJUnit4::class)
@@ -102,7 +102,19 @@ class Fu0728WithdrawFocusTest {
         assertEquals("controller::askWithdraw 引用次数不变", 1, text.split("controller::askWithdraw").size - 1)
         assertEquals("cancelWithdraw(confirm) 次数不变", 2, text.split("controller.cancelWithdraw(confirm)").size - 1)
         assertEquals("confirmWithdraw(confirm) 次数不变", 1, text.split("controller.confirmWithdraw(confirm)").size - 1)
-        assertTrue("确认框块逐字不变（焦点只能在块外实现）", text.contains(FROZEN_DIALOG_BLOCK))
+        // 正文用哪一句按 BR-TEXT-14 表 D 的先后定，所以 message 一行不逐字比，只要求它仍取自文案表
+        val blockLines = FROZEN_DIALOG_BLOCK.lines()
+        val at = blockLines.indexOfFirst { it.trimStart().startsWith(MESSAGE_ARGUMENT) }
+        val start = text.indexOf(blockLines.take(at).joinToString("\n"))
+        assertTrue("确认框块开头逐字不变（焦点只能在块外实现）", start >= 0)
+        val actual = text.substring(start).lines()
+        val message = actual[at].trim()
+        assertTrue("正文取自文案表：$message", message.startsWith(MESSAGE_ARGUMENT + "texts.text(") && message.endsWith("),"))
+        assertEquals(
+            "确认框块其余各行逐字不变",
+            blockLines.filterIndexed { i, _ -> i != at },
+            actual.take(blockLines.size).filterIndexed { i, _ -> i != at },
+        )
     }
 
     // ---------------------------------------------------------------- 辅助
@@ -158,6 +170,7 @@ class Fu0728WithdrawFocusTest {
 
     private companion object {
         const val SETTLE_MS = 600L
+        const val MESSAGE_ARGUMENT = "message = "
         const val PRIVACY_CENTER = "feature/me/src/main/kotlin/com/couli/feature/me/PrivacyCenter.kt"
         val CANCEL = AppMeTexts.text("privacy.withdraw.confirm.cancel")
         val CONFIRM = AppMeTexts.text("privacy.withdraw.confirm.ok")

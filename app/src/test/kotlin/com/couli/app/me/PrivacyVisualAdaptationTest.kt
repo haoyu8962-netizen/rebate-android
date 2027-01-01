@@ -38,6 +38,8 @@ class PrivacyVisualAdaptationTest {
     fun privacyCenterAt200PercentW390() = privacyFull()
 
     @Test fun basicAt200PercentW320() {
+        // 有条目时才有「系统权限」一节（BR-ID-13 细则）：注入一条行为用的条目
+        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
         host.launchPrivacy(session = "privacy_basic", fontScale = 2f)
         listOf(t("privacy.basic_mode.notice"), t("privacy.system_permissions.hint")).forEach { full(host.pageText(it)) }
         full(host.pageHeading(t("privacy_center.basic_title")))
@@ -113,6 +115,7 @@ class PrivacyVisualAdaptationTest {
     }
 
     private fun privacyFull() {
+        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
         host.launchPrivacy(fontScale = 2f)
         listOf(
             "privacy_center.collect_list" to MeTags.PRIVACY_LIST_PREFIX + "collect",

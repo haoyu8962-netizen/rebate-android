@@ -7,6 +7,7 @@ import com.couli.core.bridge.WebConfigReader
 import com.couli.core.config.AppEnvironment
 import com.couli.core.config.EnvironmentEndpointsCatalog
 import com.couli.core.router.DeepLinkParser
+import com.couli.generated.InboundCallbacks
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -41,7 +42,11 @@ class StagingHostsWiringTest {
     }
 
     @Test fun d03DebugSchemeIsKept() {
-        assertEquals(listOf(DEBUG_DEEP_LINK_SCHEME), variantDeepLinkConfig().schemes)
+        // 自有 scheme 的兜底写法（03 §4.4）各构建都认；调试用的另保留
+        assertEquals(
+            (InboundCallbacks.ANDROID_CUSTOM_SCHEMES + DEBUG_DEEP_LINK_SCHEME).toSet(),
+            variantDeepLinkConfig().schemes.toSet(),
+        )
         assertEquals("couli-dev", DEBUG_DEEP_LINK_SCHEME)
         assertEquals("Home", DeepLinkParser.parse("couli-dev://r/Home", variantDeepLinkConfig())?.route)
     }

@@ -53,7 +53,7 @@ data class RealNameSnapshot(
  * 幂等键与规范化后的请求体绑定，同一个键绝不配另一份请求体：
  * - 结果未知（断连）、10001 / 10005、10004 id_verification（重开单独同意，同意后原键重放）：保留原键，表单不变再提交沿用；表单改了旧键作废（D10-887 ③）。
  * - 40901：不是终态，保持在途，退避后原键原体自动重发、不重记同意（连首发 6 秒内最多 4 次，D10-887 ⑤）；用完停下、出 error.40901、保留原键。
- * - 结果未知后再拿到 10405 / 5xxxx / 42901 不结束键（D10-1018，核验按次计费）；其余错误结束本次键，下次用新键。实名提交的 50301 是实名核验服务不可用
+ * - 结果未知后再拿到 10405 / 42901 / 50401 以外的 5xxxx 不结束键（D10-1018，核验按次计费）；50401 与其余错误结束本次键，下次用新键。实名提交的 50301 是实名核验服务不可用
  *   （BR-TEXT-14 表 B error.50301.realname_vendor + trace6）。
  *
  * 成功后本会话按已实名放行、复查 GET /v1/me、清掉已填内容、出栈回发起页（G05，不重放）；结果只给表单固定的身份。只在主线程使用。
@@ -369,6 +369,7 @@ class RealNameController(
         private const val BUSY_CODE = 40901
         private const val CONSENT_REQUIRED = 10004
         private const val MAINTENANCE = 50301
+        private const val OUTCOME_NOT_KEPT = 50401
         private const val REALNAME_VENDOR_KEY = "error.50301.realname_vendor"
         private const val CONSENT_ID_VERIFICATION = "id_verification"
 
@@ -380,7 +381,8 @@ class RealNameController(
 
         /**
          * 一次失败结果之后键的去留（null = 结束，下次用新键）：断连记下「出现过结果未知」并保留；没有响应外壳的（本地拒绝）没发出，保留；前置码、40901、10004 id_verification 保留；
-         * 出现过结果未知时 10405 / 5xxxx / 42901 也保留（D10-1018）；其余码结束。
+         * 出现过结果未知时 10405 / 42901 / 50401 以外的 5xxxx 也保留（D10-1018）；其余码结束。50401 一律结束：契约 submitRealname 写明它表示同一个键
+         * 上一次请求的结果没有留下，新的键才是新的一次请求。
          */
         private fun keyAfter(
             result: ApiResult,
@@ -394,11 +396,11 @@ class RealNameController(
             return next.takeIf { keep }
         }
 
-        private fun keepsUnknownKey(code: Int): Boolean = code == 10405 || code == 42901 || code / 10_000 == 5
+        private fun keepsUnknownKey(code: Int): Boolean = code == 10405 || code == 42901 || (code / 10_000 == 5 && code != OUTCOME_NOT_KEPT)
     }
 }
 
-/** 保留的幂等键（只在内存）。[unknown]：这个键出现过结果未知（断连），之后 10405 / 5xxxx / 42901 也不结束键（D10-1018）。 */
+/** 保留的幂等键（只在内存）。[unknown]：这个键出现过结果未知（断连），之后 10405 / 42901 / 50401 以外的 5xxxx 也不结束键（D10-1018）。 */
 private data class RetainedSubmit(
     val input: RealNameInput,
     val key: String,

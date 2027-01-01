@@ -358,7 +358,8 @@ data class PrivacyCenterModel(
 
 /**
  * 隐私中心分节（brief §2.4，G26）：两份清单；basic 只读（无个性化开关、无【撤回同意】，原位显示【开启完整功能】）；「系统权限」一节的条目只来自锁定
- * 契约的 specs/system-permissions.json 里本端、且向用户申请的条目（[USER_REQUESTED_TYPES]；Android 现有条目都是安装即授予，一节为空）。
+ * 契约的 specs/system-permissions.json 里本端、且向用户申请的条目（[USER_REQUESTED_TYPES]），没有条目时整节不显示（BR-ID-13 细则；Android 现有条目都是
+ * 安装即授予，所以不显示）。
  * [forceUpdate]（03 §4.1「强更页的次要入口」，鸿蒙 R2-05）：从强更页进入时只显示两份清单、协议与【撤回同意】（已同意才有），不显示个性化开关、系统权限一节与【开启完整功能】。
  */
 object PrivacyCenterView {
@@ -384,6 +385,38 @@ object PrivacyCenterView {
 
     /** [PERMISSION_KINDS] 里向用户申请的类型。 */
     val USER_REQUESTED_TYPES: Set<String> = PERMISSION_KINDS.filterValues { it == PermissionKind.USER_REQUESTED }.keys
+
+    /**
+     * 撤回同意确认框正文的文案键（BR-TEXT-14 表 D「privacy.withdraw.confirm.*」），按先后取第一个符合的。[forceUpdate]：从强更页进来；
+     * [loggedIn]：已登录；[deletionEntry]：这个安装包有注销入口。
+     */
+    fun withdrawConfirmKey(
+        forceUpdate: Boolean,
+        loggedIn: Boolean,
+        deletionEntry: Boolean,
+    ): String =
+        when {
+            forceUpdate -> "privacy.withdraw.confirm.body_update"
+            !loggedIn -> "privacy.withdraw.confirm.body_guest"
+            deletionEntry -> "privacy.withdraw.confirm.body"
+            else -> "privacy.withdraw.confirm.body_beta"
+        }
+
+    /** 撤回同意卡片说明的文案键：与确认框同一先后；卡片不提注销，所以不分有没有注销入口。 */
+    fun withdrawDescKey(
+        forceUpdate: Boolean,
+        loggedIn: Boolean,
+    ): String =
+        when {
+            forceUpdate -> "privacy_center.withdraw_desc_update"
+            !loggedIn -> "privacy_center.withdraw_desc_guest"
+            else -> "privacy_center.withdraw_desc"
+        }
+
+    /** 这个安装包有没有注销入口（BR-ID-27 细则）：本端能打开的路由里有没有注销页。 */
+    fun hasDeletionEntry(availableRoutes: Collection<String>): Boolean = DELETION_ROUTE in availableRoutes
+
+    private const val DELETION_ROUTE = "DeleteAccount"
 
     /** PermissionRequester 的状态 → 系统权限一节的状态（granted / denied / not_asked）。 */
     fun statusOf(raw: String): String =
@@ -421,7 +454,7 @@ object PrivacyCenterView {
             personalizationSwitch = !basic && !forceUpdate,
             withdrawButton = !basic,
             enableFullButton = basic && !forceUpdate,
-            permissionSection = !forceUpdate,
+            permissionSection = rows.isNotEmpty(),
             permissionRows = rows,
             forceUpdate = forceUpdate,
         )

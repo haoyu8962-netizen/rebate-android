@@ -6,6 +6,8 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import com.couli.app.agent.AgentWithdrawSettingsRow
 import com.couli.app.agent.AppAgent
+import com.couli.app.agent.agentWithdrawNotice
+import com.couli.app.agent.agentWithdrawRowShown
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.discovery.DiscoveryRoute
 import com.couli.app.discovery.FAVORITES
@@ -187,8 +189,15 @@ internal fun shellRoutePages(
                         { ClipboardSettingsSlot(board, privacy) }
                     },
                     clipboardRowShown = { clipboard != null && clipboardSettingsShown(clipboard, privacy) },
-                    // 【撤回 AI 服务同意】（APP-10 G18）：只在 Agent 可用的构建与环境、已同意时显示
-                    agentRow = agent?.let { a -> { AgentWithdrawSettingsRow(a) } },
+                    // 【撤回 AI 服务同意】（APP-10 G18）：什么时候出只按 BR-AI-13 细则
+                    agentRow = {
+                        if (agent != null && agentWithdrawRowShown(agent)) {
+                            { AgentWithdrawSettingsRow(agent) }
+                        } else {
+                            null
+                        }
+                    },
+                    settingsNotice = { agent?.let { agentWithdrawNotice(it) } },
                 )
             } else {
                 emptyMap()

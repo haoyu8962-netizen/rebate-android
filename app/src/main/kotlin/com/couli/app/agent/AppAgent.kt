@@ -165,6 +165,37 @@ class AppAgent(
     /** 设置页撤回 AI 同意的 42901 禁用期（鸿蒙 H30：本入口独立，不并入四个 operation 的共享闸门）。 */
     val withdrawGate = WalletRateGate(scope, clock)
 
+    /** 设置页【撤回 AI 服务同意】出不出（BR-AI-13 细则）。 */
+    internal val withdrawRow =
+        AgentWithdrawRowState(
+            scope = scope,
+            gate = gates.read,
+            port = port,
+            owner = { runCatching { identity().ownerKey }.getOrNull() },
+            eligible = { runCatching { withdrawAvailable() }.getOrDefault(false) },
+            sendable = { !identityChange.active },
+            forceUpdate = serverForced,
+        )
+
+    private val mutableWithdrawNotice = MutableStateFlow<AgentToast?>(null)
+
+    /** 设置页撤回 AI 同意的结果提示：撤回成功后那一行收起，提示照常显示到时间到。 */
+    val withdrawNotice: StateFlow<AgentToast?> = mutableWithdrawNotice.asStateFlow()
+
+    /** [withdrawNotice] 说给哪个归属听；换了归属由 [sync] 马上收起，不让下一个人看到。 */
+    private var withdrawNoticeOwner: AgentIdentity? = null
+
+    fun showWithdrawNotice(text: String) {
+        toastIds += 1
+        withdrawNoticeOwner = identity().ownerKey
+        mutableWithdrawNotice.value = AgentToast(toastIds, text)
+    }
+
+    /** [id] 为 null：离开设置页，不管是哪一条都清掉。 */
+    fun consumeWithdrawNotice(id: Long? = null) {
+        if (id == null || mutableWithdrawNotice.value?.id == id) mutableWithdrawNotice.value = null
+    }
+
     /** 统一客服出口（APP-12；AppModule 接 AppMe）。 */
     var customerService: () -> Unit = {}
 
@@ -298,8 +329,10 @@ class AppAgent(
             mutableEntryVisible.value = entryVisible()
         }
         refreshAskVisible()
+        withdrawRow.sync()
         val current = mutableController.value
         val next = identity()
+        if (withdrawNoticeOwner != next.ownerKey) consumeWithdrawNotice()
         // 身份变化：销毁旧身份打开的撤回确认框（Android R1-01）
         mutableWithdrawConfirm.value?.let { if (it.identity.ownerKey != next.ownerKey) mutableWithdrawConfirm.value = null }
         val oldKey = current?.takeIf { it.alive() && !builtSuspended }?.boundIdentity
@@ -436,7 +469,7 @@ class AppAgent(
      * 并同步停下该归属此刻的控制器；不同归属整体丢弃。
      */
     private fun lapse(owner: Any) {
-        consentLapse.lapse(owner, runCatching { identity().ownerKey }.getOrNull(), mutableController.value)
+        if (consentLapse.lapse(owner, runCatching { identity().ownerKey }.getOrNull(), mutableController.value)) withdrawRow.onDenied()
     }
 
     // ---------------------------------------------------------------- 身份事件（APP-10b G01，编排者补充第 1 条）
@@ -782,11 +815,20 @@ class AppAgent(
         val r = client.send(ApiCall(RECORD_CONSENT, body = body.toString(), ownership = owner, expectedAccount = fixed.account))
         if (r is ApiResult.Success) {
             consentRecorded(accepted)
-            agreedVersion = if (accepted && stillFixed()) fixed.ownerKey to version else null
+            if (samePerson(fixed)) agreedVersion = if (accepted && stillFixed()) fixed.ownerKey to version else null
             // 同一归属重新同意记录成功：解除应用级「AI 同意失效」（鸿蒙 R2-02）
-            if (accepted && stillFixed()) consentLapse.agreed(fixed.ownerKey)
+            if (accepted && stillFixed()) {
+                consentLapse.agreed(fixed.ownerKey)
+                withdrawRow.onAgreed(fixed.ownerKey)
+            }
         }
         return r.toAgentResult()
+    }
+
+    /** 此刻还是不是 [fixed] 那个人（同一环境、同一身份档、同一账号）；他退出又登录、世代变了仍算同一个人。 */
+    private fun samePerson(fixed: AgentIdentity): Boolean {
+        val now = runCatching { identity() }.getOrNull() ?: return false
+        return now.env == fixed.env && now.level == fixed.level && now.account == fixed.account
     }
 
     /**
@@ -814,7 +856,10 @@ class AppAgent(
     /** 此刻的导航票据（设置页撤回的导航许可用，APP-12 G09）。 */
     fun navTicket(): Any? = routing.navTickets.ticket()
 
-    /** 设置页【撤回 AI 服务同意】是否显示：Agent 可用（入口开关、agent.enabled）、已同意隐私政策时（APP-10b：Release 同样显示，§2 第 12 条）。 */
+    /**
+     * 设置页【撤回 AI 服务同意】的前提：Agent 可用（入口开关、agent.enabled）、已同意隐私政策（APP-10b：Release 同样，§2 第 12 条）。不具备时不查也不出；
+     * 具备时出不出看 [withdrawRow]。
+     */
     fun withdrawAvailable(): Boolean = available() && port() != null && privacy.conclusion == PrivacyState.CONSENTED
 
     private var withdrawConfirmSeq = 0L
@@ -878,6 +923,8 @@ class AppAgent(
         if (withdrawGate.active) return
         // 确认后的同步入口（G01）：先进入「身份变更在途」并停流、以原身份尽力发 cancel，再发 recordConsent(false)
         val cancel = beginIdentityChange(AgentOwnershipEvent.AI_CONSENT_WITHDRAWN)
+        // 结果说给谁听：发起的那个归属；撤回成功后他的 AI 同意世代会加一，跟着换成新的。中途换了人就不说
+        var audience: AgentIdentity? = fixed.ownerKey
         val flow =
             AgentWithdrawFlow(
                 gate = withdrawGate,
@@ -885,12 +932,7 @@ class AppAgent(
                     cancel.awaitWritten()
                     recordConsent(false, CHANNEL_PRIVACY_CENTER, fixed)
                 },
-                withdrawn = {
-                    aiConsentGeneration += 1
-                    handoff.clear()
-                    invalidate()
-                    sync()
-                },
+                withdrawn = { audience = settleWithdrawn(fixed) },
                 open = { route ->
                     if (stillFixed() &&
                         navigable()
@@ -910,8 +952,25 @@ class AppAgent(
                     endIdentityChange(AgentOwnershipEvent.AI_CONSENT_WITHDRAWN)
                 }
             log("agent consent withdraw ok=${o.ok} code=${o.result.code}")
-            if (o.text.isNotEmpty() && (o.ok || stillFixed())) onText(o.text)
+            val here = runCatching { identity().ownerKey }.getOrNull()
+            if (o.text.isNotEmpty() && here != null && here == audience) onText(o.text)
         }
+    }
+
+    /**
+     * 撤回记录成功后的作废；返回结果说给谁听（撤回后的归属，中途换过归属为 null）。刚好换了人：这是上一个人的撤回，此刻这个人的同意世代、情境、控制器
+     * 一概不动。
+     */
+    private fun settleWithdrawn(fixed: AgentIdentity): AgentIdentity? {
+        if (!samePerson(fixed)) return null
+        val same = identity().ownerKey == fixed.ownerKey
+        aiConsentGeneration += 1
+        val audience = if (same) identity().ownerKey else null
+        if (same) withdrawRow.onWithdrawn()
+        handoff.clear()
+        invalidate()
+        sync()
+        return audience
     }
 
     // ---------------------------------------------------------------- 情境入口（G27）

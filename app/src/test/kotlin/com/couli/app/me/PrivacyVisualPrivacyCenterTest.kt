@@ -154,6 +154,8 @@ class PrivacyVisualPrivacyCenterTest {
     // ---------------------------------------------------------------- P4 系统权限分节头
 
     @Test fun p4PermissionHeaderIndentsFourWithTitle14SemiboldAndHint12() {
+        // 有条目时才有这一节（BR-ID-13 细则）：注入一条行为用的条目（不截图、不冒充契约）
+        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
         host.launchPrivacy()
         val title = rule.textUnder(MeTags.PRIVACY_PERMISSIONS, AppMeTexts.text("privacy.system_permissions.title"))
         val hint = rule.textUnder(MeTags.PRIVACY_PERMISSIONS, AppMeTexts.text("privacy.system_permissions.hint"))
@@ -324,9 +326,9 @@ class PrivacyVisualPrivacyCenterTest {
 
     @Test fun pageSectionsFollowTheModelOneToOne() {
         mapOf(
-            "privacy_member" to listOf(true, true, true, false),
-            "privacy_guest" to listOf(true, true, true, false),
-            "privacy_basic" to listOf(false, true, false, true),
+            "privacy_member" to listOf(true, false, true, false),
+            "privacy_guest" to listOf(true, false, true, false),
+            "privacy_basic" to listOf(false, false, false, true),
             "privacy_force_update" to listOf(false, false, true, false),
         ).forEach { (session, expected) ->
             val model =

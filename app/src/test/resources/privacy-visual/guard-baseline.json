@@ -4,7 +4,7 @@
   {"h": "d08aa22664ea1f3afc6d9e77b6d12c2173e2aae7075bd0d02ada06e58ef7b4fa", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
   {"h": "fdef7c0d53aa23e634e03e9014ccb68283856d9bb726016635803c51d327d117", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
-  {"h": "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
+  {"h": "d7d0533dc564d5c7acef7e2b71fd168a89b27bb63080936b4f66a0032bf47e4b", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "86119d11981712ddd67eec93c0ab7aff1fa668e98b2b2b826bcbe6f6ac8563b8", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
   {"h": "197cabc71feedb4e5fd2932a6817f3717eceb2a1bf68efd4dadacd08af9e1c4b", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
@@ -1179,9 +1179,9 @@
   {"h": "87924c4fd06cf7969808e3e7828241d5c9dcfb4f2c30ddaf8065ea4631f8a292", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/TradeTestFixtures.kt"},
   {"h": "3df4fdf0c0141a4a8a0b30fbf2237b3651e348705df04a9e27c75e386e909791", "p": "specs/me-vectors.json"}
  ],
- "privacyHead": "0d07759a9a91d55ba55da02cd31a88563ae647491e04f840ebdc34dd5dc7e449",
+ "privacyHead": "a1f9d8d1f1418d293bee5dbbb509a8a6861c3d6c7ad395e498ea07858324726d",
  "privacyScreenHead": "59f05ab70f82d0c3a8162d361ebf202224513a23860bab4b3ace4ce5a4029215",
- "privacyDialog": "f03ab48b1a6a5b984d0aeae60487966e9611f9036b7d9def05f3c26d231e5f68",
+ "privacyDialog": "378038a8cf33b70e88f5279ca43485dc44a3a8bba44d3bf12cf6e12bad5b6729",
  "aboutHead": "48b0d9c04cdf7c8ddb00b22e52395356ebc9127e9034997ae1587afbbed12afd",
  "mePortsPrefix": "3c164b1e9178dec39b3de18eb3a1d465696f612e9e2edc990ed8f7f6ca6818c9",
  "meTags": [

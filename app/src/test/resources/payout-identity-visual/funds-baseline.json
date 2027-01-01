@@ -6,7 +6,7 @@
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawRecordsController.kt": "ff17a653329bb250d8d8b01054d6cdfdf5fa3ff9feca2369b5281fa327942ea6",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletController.kt": "5ffb7bb0a7116e125f582af588c63373a30d7805b4639289a9a090b24f371862",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountController.kt": "8191fc8172de6eab0fe8a070f9162a2a1b44397782b667ea19a336567ae90482",
-    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityControllers.kt": "8fccbdca1003ccbab1f873dab640b261a9710c12eb6404cb02f415c864db1d3a",
+    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityControllers.kt": "dd494280b9596437841340e6f88a51aae160d18bc7b4510262d699576a613666",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletPorts.kt": "c8f1817fbee96292dba2621ce168ece6cd265b4a86f8f1695cf642c053c8abe2",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletErrorPlacement.kt": "b00e4cec096e2a47cb072bf4a9fdd0bdde2644e128d0898fa627bdd4ab6e8031",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletDialogSlots.kt": "f531ae0929b49951dec5c9b8f7267c2cb4f5a6f55805bbda4e577e68e41eaf63",
