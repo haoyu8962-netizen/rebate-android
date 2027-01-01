@@ -56,7 +56,8 @@ class OrderDetailVisualReasonTest {
         assertReasonTexts("order_detail.why_no_rebate", "order_reason.BLACKLIST.title", "order_reason.BLACKLIST.desc")
     }
 
-    @Test fun pendingClawedBlacklistKeepsDescriptionAndDeduction() {
+    /** 说明「如有疑问可提交申诉」在申诉处理中不出（BR-TEXT-05 BLACKLIST 行），扣回同样；「已从余额扣除」保留。 */
+    @Test fun pendingClawedBlacklistOmitsAppealHintButKeepsDeduction() {
         host.launch(
             OrderDetailVisualFixtures.change(
                 OrderDetailVisualFixtures.detail("detail_clawed_back"),
@@ -65,27 +66,50 @@ class OrderDetailVisualReasonTest {
             ),
         )
         rule.onNodeWithTag(OrderTags.DETAIL_APPEAL).assertExists()
+        assertReasonTexts("order_reason.BLACKLIST.title", "order_reason.clawed_back_extra")
+    }
+
+    /** 没有子原因的处罚单按 BR-TEXT-05 显示标题与说明。 */
+    @Test fun invalidPunishWithoutSubreasonShowsTitleAndDescription() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_reason_02"))
+        assertReasonTexts("order_detail.why_no_rebate", "order_reason.PUNISH.title", "order_reason.PUNISH.desc")
+    }
+
+    @Test fun clawedPunishWithoutSubreasonShowsDescriptionAndDeduction() {
+        host.launch(OrderDetailVisualFixtures.detail("detail_reason_08"))
         assertEquals(
-            listOf(
-                OrderDraftTexts.text("order_reason.BLACKLIST.title"),
-                listOf("order_reason.BLACKLIST.desc", "order_reason.clawed_back_extra")
-                    .joinToString(OrderDraftTexts.text("order_detail.desc_join")) { OrderDraftTexts.text(it) },
-            ),
+            listOf(text("order_reason.PUNISH.title"), text("order_reason.PUNISH.desc") + "；" + text("order_reason.clawed_back_extra")),
             reasonTexts(),
         )
     }
 
-    /** G-O03 / r1 S2-4：②缺 order_reason_sub，只显示标题，不能代拟说明。 */
-    @Test fun invalidPunishOnlyShowsHeadingAndTitleWithoutSubreasonDescription() {
-        host.launch(OrderDetailVisualFixtures.detail("detail_reason_02"))
-        assertReasonTexts("order_detail.why_no_rebate", "order_reason.PUNISH.title")
+    /** 有子原因：「标题：子原因」一行，不再写原说明（BR-TEXT-05「子原因 reason_sub」）。 */
+    @Test fun invalidSubreasonReplacesDescription() {
+        sub("detail_reason_02", "FAKE_TRADE")
+        assertEquals(listOf(text("order_detail.why_no_rebate"), "订单被联盟判定违规：虚假交易"), reasonTexts())
     }
 
-    /** G-O03 / r1 S2-4：⑧同样不能代拟说明，但扣回状态的既有说明必须保留。 */
-    @Test fun clawedPunishKeepsDeductionButOmitsSubreasonDescription() {
-        host.launch(OrderDetailVisualFixtures.detail("detail_reason_08"))
-        assertReasonTexts("order_reason.PUNISH.title", "order_reason.clawed_back_extra")
+    @Test fun refundAndRightsSubreasonsUseTheSameForm() {
+        sub("detail_no_rebate", "AFTER_SETTLE")
+        assertEquals(listOf(text("order_detail.why_no_rebate"), "订单已退款或取消：结算后退款"), reasonTexts())
     }
+
+    @Test fun clawedSubreasonKeepsDeduction() {
+        sub("detail_reason_08", "FAKE_TRADE")
+        assertEquals(listOf("订单被联盟判定违规：虚假交易", text("order_reason.clawed_back_extra")), reasonTexts())
+    }
+
+    @Test fun unknownSubreasonFallsBackToDescriptionWithoutShowingTheCode() {
+        sub("detail_reason_02", "FUTURE_SUB")
+        assertReasonTexts("order_detail.why_no_rebate", "order_reason.PUNISH.title", "order_reason.PUNISH.desc")
+    }
+
+    private fun sub(
+        fixture: String,
+        code: String,
+    ) = host.launch(OrderDetailVisualFixtures.change(OrderDetailVisualFixtures.detail(fixture), "reason_sub" to JsonPrimitive(code)))
+
+    private fun text(key: String) = OrderDraftTexts.text(key)
 
     private fun assertReasonTexts(vararg keys: String) {
         assertEquals("原因区真实绘制文本必须精确匹配字典；不增造缺字段说明", keys.map { OrderDraftTexts.text(it) }, reasonTexts())

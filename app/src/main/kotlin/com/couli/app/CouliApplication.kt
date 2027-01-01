@@ -13,14 +13,18 @@ import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import javax.inject.Provider
 
-/** Application。第三方 SDK 不在这里初始化，只经 PrivacyGate.onConsented()（03 §4.1）。启动顺序见 [AppStartup]。 */
+/** Application。第三方 SDK 不在这里初始化，只经 PrivacyGate.onConsented()（03 §4.1）。启动顺序见 [AppStartup]；只在主进程跑（[isMainProcess]）。 */
 @HiltAndroidApp
 class CouliApplication :
     Application(),
     ShareIntakeProvider,
     WebCodeCallbackSinkProvider {
+    /**
+     * 启动流程（[AppStartup]）：用 Provider，只在主进程、判断之后才构造（D10-3889 F8）。百川 SDK 的子进程也会走 [onCreate]，直接注入会在每个子进程
+     * 里构造整张启动依赖图（环境闸门、配置、隐私、更新、Tracker），哪怕不调 onApplicationCreate。
+     */
     @Inject
-    lateinit var startup: AppStartup
+    lateinit var appStartup: Provider<AppStartup>
 
     /** 系统分享导入（FU-CLIP C6）：专用接收 Activity 经它把分享交给剪贴板模块（用到时才构造）。 */
     @Inject
@@ -44,6 +48,9 @@ class CouliApplication :
 
     override fun onCreate() {
         super.onCreate()
+        // 百川 SDK 的子进程（:channel、:wml1 等）也会跑到这里：只有主进程才跑启动（TB-APP-AUTH-AND 计划 §4.5、R10）
+        if (!isMainProcess(currentProcessName(), packageName)) return
+        val startup = appStartup.get()
         startup.onApplicationCreate()
     }
 }

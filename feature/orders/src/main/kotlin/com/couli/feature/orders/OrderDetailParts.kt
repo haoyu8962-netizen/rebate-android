@@ -7,9 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -17,7 +15,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -25,28 +22,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.CollectionInfo
-import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.collectionInfo
-import androidx.compose.ui.semantics.collectionItemInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.couli.core.designsystem.AmountGrid
-import com.couli.core.designsystem.AmountValueSize
 import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDivider
@@ -56,26 +47,30 @@ import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
+import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.NumberLine
 import com.couli.core.designsystem.ProductThumbnail
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.couliFocusTarget
 import com.couli.core.orders.CreditPeriodText
 import com.couli.core.orders.OrderActionButton
+import com.couli.core.orders.OrderActionsView
 import com.couli.core.orders.OrderAmountCells
+import com.couli.core.orders.OrderAppealRecord
+import com.couli.core.orders.OrderAppealResult
 import com.couli.core.orders.OrderDetail
+import com.couli.core.orders.OrderFormat
 import com.couli.core.orders.OrderNumberDisplay
 import com.couli.core.orders.OrderStatusText
 import com.couli.core.orders.OrderTexts
-import com.couli.core.orders.OrderTimelineView
 import com.couli.core.orders.OrderTitleImage
-import com.couli.core.orders.TimelineRow
+import com.couli.core.orders.PriceCompareAnchor
 import com.couli.core.orders.ViewProductEntry
 import com.couli.core.orders.WhyNoRebateView
 import com.couli.generated.DisplayStatus
-import com.couli.generated.OrderTimelineNode
 
 /** 详情页卡内入口的回调（渲染时由页面带上当时的版本 / 身份构造；执行时只比较，不读最新状态，R3-02）。 */
 internal class DetailHandlers(
@@ -84,26 +79,41 @@ internal class DetailHandlers(
     val onAction: (OrderActionButton) -> Unit,
     val onRefresh: () -> Unit,
     val onToggleMask: () -> Unit,
+    val onContact: () -> Unit,
 )
 
 /** 状态卡要的数据（规则都已在 core:orders 算好，这里只摆）。 */
-@Suppress("LongParameterList") // 只读数据逐项给（详情、原因、入口有无、卡内按钮、隐藏、禁用期、时钟）
+@Suppress("LongParameterList") // 只读数据逐项给（详情、原因、入口、申诉、卡内按钮、隐藏、禁用期、时钟）
 internal class StatusCardModel(
     val detail: OrderDetail,
     val why: WhyNoRebateView,
-    val hasHelp: Boolean,
-    val appealPending: Boolean,
+    /** 「查看说明」挂在哪；没配置帮助文章或不是比价订单为 null。 */
+    val help: PriceCompareAnchor?,
+    /** 比价说明半屏关闭后焦点回到「查看说明」。 */
+    val helpFocus: FocusRequester,
+    val actions: OrderActionsView,
+    /** 已有结论的最近一次申诉；没有、没取到或处理中为 null。 */
+    val appealResult: OrderAppealRecord?,
     /** 卡内按钮（[OrderUi.splitActions] 的卡内部分：reason.action 与【查看流水】，原顺序）。 */
     val cardButtons: List<OrderActionButton>,
     val masked: Boolean,
     val blocked: Boolean,
     val now: Long,
-)
+) {
+    val status: DisplayStatus get() = detail.summary.displayStatus
+    val unknown: Boolean get() = status == DisplayStatus.UNKNOWN
+
+    /** 「入账核对中」的说明后面跟文字入口【联系客服】（BR-TEXT-02 映射表 CREDITING、REVIEWING 两行）；不占按钮名额。 */
+    val contact: Boolean get() = status == DisplayStatus.REVIEWING || status == DisplayStatus.CREDITING
+
+    /** 卡内最后一块下面还有按钮。 */
+    val hasButtons: Boolean get() = unknown || cardButtons.isNotEmpty()
+}
 
 /**
- * 状态卡（O21–O28）：标题行（状态图标 20 + 状态标题 17/600 heading + 眼睛）；两列数字格（左返利 28/700、右实付 22/600，纵排返利在上，G-O07）；
- * WAITING「预计 {M} 月结算」灰胶囊 / DEPOSIT_PAID 提示紧跟金额；有下列内容时分隔线之后依次为：提示、原因区（「为什么没返利？」heading + 标题 + 说明）
- * 或差额 / 比价行（+「查看说明 ›」）、「申诉中」块、卡内按钮（1 个描边、2 个首个实心）或未知状态的【刷新】+「查看流水」。
+ * 状态卡，从上到下三块（app-order-detail §2「状态区」）：状态（图标 20 + 标题 17/600 heading + 眼睛，分享单上方有小字「分享订单」）→ 金额
+ * （[DetailAmounts]）与「比价订单」标识 → 说明。WAITING「预计 {M} 月结算」灰胶囊、DEPOSIT_PAID 提示紧跟金额；其余在分隔线之后依次为：提示、
+ * 原因区或差额 / 比价行、申诉块、卡内按钮（1 个描边、2 个首个实心）或未知状态的【刷新】+「查看流水」。
  */
 @Composable
 internal fun StatusCard(
@@ -112,13 +122,12 @@ internal fun StatusCard(
     handlers: DetailHandlers,
 ) {
     val summary = model.detail.summary
-    val status = summary.displayStatus
     val hint = statusHint(texts, model)
-    // WAITING 的月份胶囊与 DEPOSIT_PAID 的提示紧跟金额（OrderDetailEstimated / Presale）；其余提示进分隔线下（RightsPending / Reviewing / Unknown）
-    val topHint = status == DisplayStatus.WAITING || status == DisplayStatus.DEPOSIT_PAID
+    // WAITING 的月份胶囊与 DEPOSIT_PAID 的提示紧跟金额；其余提示进分隔线下
+    val topHint = model.status == DisplayStatus.WAITING || model.status == DisplayStatus.DEPOSIT_PAID
     val lowerHint = hint.takeUnless { topHint }
-    val unknown = status == DisplayStatus.UNKNOWN
-    val lower = lowerHint != null || model.why.show || model.appealPending || model.cardButtons.isNotEmpty() || unknown
+    val appeal = model.actions.appealPendingBlock || model.appealResult != null
+    val lower = lowerHint != null || model.why.show || appeal || model.hasButtons
     Column(
         modifier =
             Modifier
@@ -128,19 +137,21 @@ internal fun StatusCard(
                 .testTag(OrderTags.DETAIL_STATUS),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        StatusTitleRow(texts, model, handlers.onToggleMask)
-        val (cells, stackOrder) = OrderUi.detailCells(texts, OrderAmountCells.of(summary))
-        if (cells.isNotEmpty()) {
-            AmountGrid(
-                cells = cells,
-                mask = OrderUi.mask(texts, model.masked),
-                stackOrder = stackOrder,
-                valueSizes = if (cells.size == 2) DETAIL_VALUE_SIZES else null,
-                modifier = Modifier.testTag(OrderTags.DETAIL_AMOUNTS),
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            if (summary.isShare) {
+                Text(text = texts.text("order_list.tab.share"), style = CouliTypography.caption, color = CouliColors.textSecondary)
+            }
+            StatusTitleRow(texts, model, handlers.onToggleMask)
+            DetailAmounts(texts, summary, model.masked, model.blocked, handlers.onRefresh)
+        }
+        if (summary.isPriceCompare == true) {
+            val help = model.help.takeIf { it == PriceCompareAnchor.TAG }
+            // 上面紧挨着金额区的【重试】、下面紧挨着【联系客服】时让出命中区
+            val reserve = model.contact || OrderAmountCells.of(summary).allMissing
+            PriceCompareRow(texts, help?.let { { HelpLink(texts, model, handlers.onHelp, reserve) } })
         }
         if (topHint && hint != null) {
-            if (status == DisplayStatus.WAITING) {
+            if (model.status == DisplayStatus.WAITING) {
                 MutedPill(hint)
             } else {
                 Text(text = hint, style = CouliTypography.footnote, color = CouliColors.textSecondary)
@@ -153,7 +164,23 @@ internal fun StatusCard(
     }
 }
 
-private val DETAIL_VALUE_SIZES = listOf(AmountValueSize.HEADING, AmountValueSize.TITLE)
+/** 「查看说明 ›」：先出摘要半屏。全页只出一个，挂在哪由规则层给（[PriceCompareAnchor]）。 */
+@Composable
+private fun HelpLink(
+    texts: OrderTexts,
+    model: StatusCardModel,
+    onHelp: () -> Unit,
+    reserve: Boolean,
+) {
+    TouchReserve(reserve) {
+        LinkButton(
+            texts.text("order_detail.view_help"),
+            onHelp,
+            Modifier.couliFocusTarget(model.helpFocus).testTag(OrderTags.DETAIL_HELP),
+            medium = true,
+        )
+    }
+}
 
 /** 提示（WAITING 只在有预计结算月份时「预计 {M} 月结算」，其余按映射表；不变）。 */
 private fun statusHint(
@@ -177,7 +204,7 @@ private fun statusHint(
     return text?.takeIf(String::isNotEmpty)
 }
 
-/** 标题行（O21）：图标与标题已结算类为 `status.success` 文字色，其余图标次文字色、标题主文字；图标装饰（读屏只读标题）。 */
+/** 标题行：图标颜色与金额同一份映射（[OrderUi.statusColor]）；标题已结算类为 `status.success` 文字色，其余主文字；图标装饰（读屏只读标题）。 */
 @Composable
 private fun StatusTitleRow(
     texts: OrderTexts,
@@ -195,7 +222,7 @@ private fun StatusTitleRow(
             Icon(
                 OrderUi.statusIcon(status),
                 contentDescription = null,
-                tint = if (settled) CouliColors.statusSuccessText else CouliColors.textSecondary,
+                tint = OrderUi.statusColor(status),
                 modifier = Modifier.size(CouliSizes.iconMedium).testTag(OrderTags.DETAIL_STATUS_ICON),
             )
         },
@@ -224,7 +251,7 @@ private fun StatusTitleRow(
     }
 }
 
-/** 分隔线之下（O23–O28）。 */
+/** 分隔线之下：提示（「入账核对中」后面跟【联系客服】）→ 原因区或差额 / 比价行 → 申诉块 → 按钮。 */
 @Composable
 private fun StatusLower(
     texts: OrderTexts,
@@ -233,28 +260,23 @@ private fun StatusLower(
     hint: String?,
 ) {
     val why = model.why
-    val unknown = model.detail.summary.displayStatus == DisplayStatus.UNKNOWN
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
         if (hint != null || why.show) {
             Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                hint?.let {
-                    Text(
-                        text = it,
-                        style = CouliTypography.footnote,
-                        color = if (unknown) CouliColors.textSecondary else CouliColors.textPrimary,
-                    )
-                }
-                if (why.show &&
-                    why.descKey != null
-                ) {
-                    ReasonBlock(texts, why, model.appealPending)
+                hint?.let { HintLine(texts, model, it, handlers.onContact) }
+                if (why.show && why.descKey != null) {
+                    ReasonBlock(texts, model, handlers.onHelp)
                 } else {
                     InlineReason(texts, model, handlers.onHelp)
                 }
             }
         }
-        if (model.appealPending) AppealBlock(texts, handlers.onAppeal, reserveBelow = unknown || model.cardButtons.isNotEmpty())
-        if (unknown) {
+        if (model.actions.appealPendingBlock) {
+            AppealPendingBlock(texts, handlers.onAppeal)
+        } else {
+            model.appealResult?.let { AppealResultBlock(texts, it) }
+        }
+        if (model.unknown) {
             UnknownActions(texts, model, handlers)
         } else if (model.cardButtons.isNotEmpty()) {
             CardButtons(texts, model.cardButtons, handlers.onAction)
@@ -262,16 +284,48 @@ private fun StatusLower(
     }
 }
 
+@Composable
+private fun HintLine(
+    texts: OrderTexts,
+    model: StatusCardModel,
+    hint: String,
+    onContact: () -> Unit,
+) {
+    val color = if (model.unknown) CouliColors.textSecondary else CouliColors.textPrimary
+    LinkedLine(
+        text = hint,
+        color = color,
+        // 下一行还有「查看说明」时让出命中区
+        link =
+            if (model.contact) {
+                {
+                    TouchReserve(model.help == PriceCompareAnchor.REASON || model.hasButtons) {
+                        LinkButton(
+                            texts.text(OrderUi.CONTACT_KEY),
+                            onContact,
+                            Modifier.testTag(OrderTags.DETAIL_CONTACT_CS),
+                            medium = true,
+                            chevron = false,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+    )
+}
+
 /**
  * 原因区（INVALID / CLAWED_BACK，AI-09：直接显示，不进 AI）：「为什么没返利？」14/600 heading（CLAWED_BACK 没有）→ 原因标题 14 主文字 → 说明 14 次文字
- * （CLAWED_BACK 说明与「已从余额扣除」用 order_detail.desc_join 拼）；说明取舍见 [reasonDescKeys]。
+ * （CLAWED_BACK 说明与「已从余额扣除」用 order_detail.desc_join 拼）；有子原因时写成「标题：子原因」一行，说明见 [reasonDescKeys]。
  */
 @Composable
 private fun ReasonBlock(
     texts: OrderTexts,
-    why: WhyNoRebateView,
-    appealPending: Boolean,
+    model: StatusCardModel,
+    onHelp: () -> Unit,
 ) {
+    val why = model.why
     Column(
         modifier = Modifier.fillMaxWidth().testTag(OrderTags.DETAIL_REASON),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
@@ -284,8 +338,19 @@ private fun ReasonBlock(
                 modifier = Modifier.semantics { heading() },
             )
         }
-        why.titleKey?.let { Text(text = texts.text(it), style = CouliTypography.footnote, color = CouliColors.textPrimary) }
-        val desc = reasonDescKeys(why, appealPending).map(texts::text).filter(String::isNotEmpty)
+        val title =
+            listOfNotNull(why.titleKey, why.subKey).map(texts::text).filter(String::isNotEmpty).joinToString(texts.text(SUB_JOIN_KEY))
+        LinkedLine(
+            text = title,
+            color = CouliColors.textPrimary,
+            link =
+                if (model.help == PriceCompareAnchor.REASON) {
+                    { HelpLink(texts, model, onHelp, reserve = model.hasButtons || model.contact) }
+                } else {
+                    null
+                },
+        )
+        val desc = reasonDescKeys(why, model.actions.appealClosed).map(texts::text).filter(String::isNotEmpty)
         if (desc.isNotEmpty()) {
             Text(text = desc.joinToString(texts.text(DESC_JOIN_KEY)), style = CouliTypography.footnote, color = CouliColors.textSecondary)
         }
@@ -293,22 +358,16 @@ private fun ReasonBlock(
 }
 
 /**
- * 原因说明键（r1 S2-1 / S2-4）：
- * - PUNISH（G-O03）：子原因 `order_reason_sub` 无字段，只显示标题，不画代拟说明；扣回态仍保留「已从余额扣除」。
- * - 只有画板 OrderDetailAppealPending-v2 明确的 INVALID（有 heading）+ BLACKLIST + 申诉处理中省略说明（由下方「申诉中」块代替）；
- *   REFUND / RIGHTS 等其他失效原因与扣回态照常保留原说明。
+ * 原因说明键（BR-TEXT-05）：有子原因时不再写原说明；BLACKLIST 的「如有疑问可提交申诉」在申诉处理中或不能再申诉时不出（与【去申诉】同一条件）；
+ * 扣回的「已从余额扣除」一直保留。
  */
 private fun reasonDescKeys(
     why: WhyNoRebateView,
-    appealPending: Boolean,
+    appealClosed: Boolean,
 ): List<String> {
-    val pendingBlacklist = appealPending && why.headingKey != null && why.reason == BLACKLIST_REASON
-    val descKey = why.descKey.takeUnless { why.reason == PUNISH_REASON || pendingBlacklist }
-    return listOfNotNull(descKey, why.extraKey)
+    val replaced = why.subKey != null || (appealClosed && why.reason == OrderDetailController.APPEALABLE_REASON)
+    return listOfNotNull(why.descKey.takeUnless { replaced }, why.extraKey)
 }
-
-private const val PUNISH_REASON = "PUNISH"
-private const val BLACKLIST_REASON = "BLACKLIST"
 
 /**
  * 差额 / 比价行（O25）：比价无返利 hint（BR-TEXT-03 ③，主文字）或 diff 类原因标题（G-O03：差额金额字段契约没有，只显示原因标题，次文字）；
@@ -327,13 +386,32 @@ private fun InlineReason(
             why.show && why.descKey == null && why.titleKey != null -> texts.text(why.titleKey!!) to CouliColors.textSecondary
             else -> return
         }
+    LinkedLine(
+        text = inline,
+        color = color,
+        modifier = Modifier.testTag(OrderTags.DETAIL_REASON),
+        link =
+            if (model.help == PriceCompareAnchor.REASON) {
+                { HelpLink(texts, model, onHelp, reserve = model.hasButtons || model.contact) }
+            } else {
+                null
+            },
+    )
+}
+
+/** 一句说明 + 行尾的文字入口（没有就只有说明），排法见 [HelpWrapPolicy]。 */
+@Composable
+private fun LinkedLine(
+    text: String,
+    color: Color,
+    link: (@Composable () -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
     Layout(
-        modifier = Modifier.fillMaxWidth().testTag(OrderTags.DETAIL_REASON),
+        modifier = modifier.fillMaxWidth(),
         content = {
-            Text(text = inline, style = CouliTypography.footnote, color = color)
-            if (model.hasHelp) {
-                LinkButton(texts.text("order_detail.view_help"), onHelp, Modifier.testTag(OrderTags.DETAIL_HELP), medium = true)
-            }
+            Text(text = text, style = CouliTypography.footnote, color = color)
+            link?.invoke()
         },
         measurePolicy = HelpWrapPolicy,
     )
@@ -367,41 +445,98 @@ private val HelpWrapPolicy =
         }
     }
 
-/**
- * 「申诉中」块（G08 / O26）：灰胶囊（钟表 14 +「申诉中」）+ 说明（不带提交时间，G-O03）→「查看申诉进度 ›」（Appeal，不带参数）。
- * 下方还有卡内按钮时（[reserveBelow]），进度链接下方留出其 48 命中区向下扩展的空间（r1 S2-2），与按钮命中区不重叠；链接视觉高度不变。
- */
+/** 申诉的灰底块：和失效原因分开（app-order-detail §2「原因区」）。 */
 @Composable
-private fun AppealBlock(
-    texts: OrderTexts,
-    onProgress: () -> Unit,
-    reserveBelow: Boolean,
+private fun AppealPanel(
+    tag: String,
+    content: @Composable () -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().testTag(OrderTags.DETAIL_APPEAL),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
+                .padding(CouliSpacing.space3)
+                .testTag(tag),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            MutedPill(texts.text("order_detail.appeal_pending.title"), icon = true)
-            Text(text = texts.text("order_detail.appeal_pending.desc"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+    ) { content() }
+}
+
+/** 「申诉中」（G08 / O26）：钟表 +「申诉中」→ 说明（不带提交时间，G-O03）→「查看申诉进度 ›」（带这笔订单的申诉页）。 */
+@Composable
+private fun AppealPendingBlock(
+    texts: OrderTexts,
+    onProgress: () -> Unit,
+) {
+    AppealPanel(OrderTags.DETAIL_APPEAL) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Icon(
+                CouliIcons.clock,
+                contentDescription = null,
+                tint = CouliColors.textSecondary,
+                modifier = Modifier.size(CouliSizes.iconSmall),
+            )
+            Text(
+                text = texts.text("order_detail.appeal_pending.title"),
+                style = CouliTextStyles.footnoteSemibold,
+                color = CouliColors.textPrimary,
+            )
         }
-        val touch = LocalViewConfiguration.current.minimumTouchTargetSize.height
-        Box(modifier = if (reserveBelow) Modifier.reserveTouchExpansionBelow(touch) else Modifier) {
-            LinkButton(texts.text("order_detail.appeal_progress"), onProgress, medium = true)
+        Text(text = texts.text("order_detail.appeal_pending.desc"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        LinkButton(texts.text("order_detail.appeal_progress"), onProgress, medium = true)
+    }
+}
+
+/** 最近一次申诉的结论与处理时间（BR-ID-36；文字与申诉页同一套契约键）；时间读不出时不写那一行。 */
+@Composable
+private fun AppealResultBlock(
+    texts: OrderTexts,
+    record: OrderAppealRecord,
+) {
+    val passed = record.result == OrderAppealResult.REVOKED
+    AppealPanel(OrderTags.DETAIL_APPEAL_RESULT) {
+        AppealResultRow(
+            texts.text("appeal.result.conclusion"),
+            texts.text(if (passed) "appeal.result.passed" else "appeal.result.upheld"),
+            CouliTextStyles.footnoteSemibold,
+        )
+        record.closedAt?.let(OrderFormat::minute)?.let {
+            AppealResultRow(texts.text("appeal.result.handled_at"), it, CouliTypography.footnote.tabular())
         }
     }
 }
 
-/** 内容按原高度摆在顶部，下方多占「最小触控区 − 内容高」的一半（命中区向下扩展的部分）；不改内容自身视觉与命中区。 */
-private fun Modifier.reserveTouchExpansionBelow(touch: Dp): Modifier =
+@Composable
+private fun AppealResultRow(
+    label: String,
+    value: String,
+    style: TextStyle,
+) {
+    EndWrapRow(
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        horizontalGap = CouliSpacing.space3,
+        verticalGap = CouliSpacing.space0,
+        start = { Text(text = label, style = CouliTypography.footnote, color = CouliColors.textSecondary) },
+        end = { WholeNumberText(text = value, style = style, color = CouliColors.textPrimary, textAlign = TextAlign.End) },
+    )
+}
+
+/** [on] 时上下留出文字入口命中区扩展的那一截，挨着的入口、按钮不会抢到对方的命中区；入口自身的大小不变。 */
+@Composable
+private fun TouchReserve(
+    on: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val touch = LocalViewConfiguration.current.minimumTouchTargetSize.height
+    Box(modifier = if (on) Modifier.reserveTouch(touch) else Modifier) { content() }
+}
+
+/** 内容按原高度摆在中间，上下各多占「最小触控区 − 内容高」的一半。 */
+private fun Modifier.reserveTouch(touch: Dp): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         val extra = ((touch.roundToPx() - placeable.height + 1) / 2).coerceAtLeast(0)
-        layout(placeable.width, placeable.height + extra) { placeable.placeRelative(0, 0) }
+        layout(placeable.width, placeable.height + extra * 2) { placeable.placeRelative(0, extra) }
     }
 
 /** 卡内按钮（G-O06）：左对齐并排、放不下换行；1 个描边次按钮，2 个时第一个实心主按钮 + 第二个描边（由区域决定，不回写规则数据）。 */
@@ -417,7 +552,7 @@ private fun CardButtons(
     ) {
         buttons.forEachIndexed { index, button ->
             CardActionButton(
-                text = texts.text(button.labelKey),
+                text = texts.text(actionLabelKey(button)),
                 filled = buttons.size > 1 && index == 0,
                 onClick = { onAction(button) },
                 modifier = Modifier.testTag(OrderTags.DETAIL_ACTION_PREFIX + button.actionRaw),
@@ -450,7 +585,7 @@ private fun UnknownActions(
         )
         model.cardButtons.forEach { button ->
             LinkButton(
-                text = texts.text(button.labelKey),
+                text = texts.text(actionLabelKey(button)),
                 onClick = { handlers.onAction(button) },
                 modifier = Modifier.padding(horizontal = CouliSpacing.space2).testTag(OrderTags.DETAIL_ACTION_PREFIX + button.actionRaw),
                 medium = true,
@@ -494,7 +629,7 @@ private fun CardActionButton(
     }
 }
 
-/** 文字链（「查看商品 ›」「查看说明 ›」「查看申诉进度 ›」「查看流水」）：14 强调色 + 尾部 16 箭头；视觉只占文字高，命中区 ≥48 由最小触控区扩展给出。 */
+/** 文字链（「查看说明 ›」「查看申诉进度 ›」「联系客服」「查看流水」）：14 强调色 + 尾部 16 箭头；视觉只占文字高，命中区 ≥48 由最小触控区扩展给出。 */
 @Composable
 private fun LinkButton(
     text: String,
@@ -524,36 +659,24 @@ private fun LinkButton(
     }
 }
 
-/** 灰胶囊（O23 / O26）：最小高 22（随字号增高）、左右 8、圆角满、`background.muted` 底 + 12 次文字；[icon] 时前加钟表 14（装饰）。 */
+/** 灰胶囊（O23）：最小高 22（随字号增高）、左右 8、圆角满、`background.muted` 底 + 12 次文字。 */
 @Composable
-private fun MutedPill(
-    text: String,
-    icon: Boolean = false,
-) {
-    Row(
+private fun MutedPill(text: String) {
+    Box(
         modifier =
             Modifier
                 .heightIn(min = CouliSizes.tagHeight)
                 .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.pill))
                 .padding(horizontal = CouliSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        contentAlignment = Alignment.Center,
     ) {
-        if (icon) {
-            Icon(
-                CouliIcons.clock,
-                contentDescription = null,
-                tint = CouliColors.textSecondary,
-                modifier = Modifier.size(CouliSizes.iconTiny),
-            )
-        }
         Text(text = text, style = CouliTypography.caption, color = CouliColors.textSecondary)
     }
 }
 
 /**
  * 商品卡（O29）：64 商品图（分享单其他商品为文档图标占位）+ 右列 平台标签与标题同一段 14/500（不限行数、不省略：完整名在详情显示）→ 件数 →
- * 订单号 +【复制】紧随（同列表卡）；最后一行右对齐「查看商品 ›」。回调不变。
+ * 订单号 +【复制】紧随（同列表卡）。「查看商品」是卡底一整行（没有商品标识时整行不出）。
  */
 @Composable
 internal fun ProductCard(
@@ -565,11 +688,8 @@ internal fun ProductCard(
     val summary = detail.summary
     val titleView = OrderTitleImage.of(summary)
     val title = titleView.titleKey?.let(texts::text) ?: titleView.title.orEmpty()
-    Column(
-        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+    Column(modifier = Modifier.fillMaxWidth().couliCard().clip(RoundedCornerShape(CouliRadius.card))) {
+        Row(modifier = Modifier.padding(CouliSpacing.space4), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
             if (summary.isOtherProduct) {
                 OtherProductThumbnail()
             } else {
@@ -600,176 +720,41 @@ internal fun ProductCard(
             }
         }
         if (ViewProductEntry.of(detail) != null) {
-            LinkButton(
-                texts.text("order_detail.view_product"),
-                onViewProduct,
-                Modifier.align(Alignment.End).testTag(OrderTags.DETAIL_VIEW_PRODUCT),
-            )
-        }
-    }
-}
-
-/**
- * 时间线（O30）：每节点左侧 16 宽轨道——已发生 8 实心（次文字色）、未发生 8 空心（`border.control` 描边）、当前节点 16 外环 + 8 点且名称 600
- * （已结算类用 `status.success`），节点间 1 竖线（`border.subtle`）；名称 14、时间 12 次文字。当前节点：WAITING 的「预计 {M} 月结算」行，
- * 否则最后一个已发生的节点；未知状态不标当前。读屏为列表、未发生读「未发生」、装饰圆点不读（不变）。
- */
-@Composable
-internal fun TimelineCard(
-    texts: OrderTexts,
-    detail: OrderDetail,
-    now: Long,
-) {
-    val status = detail.summary.displayStatus
-    val rows = OrderTimelineView.of(status, detail.timeline, now)
-    if (rows.isEmpty()) return
-    val notHappened = texts.text("order_timeline.not_happened")
-    val current = currentNode(status, rows)
-    // 当前节点用成功色只在已结算（Settled-v2）；部分扣回的当前节点是「部分扣回」，按画板中性（PartClawed-v2）
-    val settled = status == DisplayStatus.CREDITED
-    val dotArea = with(LocalDensity.current) { CouliTypography.footnote.lineHeight.toDp() }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .couliCard()
-                .padding(CouliSpacing.space4)
-                .semantics {
-                    contentDescription = texts.text("order_detail.timeline")
-                    collectionInfo = CollectionInfo(rowCount = rows.size, columnCount = 1)
-                }.testTag(OrderTags.DETAIL_TIMELINE),
-    ) {
-        rows.forEachIndexed { index, row ->
-            val last = index == rows.lastIndex
-            val kind =
-                when {
-                    index == current -> NodeKind.CURRENT
-                    row.grey -> NodeKind.FUTURE
-                    else -> NodeKind.DONE
-                }
+            CouliDivider(modifier = Modifier.padding(horizontal = CouliSpacing.space4))
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
-                        .semantics(mergeDescendants = true) {
-                            collectionItemInfo = CollectionItemInfo(rowIndex = index, rowSpan = 1, columnIndex = 0, columnSpan = 1)
-                            if (row.grey) stateDescription = notHappened
-                        },
-                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+                        .clickable(role = Role.Button, onClick = onViewProduct)
+                        .heightIn(min = CouliSizes.touchTarget)
+                        .testTag(OrderTags.DETAIL_VIEW_PRODUCT)
+                        .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TimelineRail(kind, settled, dotArea, connector = !last)
-                Column(modifier = Modifier.padding(bottom = if (last) CouliSpacing.space0 else CouliSpacing.space4)) {
-                    Text(text = timelineLabel(texts, row), style = labelStyle(kind), color = labelColor(kind, settled))
-                    row.time?.let { Text(text = it, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary) }
-                }
+                Text(
+                    text = texts.text("order_detail.view_product"),
+                    style = CouliTypography.footnote,
+                    color = CouliColors.textPrimary,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    CouliIcons.chevron,
+                    contentDescription = null,
+                    tint = CouliColors.textSecondary,
+                    modifier = Modifier.size(CouliSizes.iconMedium),
+                )
             }
         }
     }
 }
 
-private enum class NodeKind { DONE, CURRENT, FUTURE }
-
-/**
- * 当前节点（按画板）：只在状态本身落在时间线某节点上时标——WAITING 为「预计 {M} 月结算」行，PAID / DEPOSIT_PAID / 已结算 / 部分扣回 / 已扣回 /
- * 已失效为最后一个已发生的节点；售后处理中、入账核对中、本单无返利、未知状态不标（RightsPending / Reviewing / PriceCompareNoRebate / Unknown）。
- */
-private fun currentNode(
-    status: DisplayStatus,
-    rows: List<TimelineRow>,
-): Int =
-    when {
-        status !in CURRENT_STATUSES -> -1
-        rows.any { it.monthText != null } -> rows.indexOfFirst { it.monthText != null }
-        else -> rows.indexOfLast { !it.grey }
-    }
-
-private val CURRENT_STATUSES =
-    setOf(
-        DisplayStatus.PAID,
-        DisplayStatus.DEPOSIT_PAID,
-        DisplayStatus.WAITING,
-        DisplayStatus.CREDITED,
-        DisplayStatus.CREDITED_PART_CLAWED,
-        DisplayStatus.CLAWED_BACK,
-        DisplayStatus.INVALID,
-    )
-
-private fun labelStyle(kind: NodeKind): TextStyle =
-    if (kind ==
-        NodeKind.CURRENT
-    ) {
-        CouliTextStyles.footnoteSemibold
-    } else {
-        CouliTypography.footnote
-    }
-
-@Composable
-private fun labelColor(
-    kind: NodeKind,
-    settled: Boolean,
-): Color =
-    when {
-        kind == NodeKind.CURRENT && settled -> CouliColors.statusSuccessText
-        kind == NodeKind.FUTURE -> CouliColors.textSecondary
-        else -> CouliColors.textPrimary
-    }
-
-/** 轨道：圆点居中在名称首行高度内，非末节点下接 1 竖线到下一节点。 */
-@Composable
-private fun TimelineRail(
-    kind: NodeKind,
-    settled: Boolean,
-    dotArea: androidx.compose.ui.unit.Dp,
-    connector: Boolean,
-) {
-    Column(modifier = Modifier.width(CouliSpacing.space4).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(modifier = Modifier.height(dotArea), contentAlignment = Alignment.Center) {
-            when (kind) {
-                NodeKind.CURRENT -> {
-                    val ring = if (settled) CouliColors.statusSuccessBackground else CouliColors.backgroundMuted
-                    val dot = if (settled) CouliColors.statusSuccessText else CouliColors.textPrimary
-                    Box(modifier = Modifier.size(CouliSpacing.space4).background(ring, CircleShape), contentAlignment = Alignment.Center) {
-                        Box(modifier = Modifier.size(CouliSpacing.space2).background(dot, CircleShape))
-                    }
-                }
-
-                NodeKind.DONE -> {
-                    Box(modifier = Modifier.size(CouliSpacing.space2).background(CouliColors.textSecondary, CircleShape))
-                }
-
-                NodeKind.FUTURE -> {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(CouliSpacing.space2)
-                                .background(CouliColors.backgroundSurface, CircleShape)
-                                .border(CouliSizes.hairline, CouliColors.borderControl, CircleShape),
-                    )
-                }
-            }
-        }
-        if (connector) Box(modifier = Modifier.width(CouliSizes.hairline).weight(1f).background(CouliColors.borderSubtle))
-    }
-}
-
-/** 节点名：带 {time} 的契约键（付定金 / 付尾款）只取名称，时间单独一行；credit_expected 按 G16。 */
-private fun timelineLabel(
-    texts: OrderTexts,
-    row: TimelineRow,
-): String =
-    if (row.node == OrderTimelineNode.CREDIT_EXPECTED && row.monthText != null) {
-        texts.format(CREDIT_MONTH_KEY, mapOf("credit_period" to row.monthText!!))
-    } else {
-        texts.format(row.labelKey, emptyMap()).trim()
-    }
-
-/** 时间线后的整行入口，图标和尾部箭头只作装饰。 */
+/** 时间线后的整行入口，图标和尾部箭头只作装饰；[note] 是名称下面的一句小字。 */
 @Composable
 internal fun DetailEntryRow(
     label: String,
     icon: ImageVector,
     tag: String,
+    note: String? = null,
     onClick: () -> Unit,
 ) {
     // 内边距放在内层 Row：整卡的布局坐标与读屏 / 命中边界一致（r1 S2-3 的整卡安全区检查按布局坐标量）；外观不变
@@ -783,13 +768,14 @@ internal fun DetailEntryRow(
                 .heightIn(min = CouliSizes.touchTarget)
                 .testTag(tag),
         contentAlignment = Alignment.CenterStart,
-    ) { DetailEntryContent(label, icon) }
+    ) { DetailEntryContent(label, icon, note) }
 }
 
 @Composable
 private fun DetailEntryContent(
     label: String,
     icon: ImageVector,
+    note: String?,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
@@ -807,7 +793,10 @@ private fun DetailEntryContent(
                 modifier = Modifier.size(CouliSizes.iconMedium),
             )
         }
-        Text(text = label, style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = label, style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary)
+            note?.let { Text(text = it, style = CouliTypography.caption, color = CouliColors.textSecondary) }
+        }
         Icon(
             CouliIcons.chevron,
             contentDescription = null,
@@ -817,7 +806,7 @@ private fun DetailEntryContent(
     }
 }
 
-private const val CREDIT_MONTH_KEY = "order_timeline.credit_expected_month"
+private const val SUB_JOIN_KEY = "order_detail.reason_sub_join"
 private const val DESC_JOIN_KEY = "order_detail.desc_join"
 private const val REFRESH_KEY = "order_detail.refresh"
 private const val THUMB = 64

@@ -47,6 +47,7 @@ import com.couli.core.designsystem.snackbarAnchor
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.PageApi
+import com.couli.core.network.SessionIdentity
 import com.couli.core.orders.PendingTrackCards
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.RouteRequest
@@ -205,6 +206,8 @@ class AppSearch(
         override fun loggedIn(): Boolean = owner.loggedIn()
 
         override fun account(): String? = owner.account()
+
+        override fun identity(): SessionIdentity = owner.identity()
 
         override fun basicMode(): Boolean = privacy() == PrivacyState.BASIC_MODE
 

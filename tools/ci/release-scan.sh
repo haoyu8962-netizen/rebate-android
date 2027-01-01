@@ -35,10 +35,15 @@
 #         - 一致性页的假登录账号（conformance-harness）、adb 入口 extra（couli.conformance）、替换配置用的示例域（example.test）；
 #         - Debug 本机一致性测试源的地址 10.0.2.2 / 127.0.0.1 / http(s)://localhost（模拟器访问宿主机 loopback；APP-04「Debug 本机 loopback 例外」，只在 debug：
 #           --self-test 要求 debug 命中、staging 与 release 都不命中）
+#         - 百川 SDK（标签 baichuan_sdk；TB-APP-AUTH-AND 计划 §6「制品」、D10-3717）：SDK 只许进 staging，Release 制品里出现
+#           BAICHUAN_SDK_PATTERNS 任何一条即失败（dex 类型描述符、安全图片名、安全组件 so 名、诊断日志标签；对 strings 输出与
+#           解包文件名两处都查，图片、so 没有可打印字符串时也拦得住）
 #       另用 aapt2 检查不可调试（badging 没有 application-debuggable，清单没有 android:debuggable=true）。
 #   tools/ci/release-scan.sh --self-test [debug.apk] [release.apk] [staging.apk]
 #       证明扫描有牙齿：debug、staging 制品必须命中（含 DebugRoutes 标记、staging_host；debug 还必须命中 debuggable），
-#       release 制品必须不命中；以 release 为底合成的制品（加测试探针、fixture、五个 staging 主机）必须命中。不给路径时用 app/build/outputs/apk 下的默认产物。
+#       release 制品必须不命中；以 release 为底合成的制品（加测试探针、fixture、五个 staging 主机、百川 SDK 标记）必须命中，
+#       百川 SDK 的每一条模式都必须各自命中；debug 制品不得命中 baichuan_sdk（debug 永远是桩）；staging 不判这个标签（没有包时
+#       staging 里也没有 SDK）。不给路径时用 app/build/outputs/apk 下的默认产物。
 #   tools/ci/release-scan.sh --self-test-tools [release.apk]
 #       证明工具失败会阻断：对非 ZIP 文件、PATH 里注入返回 127 的假 unzip / strings / aapt2 / python3 / grep
 #       时，本脚本必须以 2 退出；不注入时对同一 release 制品必须以 0 退出。
@@ -61,6 +66,10 @@ CONFORMANCE_KT="$ROOT/app/src/debugFeatures/kotlin/com/couli/app/web/DebugConfor
 # HTTP 回环（APP-04 三端共性第 2 条）：模拟器访问宿主机的 10.0.2.2、127.0.0.1、带 scheme 的 localhost（裸词 localhost 会命中 OkHttp
 # 自带的公共后缀表，不用它）
 LOOPBACK_PATTERN='10\.0\.2\.2|127\.0\.0\.1|https?://localhost'
+# 百川 SDK（TB-APP-AUTH-AND 计划 §6「制品」，标签 baichuan_sdk）：SDK 的包名类型描述符、安全图片、安全组件 so、绑定层诊断日志标签。
+# 只许进 staging（有包时）；Release 制品里任何一条命中即失败。--self-test 要求合成制品逐条命中
+BAICHUAN_SDK_PATTERNS=('Lcom/baichuan/nb_trade/' 'Lcom/randy/alibcextend/' 'Lcom/alibaba/alibclogin/' 'Lcom/alibaba/alibclinkpartner/'
+  'Lcom/alibaba/baichuan/trade/' 'Lmtopsdk/' 'Lcom/hzchengdun/securityguard/' 'yw_1222_baichuan' 'libosmss3rd' 'TBAPPAUTH')
 
 DEFAULT_DEBUG_APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"
 DEFAULT_RELEASE_APK="$ROOT/app/build/outputs/apk/release/app-release-unsigned.apk"
@@ -213,6 +222,16 @@ scan_apk() {
     echo "  命中 agent_fixtures：$(head -1 "$tmp/hit.txt")"
     echo "agent_fixtures" >> "$out/hits"
   fi
+  # 百川 SDK（标签 baichuan_sdk）：strings 输出与解包文件名两处都查；命中的模式逐条记进 结果目录/baichuan，供 --self-test 逐条核对
+  : > "$out/baichuan"
+  local sdk_pattern
+  for sdk_pattern in "${BAICHUAN_SDK_PATTERNS[@]}"; do
+    if grep_file "$sdk_pattern" "$dump" "$tmp/hit.txt" || grep_file "$sdk_pattern" "$tmp/files.names" "$tmp/hit.txt"; then
+      echo "  命中 baichuan_sdk /${sdk_pattern}/：$(head -1 "$tmp/hit.txt")"
+      echo "baichuan_sdk" >> "$out/hits"
+      echo "$sdk_pattern" >> "$out/baichuan"
+    fi
+  done
   local route
   for route in $routes; do
     if grep_file "(^|[^A-Za-z0-9_])${route}([^A-Za-z0-9_]|\$)" "$dump" "$tmp/hit.txt"; then
@@ -254,6 +273,7 @@ run_scan() {
     exit 2
   fi
   SCAN_LABELS="$(cat "$out/hits")" || fail "读取命中结果失败"
+  SCAN_BAICHUAN="$(cat "$out/baichuan")" || fail "读取百川 SDK 命中结果失败"
   rm -rf "$out"
   if [ -z "$SCAN_LABELS" ]; then
     SCAN_HITS=0
@@ -280,6 +300,17 @@ forbid_label() {
       exit 1
       ;;
     *) echo "  ${1} 未命中 ${2}（预期）" ;;
+  esac
+}
+
+# require_baichuan_pattern <apk 说明> <模式>：自检里要求百川 SDK 的某一条模式各自命中（不能靠别的模式凑出 baichuan_sdk 标签）
+require_baichuan_pattern() {
+  case $'\n'"$SCAN_BAICHUAN"$'\n' in
+    *$'\n'"$2"$'\n'*) echo "  ${1} 命中 baichuan_sdk /${2}/（预期）" ;;
+    *)
+      echo "release-scan --self-test：失败，${1} 没有命中 baichuan_sdk 的模式 /${2}/，扫描没有牙齿" >&2
+      exit 1
+      ;;
   esac
 }
 
@@ -317,6 +348,7 @@ if [ "${1:-}" = "--self-test" ]; then
   require_label "debug" "debuggable"
   require_label "debug" "staging_host"
   forbid_label "debug" "agent_test_probe"
+  forbid_label "debug" "baichuan_sdk"
   echo "  debug 共命中 $SCAN_HITS 项"
 
   echo "release-scan --self-test：staging 制品必须命中（${staging_apk}）"
@@ -348,6 +380,7 @@ if [ "${1:-}" = "--self-test" ]; then
   forbid_label "staging" "agent_test_probe"
   forbid_label "staging" "loopback_origin"
   forbid_label "staging" "debuggable"
+  # baichuan_sdk 在 staging 不判：有包时命中、没有包时不命中，两种都对（TB-APP-AUTH-AND 计划 §6）
   echo "  staging 共命中 $SCAN_HITS 项"
 
   echo "release-scan --self-test：release 制品必须不命中（${release_apk}）"
@@ -365,14 +398,28 @@ if [ "${1:-}" = "--self-test" ]; then
   printf '{"event":"meta"}\n' > "$synth_dir/add/assets/agent-streams/normal.ndjson" || fail "写合成 fixture 失败"
   # FU-X-STAGING-HOSTS：五个 staging 主机（裸主机名）一旦进了 Release 制品必须被拦
   printf '%s\n' api-stg.couliapp.cn stream-stg.couliapp.cn h5-stg.couliapp.cn l-stg.couliapp.cn s-stg.couliapp.cn > "$synth_dir/add/assets/staging-hosts.txt" || fail "写合成 staging 主机失败"
+  # TB-APP-AUTH-AND 计划 §6：百川 SDK 一旦进了 Release 制品必须被拦。样本照 SDK 里的真实写法另写（不从 BAICHUAN_SDK_PATTERNS 生成，
+  # 模式写错了这里会红）：dex 类型描述符与诊断日志标签放进一个文本资源；安全图片与安全组件 so 只放文件、内容没有可打印字符串，
+  # 只能靠文件名命中
+  printf '%s\n' 'Lcom/baichuan/nb_trade/AlibcDefaultActivity;' 'Lcom/randy/alibcextend/auth/TopAuth;' 'Lcom/alibaba/alibclogin/AlibcLogin;' \
+    'Lcom/alibaba/alibclinkpartner/smartlink/ALPEntranceActivity;' 'Lcom/alibaba/baichuan/trade/common/AlibcBaseTradeCommon;' \
+    'Lmtopsdk/mtop/intf/Mtop;' 'Lcom/hzchengdun/securityguard/SecExceptionCode;' 'TBAPPAUTH' > "$synth_dir/add/assets/baichuan-sdk.txt" ||
+    fail "写合成百川 SDK 标记失败"
+  mkdir -p "$synth_dir/add/res/drawable" "$synth_dir/add/lib/arm64-v8a" || fail "mkdir 失败"
+  printf '\377\330\377\331' > "$synth_dir/add/res/drawable/yw_1222_baichuan.jpg" || fail "写合成安全图片失败"
+  printf '\177\001\002\003' > "$synth_dir/add/lib/arm64-v8a/libosmss3rd-0.0.4.so" || fail "写合成安全组件 so 失败"
   status=0
-  (cd "$synth_dir/add" && zip -q -r "$synth_dir/synthetic.apk" assets) || status=$?
+  (cd "$synth_dir/add" && zip -q -r "$synth_dir/synthetic.apk" assets res lib) || status=$?
   [ "$status" -eq 0 ] || fail "zip 合成制品失败（退出码 ${status}）"
-  echo "release-scan --self-test：合成制品（release + 测试探针标记 + fixture + staging 主机）必须命中"
+  echo "release-scan --self-test：合成制品（release + 测试探针标记 + fixture + staging 主机 + 百川 SDK 标记）必须命中"
   run_scan "$synth_dir/synthetic.apk"
   require_label "synthetic" "agent_test_probe"
   require_label "synthetic" "agent_fixtures"
   require_label "synthetic" "staging_host"
+  require_label "synthetic" "baichuan_sdk"
+  for sdk_pattern in "${BAICHUAN_SDK_PATTERNS[@]}"; do
+    require_baichuan_pattern "synthetic" "$sdk_pattern"
+  done
   rm -rf "$synth_dir"
   echo "release-scan --self-test：通过"
   exit 0
@@ -424,7 +471,7 @@ fi
 echo "release-scan：扫描 $1"
 run_scan "$1"
 if [ "$SCAN_HITS" -ne 0 ]; then
-  echo "release-scan：失败，命中 $SCAN_HITS 项（Release 制品里不得有测试 / staging 环境地址、调试面板、debug_only 路由、版本检查假数据，且不可调试）" >&2
+  echo "release-scan：失败，命中 $SCAN_HITS 项（Release 制品里不得有测试 / staging 环境地址、调试面板、debug_only 路由、版本检查假数据、百川 SDK，且不可调试）" >&2
   exit 1
 fi
 echo "release-scan：通过"

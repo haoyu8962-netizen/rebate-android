@@ -128,7 +128,7 @@ internal class PurchaseVisualPorts :
         return BaichuanOpenResult.INIT_FAILED
     }
 
-    override suspend fun authorize(): BaichuanAuthResult {
+    override suspend fun authorize(appKey: String): BaichuanAuthResult {
         sdkAuthorizations += 1
         return BaichuanAuthResult.Failed
     }

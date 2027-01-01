@@ -59,7 +59,15 @@ internal object RiskVisualFixtures {
 
     fun riskCase(name: String): JsonObject = obj("risks").getValue(name).jsonObject
 
-    fun risk(name: String): JsonObject = obj("risk", riskCase(name))
+    /**
+     * 样例早于契约的必填字段 prev_risk_state：这里补上（申诉处理中 = 该样例的原处罚，由进入标记可知；其余为 null）。
+     * 字段缺失、为 null 的写法由 RiskAppealUnknownPenaltyTest 自己给报文。
+     */
+    fun risk(name: String): JsonObject {
+        val risk = obj("risk", riskCase(name))
+        val prev = if (text("state", risk) != "appealing") JsonNull else JsonPrimitive(if (entered10006(name)) "banned" else "frozen")
+        return JsonObject(risk + ("prev_risk_state" to prev))
+    }
 
     fun riskState(name: String): String = text("state", risk(name))
 

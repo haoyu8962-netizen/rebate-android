@@ -3,8 +3,9 @@ package com.couli.core.tradejump
 /**
  * 外跳：联盟 SDK 适配层（03 §3.1、§4.5；BR-ATTR-27 淘宝行）。执行器与 apps.json 判定在 feature:trade（APP-06b）。
  *
- * 百川（淘宝）SDK 本任务不引入（任务书 §2.3、§3）：这里只有接口与「不可用」实现。AppKey、回跳 scheme 负责人未给，
- * 用 [BaichuanAdapter.APP_KEY_PLACEHOLDER] 占位（TODO(N-28)，rule-gaps）。
+ * 这里只有接口与「不可用」实现；百川 SDK 只在启用了 SDK 的 staging 里由 [SdkBaichuanAdapter] 接上（TB-APP-AUTH-AND）。
+ * 授权用的联盟 appkey 由调用方从服务端下发的数据里取（[BaichuanAdapter.authorize] 的参数，D10-3709），适配层不持有；百川自己的 AppKey
+ * 在安全图片里，不进源码。
  */
 object TradeJumpModule
 
@@ -31,8 +32,20 @@ sealed interface BaichuanAuthResult {
     /** 用户取消。 */
     data object Cancelled : BaichuanAuthResult
 
-    /** 授权失败或 SDK 不可用。 */
+    /** SDK 报的失败：SDK 回来的 onError、令牌有效期不合法、调起授权浮层时抛了异常（Q4：调用方本会话排除 sdk_token）。 */
     data object Failed : BaichuanAuthResult
+
+    /**
+     * 本端原因没拿到 SDK 的结果（D10-3889 F6，同 D10-3888）：SDK 不可用、没有前台 Activity、游客、已有一次授权在进行、换人先 logout 失败或
+     * 超时、中转页看门狗到时、在途时会话结束或撤回同意。调用方照常按授权失败显示，但**不**排除 sdk_token（不是 SDK 报错）。
+     */
+    data object NotLaunched : BaichuanAuthResult
+
+    /**
+     * 真正拉起之前，用户点【去授权】发出的许可已作废（进过后台、页面离开；共性第 31 条，D10-3929）：没有拉起。调用方让按钮回到可点
+     * （30104 恢复中则回前台查询，D10-3935），**不**显示授权失败、**不**排除 sdk_token。
+     */
+    data object NotPermitted : BaichuanAuthResult
 }
 
 /**
@@ -57,24 +70,25 @@ interface BaichuanAdapter {
     /** 能否执行 sdk_token 授权（AuthMethodPicker 的本端能力）。 */
     val supportsSdkToken: Boolean
 
-    /** sdk_token 授权（挂起直到 SDK 回调）。 */
-    suspend fun authorize(): BaichuanAuthResult
+    /**
+     * sdk_token 授权（挂起直到 SDK 回调，或超时判取消）。[appKey] 是服务端在授权上下文里下发的联盟 appkey（`sdk_app_key`），原样交给 SDK；
+     * 没有无参版本（D10-3717 Q11）。
+     */
+    suspend fun authorize(appKey: String): BaichuanAuthResult
 
-    companion object {
-        /** 百川 AppKey 占位：负责人还没有提供（TODO(N-28)，任务书 §0「不臆造」）。 */
-        const val APP_KEY_PLACEHOLDER = "TODO_N28_BAICHUAN_APP_KEY"
-    }
+    /** 退出登录、切换账号（TB-APP-AUTH-AND 计划 §4.10，D10-3717 Q5）：清掉 SDK 里的淘宝登录态。缺省什么都不做。 */
+    fun onSessionReset() = Unit
+
+    /** 撤回同意（BR-ID-13，D10-3717 Q5）：清掉 SDK 里的淘宝登录态，之后本进程不再用 SDK。缺省什么都不做。 */
+    fun onConsentWithdrawn() = Unit
 }
 
 /**
- * 不可用实现（生产与本任务的唯一实现）：没有 SDK、没有 AppKey，初始化一律失败；sdk 步骤报 [BaichuanOpenResult.INIT_FAILED]，
+ * 不可用实现（生产、debug、release 与没有注入 SDK 的 staging）：没有 SDK，初始化一律失败；sdk 步骤报 [BaichuanOpenResult.INIT_FAILED]，
  * 执行器据此跳过 sdk 步骤、按下发的 fallbacks 继续，没有后续步骤时提示 jump.taobao_sdk_unavailable、不外跳（BR-ATTR-27）。
  * sdk_token 授权不可用（[supportsSdkToken] = false）。
  */
-class UnavailableBaichuan(
-    @Suppress("UnusedPrivateProperty") // 占位：接入 SDK 时用（TODO(N-28)）
-    private val appKey: String = BaichuanAdapter.APP_KEY_PLACEHOLDER,
-) : BaichuanAdapter {
+class UnavailableBaichuan : BaichuanAdapter {
     @Volatile
     private var initFailed = false
 
@@ -101,5 +115,5 @@ class UnavailableBaichuan(
 
     override val supportsSdkToken: Boolean get() = false
 
-    override suspend fun authorize(): BaichuanAuthResult = BaichuanAuthResult.Failed
+    override suspend fun authorize(appKey: String): BaichuanAuthResult = BaichuanAuthResult.Failed
 }

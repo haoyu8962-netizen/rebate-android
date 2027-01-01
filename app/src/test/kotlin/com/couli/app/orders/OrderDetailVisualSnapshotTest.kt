@@ -6,9 +6,16 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.orders.OrderAppealLookup
+import com.couli.core.orders.OrderAppealRecord
+import com.couli.core.orders.OrderAppealResult
 import com.couli.feature.orders.OrderTags
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -221,6 +228,112 @@ class OrderDetailVisualSnapshotTest {
     @Test fun hidden() {
         host.mask.toggle()
         page("OrderDetailPartClawed-hidden-light", "detail_part_clawed")
+    }
+
+    // 申诉结论、比价标识与摘要、子原因、金额缺失、分享单已结算
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun appealPassed() = appeal("OrderDetailAppealPassed-light", OrderAppealResult.REVOKED)
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun appealUpheldAgainLight() = appeal("OrderDetailAppealUpheld-light", OrderAppealResult.UPHELD, again = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun appealUpheldAgainDark() = appeal("OrderDetailAppealUpheld-dark", OrderAppealResult.UPHELD, again = true, dark = true)
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun appealUpheldFinal() = appeal("OrderDetailAppealUpheldFinal-light", OrderAppealResult.UPHELD)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-xhdpi")
+    fun appealUpheld200w320() = appeal("OrderDetailAppealUpheld-font200-w320-light", OrderAppealResult.UPHELD, again = true, fontScale = 2f)
+
+    @Test fun priceCompareTagLight() = changed("OrderDetailPriceCompareTag-light", "detail_estimated", COMPARE)
+
+    @Test fun priceCompareTagDark() = changed("OrderDetailPriceCompareTag-dark", "detail_estimated", COMPARE, dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-xhdpi")
+    fun priceCompareTag200w320() = changed("OrderDetailPriceCompareTag-font200-w320-light", "detail_reviewing", COMPARE, fontScale = 2f)
+
+    @Test fun priceCompareSheetLight() = sheet("OrderDetailPriceCompareSheet-light", dark = false)
+
+    @Test fun priceCompareSheetDark() = sheet("OrderDetailPriceCompareSheet-dark", dark = true)
+
+    @Test fun subreason() = changed("OrderDetailSubreason-light", "detail_clawed_two", mapOf("reason_sub" to JsonPrimitive("FAKE_TRADE")))
+
+    @Test fun oneAmountMissing() = changed("OrderDetailAmountMissing-light", "detail_settled", mapOf("actual_fen" to JsonNull))
+
+    @Test fun allAmountsMissing() = page("OrderDetailAmountAllMissing-light", "detail_null_money")
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun shareSettledLight() = shareSettled("OrderDetailShareSettled-light", dark = false)
+
+    @Test
+    @Config(qualifiers = "w390dp-h980dp-xhdpi")
+    fun shareSettledDark() = shareSettled("OrderDetailShareSettled-dark", dark = true)
+
+    private fun shareSettled(
+        name: String,
+        dark: Boolean,
+    ) {
+        host.routes = setOf("Earnings")
+        val settled =
+            mapOf(
+                "masked_order_no" to JsonPrimitive("3711****11"),
+                "order_no" to JsonNull,
+                "reason" to JsonNull,
+                "is_price_compare" to JsonPrimitive(false),
+            )
+        changed(name, "detail_settled", settled, dark = dark)
+    }
+
+    private fun appeal(
+        name: String,
+        result: OrderAppealResult,
+        again: Boolean = false,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.appeal = OrderAppealLookup.Loaded(OrderAppealRecord(result, again, "2026-10-08T10:00:00+08:00"))
+        page(name, "detail_blacklist", dark = dark, fontScale = fontScale)
+    }
+
+    private fun changed(
+        name: String,
+        fixture: String,
+        changes: Map<String, JsonElement>,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        val detail = OrderDetailVisualFixtures.change(OrderDetailVisualFixtures.detail(fixture), *changes.toList().toTypedArray())
+        host.launch(detail, dark = dark, fontScale = fontScale, shell = true)
+        capture(name)
+    }
+
+    /** 半屏在另一个窗口里，连同底层页面整屏截。 */
+    private fun sheet(
+        name: String,
+        dark: Boolean,
+    ) {
+        val detail =
+            OrderDetailVisualFixtures.change(
+                OrderDetailVisualFixtures.detail("detail_estimated"),
+                *COMPARE.toList().toTypedArray(),
+            )
+        host.launch(detail, dark = dark, shell = true)
+        rule.clickDetail(OrderTags.DETAIL_HELP)
+        rule.onNodeWithTag(OrderTags.DETAIL_PRICE_COMPARE_SHEET).assertIsDisplayed()
+        captureScreenRoboImage("src/test/snapshots/order-detail-v/$name.png")
+    }
+
+    private companion object {
+        val COMPARE = mapOf("is_price_compare" to JsonPrimitive(true))
     }
 
     private fun page(

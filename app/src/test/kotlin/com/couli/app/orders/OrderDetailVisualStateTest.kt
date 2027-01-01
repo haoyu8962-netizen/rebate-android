@@ -107,10 +107,14 @@ class OrderDetailVisualStateTest {
             assertTrue("不能仍用三块实心矩形代替结构：$blocks", blocks.size >= 10)
             val top = blocks.minOf { it.top }
             assertTrue(
-                "状态标题下两列数字块",
-                blocks.filter { it.top > top + 20 * d }.any { left ->
-                    blocks.any { right -> right.left > left.right && kotlin.math.abs(right.top - left.top) < 2 * d }
-                },
+                "状态标题下一个大金额块：$blocks",
+                blocks.any { it.top > top + 20 * d && it.width >= 150 * d && it.height >= 26 * d },
+            )
+            assertTrue(
+                "进度每行名称在左、时间在右：$blocks",
+                blocks.count { left ->
+                    blocks.any { right -> right.left > left.right + 40 * d && kotlin.math.abs(right.top - left.top) < 2 * d }
+                } >= 4,
             )
         }
     }

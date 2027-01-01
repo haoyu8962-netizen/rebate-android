@@ -17,7 +17,9 @@ import org.gradle.work.DisableCachingByDefault
 /**
  * 本仓库自定义源码规则（APP-01 任务书 §2.6）：
  *   1. no-cjk-string-in-feature：feature/ 下 Kotlin 字符串字面量含 CJK 字符即失败（BR-TEXT-12）；测试源码集（src/test、src/androidTest）除外。
- *   2. sdk-init-only-in-privacy-gate：第三方 SDK 初始化调用只允许出现在 PrivacyGate.kt（03 §4.1）。
+ *   2. sdk-init-only-in-privacy-gate：第三方 SDK 初始化调用只允许出现在 PrivacyGate.kt（03 §4.1）。另有按完整路径的单文件放行
+ *      `SDK_INIT_ALLOWED_PATHS`（D10-3717 Q2 甲）：只放行表里那一个文件、表里那一条初始化入口；同名文件放在别处、同目录别的文件、
+ *      同一文件里别的 SDK 初始化照旧报。该文件的初始化只从隐私同意之后可达，由 app 的 BaichuanWiringTest 证明。
  * 规则 3（feature 互相依赖）在 couli.android.library 插件的配置阶段检查。
  *
  *   4. LINT-STYLE 写死样式（[HardcodedStyleGuard]：no-hex-color / no-numeric-style / exemption-reason），按规则 × 文件计数对照扫描根下的
@@ -167,8 +169,11 @@ internal object CouliSourceRules {
             if (file.name == PRIVACY_GATE_FILE) {
                 emptySequence()
             } else {
+                // D10-3717 Q2 甲：完整相对路径精确相等才放行，且只放行表里那一条入口（按对象同一性比较）
+                val allowed = SDK_INIT_ALLOWED_PATHS[relative]
                 SDK_INIT_PATTERNS
                     .asSequence()
+                    .filter { it !== allowed }
                     .flatMap { it.findAll(scanned.code) }
                     .map { match ->
                         val line = scanned.code.substring(0, match.range.first).count { it == '\n' } + 1
@@ -331,6 +336,9 @@ internal object CouliSourceRules {
 
     private val CJK = Regex("[\\u3000-\\u303F\\u3400-\\u4DBF\\u4E00-\\u9FFF\\uF900-\\uFAFF\\uFF00-\\uFFEF]")
 
+    /** 百川 SDK 的初始化入口（单独命名，供 [SDK_INIT_ALLOWED_PATHS] 按对象引用）。 */
+    private val ALIBC_TRADE_SDK_INIT = Regex("""\bAlibcTradeSDK\s*\.\s*(asyncInit|init)\s*\(""")
+
     // 03 §3.5 SDK 清单里各 SDK 的初始化入口；新增 SDK 时在这里补。
     private val SDK_INIT_PATTERNS =
         listOf(
@@ -339,7 +347,16 @@ internal object CouliSourceRules {
             Regex("""\bSentryAndroid\s*\.\s*init\s*\("""),
             Regex("""\bSentry\s*\.\s*init\s*\("""),
             Regex("""\bWXAPIFactory\s*\.\s*createWXAPI\s*\("""),
-            Regex("""\bAlibcTradeSDK\s*\.\s*(asyncInit|init)\s*\("""),
+            ALIBC_TRADE_SDK_INIT,
             Regex("""\bKeplerApiManager\s*\.\s*asyncInitSdk\s*\("""),
         )
+
+    /** 百川 SDK 绑定（TB-APP-AUTH-AND 计划 §4.3，只在 staging 带 SDK 时编译）的完整仓库相对路径。 */
+    private const val BAICHUAN_SDK_PORT = "app/src/baichuanSdk/kotlin/com/couli/app/trade/baichuan/AlibcSdkPort.kt"
+
+    /**
+     * sdk-init-only-in-privacy-gate 的单文件放行（D10-3717 Q2 甲）：扫描根下的完整相对路径 → 该文件里只放行的那一条初始化入口。
+     * 路径按字符串精确相等（不按文件名、不按目录、不按前缀或后缀）；表里没有的入口在该文件里照旧报。加项属门禁改动，评审按 high。
+     */
+    private val SDK_INIT_ALLOWED_PATHS: Map<String, Regex> = mapOf(BAICHUAN_SDK_PORT to ALIBC_TRADE_SDK_INIT)
 }

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    百川 SDK 的覆盖清单（TB-APP-AUTH-AND 计划 §1.3、§1.4、§4.3、§5；D10-3711、D10-3717 Q6）：只在启用了 SDK 的 staging 由 build-logic VendorSdk
+    合并进来（debug、release、没有包的 staging 不合并）。只做删除和改属性，不新增任何入站声明（CSB-09 / CSB-11）。合并结果由
+    tools/ci/manifest-surface.sh 核对：导出的、或带 intent-filter 的组件必须正好等于基线。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!--
+        权限（Q6）：保留 INTERNET（已有）、ACCESS_NETWORK_STATE、ACCESS_WIFI_STATE（上 release 前登进 specs/system-permissions，
+        FU-AND-BAICHUAN-PERMISSIONS-SPEC）；SDK 带来的其余 6 项去掉。READ_PHONE_STATE 等 SDK 自己已经 remove。
+    -->
+    <uses-permission
+        android:name="android.permission.CHANGE_CONFIGURATION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.REORDER_TASKS"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.VIBRATE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.CHANGE_WIFI_STATE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.NFC"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        tools:node="remove" />
+
+    <!-- nbtrade、webview 写了 allowBackup="true"、几个 aar 写了 theme="@style/AppTheme"：保持我们的值（CSB-06） -->
+    <application
+        android:allowBackup="false"
+        android:theme="@style/Theme.Couli"
+        tools:replace="android:allowBackup,android:theme">
+
+        <!-- applink 的回端入口 tbopen://linkpartner/entrance：D10-3711 定二甲，去掉 intent-filter、不导出，入站守卫不放宽 -->
+        <activity
+            android:name="com.alibaba.alibclinkpartner.smartlink.ALPEntranceActivity"
+            android:exported="false">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+
+        <!-- login 的登录广播（只收 NOTIFY_LOGIN_* / NOTIFY_LOGOUT）：targetSdk 36 要显式写 exported，写 false -->
+        <receiver
+            android:name="com.alibaba.alibclogin.listener.LoginBroadcastReceiver"
+            android:exported="false" />
+
+        <!--
+            百川授权浮层的透明中转页（D10-3762 (1)、D10-3763 (2) 乙）：TopAuth 只收 Activity、要 AppCompat 主题，MainActivity 不改。
+            不导出、没有 intent-filter（CSB-09，入站面不变）；只在这份覆盖清单里声明。主题用 Theme.Couli.AuthOverlay（透明、浅色基底，在 main 的
+            themes.xml：本源码集没有资源目录），AppCompat 属性在页面里补。配置变化不重建（重建会丢掉浮层）。
+        -->
+        <activity
+            android:name="com.couli.app.trade.baichuan.BaichuanAuthActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="false"
+            android:theme="@style/Theme.Couli.AuthOverlay" />
+
+        <!-- triver：exported 的 NFC HCE 服务、带 intent-filter 的 ACCS 推送服务，授权用不到，去掉 -->
+        <service
+            android:name="com.alibaba.ariver.commonability.device.jsapi.nfc.service.TinyAppHostApduService"
+            tools:node="remove" />
+        <service
+            android:name="com.alibaba.triver.TRACCSService"
+            tools:node="remove" />
+    </application>
+
+</manifest>

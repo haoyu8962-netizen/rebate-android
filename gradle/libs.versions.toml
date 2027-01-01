@@ -33,6 +33,12 @@ androidx-webkit = "1.17.1"
 # 淘宝 web_code 授权页用 Custom Tab 打开（FU-AND-TB-WEBCODE-A，D10-3568 允许的唯一新依赖；Apache-2.0）。1.10.0 于 2026-03-25 发布到 Google Maven，
 # AAR minCompileSdk 36，可以 compileSdk 36 编译。
 androidx-browser = "1.10.0"
+# 百川 Android 5.0.2.6 的 Maven 依赖（TB-APP-AUTH-AND，D10-3717 Q3 批准）：只在启用 SDK 的 staging 由 couli.android.application
+# 加进 app 的 stagingImplementation（build-logic VendorSdk.kt 的 BAICHUAN_ANDROID_SDK.stagingLibraries），debug、release 不引用。
+# fastjson：各 aar 引用、包里没有，版本照 SDK 文档的本地依赖写法（1.1.71.android）。
+fastjson = "1.1.71.android"
+# appcompat：SDK 的 support 库经 Jetifier 改写后要它（Theme.AppCompat、AlertDialog）。1.8.0 的 AAR minCompileSdk 34，可以 compileSdk 36 编译。
+androidx-appcompat = "1.8.0"
 
 # Android SDK 级别（不是依赖，放这里便于统一调整）
 android-compileSdk = "36"
@@ -77,6 +83,9 @@ okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 androidx-webkit = { module = "androidx.webkit:webkit", version.ref = "androidx-webkit" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "androidx-browser" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
+# 只进启用百川 SDK 的 staging（见上面 [versions] 的说明）
+fastjson = { module = "com.alibaba:fastjson", version.ref = "fastjson" }
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "androidx-appcompat" }
 
 # 静态检查工具（经 JavaExec 运行 CLI，不进 App 依赖）
 ktlint-cli = { module = "com.pinterest.ktlint:ktlint-cli", version.ref = "ktlint" }

@@ -106,8 +106,8 @@ class OrderDetailVisualAdaptationTest {
         val pay = rule.detailAmount("¥88888.88")
         assertEquals(2f, rebate.result.layoutInput.density.fontScale, .001f)
         assertEquals(28f, rebate.result.layoutInput.style.fontSize.value, .01f)
-        assertEquals(22f, pay.result.layoutInput.style.fontSize.value, .01f)
-        assertTrue("纵排返利在上", rebate.bounds.bottom <= pay.bounds.top)
+        assertEquals(14f, pay.result.layoutInput.style.fontSize.value, .01f)
+        assertTrue("返利在上", rebate.bounds.bottom <= pay.bounds.top)
         rebate.assertNoOverflow()
         pay.assertNoOverflow()
         val text =

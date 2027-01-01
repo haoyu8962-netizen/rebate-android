@@ -26,9 +26,8 @@ interface MeTexts {
  * 代拟：me.load_failed、me.network_error、me.copy_failed、settings.phone.bound（G07）、nickname.empty、nickname.too_long、
  * notify.switch_failed、
  * privacy_center.withdraw_failed、privacy_center.personalization_failed、risk.refresh_failed（Android 追加）、
- * risk.normal.*（G09）、risk.frozen.note_no_until、
- * risk.frozen_upheld.note、appeal.submitted、appeal.next.logout（去掉了 G30 不显示的注销）、cs.help_only.desc、me.switch.*、me.retry、me.close、
- * me.back、appeal.lifted.title.history、appeal.lifted.desc.history、appeal.note.neutral、appeal.state_appealing。设计稿自拟的：nickname.saved
+ * risk.normal.*（G09）、appeal.submitted、appeal.next.logout（去掉了 G30 不显示的注销）、cs.help_only.desc、me.switch.*、me.retry、me.close、
+ * me.back、appeal.lifted.title.history、appeal.lifted.desc.history、appeal.state_appealing。设计稿自拟的：nickname.saved
  * （flow-map §23.1.7）、settings.reset_tip.done（§23.2.7）。
  */
 object MeDraftTexts : MeTexts {
@@ -111,94 +110,35 @@ object MeDraftTexts : MeTexts {
             "risk_reason.abnormal_trade" to "异常交易",
             "risk_reason.account_security" to "账户安全核验",
             "risk_reason.other" to "违反用户协议",
-            "risk.title" to "账号状态",
-            "risk.banned.title" to "账号已被限制使用",
             "risk.banned.desc" to "限制期间只能查看本页、提交申诉、联系客服、注销账号或退出登录。",
             "risk.banned.desc.no_deletion" to "限制期间只能查看本页、提交申诉、联系客服或退出登录。",
-            "risk.reason" to "原因",
-            "risk.limit" to "限制期限",
-            "risk.limit.long" to "不设期限，直到解除",
-            "risk.withdrawals" to "进行中的提现",
+            // BR-TEXT-14 表 C 账号状态页：处理中或不能再申诉时去掉「提交申诉」的整句；08 还没登记键名
+            "risk.banned.desc.no_appeal" to "限制期间只能查看本页、联系客服、注销账号或退出登录。",
+            "risk.banned.desc.no_deletion.no_appeal" to "限制期间只能查看本页、联系客服或退出登录。",
+            "risk.banned.note.no_appeal" to "限制期间不能使用消息中心，申诉的处理进度和结果、进行中提现的处理进度都在本页查看。",
+            "risk.frozen.note.no_appeal" to "到期后会自动恢复，恢复时会发站内信通知你。",
+            "risk.frozen.note_no_until.no_appeal" to "恢复时会发站内信通知你。",
             "risk.withdrawal_row" to "{amount} · {status}",
-            "risk.banned.note" to "如对处理结果有疑问，可以提交申诉。限制期间不能使用消息中心，申诉的处理进度和结果、进行中提现的处理结果都在本页查看。",
-            "risk.submit" to "提交申诉",
-            "risk.contact_cs" to "联系客服",
-            "risk.logout" to "退出登录",
-            "risk.appeal" to "申诉",
-            "risk.appeal.processing" to "处理中",
-            "risk.banned_appealing.note" to "申诉处理中，处理期间账号限制保持不变，不能重复提交。结论出来后会在本页显示，也可以在申诉进度页查看。",
-            "risk.view_progress" to "查看申诉进度",
-            "risk.latest_appeal" to "最近一次申诉",
-            "risk.upheld" to "维持原处理结果",
-            "risk.banned_upheld.note" to "申诉已处理，维持原处理结果。可以再次提交申诉。",
-            "risk.frozen.title" to "提现已暂停",
-            "risk.frozen.desc" to "暂停只影响提现，浏览、购物等其他功能照常使用。",
-            "risk.frozen_until" to "预计恢复",
-            "risk.frozen.note" to "到期后会自动恢复，恢复时会发站内信通知你。如有疑问，可以提交申诉。",
-            "risk.frozen.note_no_until" to "恢复时会发站内信通知你。如有疑问，可以提交申诉。",
-            "risk.frozen_appealing.note" to "申诉处理中，处理期间提现仍暂停，不能重复提交。结果会通过站内信通知你，也可以在申诉进度页查看。",
-            "risk.frozen_upheld.note" to "申诉已处理，维持原处理结果。可以再次提交申诉。",
             "risk.normal.title" to "账号状态正常",
             "risk.normal.back_home" to "返回首页",
             "appeal.title" to "申诉",
-            "appeal.target" to "申诉对象",
-            "appeal.type" to "类型",
-            "appeal.type.account" to "账户",
-            "appeal.current_state" to "当前状态",
-            "appeal.reason" to "原因",
-            "appeal.frozen_until" to "预计恢复",
-            "appeal.content_label" to "申诉说明",
             "appeal.placeholder" to "请说明情况，方便我们核实",
-            "appeal.note.banned" to "我们会尽快处理。处理期间账号限制保持不变；限制期间不能使用消息中心，处理进度和结果在「账号状态」页查看。同一时间只能有一条处理中的申诉",
-            "appeal.note.frozen" to "我们会尽快处理，结果会通过站内信通知你，也可以在申诉进度页查看。处理期间提现仍暂停。同一时间只能有一条处理中的申诉",
-            "appeal.note.neutral" to "我们会尽快处理，结果会通过站内信通知你，也可以在申诉进度页查看。同一时间只能有一条处理中的申诉",
-            "appeal.submit" to "提交申诉",
             "appeal.submitted" to "申诉已提交",
-            "appeal.progress.badge" to "处理中",
-            "appeal.progress.heading" to "申诉处理中",
-            "appeal.timeline.submitted" to "已提交",
-            "appeal.timeline.processing" to "处理中",
-            "appeal.timeline.processing_desc.banned" to "处理期间账号限制保持不变",
-            "appeal.timeline.processing_desc.frozen" to "处理期间提现仍暂停",
-            "appeal.timeline.result" to "处理结果",
-            "appeal.timeline.result_pending.banned" to "结论出来后在本页显示",
-            "appeal.timeline.result_pending.frozen" to "站内信通知，也会在本页显示",
-            "appeal.content_section" to "申诉内容",
             "appeal.content" to "说明",
-            "appeal.footer" to "处理中的申诉不能重复提交，有疑问可以",
-            "appeal.contact_cs" to "联系客服",
-            "appeal.lifted.title.banned" to "账号限制已解除",
-            "appeal.lifted.title.frozen" to "提现已恢复",
             "appeal.lifted.desc" to "你的申诉已通过，相关限制已解除。",
             "appeal.lifted.title.history" to "申诉已通过",
             "appeal.lifted.desc.history" to "你的申诉已通过。当前状态以下方显示为准。",
-            "appeal.conclusion" to "申诉结论",
-            "appeal.passed" to "已通过",
-            "appeal.closed_at" to "处理时间",
-            "appeal.account_state" to "账号状态",
             "appeal.state_normal" to "正常",
-            "appeal.state_appealing" to "申诉处理中",
             "appeal.lifted.note.banned" to "购物前需重新完成平台授权。限制期间的通知已放进消息中心，现在可以查看。",
-            "appeal.start" to "开始使用",
-            "appeal.view_messages" to "查看消息",
+            // BR-TEXT-14 表 C 申诉结果页、BR-TEXT-23 need_reauth：只在淘宝绑定是 invalid 时显示；08 还没登记键名
+            "appeal.lifted.reauth_taobao" to "想拿淘宝返利，购买前需要重新完成淘宝授权。",
             "appeal.withdraw" to "提现",
             "appeal.withdraw_ok" to "可以正常申请",
-            "appeal.lifted.note.frozen" to "结果也已通过站内信通知你。",
-            "appeal.go_wallet" to "去钱包",
-            "appeal.upheld.badge" to "已处理",
-            "appeal.upheld.title" to "维持原处理结果",
             "appeal.upheld.desc" to "你的申诉已处理，维持原处理结果。如有疑问请联系客服。",
             "appeal.upheld.result_line" to "维持原处理结果 · {time}",
             "appeal.current_account_state" to "当前账号状态",
-            "appeal.current_frozen_state" to "当前状态",
             "appeal.state" to "状态",
-            "appeal.next" to "接下来可以",
-            "appeal.next.again" to "可以再次提交申诉；同一时间只能有一条处理中的申诉。",
-            "appeal.next.cs" to "对结论有疑问，可以联系客服。",
             "appeal.next.logout" to "也可以退出登录。",
-            "appeal.next.logout.with_deletion" to "不再使用，可以注销账号；也可以退出登录。",
-            "appeal.next.frozen" to "浏览、购物等其他功能照常使用；到期后提现会自动恢复，恢复时会发站内信通知你。",
-            "appeal.again" to "再次申诉",
             "cs.title" to "联系客服",
             "cs.handoff.desc" to "客服在微信里接待。点下方按钮会打开微信，进入凑狸企业微信客服的会话",
             "cs.safety" to "客服不会向你索要验证码或密码",
@@ -225,6 +165,79 @@ object MeDraftTexts : MeTexts {
             "risk.refresh_failed" to "状态没有刷新，下面是上次读到的结果。",
             // Android 追加（代拟）：个性化开关同步失败的一次性提示（brief §2.5：本机仍按用户选择保存，不回滚）
             "privacy_center.personalization_failed" to "设置已在本机生效，同步到服务器没有成功，可以稍后再切换一次",
+        )
+
+    /**
+     * 页面沿用的键 → 契约字典里同一句话的正式键（账号状态页、申诉页）。这些句子只在契约里维护，草稿表不再存；页面改用正式键后删掉对应的行。
+     */
+    val CONTRACT_KEYS: Map<String, String> =
+        mapOf(
+            "risk.title" to "risk_notice.title",
+            "risk.banned.title" to "error.10006",
+            "risk.reason" to "risk_notice.reason_label",
+            "risk.limit" to "risk_notice.period_label",
+            "risk.limit.long" to "risk_notice.period_none",
+            "risk.withdrawals" to "risk_notice.withdrawal_label",
+            "risk.banned.note" to "risk_notice.banned.appeal_hint",
+            "risk.submit" to "appeal.submit_entry",
+            "risk.contact_cs" to "cs.sheet.title",
+            "risk.logout" to "settings.logout",
+            "risk.appeal" to "risk_notice.appeal_label",
+            "risk.appeal.processing" to "risk_notice.appeal_processing",
+            "risk.banned_appealing.note" to "risk_notice.banned.appealing",
+            "risk.view_progress" to "appeal.view_progress",
+            "risk.latest_appeal" to "risk_notice.appeal_last_label",
+            "risk.upheld" to "appeal.result.upheld",
+            "risk.banned_upheld.note" to "risk_notice.banned.upheld",
+            "risk.frozen.title" to "risk_notice.frozen.title",
+            "risk.frozen.desc" to "risk_notice.frozen.desc",
+            "risk.frozen_until" to "risk_notice.frozen.until_label",
+            "risk.frozen.note" to "risk_notice.frozen.hint",
+            "risk.frozen.note_no_until" to "risk_notice.frozen.hint_no_until",
+            "risk.frozen_appealing.note" to "risk_notice.frozen.appealing",
+            "risk.frozen_upheld.note" to "risk_notice.banned.upheld",
+            "appeal.target" to "appeal.form.target",
+            "appeal.type" to "appeal.form.type",
+            "appeal.type.account" to "appeal.form.type.account",
+            "appeal.current_state" to "appeal.form.current_status",
+            "appeal.reason" to "risk_notice.reason_label",
+            "appeal.frozen_until" to "risk_notice.frozen.until_label",
+            "appeal.content_label" to "appeal.form.note_title",
+            "appeal.note.banned" to "appeal.form.desc.banned",
+            "appeal.note.frozen" to "appeal.form.desc.frozen",
+            "appeal.submit" to "appeal.form.submit",
+            "appeal.progress.badge" to "appeal.progress.step.processing",
+            "appeal.progress.heading" to "appeal.progress.processing",
+            "appeal.timeline.submitted" to "appeal.progress.step.submitted",
+            "appeal.timeline.processing" to "appeal.progress.step.processing",
+            "appeal.timeline.processing_desc.banned" to "appeal.progress.scope.banned",
+            "appeal.timeline.processing_desc.frozen" to "appeal.progress.scope.frozen",
+            "appeal.timeline.result" to "appeal.progress.step.result",
+            "appeal.timeline.result_pending.banned" to "appeal.progress.result_pending.banned",
+            "appeal.timeline.result_pending.frozen" to "appeal.progress.result_pending.frozen",
+            "appeal.content_section" to "appeal.progress.content_title",
+            "appeal.footer" to "appeal.progress.no_repeat",
+            "appeal.contact_cs" to "cs.sheet.title",
+            "appeal.lifted.title.banned" to "appeal.result.lifted.title",
+            "appeal.lifted.title.frozen" to "appeal.result.lifted_frozen.title",
+            "appeal.conclusion" to "appeal.result.conclusion",
+            "appeal.passed" to "appeal.result.passed",
+            "appeal.closed_at" to "appeal.result.handled_at",
+            "appeal.account_state" to "risk_notice.title",
+            "appeal.state_appealing" to "appeal.progress.processing",
+            "appeal.start" to "appeal.result.lifted.start",
+            "appeal.view_messages" to "appeal.result.lifted.view_messages",
+            "appeal.lifted.note.frozen" to "appeal.result.lifted_frozen.hint",
+            "appeal.go_wallet" to "appeal.result.lifted_frozen.go_wallet",
+            "appeal.upheld.badge" to "appeal.result.handled",
+            "appeal.upheld.title" to "appeal.result.upheld",
+            "appeal.current_frozen_state" to "appeal.form.current_status",
+            "appeal.next" to "appeal.result.next.title",
+            "appeal.next.again" to "appeal.result.next.resubmit",
+            "appeal.next.cs" to "appeal.result.next.ask_cs",
+            "appeal.next.logout.with_deletion" to "appeal.result.next.leave",
+            "appeal.next.frozen" to "appeal.result.next.frozen_others",
+            "appeal.again" to "appeal.resubmit",
         )
 
     /** 宫格名（MeView 的 item，设计稿原文）→ 文案键。 */
@@ -272,10 +285,12 @@ object MeDraftTexts : MeTexts {
     /** 设置行 / 分组名 → 文案键；不认识的为 null。 */
     fun settingsKey(id: String): String? = SETTINGS_KEYS[id]
 
-    /** 契约字典 → 本表；都没有为 null（App 再查已有草稿表）。 */
-    fun textOrNull(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key]
+    private fun contractKey(key: String): String = CONTRACT_KEYS[key] ?: key
 
-    override fun text(key: String): String = textOrNull(key) ?: DefaultTexts.fallback(key).orEmpty()
+    /** 契约字典（先按 [CONTRACT_KEYS] 换成正式键）→ 本表；都没有为 null（App 再查已有草稿表）。 */
+    fun textOrNull(key: String): String? = DefaultTexts.text(contractKey(key)) ?: DRAFTS[key]
+
+    override fun text(key: String): String = textOrNull(key) ?: DefaultTexts.fallback(contractKey(key)).orEmpty()
 
     override fun format(
         key: String,
@@ -291,7 +306,7 @@ object MeDraftTexts : MeTexts {
         var text = template
         vars.forEach { (name, value) -> text = text.replace("{$name}", value) }
         if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(DANGLING, "").trim()
+        return DefaultTexts.fallback(contractKey(key)) ?: text.replace(DANGLING, "").trim()
     }
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")

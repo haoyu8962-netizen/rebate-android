@@ -134,9 +134,9 @@ class RiskVisualRedLineTest {
     // ---------------------------------------------------------------- ② 再次申诉
 
     @Test fun redLine2AgainIsAlwaysShownZeroRequestsAndReturnsToSubmit() {
-        // 锁定契约 a7c9f1f 无 can_resubmit：维持结果页【再次申诉】总是显示；CT-26e 升锁后改（G-R01 / G-R18，FU-RISK-CT26E）
+        // 样例不带 can_resubmit：缺字段按还能申诉处理；can_resubmit=false 的规则见 RiskAppealRulesTest
         host.launchAppeal(appeals = "appeals_upheld_banned")
-        assertTrue("维持结果页【再次申诉】总是显示", host.has(MeTags.APPEAL_AGAIN))
+        assertTrue("没有 can_resubmit=false：给【再次申诉】", host.has(MeTags.APPEAL_AGAIN))
         val before = host.api.calls.size
         host.tap(MeTags.APPEAL_AGAIN)
         assertEquals("【再次申诉】零请求", before, host.api.calls.size)

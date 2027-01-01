@@ -1,10 +1,12 @@
 package com.couli.feature.me
 
 import androidx.compose.ui.graphics.ImageBitmap
+import com.couli.core.me.AppealView
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLevel
 import com.couli.core.me.MeLocalStore
 import com.couli.core.me.MeTexts
+import com.couli.core.me.RiskPenalty
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
 import com.couli.core.network.PageApi
@@ -296,7 +298,57 @@ class MeGates(
     val consent = WalletRateGate(scope, clock)
     val resetTip = WalletRateGate(scope, clock)
 
-    fun reset() = listOf(read, discovery, invite, appeal, nickname, notify, consent, resetTip).forEach(WalletRateGate::reset)
+    /** 账户申诉次数已用完的记录（不是禁用期，但同样是会话级、换代时一起清）。 */
+    val appealUsedUp = AppealUsedUp()
+
+    fun reset() {
+        listOf(read, discovery, invite, appeal, nickname, notify, consent, resetTip).forEach(WalletRateGate::reset)
+        appealUsedUp.reset()
+    }
+}
+
+/**
+ * 服务端答复「这次处罚的申诉次数已用完」的记录（BR-ID-36 细则「维持后再申诉」）：账号状态页与申诉页共用一份，两页都不再给提交入口。只放内存，只对答复时的那个身份
+ * 有效；换账号、退出随 [MeGates.reset] 清掉。之后发出的读取说又能申诉、或处罚已换成新的一次时解除（[observe]）。
+ */
+class AppealUsedUp {
+    data class Entry(
+        val identity: MeIdentity,
+        /** 提交时的处罚（封禁或冻结）。 */
+        val penalty: RiskPenalty,
+        val notice: MeNotice,
+    )
+
+    private var serial = 0L
+    private val mutable = MutableStateFlow<Entry?>(null)
+    val entry: StateFlow<Entry?> = mutable
+
+    fun of(identity: MeIdentity): Entry? = mutable.value?.takeIf { it.identity == identity }
+
+    /** 读取发出时取一个标记：记录之前发出、之后才到的读取不算服务端的新说法。 */
+    fun mark(): Long = serial
+
+    fun record(entry: Entry) {
+        serial += 1
+        mutable.value = entry
+    }
+
+    /** 读到的现状（[penalty]、[latest] 没读到的给 null）：已恢复正常、换了处罚，或服务端明确说可以再提交，就解除。契约没有处罚编号，别的变化不当成新处罚。 */
+    fun observe(
+        mark: Long,
+        identity: MeIdentity,
+        penalty: RiskPenalty? = null,
+        latest: JsonObject? = null,
+    ) {
+        val entry = of(identity) ?: return
+        if (mark != serial) return
+        val changed = penalty != null && penalty != RiskPenalty.UNKNOWN && penalty != entry.penalty
+        if (changed || AppealView.resubmitAllowed(latest)) mutable.value = null
+    }
+
+    fun reset() {
+        mutable.value = null
+    }
 }
 
 /**

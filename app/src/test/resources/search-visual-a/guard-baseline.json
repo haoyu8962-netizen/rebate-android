@@ -31,7 +31,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "9a18b8ecce02286de1e4394d1ec27f4237f8c48f8435809f3910df5e1464c464"
+      "h": "565f0b5a7a104c3c2d2a14f4d606c965fc49ef7c35099da0a22e2e0e9d8f89a0"
     },
     {
       "p": "contract.lock",
@@ -446,8 +446,12 @@
       "h": "355de234b333dba355cfa184555d63ceb4764c8e2ef54d44044ff7e5f9f860bf"
     },
     {
+      "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/SdkBaichuanAdapter.kt",
+      "h": "877afe093ed794d0662ae837bc7b9b950f3978e16305202960434ca7a019c540"
+    },
+    {
       "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/TradeJumpModule.kt",
-      "h": "39c761c36b0661fa5ab9fafc6cb4c38f2be5f2b61c5961ffb41211b2ffdb0504"
+      "h": "f8998bed6ca45c0d197cd6384cfcc785a08099531c6c84efc66f37cc15e509ae"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
@@ -523,7 +527,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt",
-      "h": "5a5d9aa0e77476e8c746dd4655656bb64b9a2271376aabe0b9becaf14382fb6b"
+      "h": "bc6b720f0344215344593651260f51e23dcb2dfe6ae32b4940587ce52409caba"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageParts.kt",
@@ -531,7 +535,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "fbbeb05565a530da279bb75d7e1ff7a6c8a0a37a30070075466e76f000fbca53"
+      "h": "50233bc4afd8a330e189c512fa71eb8f278d7cac7643fe352d12fc3d9d0eb4ed"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",
@@ -543,7 +547,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt",
-      "h": "48f51c9239202c7e7e6744cc9dfd1418cf4bd6adc1f213c481dcf4309b36e768"
+      "h": "7e3cb498d034e3afa02fe6a127b0d33cf1df768736ad30b70aeb6de143b806ca"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt",
@@ -808,7 +812,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "d2abb2ba4d277fd0d226ba9daa1620e245e776c2e2fa9f947903e3ddd2503f7d",
+  "appSearchQ11Normalized": "e60627e91b299e3b166783482d844b633101aec8ad5a6bb0849a3fb1c778bdf4",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",

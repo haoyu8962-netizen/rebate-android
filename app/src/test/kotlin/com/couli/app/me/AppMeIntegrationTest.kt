@@ -200,6 +200,9 @@ class AppMeIntegrationTest {
 
     @Volatile private var frozenUntil: String? = null
 
+    /** 申诉处理中时的原处罚（契约 RiskInfo.prev_risk_state）。 */
+    @Volatile private var prevRisk: String? = null
+
     @Volatile private var nickname = "凑狸用户"
 
     @Volatile private var inviteCode: String? = "K7M3QX"
@@ -642,11 +645,12 @@ class AppMeIntegrationTest {
         val code = inviteCode?.let { "\"$it\"" } ?: "null"
         val reasonJson = reason?.let { "\"$it\"" } ?: "null"
         val until = frozenUntil?.let { "\"$it\"" } ?: "null"
+        val prev = prevRisk?.let { "\"$it\"" } ?: "null"
         return """{"user_id":"$user","nickname":"$nickname","avatar_url":"","invite_code":$code,"inviter_bound":$inviterBound,""" +
             """"invite_backfill":{"eligible":false,"deadline_at":null},"identity_level":"normal","phone_bound":true,""" +
             """"balance":{"available_fen":1234,"withdrawable_fen":1234,"estimated_total_fen":5678},"union_bindings":[],""" +
             """"realname_status":"verified","need_reconsent":false,""" +
-            """"risk":{"state":"$risk","reason_category":$reasonJson,"frozen_until":$until}}"""
+            """"risk":{"state":"$risk","reason_category":$reasonJson,"frozen_until":$until,"prev_risk_state":$prev}}"""
     }
 
     private fun appeal(
@@ -1557,11 +1561,10 @@ class AppMeIntegrationTest {
         frozenUntil = "2026-10-15T00:00:00+08:00"
         launch()
         open("RiskNotice")
-        idleUntil { has(MeTags.RISK_UNTIL) }
+        idleUntil { has(MeTags.RISK_UNTIL) && has(MeTags.RISK_PRIMARY) }
         assertEquals(1, text(t("risk_reason.abnormal_trade")))
         assertEquals(1, text("10-15 00:00"))
         assertTrue("冻结有返回", spoken(t("me.back")) >= 1)
-        assertTrue(has(MeTags.RISK_PRIMARY))
         assertTrue(text(t("risk.submit")) >= 1)
         assertEquals("不显示处理时限", 0, text("工作日") + text("截止"))
     }
@@ -1601,6 +1604,7 @@ class AppMeIntegrationTest {
         settle()
         assertEquals(listOf("RiskNotice"), stack())
 
+        idleUntil { has(MeTags.RISK_PRIMARY) }
         click(MeTags.RISK_PRIMARY)
         idleUntil { top() == "Appeal" && has(MeTags.APPEAL_INPUT) }
         composeRule.onNodeWithTag(MeTags.APPEAL_SUBMIT, useUnmergedTree = true).assertIsNotEnabled()
@@ -2362,6 +2366,7 @@ class AppMeIntegrationTest {
         clickText(dict("settings.logout.confirm_cancel"))
         composeRule.runOnUiThread { riskLogout() }
         settle()
+        idleUntil { has(MeTags.RISK_PRIMARY) }
         click(MeTags.RISK_PRIMARY)
         idleUntil { has(MeTags.APPEAL_LOGOUT) }
         click(MeTags.APPEAL_LOGOUT)
@@ -2752,7 +2757,7 @@ class AppMeIntegrationTest {
         return release
     }
 
-    /** R2-02：提交页回前台触发的读取（旧列表）晚于提交成功返回：不覆盖进度，页面不回到提交表单。 */
+    /** R2-02：提交还在途时回前台，触发的读取（旧列表）晚于提交成功返回：不覆盖进度，页面不回到提交表单。 */
     @Test
     fun r2_02_staleAppealListArrivingAfterSubmitSuccessDoesNotOverwriteProgress() {
         risk = "frozen"
@@ -2760,28 +2765,34 @@ class AppMeIntegrationTest {
         open("Appeal")
         idleUntil { has(MeTags.APPEAL_INPUT) }
         input(MeTags.APPEAL_INPUT, "测试申诉，请核查。")
+        val postArrived = CountDownLatch(1)
+        val releasePost = CountDownLatch(1)
         val listArrived = CountDownLatch(1)
         val releaseList = CountDownLatch(1)
         answers["/v1/me/appeals"] = { request ->
             if (request.method == "POST") {
+                postArrived.countDown()
+                releasePost.await(WAIT_S, TimeUnit.SECONDS)
                 val created = appeal("appeal-new", "processing")
                 appeals = listOf(created)
                 risk = "appealing"
                 envelope(created.toString())
             } else {
-                // 提交之前发出的读取：带着提交前的空列表，挂到提交成功之后才返回
+                // 提交有结果之前发出的读取：带着提交前的空列表，挂到提交成功之后才返回
                 listArrived.countDown()
                 releaseList.await(WAIT_S, TimeUnit.SECONDS)
                 envelope("""{"items":[],"next_cursor":null}""")
             }
         }
-        // 回前台（ON_RESUME）：保留 CONTENT 与可提交表单，再取一次
+        click(MeTags.APPEAL_SUBMIT)
+        idleUntil { postArrived.count == 0L }
+        // 回前台（ON_RESUME）：表单还在（提交中），再取一次
         open("About")
         idleUntil { top() == "About" }
         composeRule.runOnUiThread { navController.popBackStack() }
         idleUntil { listArrived.count == 0L }
         idleUntil { top() == "Appeal" && has(MeTags.APPEAL_SUBMIT) }
-        click(MeTags.APPEAL_SUBMIT)
+        releasePost.countDown()
         idleUntil { has(MeTags.APPEAL_PROGRESS) }
         releaseList.countDown()
         Thread.sleep(LATE_MS)
@@ -2811,6 +2822,7 @@ class AppMeIntegrationTest {
         assertTrue(has(MeTags.RISK_LIMIT))
         assertTrue(me.enteredBy10006(me.identity.value))
 
+        prevRisk = "frozen"
         switchSession("user-two")
         idleUntil { top() != "RiskNotice" }
         assertFalse("换账号即清除", me.enteredBy10006(me.identity.value))
@@ -3094,7 +3106,7 @@ class AppMeIntegrationTest {
         idleUntil { count("GET", "/v1/me") > n && has(MeTags.ME_SCROLL) && !has(MeTags.ME_ERROR) }
     }
 
-    /** R3-03：回前台的刷新先以 5xxxx 失败、提交随后成功：一次性回到内容态，显示申诉进度，不停在加载失败页。 */
+    /** R3-03：提交还在途时回前台，刷新先以 5xxxx 失败、提交随后成功：一次性回到内容态，显示申诉进度，不停在加载失败页。 */
     @Test
     fun r3_03_submitSuccessAfterAFailedRefreshShowsTheProgress() {
         risk = "frozen"
@@ -3123,14 +3135,14 @@ class AppMeIntegrationTest {
                 envelope("""{"items":${JsonArray(appeals)},"next_cursor":null}""")
             }
         }
-        // 回前台（ON_RESUME）：保留 CONTENT 与可提交表单，再取一次（getMe 挂住）
+        click(MeTags.APPEAL_SUBMIT)
+        idleUntil { postArrived.count == 0L }
+        // 回前台（ON_RESUME）：表单还在（提交中），再取一次（getMe 挂住）
         open("About")
         idleUntil { top() == "About" }
         composeRule.runOnUiThread { navController.popBackStack() }
         idleUntil { meArrived.count == 0L }
         idleUntil { top() == "Appeal" && has(MeTags.APPEAL_SUBMIT) }
-        click(MeTags.APPEAL_SUBMIT)
-        idleUntil { postArrived.count == 0L }
         // 刷新先失败：页面进入加载失败
         releaseMe.countDown()
         idleUntil { has(MeTags.APPEAL_LOAD_ERROR) }

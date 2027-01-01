@@ -9,6 +9,8 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.SessionIdentity
 import com.couli.core.orders.OrderActionButton
+import com.couli.core.orders.OrderActionsView
+import com.couli.core.orders.OrderAppealLookup
 import com.couli.core.orders.OrderDetail
 import com.couli.core.orders.OrderDetailActions
 import com.couli.core.orders.OrderErrorAction
@@ -77,7 +79,12 @@ data class OrderDetailSnapshot(
     val staleAt: Long? = null,
     val blocked: Boolean = false,
     val toast: OrderToast? = null,
-)
+    /** 这笔订单最近一次申诉（只有 reason=BLACKLIST 时查）；没查、没查到结论或查失败是 [OrderAppealLookup.Unknown]。 */
+    val appeal: OrderAppealLookup = OrderAppealLookup.Unknown,
+) {
+    /** 按钮与申诉块：页面显示与点击核对用同一份（详情 + 申诉结论）。 */
+    val actions: OrderActionsView? get() = detail?.let { OrderDetailActions.of(it, appeal) }
+}
 
 /**
  * 订单详情执行器（APP-08 §2.5）。请求绑定页面实例、会话世代与隐私 / 环境世代；页面出栈（同步出口）后迟到的响应不改任何状态。
@@ -212,7 +219,7 @@ class OrderDetailController(
         if (heldBeforeSend(owner)) return
         identityAborted = false
         val request = seq
-        update { it.copy(phase = OrderDetailPhase.LOADING, error = null, owner = owner) }
+        update { it.copy(phase = OrderDetailPhase.LOADING, error = null, owner = owner, appeal = OrderAppealLookup.Unknown) }
         scope.launch {
             val result = send(request, owner.epoch)
             // 等待之后复核：页面已出栈、又发了新请求，都只丢弃；仍是当前请求而本进程登录世代已变（换代还没确认）：不停在加载中，进可重试的错误态
@@ -222,18 +229,21 @@ class OrderDetailController(
                 return@launch
             }
             onResult(result, owner)
+            loadAppeal(request, owner)
         }
     }
 
     private suspend fun send(
         request: Long,
         epoch: Long,
+        call: ApiCall = ApiCall(GET_OPERATION, pathParams = mapOf("order_id" to orderId)),
     ): ApiResult {
         // 禁用期是独立的发送前闸门（不进归属）：网络层每次实际写出前（含自动重试、重放）核对，禁用期内不再发包；已发出的照常收结果（共性第 13、27 条）
-        val call = CallOwnership(api.epochs(), sendAllowed = { !gate.active }) { !left && seq == request && env.sessionEpoch() == epoch }
-        owners += call
-        val result = api.send(ApiCall(GET_OPERATION, pathParams = mapOf("order_id" to orderId), ownership = call))
-        owners -= call
+        val ownership =
+            CallOwnership(api.epochs(), sendAllowed = { !gate.active }) { !left && seq == request && env.sessionEpoch() == epoch }
+        owners += ownership
+        val result = api.send(call.copy(ownership = ownership))
+        owners -= ownership
         return result
     }
 
@@ -260,8 +270,36 @@ class OrderDetailController(
         scope.launch {
             val result = send(request, owner.epoch)
             if (left || seq != request || !isCurrent(owner)) return@launch
-            if (!accept(result, owner)) refreshFailed(result, owner)
+            if (accept(result, owner)) loadAppeal(request, owner) else refreshFailed(result, owner)
         }
+    }
+
+    /**
+     * reason=BLACKLIST 的订单取到详情后，再查它最近一次申诉的结论（进页、刷新、从申诉页返回都查）。请求走本页同一套归属与禁用期；查不到、失败只当
+     * 没有结论，不影响已显示的订单。查询期间换了账号、又重取了或离开页面，结果丢弃。
+     */
+    private suspend fun loadAppeal(
+        request: Long,
+        owner: OrderDetailOwner,
+    ) {
+        if (s.phase != OrderDetailPhase.CONTENT || s.staleAt != null) return
+
+        fun live() = !left && seq == request && isCurrent(owner)
+        val found =
+            if (s.detail?.summary?.reason == APPEALABLE_REASON) {
+                env.latestAppeal(orderId) { call -> send(request, owner.epoch, call).also { if (live()) appealSignals(it) } }
+            } else {
+                OrderAppealLookup.Unknown
+            }
+        if (live()) update { it.copy(appeal = found) }
+    }
+
+    /** 查申诉时的限流与强更照常处理；其余失败不提示。 */
+    private fun appealSignals(result: ApiResult) {
+        if (result !is ApiResult.Failure) return
+        val view = errorView(result, hasCache = false)
+        if (view.actionRaw == OrderErrorKind.RETRY_AFTER) startBlock(view.disableMs ?: 0L)
+        if (view.actionRaw == OrderErrorKind.FORCE_UPDATE) env.forceUpdate()
     }
 
     private fun refreshFailed(
@@ -338,7 +376,7 @@ class OrderDetailController(
         }
     }
 
-    /** 成功且就是这笔订单：落盘、换内容、回填列表那一行；否则什么都不做，返回 false。 */
+    /** 成功且就是这笔订单：落盘、换内容、回填列表那一行；上一次查到的申诉结论随旧内容清掉，等重查。否则什么都不做，返回 false。 */
     private fun accept(
         result: ApiResult,
         owner: OrderDetailOwner,
@@ -355,6 +393,7 @@ class OrderDetailController(
                 staleAt = null,
                 error = null,
                 owner = owner,
+                appeal = OrderAppealLookup.Unknown,
             )
         }
         env.onDetailLoaded(detail)
@@ -533,7 +572,7 @@ class OrderDetailController(
         button: OrderActionButton,
     ): Boolean {
         val detail = current(version) ?: return false
-        if (button !in OrderDetailActions.of(detail).buttons) return false
+        if (button !in OrderDetailActions.of(detail, s.appeal).buttons) return false
         when (button.actionRaw) {
             // 联系客服走统一客服出口（APP-12 brief §2.9，替换「联系客服 → Help」占位）
             CONTACT_CS -> env.contactService(OrderRoutes.ORDER_DETAIL)
@@ -550,7 +589,21 @@ class OrderDetailController(
         if (current(version) != null) env.open(OrderRoutes.HELP, JsonObject(emptyMap()))
     }
 
-    /** 「查看说明」：配置的帮助文章（help_links.price_compare，按 routes.json 校验）。 */
+    /** 「入账核对中」后面、分享单末尾的【联系客服】：与失效原因里的同一个去处；状态认不出时不打开（[OrderDetailActions.writable]）。 */
+    fun contactService(version: Long): Boolean {
+        if (current(version)?.let(OrderDetailActions::writable) != true) return false
+        env.contactService(OrderRoutes.ORDER_DETAIL)
+        return true
+    }
+
+    /** 分享单末尾的「收益看板」：点击时再核对一次路由可用，先进看板默认页（带月份的跳转契约没有）。 */
+    fun openEarnings(version: Long): Boolean {
+        if (current(version)?.summary?.isShare != true || !env.routeAvailable(OrderRoutes.EARNINGS)) return false
+        env.open(OrderRoutes.EARNINGS, JsonObject(emptyMap()))
+        return true
+    }
+
+    /** 比价摘要半屏的【查看完整说明】：配置的帮助文章（help_links.price_compare，按 routes.json 校验）。 */
     @Suppress("ReturnCount") // 版本不符、没有配置逐项
     fun openHelp(version: Long): Boolean {
         val detail = current(version) ?: return false
@@ -563,7 +616,7 @@ class OrderDetailController(
     @Suppress("ReturnCount") // 版本不符、不在申诉中逐项
     fun openAppeal(version: Long): Boolean {
         val detail = current(version) ?: return false
-        if (!detail.appealPending) return false
+        if (!OrderDetailActions.of(detail, s.appeal).appealPendingBlock) return false
         goAppeal(detail)
         return true
     }
@@ -630,6 +683,9 @@ class OrderDetailController(
 
     companion object {
         const val GET_OPERATION = "getOrder"
+
+        /** 能申诉的失效原因（BR-TEXT-05）。 */
+        const val APPEALABLE_REASON = "BLACKLIST"
         private const val CONTACT_CS = "contact_cs"
         private const val APPEAL = "appeal"
         private const val GENERIC_SERVER_ERROR = 50_001

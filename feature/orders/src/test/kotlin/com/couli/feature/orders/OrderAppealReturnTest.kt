@@ -3,6 +3,7 @@ package com.couli.feature.orders
 import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -25,6 +26,9 @@ import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.PageApi
 import com.couli.core.network.ReplayMode
+import com.couli.core.orders.OrderAppealLookup
+import com.couli.core.orders.OrderAppealRecord
+import com.couli.core.orders.OrderAppealResult
 import com.couli.core.orders.OrderDetail
 import com.couli.core.orders.OrderDraftTexts
 import kotlinx.coroutines.CompletableDeferred
@@ -56,6 +60,14 @@ class OrderAppealReturnTest {
         val opened = mutableListOf<Pair<String, JsonObject>>()
         val loaded = mutableListOf<OrderDetail>()
 
+        /** 给了就照 App 的做法用页面交来的 send 查一次申诉，再按它给结论。 */
+        var lookup: ((ApiResult) -> OrderAppealLookup)? = null
+
+        override suspend fun latestAppeal(
+            orderId: String,
+            send: suspend (ApiCall) -> ApiResult,
+        ): OrderAppealLookup = lookup?.invoke(send(ApiCall("listAppeals"))) ?: OrderAppealLookup.Unknown
+
         override fun loggedIn() = true
 
         override fun sessionEpoch() = epoch
@@ -86,9 +98,16 @@ class OrderAppealReturnTest {
         val calls = mutableListOf<ApiCall>()
         var answer: ApiResult = ok(detail())
         var hold: CompletableDeferred<Unit>? = null
+        var appeals: ApiResult = ApiResult.Success(JsonObject(emptyMap()), "trace-000123", null)
+        var appealHold: CompletableDeferred<Unit>? = null
 
         override suspend fun send(call: ApiCall): ApiResult {
             calls += call
+            if (call.operationId == "listAppeals") {
+                val found = appeals
+                appealHold?.await()
+                return found
+            }
             // 先取这次的回答再挂起：换账号之后才放行的是旧账号的响应
             val result = answer
             hold?.await()
@@ -129,8 +148,12 @@ class OrderAppealReturnTest {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) { CouliTheme { OrderDetailScreen(config) } }
         }
         settle()
-        assertEquals("进页取一次", 1, sends.calls.size)
+        assertEquals("进页取一次", 1, orders())
     }
+
+    private fun orders() = sends.calls.count { it.operationId == OrderDetailController.GET_OPERATION }
+
+    private fun lookups() = sends.calls.count { it.operationId == "listAppeals" }
 
     private fun settle() {
         repeat(ROUNDS) {
@@ -268,6 +291,178 @@ class OrderAppealReturnTest {
         leaveAndReturn()
         assertEquals(1, session.forced)
         assertContentKept("10405")
+    }
+
+    // ---------------------------------------------------------------- 申诉结论（listAppeals）
+
+    private fun upheld(again: Boolean) = OrderAppealLookup.Loaded(OrderAppealRecord(OrderAppealResult.UPHELD, again, null))
+
+    private val appealTag = OrderTags.DETAIL_ACTION_PREFIX + "appeal"
+
+    @Test fun appealIsLookedUpOnEntryAndAgainAfterReturning() {
+        session.lookup = { upheld(again = true) }
+        launch()
+        assertEquals("进页查一次", 1, lookups())
+        assertTrue(shows(OrderDraftTexts.text("appeal.resubmit")))
+        openAppeal()
+        session.lookup = { upheld(again = false) }
+        leaveAndReturn()
+        assertEquals("回来重取订单后再查一次", listOf(2, 2), listOf(orders(), lookups()))
+        assertFalse("不能再申诉：按钮收起", has(appealTag))
+        assertTrue(has(OrderTags.DETAIL_APPEAL_RESULT))
+    }
+
+    /** 页面显示与点击核对用同一个结论：已经收起的按钮，旧回调不再打开申诉。 */
+    @Test fun oldAppealCallbackIsRefusedOnceItIsClosed() {
+        session.lookup = { upheld(again = false) }
+        sends.appealHold = CompletableDeferred()
+        launch()
+        val click =
+            rule
+                .onNodeWithTag(appealTag)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.OnClick]
+                .action!!
+        sends.appealHold?.complete(Unit)
+        settle()
+        assertFalse(has(appealTag))
+        rule.runOnUiThread { click() }
+        assertTrue(session.opened.isEmpty())
+    }
+
+    private val again get() = OrderDraftTexts.text("appeal.resubmit")
+
+    private fun clickOf(tag: String) =
+        rule
+            .onNodeWithTag(tag)
+            .fetchSemanticsNode()
+            .config[SemanticsActions.OnClick]
+            .action!!
+
+    /** 进页时已有「维持、还能再提」的结论，打开申诉；回来时新详情已到、新结论还在路上。 */
+    private fun returnWithTheLookupOnItsWay(
+        next: OrderAppealLookup,
+        fresh: String = detail(title = "新标题剃须刀"),
+    ) {
+        session.lookup = { upheld(again = true) }
+        launch()
+        assertTrue(has(OrderTags.DETAIL_APPEAL_RESULT) && shows(again))
+        openAppeal()
+        session.lookup = { next }
+        sends.answer = ok(fresh)
+        sends.appealHold = CompletableDeferred()
+        leaveAndReturn()
+        assertEquals("订单已重取，结论在查", listOf(2, 2), listOf(orders(), lookups()))
+    }
+
+    private fun releaseLookup() {
+        sends.appealHold?.complete(Unit)
+        settle()
+    }
+
+    @Test fun lastConclusionIsNotShownWhileTheNewOneIsOnItsWay() {
+        returnWithTheLookupOnItsWay(upheld(again = false))
+        assertTrue("新详情已显示", shows("新标题剃须刀"))
+        assertFalse("上一次的结论不再显示", has(OrderTags.DETAIL_APPEAL_RESULT))
+        assertFalse("【再次申诉】随结论一起收起", shows(again))
+        assertTrue("按没取到结论处理", has(appealTag) && shows(OrderDraftTexts.text("order_action.appeal")))
+        val click = clickOf(appealTag)
+        releaseLookup()
+        assertTrue("新结论回来再显示", has(OrderTags.DETAIL_APPEAL_RESULT))
+        assertFalse(has(appealTag))
+        rule.runOnUiThread { click() }
+        assertEquals("收起的按钮点不动：只有最初那一次", listOf("Appeal" to APPEAL_PARAMS), session.opened)
+    }
+
+    /** 等结论期间看得见的按钮就能点，去的是这笔订单的申诉。 */
+    @Test fun buttonShownWhileWaitingOpensThisOrdersAppeal() {
+        returnWithTheLookupOnItsWay(upheld(again = true))
+        assertFalse("等结论期间写【去申诉】，不写【再次申诉】", shows(again))
+        openAppeal()
+        assertEquals(listOf("Appeal" to APPEAL_PARAMS, "Appeal" to APPEAL_PARAMS), session.opened)
+    }
+
+    @Test fun pendingOrderShowsOnlyProgressWhileTheLookupIsOnItsWay() {
+        returnWithTheLookupOnItsWay(
+            OrderAppealLookup.Loaded(OrderAppealRecord(OrderAppealResult.PROCESSING, false, null)),
+            fresh = detail(pending = true),
+        )
+        assertTrue(shows(OrderDraftTexts.text("order_detail.appeal_pending.title")))
+        assertFalse("处理中不带上一次的结论", has(OrderTags.DETAIL_APPEAL_RESULT))
+        assertFalse(has(appealTag) || shows(again))
+        releaseLookup()
+        assertTrue(shows(OrderDraftTexts.text("order_detail.appeal_pending.title")))
+        assertFalse(has(OrderTags.DETAIL_APPEAL_RESULT) || has(appealTag))
+    }
+
+    @Test fun lastConclusionDoesNotComeBackWhenTheNewLookupFails() {
+        returnWithTheLookupOnItsWay(OrderAppealLookup.Unknown)
+        assertFalse("等结论期间不显示上一次的结论", has(OrderTags.DETAIL_APPEAL_RESULT))
+        releaseLookup()
+        assertFalse(has(OrderTags.DETAIL_APPEAL_RESULT) || shows(again))
+        assertTrue(has(appealTag))
+    }
+
+    /** 订单没重取到：原内容连同结论都留着；之后【重试】成功，结论跟着新详情重查。 */
+    @Test fun failedRefetchKeepsTheConclusionUntilARetrySucceeds() {
+        session.lookup = { upheld(again = true) }
+        launch()
+        openAppeal()
+        sends.answer = failure(50001)
+        leaveAndReturn()
+        assertContentKept("重取失败")
+        assertTrue("结论随原内容保留", has(OrderTags.DETAIL_STALE) && has(OrderTags.DETAIL_APPEAL_RESULT) && shows(again))
+        assertEquals("没有新详情就不查", 1, lookups())
+        sends.answer = ok(detail())
+        sends.appealHold = CompletableDeferred()
+        tap(OrderTags.DETAIL_STALE_RETRY)
+        assertFalse(has(OrderTags.DETAIL_STALE))
+        assertFalse("新详情到了，旧结论收起", has(OrderTags.DETAIL_APPEAL_RESULT) || shows(again))
+        releaseLookup()
+        assertTrue(has(OrderTags.DETAIL_APPEAL_RESULT) && shows(again))
+    }
+
+    @Test fun failedLookupKeepsTheOrderAndTheButton() {
+        session.lookup = { OrderAppealLookup.Unknown }
+        sends.appeals = failure(50001)
+        launch()
+        assertContentKept("查申诉失败")
+        assertFalse(has(OrderTags.DETAIL_STALE))
+        assertTrue(has(appealTag))
+    }
+
+    @Test fun rateLimitedLookupStartsTheSharedBlock() {
+        session.lookup = { OrderAppealLookup.Unknown }
+        sends.appeals = failure(42901)
+        launch()
+        assertContentKept("查申诉被限流")
+        openAppeal()
+        leaveAndReturn()
+        assertEquals("禁用期内不再取", 1, orders())
+        rule.onNodeWithTag(OrderTags.DETAIL_STALE_RETRY).assertIsNotEnabled()
+    }
+
+    @Test fun forcedUpdateFromTheLookupIsHandedOverOnce() {
+        session.lookup = { OrderAppealLookup.Unknown }
+        sends.appeals = failure(10405)
+        launch()
+        assertEquals(1, session.forced)
+    }
+
+    @Test fun lateLookupOfTheOldAccountIsDropped() {
+        session.lookup = { upheld(again = false) }
+        val held = CompletableDeferred<Unit>().also { sends.appealHold = it }
+        launch()
+        session.user = "user-b"
+        session.epoch = 2L
+        held.complete(Unit)
+        settle()
+        assertFalse("旧账号的结论不显示", has(OrderTags.DETAIL_APPEAL_RESULT))
+        sends.answer = ok(detail(status = "CLAWED_BACK").replace("BLACKLIST", "REFUND"))
+        rule.runOnUiThread { sessionChanged() }
+        settle()
+        assertEquals("换了原因就不查", 1, lookups())
+        assertFalse(has(OrderTags.DETAIL_APPEAL_RESULT))
     }
 
     // ---------------------------------------------------------------- 换账号

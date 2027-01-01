@@ -24,6 +24,9 @@ import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.orders.OrderAppealLookup
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderJson
 import com.couli.core.orders.OrderStaleCache
@@ -78,6 +81,12 @@ internal class OrderDetailVisualTestHost(
     var observedNavigationBottom = 0
     var epoch = 1L
     var texts: OrderTexts = OrderDraftTexts
+
+    /** 最近一次申诉的结论（默认没取到）与查过几次；本端可用的路由（默认都不可用）。 */
+    var appeal: OrderAppealLookup = OrderAppealLookup.Unknown
+    var appealLookups = 0
+    var routes: Set<String> = emptySet()
+    val contactFrom = mutableListOf<String>()
     var help: JsonObject? =
         kotlinx.serialization.json.Json
             .parseToJsonElement(
@@ -89,6 +98,8 @@ internal class OrderDetailVisualTestHost(
     var secondary = Color.Unspecified
     var emphasis = Color.Unspecified
     var success = Color.Unspecified
+    var rebate = Color.Unspecified
+    var error = Color.Unspecified
     var control = Color.Unspecified
     var border = Color.Unspecified
     var brand = Color.Unspecified
@@ -113,8 +124,19 @@ internal class OrderDetailVisualTestHost(
                 opened += route to params
             }
 
+            override fun routeAvailable(route: String) = route in routes
+
+            override suspend fun latestAppeal(
+                orderId: String,
+                send: suspend (ApiCall) -> ApiResult,
+            ): OrderAppealLookup {
+                appealLookups++
+                return appeal
+            }
+
             override fun contactService(fromRoute: String) {
                 contactCount++
+                contactFrom += fromRoute
                 open("Help", JsonObject(emptyMap()))
             }
 
@@ -164,6 +186,8 @@ internal class OrderDetailVisualTestHost(
                     secondary = CouliColors.textSecondary
                     emphasis = CouliColors.brandEmphasis
                     success = CouliColors.statusSuccessText
+                    rebate = CouliColors.rebateText
+                    error = CouliColors.statusErrorText
                     control = CouliColors.borderControl
                     border = CouliColors.borderSubtle
                     brand = CouliColors.brandPrimary

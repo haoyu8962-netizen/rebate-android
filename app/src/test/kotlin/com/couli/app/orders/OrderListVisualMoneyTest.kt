@@ -146,6 +146,33 @@ class OrderListVisualMoneyTest {
         rule.orderAmount("—", "NULL")
     }
 
+    /** 本单无返利只有「实付金额」一格，不归金额隐藏管：没取到时，隐藏开、关都是「加载失败」+【重试】，重取成功后显示实付。 */
+    @Test fun missingPaidAmountAloneOffersARetryEvenWhileHidden() {
+        val page = OrderListVisualFixtures.statusPage("NO_REBATE")
+        val row =
+            page
+                .getValue("items")
+                .jsonArray
+                .single()
+                .jsonObject
+        val id = "STATUS_NO_REBATE"
+        val block = OrderTags.AMOUNT_ERROR_PREFIX + id
+        val retry = OrderTags.AMOUNT_RETRY_PREFIX + id
+        host.launch(JsonObject(page + ("items" to JsonArray(listOf(JsonObject(row + ("pay_amount_fen" to JsonNull)))))))
+        rule.onNodeWithTag(block, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.MASK).performClick()
+        rule.onNodeWithTag(block, useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(OrderTags.AMOUNTS_PREFIX + id, useUnmergedTree = true).assertDoesNotExist()
+        host.api.success(JsonObject(row + mapOf("timeline" to JsonArray(emptyList()), "reason_action" to JsonArray(emptyList()))))
+        rule.onNodeWithTag(retry).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(block, useUnmergedTree = true).assertDoesNotExist()
+        rule.cardAmount("实付金额", id).assertIsDisplayed()
+        rule.orderAmount("¥45.6", id)
+        assertEquals(listOf("listOrders", "getOrder"), host.api.calls.map { it.operationId })
+        assertTrue("【重试】不打开详情", host.opened.isEmpty())
+    }
+
     /** 平台没给定金：整格不显示，不写「—」，也不算加载失败。 */
     @Test fun missingDepositHidesTheWholeAmountRow() {
         host.launch(OrderListVisualFixtures.changed("B", "pay_amount_fen" to JsonNull))

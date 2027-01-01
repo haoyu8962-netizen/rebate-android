@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
@@ -47,6 +48,8 @@ import com.couli.feature.me.AppealScreen
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeGates
 import com.couli.feature.me.MeTags
+import com.couli.feature.me.OrderAppealStatusIcon
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -467,6 +470,35 @@ class OrderAppealPageTest {
         assertEquals(1, submits().size)
     }
 
+    // ---------------------------------------------------------------- 当前状态的图标（与订单详情同一份映射）
+
+    @Test fun statusIconFollowsTheOrderStatus() {
+        fun icon(status: String) = orderAppealLabels(Json.parseToJsonElement(order(status = status)) as JsonObject).statusIcon
+        assertEquals(OrderAppealStatusIcon.INFO, icon("INVALID"))
+        assertEquals(OrderAppealStatusIcon.WARNING, icon("CLAWED_BACK"))
+        assertEquals(OrderAppealStatusIcon.CHECK, icon("CREDITED"))
+        assertEquals(OrderAppealStatusIcon.CLOCK, icon("REVIEWING"))
+        assertEquals(OrderAppealStatusIcon.INFO, icon("FUTURE_STATUS"))
+    }
+
+    @Test fun invalidFormSnapshot() = snapshot("form-invalid-light", order())
+
+    @Test fun clawedFormSnapshot() = snapshot("form-clawed-dark", order(status = "CLAWED_BACK"), dark = true)
+
+    @Test fun clawedLargeTextSnapshot() = snapshot("form-clawed-font200", order(status = "CLAWED_BACK"), fontScale = 2f)
+
+    private fun snapshot(
+        name: String,
+        order: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        answer(order)
+        launch(dark = dark, fontScale = fontScale)
+        assertForm(name)
+        rule.onRoot().captureRoboImage("src/test/snapshots/order-appeal-v/$name.png")
+    }
+
     // ---------------------------------------------------------------- 深色与 200% 字号（图写到 build/，不作基准）
 
     @Test fun darkAndLargeTextForm() {
@@ -555,9 +587,12 @@ class OrderAppealPageTest {
                 """"status":"$status","content":"$content","created_at":"2026-10-05T09:30:00+08:00",""" +
                 """"closed_at":${if (status == "processing") "null" else "\"2026-10-06T10:00:00+08:00\""}$extra}"""
 
-        fun order(pending: Boolean = false): String =
+        fun order(
+            pending: Boolean = false,
+            status: String = "INVALID",
+        ): String =
             """{"order_id":"$ORDER","platform":"taobao","title":"测试剃须刀","image_url":null,"pay_amount_fen":19900,"quantity":1,""" +
-                """"order_no":"$ORDER_NO","display_status":"INVALID","reason":"BLACKLIST","est_rebate_fen":0,""" +
+                """"order_no":"$ORDER_NO","display_status":"$status","reason":"BLACKLIST","est_rebate_fen":0,""" +
                 """"paid_at":"2026-10-01T10:00:00+08:00","is_other_product":false,"product_key":null,"reason_action":["APPEAL"],""" +
                 """"timeline":[],"expected_credit_period":null,"credit_overdue":false,"actual_fen":null,"clawback_fen":null,""" +
                 """"appeal_pending":$pending,"is_price_compare":false}"""

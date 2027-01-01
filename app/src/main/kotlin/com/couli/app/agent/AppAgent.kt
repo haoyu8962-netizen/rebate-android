@@ -42,6 +42,7 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.SessionIdentity
 import com.couli.core.network.SessionTokens
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.RouteRequest
@@ -576,6 +577,8 @@ class AppAgent(
         override fun loggedIn(): Boolean = owner.loggedIn()
 
         override fun account(): String? = owner.account()
+
+        override fun identity(): SessionIdentity = owner.identity()
 
         override fun basicMode(): Boolean = privacy.conclusion == PrivacyState.BASIC_MODE
 

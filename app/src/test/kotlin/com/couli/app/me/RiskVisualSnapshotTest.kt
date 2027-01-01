@@ -140,7 +140,8 @@ class RiskVisualSnapshotTest {
     // ---------------------------------------------------------------- 申诉（无稿，G-R25）
 
     @Test fun appealNeutral() {
-        host.launchAppeal(risk = "risk_normal")
+        host.launchAppeal(risk = "risk_normal", wait = false)
+        host.settle("已读完") { host.api.count(RiskVisualApi.GET_ME) == 1 && host.count(AppMeTexts.text("me.loading")) == 0 }
         shot("appeal-submit-neutral-light")
     }
 

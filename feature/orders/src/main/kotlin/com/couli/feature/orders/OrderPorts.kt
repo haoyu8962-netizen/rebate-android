@@ -142,6 +142,7 @@ object OrderRoutes {
     const val HELP = "Help"
     const val HOME = "Home"
     const val APPEAL = "Appeal"
+    const val EARNINGS = "Earnings"
 }
 
 /** 测试与冒烟用的标记。 */
@@ -206,6 +207,10 @@ object OrderTags {
     const val DETAIL_AMOUNT_ERROR = "order_detail_amount_error"
     const val DETAIL_AMOUNT_RETRY = "order_detail_amount_retry"
     const val DETAIL_CONTACT_CS = "order_detail_contact_cs"
+
+    /** 分享单末尾的「收益看板」与【联系客服】两行。 */
+    const val DETAIL_EARNINGS = "order_detail_earnings"
+    const val DETAIL_SHARE_CONTACT = "order_detail_share_contact"
 
     /** 「比价订单」标识、「查看说明」的摘要半屏与半屏里的【查看完整说明】。 */
     const val DETAIL_PRICE_COMPARE = "order_detail_price_compare"

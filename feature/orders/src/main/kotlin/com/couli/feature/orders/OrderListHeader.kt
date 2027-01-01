@@ -217,6 +217,8 @@ internal fun StaleBanner(
     tag: String = OrderTags.STALE,
     outer: PaddingValues = PaddingValues(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space1),
     retry: StateAction? = null,
+    /** 【重试】的测试标记；没给不加。 */
+    retryTag: String? = null,
 ) {
     Row(
         modifier =
@@ -243,7 +245,13 @@ internal fun StaleBanner(
             modifier = Modifier.weight(1f).padding(vertical = CouliSpacing.space3),
         )
         if (retry != null) {
-            CouliButton(text = retry.label, onClick = retry.onClick, variant = CouliButtonVariant.TEXT, enabled = retry.enabled)
+            CouliButton(
+                text = retry.label,
+                onClick = retry.onClick,
+                variant = CouliButtonVariant.TEXT,
+                enabled = retry.enabled,
+                modifier = if (retryTag == null) Modifier else Modifier.testTag(retryTag),
+            )
         }
     }
 }

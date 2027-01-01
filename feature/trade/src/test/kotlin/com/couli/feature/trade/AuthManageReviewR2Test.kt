@@ -47,9 +47,11 @@ class AuthManageReviewR2Test {
 
     private fun body(pending: FakeTradeApi.Pending) = Json.parseToJsonElement(pending.call.body!!).jsonObject
 
+    /** [sdkAppKey]：auth-url 的授权上下文里带下发的联盟 appkey（sdk_token 要有它才算本端能执行，TB-APP-AUTH-AND #24）。 */
     private fun TestScope.authorizeTaobao(
         c: AuthManageController,
         methods: String,
+        sdkAppKey: String? = null,
     ) {
         c.load()
         runCurrent()
@@ -57,9 +59,10 @@ class AuthManageReviewR2Test {
         runCurrent()
         c.authorize("taobao")
         runCurrent()
+        val key = sdkAppKey?.let { ""","sdk_app_key":"$it"""" }.orEmpty()
         api.succeed(
             api.last(TradeOperations.GET_UNION_AUTH_URL),
-            """{"auth_url":"https://oauth.example.test/a","state":"st_01","auth_methods":$methods}""",
+            """{"auth_url":"https://oauth.example.test/a","state":"st_01","auth_methods":$methods$key}""",
         )
         runCurrent()
     }
@@ -70,7 +73,7 @@ class AuthManageReviewR2Test {
             baichuan.sdkToken = true
             baichuan.auth = BaichuanAuthResult.Token("fixture-sdk-token", 3600)
             val c = controller()
-            authorizeTaobao(c, """["sdk_token","web_code"]""")
+            authorizeTaobao(c, """["sdk_token","web_code"]""", sdkAppKey = "fixture-sdk-app-key")
             val first = binds().single()
             assertEquals(JsonPrimitive("sdk_token"), body(first)["auth_method"])
             api.fail(first, 30104, """{"reason":"credential_invalid"}""")

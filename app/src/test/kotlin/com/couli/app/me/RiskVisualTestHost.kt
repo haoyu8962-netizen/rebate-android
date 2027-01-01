@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -40,6 +44,13 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
 import com.couli.app.account.AppAccountTexts
 import com.couli.core.designsystem.CouliColors
@@ -92,6 +103,11 @@ internal class RiskVisualTestHost(
     var scrimSamples = false
     val keys = mutableListOf<String>()
 
+    /** 页面所在的生命周期：[resume] 造一次「回前台」。 */
+    private val foreground = Foreground()
+    private val stack = ArrayDeque<Entry>()
+    private var top by mutableStateOf<Entry?>(null)
+
     /** 按 fixture 预置报文：getMe（risk）、listAppeals、listWithdrawals；进入标记与注销路由可用性。已有的 [RiskVisualApi.answers] 不覆盖。 */
     fun prime(
         risk: String,
@@ -134,7 +150,13 @@ internal class RiskVisualTestHost(
         dark: Boolean = false,
         fontScale: Float = 1f,
         wait: Boolean = true,
+        seenFreeze: Boolean = false,
     ) {
+        if (seenFreeze) {
+            // 处理中时服务端给过原处罚是冻结；回前台再读到 [risk]、[appeals]
+            api.once(RiskVisualApi.GET_ME, RiskVisualFixtures.ok(RiskVisualFixtures.me("risk_appealing_frozen")))
+            api.once(RiskVisualApi.LIST_APPEALS, RiskVisualFixtures.ok(RiskVisualFixtures.appeals("appeals_processing_frozen")))
+        }
         prime(risk, appeals, "withdrawals_none", entered10006, public)
         prepareDeps()
         show(dark, fontScale) { AppealScreen(AppealConfig(deps = deps, onBack = { backs += 1 })) }
@@ -144,6 +166,7 @@ internal class RiskVisualTestHost(
                 listOf(MeTags.APPEAL_INPUT, MeTags.APPEAL_PROGRESS, MeTags.APPEAL_RESULT, MeTags.APPEAL_LOAD_ERROR).any(::has)
             }
         }
+        if (seenFreeze) resume()
     }
 
     /** 按 fixture 画板登记的状态打开对应页面（截图入口与逐张对照用）。 */
@@ -160,7 +183,69 @@ internal class RiskVisualTestHost(
         if (RiskVisualFixtures.text("page", b) == "risk") {
             launchRisk(risk, appeals, RiskVisualFixtures.text("withdrawals", b), entered, public, dark, fontScale)
         } else {
-            launchAppeal(risk, appeals, entered, public, dark, fontScale)
+            launchAppeal(risk, appeals, entered, public, dark, fontScale, seenFreeze = board == "AppealResultLiftedFrozen-v2")
+        }
+    }
+
+    /** 两个页面真实进出：同一份依赖，每个回退栈条目各有自己的 ViewModel，出栈时清掉。报文由 [api] 预置。 */
+    fun launchStack(
+        route: String,
+        entered10006: Boolean = false,
+    ) {
+        prime("risk_banned", "appeals_empty", "withdrawals_none", entered10006, public = true)
+        prepareDeps()
+        show(dark = false, fontScale = 1f) {
+            top?.let { entry ->
+                key(entry) {
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
+                        if (entry.route == APPEAL) {
+                            AppealScreen(AppealConfig(deps = deps, onBack = { backs += 1 }))
+                        } else {
+                            RiskNoticeScreen(RiskNoticeConfig(deps = deps, onBack = { backs += 1 }))
+                        }
+                    }
+                }
+            }
+        }
+        push(route)
+    }
+
+    fun push(route: String) {
+        rule.runOnUiThread {
+            stack.addLast(Entry(route))
+            top = stack.last()
+        }
+        idle()
+    }
+
+    /** 出栈：回到上一页（上一页重新可见时照常重读）。 */
+    fun pop() {
+        val left = stack.removeLast()
+        rule.runOnUiThread { top = stack.lastOrNull() }
+        idle()
+        rule.runOnUiThread { left.viewModelStore.clear() }
+        idle()
+    }
+
+    /** 退到后台再回前台。 */
+    fun resume() {
+        rule.runOnUiThread { foreground.resume() }
+        idle()
+    }
+
+    private class Entry(
+        val route: String,
+    ) : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+
+    private class Foreground : LifecycleOwner {
+        private val registry = LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+        override val lifecycle: Lifecycle get() = registry
+
+        fun resume() {
+            registry.currentState = Lifecycle.State.STARTED
+            registry.currentState = Lifecycle.State.RESUMED
         }
     }
 
@@ -216,6 +301,7 @@ internal class RiskVisualTestHost(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalCouliAnnouncer provides announcements.announcer,
                 LocalAccountDeps provides account,
+                LocalLifecycleOwner provides foreground,
             ) {
                 CouliTheme(darkTheme = dark) {
                     palette.Capture()
@@ -355,6 +441,8 @@ internal class RiskVisualTestHost(
 
     companion object {
         const val STATUS_BAR = 54
+        const val APPEAL = "Appeal"
+        const val RISK_NOTICE = "RiskNotice"
         const val SCRIM_CANVAS = "risk_visual_scrim_canvas"
         const val SCRIM_WHITE = "risk_visual_scrim_white"
         val PANE: SemanticsMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)

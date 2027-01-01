@@ -210,11 +210,12 @@ class RiskVisualAppealTest {
         assertDp("图标块 → 标题 16", 16f, title.textBox().top - block.bottom, d, 1.5f)
     }
 
-    @Test fun r20LiftedCardHasAPassedPillAndTheNoteIsUnchanged() {
+    @Test fun r20LiftedCardHasAPassedPillAndTheNoteSaysWhereTheNoticesAre() {
         host.launchAppeal(risk = "risk_normal", appeals = "appeals_revoked_banned", entered10006 = LIFTED_BOARD_ENTERED_10006)
         pill(t("appeal.passed"), host.palette.successBackground, host.palette.successText, icon = true)
         inline(t("appeal.closed_at"), RiskVisualFixtures.expect("bannedClosedText"), twoEnds = true)
-        assertEquals("G-R10：解封提示句不改、不加条件（FU-APPEAL-REAUTH）", 1, host.count(RiskVisualFixtures.kept("appeal.lifted.note.banned")))
+        assertEquals("BR-TEXT-14 appeal.result.lifted.hint", 1, host.count(t("appeal.result.lifted.hint")))
+        assertEquals("淘宝绑定不是 invalid：不提重新授权", 0, host.count(RiskVisualFixtures.kept("appeal.lifted.note.banned")))
         assertEquals("G-R11 ⑧：不加「提现 · 已恢复」", 0, host.count(t("appeal.withdraw_ok")))
     }
 
@@ -319,7 +320,7 @@ class RiskVisualAppealTest {
     @Test fun r25FrozenNextStepsPutTheFrozenLineFirst() {
         host.launchAppeal(risk = "risk_frozen", appeals = "appeals_upheld_frozen")
         next(listOf(t("appeal.next.frozen"), t("appeal.next.again"), t("appeal.next.cs")))
-        assertEquals("冻结组无退出句", 0, host.count(t("appeal.next.logout")))
+        assertEquals("冻结组无退出句", 0, host.count(t("appeal.result.next.leave_beta")))
     }
 
     @Test fun r26UpheldHasTheContentCard() {
@@ -384,7 +385,7 @@ class RiskVisualAppealTest {
 
     @Test fun gr17InternalUpheldNextStepDropsDeletion() {
         host.launchAppeal(appeals = "appeals_upheld_banned", public = false)
-        assertEquals("内测版第 3 条只留退出", 1, host.count(RiskVisualFixtures.kept("appeal.next.logout")))
+        assertEquals("没有注销入口时第 3 条只留退出（BR-TEXT-14 .leave_beta）", 1, host.count(t("appeal.result.next.leave_beta")))
         assertEquals(0, host.count(RiskVisualFixtures.draft("appeal.next.logout.with_deletion")))
         assertFalse(host.has(AccountTags.APPEAL_DELETE))
     }

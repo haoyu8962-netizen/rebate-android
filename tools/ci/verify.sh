@@ -17,7 +17,8 @@
 #      lint 违反样例必须报错（tools/ci/lint-fixtures/ 每条规则至少一个；含插值里的中文、插值里的 SDK 初始化、多美元符号插值、
 #      扫不完整的文件与空扫描根——F-X-07 fail-closed；Java 块注释不嵌套——FU-AND-0715 R1-04；Java 单独回车结束行注释——R2-02，
 #      运行前先核对样例里确实有单独回车字节；FU-AND-0717 F-X-07 补充 / 补充二：转义写的中文、块注释边界与反引号标识符里的 SDK 初始化、
-#      Unicode 行终止符按扫不完整——运行前同样核对样例里确实有 U+2028 字节）
+#      Unicode 行终止符按扫不完整——运行前同样核对样例里确实有 U+2028 字节）；百川 SDK 绑定的单文件放行（D10-3717 Q2 甲）：
+#      放行样例必须通过，同目录别的文件、别的目录里同名的 AlibcSdkPort.kt 必须被拦
 #   5. ./gradlew assembleDebug assembleStaging assembleRelease assembleDebugAndroidTest
 #   6. ./gradlew testDebugUnitTest（含 Robolectric、ContractConformanceTest 与 DS-01 格式向量 FormatVectorTest）；
 #      ./gradlew :core:designsystem:verifyRoborazziDebug :feature:home:verifyRoborazziDebug :feature:agent:verifyRoborazziDebug（DS-01 组件快照、APP-11 首页 golden 页、
@@ -28,8 +29,11 @@
 #      所以放在构建之后，COULI_GEN_REQUIRE_KOTLINC=1：找不到编译器即失败，不跳过）
 #   8. tools/ci/release-scan.sh <release apk>、--self-test（debug / staging 命中、release 不命中；含组件目录页标记）
 #      与 --self-test-tools（非 ZIP、注入返回 127 的假 unzip / strings / aapt2 / python3 / grep 时必须以 2 退出）；
-#      tools/ci/tests/test_release_scan_staging_hosts.py（五个 staging 主机的扫描规则，R5 合成制品必须真跑，FU-X-STAGING-HOSTS）
-#      tools/ci/tests/test_release_gate.py（正式包发布闸 release-gate.py 的自测；闸本身只对要发出去的包跑，不在这里跑）
+#      tools/ci/tests/test_release_scan_staging_hosts.py（五个 staging 主机的扫描规则，R5 合成制品必须真跑，FU-X-STAGING-HOSTS）；
+#      tools/ci/tests/test_release_gate.py（正式包发布闸 release-gate.py 的自测；闸本身只对要发出去的包跑，不在这里跑）；
+#      tools/ci/manifest-surface.sh 对 staging 与 release 两个 APK 的合并清单入站面（TB-APP-AUTH-AND 计划 §5，CSB-09 / CSB-11）
+#      与 tools/ci/tests/test_manifest_surface.py；tools/ci/vendor-files-guard.py（git ls-files 里没有 SDK 原件、安全图片、.so，
+#      tools/vendor 只有摘要清单）与 --self-test
 # 兼容 macOS 自带 bash 3.2；路径加引号（仓库路径含中文）。
 set -uo pipefail
 
@@ -249,6 +253,14 @@ PY2
 step "违反样例含 U+2028 字节（FU-AND-0717）" line_separator_fixture
 expect_failure "违反样例：Unicode 行终止符（U+2028，FU-AND-0717 F-X-07 补充二）" "LineSeparator.kt:6: .scan-incomplete" \
   $GRADLE couliRules "-Pcouli.rules.root=$FIXTURES/scan-incomplete-unicode-line-terminator"
+# D10-3717 Q2 甲：sdk-init 规则对百川 SDK 绑定按完整路径单文件放行（只放行 AlibcTradeSDK 的初始化）。放行样例整体必须通过；
+# 和放行文件同目录的别的文件、别的目录里同名的 AlibcSdkPort.kt 都必须被拦（证明放行不按目录、不按文件名）
+step "放行样例：百川 SDK 绑定 AlibcSdkPort.kt 的完整路径可以初始化百川 SDK（D10-3717 Q2 甲）" \
+  $GRADLE couliRules "-Pcouli.rules.root=$FIXTURES/sdk-init-only-in-privacy-gate-baichuan-port-allowed"
+expect_failure "违反样例：和百川 SDK 绑定同目录的别的文件初始化百川 SDK（D10-3717 Q2 甲）" "baichuan/VariantBaichuan.kt:9: .sdk-init-only-in-privacy-gate" \
+  $GRADLE couliRules "-Pcouli.rules.root=$FIXTURES/sdk-init-only-in-privacy-gate-baichuan-other-file"
+expect_failure "违反样例：别的目录里同名的 AlibcSdkPort.kt 初始化百川 SDK（D10-3717 Q2 甲）" "app/src/main/kotlin/com/couli/app/trade/baichuan/AlibcSdkPort.kt:7: .sdk-init-only-in-privacy-gate" \
+  $GRADLE couliRules "-Pcouli.rules.root=$FIXTURES/sdk-init-only-in-privacy-gate-baichuan-same-name"
 expect_failure "违反样例：feature 依赖另一个 feature" "feature-to-feature-dependency" \
   $GRADLE help "-Pcouli.fixture.featureDependency=$FIXTURES/feature-to-feature-dependency/feature-home-depends-on-search.gradle.kts"
 
@@ -320,5 +332,26 @@ release_gate_self_test() {
   fi
 }
 step "正式包发布闸自测（test_release_gate.py：缺任一项都拦，工具失败退出 2）" release_gate_self_test
+# TB-APP-AUTH-AND 计划 §5（CSB-09 / CSB-11、D10-3711）：合并清单的入站面必须正好等于基线；staging 带 SDK 时连 SDK 带进来的组件一起核，
+# release 不得有 couli-dev 与 SDK 组件。两个 APK 都是第 5 步的产物，所以步骤名用「Release 制品扫描」开头（与上面几步同属第 8 步）
+step "Release 制品扫描 · 清单入站面 staging（manifest-surface.sh --variant staging）" \
+  tools/ci/manifest-surface.sh --variant staging "$STAGING_APK"
+step "Release 制品扫描 · 清单入站面 release（manifest-surface.sh --variant release）" \
+  tools/ci/manifest-surface.sh --variant release "$RELEASE_APK"
+# 入站面脚本的合成清单正例与反例（多一个导出组件、tbopen、http filter、HCE 服务等都必须以 1 退出）；任何用例跳过都算失败
+manifest_surface_tests() {
+  local out status=0
+  out="$(python3 -I tools/ci/tests/test_manifest_surface.py -v 2>&1)" || status=$?
+  printf '%s\n' "$out"
+  [ "$status" -eq 0 ] || return "$status"
+  if printf '%s\n' "$out" | grep -q 'skipped'; then
+    echo "有用例被跳过，按失败处理" >&2
+    return 1
+  fi
+}
+step "清单入站面脚本测试（test_manifest_surface.py，合成清单的正例与反例）" manifest_surface_tests
+# 计划 §6、§7：SDK 二进制与安全图片不进仓库（.gitignore 挡不住 git add -f）。先自检（违规样本必须被拦），再查本仓库
+step "供应商 SDK 文件守卫自检（vendor-files-guard.py --self-test：违规样本必须被拦）" python3 -I tools/ci/vendor-files-guard.py --self-test
+step "仓库里没有供应商 SDK 原件与安全图片（vendor-files-guard.py：git ls-files）" python3 -I tools/ci/vendor-files-guard.py
 
 finish

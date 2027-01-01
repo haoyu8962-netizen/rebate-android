@@ -608,6 +608,13 @@ class AppOrdersIntegrationTest {
         settle()
     }
 
+    /** 比价「查看说明」先出摘要半屏，【查看完整说明】在里面。 */
+    private fun openPriceCompareSummary() {
+        idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_HELP, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        click(OrderTags.DETAIL_HELP)
+        idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_PRICE_COMPARE_ARTICLE).fetchSemanticsNodes().isNotEmpty() }
+    }
+
     /** 状态筛选：点开半屏选一组。 */
     private fun chooseStatus(group: String) {
         composeRule.chooseStatus(group)
@@ -794,12 +801,8 @@ class AppOrdersIntegrationTest {
             open("OrderDetail", mapOf("order_id" to id))
             idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_REASON, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             assertTrue("$id 标题", texts(expected.first) > 0)
-            if (id == "ord-punish") {
-                // D10-128 G-O03 / r1 S2-4：PUNISH 缺子原因字段，只标题，不显示代拟说明。
-                assertEquals("$id 不应显示代拟说明", 0, texts(expected.second))
-            } else {
-                assertTrue("$id 说明", texts(expected.second) > 0)
-            }
+            // 没有子原因的处罚单也按 BR-TEXT-05 显示说明
+            assertTrue("$id 说明", texts(expected.second) > 0)
             for (action in listOf("appeal", "contact_cs", "ledger", "withdraw")) {
                 val shown =
                     composeRule
@@ -1338,7 +1341,9 @@ class AppOrdersIntegrationTest {
         open("OrderDetail", mapOf("order_id" to "ord-compare"))
         idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_HELP, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithText("这笔订单被平台判为比价订单，没有返利").assertExists()
-        click(OrderTags.DETAIL_HELP)
+        openPriceCompareSummary()
+        assertEquals("先出摘要，还在详情页", "OrderDetail", top()?.name)
+        click(OrderTags.DETAIL_PRICE_COMPARE_ARTICLE)
         idleUntil { top()?.name == "WebPage" || top()?.name == "Help" }
         assertTrue(top()!!.paramsJson.contains("price-compare"))
     }
@@ -1726,8 +1731,8 @@ class AppOrdersIntegrationTest {
         settle()
         // 比价「查看说明」→ Help {article_id}；「查看商品」→ ProductDetail {platform, product_key}
         open("OrderDetail", mapOf("order_id" to "ord-compare"))
-        idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_HELP, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        landsOn(OrderTags.DETAIL_HELP, "Help", mapOf("article_id" to "price-compare"))
+        openPriceCompareSummary()
+        landsOn(OrderTags.DETAIL_PRICE_COMPARE_ARTICLE, "Help", mapOf("article_id" to "price-compare"))
         landsOn(OrderTags.DETAIL_VIEW_PRODUCT, "ProductDetail", mapOf("platform" to "taobao", "product_key" to "tb:sampleA"))
     }
 
@@ -1743,16 +1748,16 @@ class AppOrdersIntegrationTest {
         assertEquals("弹系统框时没有用途说明浮层", listOf<PermissionPrompt?>(null), host.promptsAtRequest)
     }
 
-    /** D10-128 G-O07 / 共性第 5 条：详情横排左返利、右实付；列表仍左实付、右返利。 */
+    /** 共性第 5 条：详情一个醒目的返利在上，实付是下面一行小字。 */
     @Test
-    fun lesson5_detailAmountsPutRebateLeftAndPaidRight() {
+    fun lesson5_detailAmountsPutRebateAbovePaid() {
         launch()
         openOrders()
         open("OrderDetail", mapOf("order_id" to "ord-self-1"))
         idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_AMOUNTS).fetchSemanticsNodes().isNotEmpty() }
         val paid = amountLabel("实付金额")
         val rebate = amountLabel("预估返")
-        assertTrue("详情横排：返利在左（${rebate.left}）、实付在右（${paid.left}）", rebate.left < paid.left)
+        assertTrue("返利在上（${rebate.top}）、实付在下（${paid.top}）", rebate.top < paid.top)
     }
 
     /** 共性第 5 条：200% 字号纵排时返利在上、实付在下（详情）。 */
@@ -2235,9 +2240,9 @@ class AppOrdersIntegrationTest {
         }
         // 比价「查看说明」→ Help {article_id}：地址带上 article_id
         open("OrderDetail", mapOf("order_id" to "ord-compare"))
-        idleUntil { composeRule.onAllNodesWithTag(OrderTags.DETAIL_HELP, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        openPriceCompareSummary()
         opensH5(
-            OrderTags.DETAIL_HELP,
+            OrderTags.DETAIL_PRICE_COMPARE_ARTICLE,
             "Help",
             mapOf("article_id" to "price-compare"),
             "https://h5.example.test/help?article_id=price-compare",
