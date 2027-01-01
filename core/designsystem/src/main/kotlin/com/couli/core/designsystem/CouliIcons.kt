@@ -91,6 +91,15 @@ object CouliIcons {
         )
     }
 
+    /** 换一批内容（首页今日精选【换一组】）：环形箭头。 */
+    val refresh: ImageVector by lazy {
+        lineIcon(
+            "Refresh",
+            "M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9",
+            "M19.5 4.5V9H15",
+        )
+    }
+
     val close: ImageVector by lazy {
         lineIcon(
             "Close",

@@ -267,7 +267,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliIcons.kt",
-      "h": "26f582e937d9a2a79cb4064b4f21ded858ed21daef239624a0157294ac2898f3"
+      "h": "5fa9c68f97137aa2f0820ebfb4d019f60de7a74d32e8b553464371c2937888ee"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
@@ -347,7 +347,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "8968b0d3571c2d9a63f6fa64da1e715cdaa9f69fc24dae1e8f65e06a1ab58f6a"
+      "h": "15c3a0f1840c3cbdc797e8be8505536fc72fd29d91cdba3186646b5a28928c93"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",

@@ -211,6 +211,9 @@ object HomeDraftTexts : HomeTexts {
     const val BANNER_IMAGE = "home.banner.image"
     const val BANNER_POSITION = "home.banner.position"
     const val SCROLL_MORE = "home.scroll.more"
+    const val SCROLL_SWAP = "home.scroll.swap"
+    const val NO_MORE = "list.no_more"
+    const val LOADING = "state.loading"
     const val ASK_AI = "home.search.ask_ai"
     const val LOAD_FAILED_TITLE = "home.load_failed.title"
     const val ICON_IMAGE = "home.icon.image"
@@ -253,6 +256,10 @@ object HomeDraftTexts : HomeTexts {
             BANNER_POSITION to "第 {index} 张，共 {count} 张",
             // 照 Main 稿「更多 ›」（箭头是图形，不是文字）
             SCROLL_MORE to "更多",
+            // 照第 4 批稿「今日精选」标题右侧
+            SCROLL_SWAP to "换一组",
+            // BR-TEXT-14 表 C「到底」
+            NO_MORE to "没有更多了",
             // 照 Main 稿搜索框右侧【问 AI】（G26 固定区）
             ASK_AI to "问 AI",
             // 照 StateLoadFailed 稿标题（正文用 error.50001，按钮用 external_page.retry）

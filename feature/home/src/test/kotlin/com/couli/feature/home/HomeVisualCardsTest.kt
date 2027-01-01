@@ -16,6 +16,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +31,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A8/A10–A12：窄屏必须整组回退；横滑卡精简可见文字但保留完整读屏名。 */
+/** A8/A10–A12：窄屏必须整组回退；横滑卡标题、平台都看得见，读屏整卡只读一句。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w320dp-h6000dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -65,7 +70,7 @@ class HomeVisualCardsTest {
     }
 
     @Test
-    fun scrollHasNoVisibleTitleOrPlatformButItsSpokenNameKeepsBothAndAmounts() {
+    fun scrollShowsTitleAndPlatformAndSpeaksTheWholeCardAsOneSentence() {
         driver.show("scroll")
         val card =
             driver.controller.state.value.cards
@@ -73,12 +78,12 @@ class HomeVisualCardsTest {
         val product = card.items.first().data
         val tag = HomeTags.tap("scroll", 1)
         val inTile = hasAnyAncestor(hasTestTag(tag))
-        rule.onAllNodes(hasText(product.title) and inTile, useUnmergedTree = true).assertCountEquals(0)
-        rule.onAllNodes(hasText(product.platformName) and inTile, useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodes(hasText(product.title, substring = true) and inTile, useUnmergedTree = true).assertCountEquals(1)
+        rule.onAllNodes(hasText(product.platformName) and inTile, useUnmergedTree = true).assertCountEquals(1)
         val node = rule.onNodeWithTag(tag).fetchSemanticsNode()
         val spoken = node.config[SemanticsProperties.ContentDescription].joinToString()
-        listOf(product.platformName, product.title, checkNotNull(product.price).mainSpoken, product.rebate.spoken).forEach {
-            assertTrue("读屏缺少 $it：$spoken", spoken.contains(it))
+        listOf("推广", product.platformName, product.title, checkNotNull(product.price).mainSpoken, product.rebate.spoken).forEach {
+            assertEquals("读屏应恰好读一次 $it：$spoken", 1, spoken.split(it).size - 1)
         }
         assertEquals("推广", card.items.first().adLabel)
         rule.onAllNodes(hasText("推广") and inTile, useUnmergedTree = true).assertCountEquals(1)
@@ -118,6 +123,29 @@ class HomeVisualCardsTest {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h2400dp-xhdpi")
+    fun scrollTilesAreEquallyTall() = assertEquallyTall("scroll")
+
+    @Test
+    @Config(qualifiers = "w390dp-h2400dp-xhdpi")
+    fun gridTilesInOneRowAreEquallyTall() = assertEquallyTall("grid")
+
+    /** 把第一件的标题缩成两个字：一行标题的卡也要和两行的一样高。 */
+    private fun assertEquallyTall(section: String) {
+        val page = HomeTestKit.golden("main_v3")
+        val sources = page.getValue("sectionItems").jsonObject
+        val source = sources.getValue(section).jsonObject
+        val items = source.getValue("items").jsonArray.map { it.jsonObject }
+        val long = items[1] + ("title" to JsonPrimitive("很长的商品标题".repeat(6)))
+        val changed = listOf(items[0] + ("title" to JsonPrimitive("纸巾")), long).map(::JsonObject)
+        val fixture = JsonObject(source + ("items" to JsonArray(changed)))
+        driver.show(section, fixture = JsonObject(page + ("sectionItems" to JsonObject(sources + (section to fixture)))))
+        val (first, second) = (1..2).map { rule.onNodeWithTag(HomeTags.tap(section, it)).fetchSemanticsNode().boundsInRoot }
+        assertEquals(first.top, second.top, 1f)
+        assertEquals("$section 同一排等高", first.bottom, second.bottom, 1f)
     }
 
     private fun assertColumn(

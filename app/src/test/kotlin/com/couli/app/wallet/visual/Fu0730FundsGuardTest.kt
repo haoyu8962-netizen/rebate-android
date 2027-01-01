@@ -144,7 +144,7 @@ class Fu0730FundsGuardTest {
         // 提现页不用主卡。文件数不变。旧值 d57949de…70cf
         // 网页看大图（media.previewImage）重钉：新增 ImageViewer.kt（全屏看图的外壳，从分享素材大图预览提出来共用），已有的文件一份没改；
         // 钱包和提现不用它，画面不变。文件数 48 → 49。旧值 e86c08e0…1849
-        const val DESIGN_SYSTEM_DIGEST = "e01e704cbad1c5af48ff9f3186a10d5749c8051225e09b8c8999a5cb0752321e"
+        const val DESIGN_SYSTEM_DIGEST = "45371117167f8570d934b389b1361fe1a64ca3f4a92f94d37d1c35a29b586bc1"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

@@ -147,6 +147,16 @@ data class HomeFeedTicket(
     val sectionId: String,
 )
 
+/** 【换一组】：[group] 是正在看的那一组的序号。 */
+@Immutable
+data class HomeSwap(
+    val render: HomeRenderTicket,
+    val sectionId: String,
+    val group: Int,
+    /** 能不能点：正在取下一组、要联网但在共享禁用期中置灰。 */
+    val enabled: Boolean,
+)
+
 // ---------------------------------------------------------------- 界面状态（纯展示：所有计算都在控制器里完成）
 
 @Immutable
@@ -220,6 +230,8 @@ sealed interface HomeCardUi {
         val title: String,
         val more: HomeTap?,
         val items: List<HomeProductUi>,
+        /** 【换一组】；没有下一组为 null，不显示。 */
+        val swap: HomeSwap? = null,
     ) : HomeCardUi
 
     data class ProductGrid(
@@ -289,6 +301,8 @@ data class HomeToast(
 data class HomeUiState(
     val render: HomeRenderTicket,
     val showing: String = HomeShowing.NONE,
+    /** 页面已经有了，商品块都还在第一次取数、一件也没显示（骨架用）。 */
+    val productsPending: Boolean = false,
     val pageVersion: Int? = null,
     val cards: List<HomeCardUi> = emptyList(),
     /** 页底口径说明（BR-PRICE-03，按各卡 disclaimer_keys，每屏底部一次；没有商品卡为空）。 */
@@ -324,6 +338,7 @@ object HomeListKeys {
     private const val EXTRA = "extra"
     private const val PRODUCT = "product"
     private const val HEADER = "header"
+    private const val DIVIDER = "divider"
 
     fun card(sectionId: String): String = encode(CARD, sectionId)
 
@@ -349,6 +364,9 @@ object HomeListKeys {
      * 列表头部的客户端原生项（APP-11v G-V02：剪贴板提示条、游客价值卡、粘贴卡；不属 SDUI）：独立种类，任何 section id 都撞不上（共性第 24 条）。
      */
     fun header(name: String): String = encode(HEADER, name)
+
+    /** 商品网格与物料流之间的分隔线。 */
+    fun divider(sectionId: String): String = encode(DIVIDER, sectionId)
 
     /** 商品位置的断网块（客户端自己的项，不占 section id）。 */
     val OFFLINE: String = extra("offline")
@@ -381,6 +399,9 @@ object HomeTags {
     const val FEED_ERROR = "home_feed_error"
     const val FEED_MORE = "home_feed_more"
     const val MORE_PREFIX = "home_more_"
+    const val SWAP_PREFIX = "home_swap_"
+    const val DIVIDER_PREFIX = "home_divider_"
+    const val SKELETON = "home_skeleton"
     const val BANNER_DOT = "home_banner_dot"
 
     /** 金刚区平台格的图形（后接 builtin 名，如 `platform.taobao`；F-X-05a 换官方图的接入点）。 */

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.printToString
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
@@ -1058,6 +1059,8 @@ class AppHomeIntegrationTest {
         port.items = { sec, cursor -> if (sec == "feed" && cursor != null) failure(50001) else itemsOf(sec, cursor) }
         port.page = { ok(golden("feed_infinite")) }
         launch()
+        // 方图的商品卡比一屏高：滑到底才取下一页
+        composeRule.onNodeWithTag(HomeTags.LIST).performScrollToIndex(FEED_LAST_ROW)
         idleUntil { has(HomeTags.FEED_RETRY) }
         port.items = { sec, cursor -> itemsOf(sec, cursor) }
         click(HomeTags.FEED_RETRY)
@@ -1772,6 +1775,9 @@ class AppHomeIntegrationTest {
         private const val SETTLE_ROUNDS = 4
         private const val POLL_MS = 5L
         private const val WAIT_S = 10L
+
+        /** feed_infinite 列表的最后一行。 */
+        private const val FEED_LAST_ROW = 5
 
         val CARD_TEXTS =
             ProductCardTexts { key -> mapOf("platform.taobao" to "淘宝", "platform.jd" to "京东", "platform.pdd" to "拼多多")[key].orEmpty() }

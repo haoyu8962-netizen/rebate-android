@@ -1,5 +1,8 @@
 package com.couli.app.shell
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,9 +28,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,6 +58,7 @@ import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.SearchEntry as CouliSearchEntry
 import com.couli.core.designsystem.TabBar
 import com.couli.core.designsystem.TabItem
@@ -53,6 +67,9 @@ import com.couli.core.me.MeDraftTexts
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.me.MessageBell
 import com.couli.generated.DefaultTexts
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 
 const val TAB_SHELL_TAG = "tab_shell"
 const val BASIC_MODE_PAGE_TAG = "basic_mode_page"
@@ -86,6 +103,9 @@ enum class ShellTab(
     }
 }
 
+/** 在底栏上又点了一次正在看的那个 Tab：这一页滚回顶部。各 Tab 的根页自己接，不接就没有动作。 */
+val LocalTabAgain = staticCompositionLocalOf<Flow<ShellTab>> { emptyFlow() }
+
 /**
  * Tab 外壳（GUIDE §3「底部 Tab」）：上面是选中 Tab 的根页（经路由注册表渲染各 Feature 的占位页，不 import Feature 类型），
  * 下面是 DesignSystem 的 [TabBar]，白底铺满到屏幕底边（adaptation-a11y-spec「Tab 栏同样铺满到底」）。
@@ -104,6 +124,7 @@ fun TabShell(
     showTabs: Boolean = true,
     tabRoot: @Composable (ShellTab) -> Unit,
 ) {
+    val again = remember { MutableSharedFlow<ShellTab>(extraBufferCapacity = 1) }
     Column(modifier = Modifier.fillMaxSize().background(CouliColors.backgroundCanvas).testTag(TAB_SHELL_TAG)) {
         // 内容区在底栏上方：底栏（连同它铺到的导航条区域）已经占掉的那一段要从 inset 里扣掉。recalculateWindowInsets 按内容区
         // 到窗口底边的实际距离重算——键盘弹起时 Tab 页里的 imePadding 只补「键盘高出底栏」的部分，输入框贴着键盘、不再多空出一条底栏的高度。
@@ -114,8 +135,15 @@ fun TabShell(
             } else {
                 Modifier
             }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().then(insets)) {
-            tabRoot(selected)
+        Box(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(insets)
+                    .tabFadeIn(selected),
+        ) {
+            CompositionLocalProvider(LocalTabAgain provides again) { tabRoot(selected) }
         }
         if (showTabs) {
             TabBar(
@@ -132,12 +160,39 @@ fun TabShell(
                 selectedIndex = selected.ordinal,
                 onSelect = { index ->
                     val tab = ShellTab.entries[index]
-                    if (agentAsSearch && tab == ShellTab.AGENT) onSearch() else onSelect(tab)
+                    if (agentAsSearch && tab == ShellTab.AGENT) {
+                        onSearch()
+                    } else {
+                        onSelect(tab)
+                        if (tab == selected) again.tryEmit(tab)
+                    }
                 },
             )
         }
     }
 }
+
+/**
+ * 换 Tab 时新页面淡入（android.md §2）。旧页面直接撤掉，任何时候只有一页：剪贴板、AI 页按「当前是哪一页」判断能不能读、能不能弹。
+ * 第一次出现不播；系统关掉动画时不播。
+ */
+@Composable
+private fun Modifier.tabFadeIn(selected: ShellTab): Modifier {
+    val first = remember { selected }
+    var switched by remember { mutableStateOf(false) }
+    val alpha =
+        remember(selected) {
+            val play = (switched || selected != first) && ValueAnimator.areAnimatorsEnabled()
+            Animatable(if (play) 0f else 1f)
+        }
+    LaunchedEffect(alpha) {
+        if (selected != first) switched = true
+        alpha.animateTo(1f, tween(TAB_FADE_MILLIS))
+    }
+    return graphicsLayer { this.alpha = alpha.value }
+}
+
+private const val TAB_FADE_MILLIS = 200
 
 /**
  * 基本模式页（设计稿 BasicMode；BR-ID-11、BR-ID-02 细则）：首页 Tab 的根在基本模式下换成本页——
@@ -150,6 +205,11 @@ fun BasicModePage(
     onEnableFullFunction: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    // 进入基本模式时读屏读一次；从搜索、设置返回时这一页重新组合，不再读
+    var announced by rememberSaveable { mutableStateOf(false) }
+    val announce = remember { !announced }
+    if (announce) ErrorAnnouncement(DefaultTexts.text("privacy.basic_mode.notice").orEmpty(), actionFocus = null)
+    SideEffect { announced = true }
     // 大屏与首页同一内容列（r1 S2-4）：搜索行、提示区限宽 600 居中，与下面的价值卡 / SDUI 卡边界一致（03 §10.4）
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().testTag(BASIC_MODE_PAGE_TAG),

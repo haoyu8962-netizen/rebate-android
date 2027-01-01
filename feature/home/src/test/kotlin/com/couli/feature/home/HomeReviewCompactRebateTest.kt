@@ -2,8 +2,6 @@ package com.couli.feature.home
 
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.LayoutInfo
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -29,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** r1 S2-5：画板首行 18px + 2dp 字体容差；视觉行高和实际触摸目标分别验收。 */
+/** 首页商品卡的返利一行写完；视觉对齐和实际触摸目标分别验收。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h2400dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,13 +40,13 @@ class HomeReviewCompactRebateTest {
     fun close() = driver.close()
 
     @Test
-    fun scrollRebateHeaderStaysCompact() = assertCompactHeader("scroll")
+    fun scrollRebateIsOneLine() = assertCompactHeader("scroll")
 
     @Test
-    fun gridRebateHeaderStaysCompact() = assertCompactHeader("grid")
+    fun gridRebateIsOneLine() = assertCompactHeader("grid")
 
     @Test
-    fun feedRebateHeaderStaysCompact() = assertCompactHeader("feed")
+    fun feedRebateIsOneLine() = assertCompactHeader("feed")
 
     @Test
     fun scrollInfoTargetIs48DpUsableAndDoesNotOverlapNeighbors() = assertTouchTarget("scroll")
@@ -63,16 +61,17 @@ class HomeReviewCompactRebateTest {
         driver.show(section)
         val data = HomeReviewFixtures.firstProduct(driver.controller).data
         val inTile = hasAnyAncestor(hasTestTag(HomeTags.tap(section, 1)))
-        val amount = rule.onNode(hasText(data.rebate.amountSegments.first()) and inTile, useUnmergedTree = true).fetchSemanticsNode()
+
+        fun part(text: String) = rule.onNode(hasText(text) and inTile, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+        val label = part(data.rebate.label)
+        val amount = part(data.rebate.amountSegments.first())
         val info = rule.onNode(hasContentDescription(data.infoLabel) and inTile, useUnmergedTree = true).fetchSemanticsNode()
-        val block = commonLayout(amount.layoutInfo, info.layoutInfo)
-        // 横滑的「预估返」本来就读屏隐藏；用金额行起点减返利块内容区起点量首行，不要求恢复重复读屏文字。
-        val top = block.coordinates.boundsInRoot().top
-        val height = amount.boundsInRoot.top - top
-        val heightDp = height / block.density.density
-        assertTrue("返利首行应 ≤18+2dp，实际 $heightDp", heightDp <= 20f)
-        assertTrue("返利首行不能消失", heightDp > 0f)
-        assertEquals("说明图标应在首行垂直居中", top + height / 2f, info.boundsInRoot.center.y, 2f * block.density.density)
+        val density = info.layoutInfo.density.density
+        assertEquals("「预估返」和金额在同一行", label.center.y, amount.center.y, 2f * density)
+        assertTrue("金额紧跟在「预估返」后面", amount.left >= label.right && amount.left - label.right <= 8f * density)
+        assertEquals("说明图标与文字垂直居中", amount.center.y, info.boundsInRoot.center.y, 2f * density)
+        assertEquals("整行就是一个 48 高的按钮，不再另加高度", 48f, info.boundsInRoot.height / density, 1f)
     }
 
     private fun assertTouchTarget(section: String) {
@@ -99,13 +98,5 @@ class HomeReviewCompactRebateTest {
             rule.onNodeWithText(driver.controller.cardTexts.text(ProductCardKeys.DISCLAIMER_TITLE)).assertIsDisplayed()
             rule.onNodeWithText(driver.controller.cardTexts.text(ProductCardKeys.DISCLAIMER_CLOSE)).performClick()
         }
-    }
-
-    private fun commonLayout(
-        first: LayoutInfo,
-        second: LayoutInfo,
-    ): LayoutInfo {
-        val ancestors = generateSequence(first) { it.parentInfo }.toList()
-        return generateSequence(second) { it.parentInfo }.first { candidate -> ancestors.any { it === candidate } }
     }
 }

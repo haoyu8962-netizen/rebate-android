@@ -3,6 +3,7 @@ package com.couli.core.designsystem
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.generated.DefaultTexts
 
 /** 优惠标签（有券、预售、规格待确认、规格以下单页为准……，文字由调用方给）。 */
@@ -253,9 +255,7 @@ fun ProductCardList(
                         rank?.sales?.takeIf(String::isNotBlank)?.let {
                             Text(it, style = CouliTextStyles.footnoteMedium, color = CouliColors.textSecondary)
                         }
-                        // 有券额标签时，服务端的通用「有券」不再重复一枚
-                        val couponShown = shown.price?.couponAmount != null
-                        BenefitTagRow(tags = shown.benefitTags.filterNot { couponShown && it.text == PriceTerms.HAS_COUPON })
+                        BenefitTagRow(tags = shown.benefitTagsBesideCoupon())
                         if (!priceFullWidth) {
                             ListPriceBlock(data = shown, size = priceSize, tagInPrice = tagInPrice)
                             actionRow()
@@ -359,7 +359,7 @@ private fun SearchGridImage(
     Box {
         ProductThumbnail(
             label = data.imageLabel,
-            modifier = Modifier.fillMaxWidth().aspectRatio(SEARCH_GRID_IMAGE_RATIO),
+            modifier = Modifier.fillMaxWidth().aspectRatio(SQUARE_IMAGE_RATIO),
             imageUrl = data.imageUrl,
             shape = shape,
         )
@@ -534,25 +534,37 @@ internal fun ProductCardData.gridMinWidth(
 }
 
 /**
- * 网格返利块第一行（钟表 + 「预估返」+ 口径 i）的最窄宽度（px，含卡内边距）：这一行也不拆（GUIDE §6 窄卡两行结构）。
- * 只给 [rememberProductGridColumns] 的 includeRebateHeader 用（首页，返利块是紧凑变体：i 在行内只占 16 图标位，48 命中区向外溢出）；
- * [ProductCardGridLayout] 口径不变。
+ * 首页商品卡（[HomeGridCard]）内容最窄宽度（px，不含卡内边距）：主价、券标签、副行金额、返利那一行里最宽的不可拆分块；
+ * 大字号时标题一行至少放得下 [HOME_TITLE_MIN_CHARS] 个字。返利那一行 = 钟表 + max(「预估返」, 最宽的一段金额) + 说明图标。
  */
-internal fun ProductCardData.gridRebateHeaderMinWidth(
+private fun ProductCardData.homeMinWidth(
     metrics: AmountMetrics,
     density: Density,
 ): Int {
-    if (rebate.kind == RebateKind.NONE) return 0
-    val shown = displayedRebate
-    val fixed =
+    val shown = displayedRebate.takeIf { rebate.kind != RebateKind.NONE }
+    val rebateText =
+        if (shown == null) 0 else maxOf(metrics.textWidth(shown.label, HOME_REBATE), metrics.rebateSegments(shown, HOME_REBATE))
+    val sides =
         with(density) {
-            val cardPadding = (CouliSpacing.space2 + CouliSpacing.space1) * 2
-            val blockPadding = CouliSpacing.space2 * 2
-            val icon = if (shown.usesRebateAccent) CouliSizes.iconTiny + CouliSpacing.space1 else CouliSpacing.space0
-            val info = if (showsDisclaimerButton) CouliSizes.iconSmall else CouliSpacing.space0
-            (cardPadding + blockPadding + icon + info).roundToPx()
+            val icon = if (shown?.usesRebateAccent == true) CouliSizes.iconTiny + CouliSpacing.space1 else CouliSpacing.space0
+            val info = if (showsDisclaimerButton) CouliSizes.iconSmall + CouliSpacing.space1 else CouliSpacing.space0
+            (icon + info).roundToPx()
         }
-    return fixed + metrics.textWidth(shown.label, CouliTypography.caption)
+    val coupon =
+        price?.couponAmount?.let {
+            metrics.textWidth(it, CouliTypography.caption) +
+                with(density) { (CouliSpacing.space1 * 2).roundToPx() }
+        }
+    val title = with(density) { CouliTextStyles.footnoteSemibold.fontSize.roundToPx() } * HOME_TITLE_MIN_CHARS
+    return maxOf(metrics.priceMain(price, PriceTagSize.AI), coupon ?: 0, metrics.subLineAmounts(listSubLines()), sides + rebateText, title)
+}
+
+/** 首页横滑一排里最窄要多宽：任一张卡的金额都整块放得下。 */
+@Composable
+fun rememberHomeCardMinWidth(items: List<ProductCardData>): Dp {
+    val metrics = rememberAmountMetrics()
+    val density = LocalDensity.current
+    return remember(items, metrics, density) { with(density) { (items.maxOfOrNull { it.homeMinWidth(metrics, density) } ?: 0).toDp() } }
 }
 
 /** 副行：没有价格（金额未知）时一行都没有——规格说明也是价格信息（BR-PRICE-08）。不含「预估返后」（BR-PRICE-09：界面不展示）。 */
@@ -655,6 +667,7 @@ val LocalProductImageLoader = staticCompositionLocalOf<ProductImageLoader?> { nu
 /**
  * 首页网格卡（窄卡）：上图下文；返利标签两行结构——第一行「钟表 + 预估返 + 信息按钮」，第二行完整金额，只在破折号处折行（GUIDE §6）。
  * 多张卡请用 [ProductCardGridLayout]：列宽放不下整块金额时它改单列。
+ * [home] = true：首页今日精选、商品网格、物料流共用的版式，见 [HomeGridCard]。
  */
 @Composable
 fun ProductCardGrid(
@@ -662,8 +675,12 @@ fun ProductCardGrid(
     modifier: Modifier = Modifier,
     onInfo: (() -> Unit)? = null,
     framed: Boolean = true,
-    compactRebate: Boolean = false,
+    home: Boolean = false,
 ) {
+    if (home) {
+        HomeGridCard(data, modifier, onInfo, framed)
+        return
+    }
     Column(
         // [framed] = false：放进已有白卡（首页「超市百货」段卡）里时不再自带卡底与内边距（APP-11v Main-v3）
         modifier = if (framed) modifier.couliCard().padding(CouliSpacing.space2) else modifier,
@@ -697,10 +714,156 @@ fun ProductCardGrid(
                 }
             }
             PriceSubLines(lines = data.priceSubLines())
-            if (rebateShown) GridRebateBlock(data = data, onInfo = info, compactInfo = compactRebate)
+            if (rebateShown) GridRebateBlock(data = data, onInfo = info)
         }
     }
 }
+
+/**
+ * 首页商品卡：方图 → 价格与券标签 → 平台标签与两行标题 → 返利一行（第 4 批稿「今日精选」）。返利不做色块，一行写完「预估返 ¥x」，
+ * 有说明时整行点开说明。外层给了高度（同一排等高）时返利那一行贴着卡底。
+ * 卡内文字对读屏隐藏：整卡由外层用 [homeSpoken] 读一句，这里只留说明那一行可以单独聚焦。
+ */
+@Composable
+private fun HomeGridCard(
+    data: ProductCardData,
+    modifier: Modifier,
+    onInfo: (() -> Unit)?,
+    framed: Boolean,
+) {
+    Column(modifier = if (framed) modifier.couliCard().padding(CouliSpacing.space2) else modifier) {
+        ProductThumbnail(
+            label = data.imageLabel,
+            modifier = Modifier.fillMaxWidth().aspectRatio(SQUARE_IMAGE_RATIO),
+            imageUrl = data.imageUrl,
+            shape = RoundedCornerShape(if (framed) CouliRadius.small else CouliRadius.card),
+        )
+        Column(
+            modifier = Modifier.padding(top = CouliSpacing.space2).clearAndSetSemantics {},
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            if (data.priceUnavailableText != null) {
+                Text(text = data.priceUnavailableText, style = CouliTypography.caption, color = CouliColors.textSecondary)
+            } else {
+                HomePriceRow(data)
+                PriceSubLines(lines = data.listSubLines())
+            }
+            BadgedTitle(
+                platformName = data.platformName,
+                title = data.title,
+                style = CouliTextStyles.footnoteSemibold,
+                platformCode = data.platformCode,
+            )
+            BenefitTagRow(tags = data.benefitTagsBesideCoupon())
+        }
+        Spacer(Modifier.weight(1f))
+        if (!data.priceUnavailable) HomeRebateRow(data, onInfo.takeIf { data.showsDisclaimerButton })
+    }
+}
+
+/** 主价和紧跟着的券标签；放不下时券标签整块换行。 */
+@Composable
+private fun HomePriceRow(data: ProductCardData) {
+    val price = data.price ?: return
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        PriceTagMain(content = price, size = PriceTagSize.AI)
+        price.couponAmount?.let {
+            WholeNumberText(
+                text = "$it ${PriceTerms.COUPON}",
+                style = CouliTypography.caption,
+                color = CouliColors.brandEmphasis,
+                modifier =
+                    Modifier
+                        .background(CouliColors.brandSubtle, RoundedCornerShape(CouliRadius.tag))
+                        .padding(horizontal = CouliSpacing.space1),
+            )
+        }
+    }
+}
+
+/** 返利一行：钟表 + 「预估返 ¥x」+ 说明图标；有说明时整行是一个按钮。暂无返利时只剩说明图标。 */
+@Composable
+private fun HomeRebateRow(
+    data: ProductCardData,
+    onInfo: (() -> Unit)?,
+) {
+    val rebate = data.displayedRebate.takeIf { data.rebate.kind != RebateKind.NONE }
+    if (rebate == null && onInfo == null) return
+    val accent = rebate?.usesRebateAccent == true
+    val color = if (accent) CouliColors.rebateText else CouliColors.textSecondary
+    val silent = Modifier.clearAndSetSemantics {}
+    NumberLine(
+        gap = CouliSpacing.space1,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CouliSizes.touchTarget)
+                .clip(RoundedCornerShape(CouliRadius.small))
+                .then(
+                    if (onInfo != null) {
+                        Modifier
+                            .clickable(role = Role.Button, onClick = onInfo)
+                            .semantics { contentDescription = data.infoLabel }
+                    } else {
+                        Modifier
+                    },
+                ),
+        leading =
+            if (accent) {
+                { Icon(CouliIcons.clock, contentDescription = null, tint = color, modifier = Modifier.size(CouliSizes.iconTiny)) }
+            } else {
+                null
+            },
+        trailing =
+            if (onInfo != null) {
+                {
+                    Icon(
+                        CouliIcons.info,
+                        contentDescription = null,
+                        tint = CouliColors.textSecondary,
+                        modifier = Modifier.size(CouliSizes.iconSmall),
+                    )
+                }
+            } else {
+                null
+            },
+    ) {
+        if (rebate != null) {
+            FlowRow(modifier = silent, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                Text(text = rebate.label, style = HOME_REBATE, color = color, modifier = Modifier.alignByBaseline())
+                if (rebate.amountSegments.isNotEmpty()) RebateAmountSegments(rebate, Modifier.alignByBaseline(), HOME_REBATE, color)
+            }
+        }
+    }
+}
+
+/** 首页商品卡整卡读的一句：[adLabel]（推广标识）、平台、标题、价格与券、规格说明、返利，和卡上看得见的一致。 */
+fun ProductCardData.homeSpoken(adLabel: String?): String {
+    val shownPrice = price?.takeIf { !priceUnavailable }
+    return buildList {
+        adLabel?.let { add(it) }
+        add(platformName)
+        add(title)
+        priceUnavailableText?.let { add(it) }
+        shownPrice?.let { add(it.mainSpoken) }
+        shownPrice?.couponAmount?.let { add("$it ${PriceTerms.COUPON}") }
+        if (shownPrice != null) addAll(listSubLines())
+        addAll(benefitTagsBesideCoupon().map { it.text })
+        if (!priceUnavailable && rebate.kind != RebateKind.NONE) add(displayedRebate.spoken)
+    }.filter { it.isNotEmpty() }.joinToString(PriceTerms.SPOKEN_PAUSE)
+}
+
+/** 有券额标签时，服务端的通用「有券」不再重复一枚。 */
+private fun ProductCardData.benefitTagsBesideCoupon(): List<BenefitTag> =
+    benefitTags.filterNot { price?.couponAmount != null && it.text == PriceTerms.HAS_COUPON }
+
+private const val HOME_TITLE_MIN_CHARS = 6
+
+/** 首页商品卡返利那一行的字（金额等宽）。 */
+private val HOME_REBATE = CouliTextStyles.footnoteSemibold.tabular()
 
 /**
  * 首页网格（默认两列）：任一张卡的不可拆分金额段（主价、返利区间按破折号分开后的每段、副行金额）在当前列宽下整块放不下
@@ -749,23 +912,24 @@ private fun ProductCardData.searchActionMinWidth(
 /**
  * 网格列数判定（与 [ProductCardGridLayout] 同一口径，R2-01）：在 [width] 宽、列距 space3 下，任一张卡的不可拆分金额段放不下时返回 1（整组单列），
  * 否则返回 [columns]。给需要自定义每格外层（点击、角标、测试标记）的调用方（首页网格 / 信息流）用，保证同一套回退规则。
+ * [home]：按首页商品卡的版式量（[ProductCardGrid] 的 home）。
  */
 @Composable
 fun rememberProductGridColumns(
     items: List<ProductCardData>,
     width: Dp,
     columns: Int = 2,
-    includeRebateHeader: Boolean = false,
+    home: Boolean = false,
     includeSearchAction: Boolean = false,
 ): Int {
     val metrics = rememberAmountMetrics()
     val density = LocalDensity.current
     val required =
-        remember(items, metrics, density, includeRebateHeader, includeSearchAction) {
+        remember(items, metrics, density, home, includeSearchAction) {
+            val cardPadding = with(density) { (CouliSpacing.space2 * 2).roundToPx() }
             items.maxOfOrNull {
-                val header = if (includeRebateHeader) it.gridRebateHeaderMinWidth(metrics, density) else 0
                 val action = if (includeSearchAction) it.searchActionMinWidth(metrics, density) else 0
-                maxOf(it.gridMinWidth(metrics, density), header, action)
+                maxOf(if (home) it.homeMinWidth(metrics, density) + cardPadding else it.gridMinWidth(metrics, density), action)
             } ?: 0
         }
     val gap = CouliSpacing.space3
@@ -774,58 +938,42 @@ fun rememberProductGridColumns(
 }
 
 /**
- * 网格卡 / 首页横滑卡的返利块（GUIDE §6 窄卡两行结构）：第一行「钟表 + 预估返 + 口径 i」，第二行完整金额（只在破折号处折行）。
+ * 网格卡的返利块（GUIDE §6 窄卡两行结构）：第一行「钟表 + 预估返 + 口径 i」，第二行完整金额（只在破折号处折行）。
  * 读屏读完整一句；[onInfo] 为 null 时不显示 i。
- * [compactInfo] = true（首页紧凑变体，APP-11v r1 S2-5）：i 在行内只占图标大小（16），不把首行撑到 48；48 的命中区以图标为中心
- * 向外溢出（块底只画圆角、不裁剪，溢出部分仍能点到）。默认 false 时与原来完全一样。
  */
 @Composable
 fun GridRebateBlock(
     data: ProductCardData,
     onInfo: (() -> Unit)?,
-    mergeSemantics: Boolean = true,
-    compactInfo: Boolean = false,
 ) {
     val rebate = data.displayedRebate
     val accent = rebate.usesRebateAccent
     val color = if (accent) CouliColors.rebateText else CouliColors.textSecondary
-    // [mergeSemantics] = false：外层整卡已读出返利句（首页横滑卡），块内文字读屏隐藏，只留口径 i 按钮
-    val silent = if (mergeSemantics) Modifier else Modifier.clearAndSetSemantics {}
-    val shape = RoundedCornerShape(CouliRadius.small)
-    val fill = if (accent) CouliColors.rebateBackground else CouliColors.backgroundMuted
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                // 紧凑变体不裁剪：i 的 48 命中区溢出块边时仍要能点到（裁剪层会挡住块外的触摸）
-                .then(if (compactInfo) Modifier.background(fill, shape) else Modifier.clip(shape).background(fill))
+                .clip(RoundedCornerShape(CouliRadius.small))
+                .background(if (accent) CouliColors.rebateBackground else CouliColors.backgroundMuted)
                 .padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
-                .then(
-                    if (mergeSemantics) Modifier.semantics(mergeDescendants = true) { contentDescription = rebate.spoken } else Modifier,
-                ),
+                .semantics(mergeDescendants = true) { contentDescription = rebate.spoken },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (accent) {
                 Icon(CouliIcons.clock, contentDescription = null, tint = color, modifier = Modifier.size(CouliSizes.iconTiny))
                 Spacer(Modifier.width(CouliSpacing.space1))
             }
-            Text(text = rebate.label, style = CouliTypography.caption, color = color, modifier = Modifier.weight(1f).then(silent))
+            Text(text = rebate.label, style = CouliTypography.caption, color = color, modifier = Modifier.weight(1f))
             if (onInfo != null) {
                 DisclaimerInfoButton(
                     label = data.infoLabel,
                     expanded = false,
                     onToggle = onInfo,
-                    modifier =
-                        if (compactInfo) {
-                            // 行内只占 16 × 16；按钮仍按 48 × 48 量、以图标为中心摆放（命中区 ≥48，不撑高首行）
-                            Modifier.size(CouliSizes.iconSmall).wrapContentSize(unbounded = true)
-                        } else {
-                            Modifier.height(CouliSizes.touchTarget)
-                        },
+                    modifier = Modifier.height(CouliSizes.touchTarget),
                 )
             }
         }
-        RebateAmountSegments(content = rebate, style = CouliTextStyles.amountBody, color = color, modifier = silent)
+        RebateAmountSegments(content = rebate, style = CouliTextStyles.amountBody, color = color)
     }
 }
 
@@ -962,8 +1110,8 @@ private fun StaleQuoteNotice(data: ProductCardData) {
 /** 网格卡图片宽高比（ProductCardStress 网格卡 157 × 132 的近似；GUIDE §6 未给令牌）。 */
 private const val GRID_IMAGE_RATIO = 1.19f
 
-/** 搜索双列卡的图片为正方形，单独取值，不连带改首页网格卡。 */
-private const val SEARCH_GRID_IMAGE_RATIO = 1f
+/** 搜索双列卡与首页商品卡（home）的图片为正方形。 */
+private const val SQUARE_IMAGE_RATIO = 1f
 
 /** 详情大卡标题的测试标记（读屏标题角色断言用）。 */
 const val DETAIL_TITLE_TAG = "product_detail_title"

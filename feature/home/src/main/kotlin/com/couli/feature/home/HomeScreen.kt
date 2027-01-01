@@ -2,7 +2,6 @@ package com.couli.feature.home
 
 import android.view.WindowManager
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,13 +9,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -81,9 +77,14 @@ import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.rememberProductGridColumns
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.home.HomeDraftTexts
 import com.couli.core.home.HomeErrors
+import com.couli.core.home.HomeShowing
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 
@@ -97,7 +98,7 @@ private const val CONTENT_MAX_WIDTH = 600
  *
  * [header] 是列表最上方的客户端原生项（APP-11v G-V02：App 传入剪贴板提示条、游客价值卡、粘贴卡；键一律用 [HomeListKeys.header]）：与 SDUI 卡、页脚同一个
  * 滚动列表、同一个下拉刷新（刷新只刷 SDUI，原生项的状态不归控制器管）。[headerReveal] 是头部里要让用户看见的那条提示的编号：换成新的编号时列表回到顶部，
- * 同一编号只回一次，变成 null 时列表不动。[footer] 是列表最底部的附加项（HomePreview 的「被丢弃的卡」列表）。
+ * 同一编号只回一次，变成 null 时列表不动。[scrollToTop] 每来一次列表滚回顶部（再点一次首页 Tab）。[footer] 是列表最底部的附加项（HomePreview 的「被丢弃的卡」列表）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,18 +108,22 @@ fun HomeSduiScreen(
     modifier: Modifier = Modifier,
     header: LazyListScope.() -> Unit = {},
     headerReveal: Long? = null,
+    scrollToTop: Flow<Unit> = emptyFlow(),
     footer: LazyListScope.() -> Unit = {},
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val visible by signals.visible.collectAsStateWithLifecycle()
     val reader by signals.screenReader.collectAsStateWithLifecycle()
     val render = state.render
+    // 计时放在按渲染世代重建的列表外面：页面到了、商品还没到，骨架接着显示，不重新等
+    val skeleton = rememberSkeletonVisible(state.showing == HomeShowing.NONE || state.productsPending)
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         if (state.loadFailed) {
             // 最后防线（G16 ⑦）：包内默认也解码失败。原生头部照常显示（顶部原生区不属 SDUI）；整体可滚动（短视口、200% 字号下【重试】也够得着，
             // 共性第 31 条），限宽居中
             val listState = rememberLazyListState()
             RevealHeader(controller, listState, headerReveal)
+            ScrollToTop(listState, scrollToTop)
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
                 header()
                 item(key = HomeListKeys.extra("load_failed")) {
@@ -143,6 +148,8 @@ fun HomeSduiScreen(
                     reader = reader,
                     header = header,
                     headerReveal = headerReveal,
+                    scrollToTop = scrollToTop,
+                    skeleton = skeleton,
                     footer = footer,
                 )
             }
@@ -164,6 +171,8 @@ private fun HomeList(
     reader: Boolean,
     header: LazyListScope.() -> Unit,
     headerReveal: Long?,
+    scrollToTop: Flow<Unit>,
+    skeleton: Boolean,
     footer: LazyListScope.() -> Unit,
 ) {
     val render = state.render
@@ -175,6 +184,9 @@ private fun HomeList(
         }
     }
     RevealHeader(controller, listState, headerReveal)
+    ScrollToTop(listState, scrollToTop)
+    // 骨架至少留一小会儿，这段时间里商品先不露面，免得闪一下
+    val cards = if (skeleton) state.cards.filterNot { it.holdsProducts } else state.cards
     // 用户在首页滚动过（G16 ③）
     LaunchedEffect(listState) {
         snapshotFlow { listState.isScrollInProgress }.filter { it }.first()
@@ -194,21 +206,31 @@ private fun HomeList(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             // 信息流按行进列表：整组列数（窄屏 + 大字号整组单列，R2-01）要在拆行前定，按内容区宽度（限宽 600、左右 16）算
             val contentWidth = minOf(maxWidth, CONTENT_MAX_WIDTH.dp) - CouliSpacing.space4 * 2
-            val feedColumns = rememberFeedColumns(state.cards, contentWidth)
+            val feedColumns = rememberFeedColumns(cards, contentWidth)
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize().testTag(HomeTags.LIST),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                contentPadding = PaddingValues(bottom = CouliSpacing.space4),
+                contentPadding = PaddingValues(bottom = CouliSpacing.space5),
             ) {
                 // 列表起始的 12 间距（搜索行与第一块之间）：固定高度的首项，后面的块（含此刻没内容、高 0 的原生头部）长高时列表从这里往下推，
                 // 不会因首项高 0 而把新出现的提示条留在可见区上方
                 item(key = HomeListKeys.extra("top"), contentType = "home_top") { Spacer(Modifier.height(HomeLayout.blockGap)) }
                 header()
-                state.cards.forEach { card ->
+                cards.forEachIndexed { index, card ->
+                    feedDivider(cards.getOrNull(index - 1), card, CONTENT_MAX_WIDTH)
                     homeCard(card, controller, active, reader, CONTENT_MAX_WIDTH, feedColumns[card.id] ?: FEED_COLUMNS)
                 }
-                if (state.disclaimers.isNotEmpty()) {
+                if (skeleton) {
+                    item(key = HomeListKeys.extra("skeleton"), contentType = "skeleton") {
+                        HomeSkeleton(
+                            Modifier
+                                .widthIn(max = CONTENT_MAX_WIDTH.dp)
+                                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
+                                .testTag(HomeTags.SKELETON),
+                        )
+                    }
+                } else if (state.disclaimers.isNotEmpty()) {
                     item(key = HomeListKeys.DISCLAIMER) {
                         HomeDisclaimerFooter(
                             lines = state.disclaimers,
@@ -241,6 +263,21 @@ private fun RevealHeader(
     }
 }
 
+private val HomeCardUi.holdsProducts: Boolean
+    get() = this is HomeCardUi.ProductScroll || this is HomeCardUi.ProductGrid || this is HomeCardUi.Feed || this is HomeCardUi.Offline
+
+/** 再点一次首页 Tab：滚回顶部；已经在顶部就不动。系统关掉动画时直接跳过去。 */
+@Composable
+private fun ScrollToTop(
+    listState: LazyListState,
+    requests: Flow<Unit>,
+) {
+    LaunchedEffect(listState, requests) {
+        // 滚动途中被手势打断会抛取消：每次各自一个子协程，不连累后面的点击
+        requests.collectLatest { if (listState.canScrollBackward) listState.animateScrollToItem(0) }
+    }
+}
+
 /** 每个信息流卡的整组列数（同 [ProductCardGridLayout] 的口径）。 */
 @Composable
 private fun rememberFeedColumns(
@@ -251,26 +288,21 @@ private fun rememberFeedColumns(
         feed.id to
             key(feed.id) {
                 val data = remember(feed.items) { feed.items.map { it.data } }
-                rememberProductGridColumns(data, width, FEED_COLUMNS, includeRebateHeader = true)
+                rememberProductGridColumns(data, width, FEED_COLUMNS, home = true)
             }
     }
 
-/**
- * 首页口径页脚（Main-v3：列表最底，顶部 1 分隔线 + 两行 12 次文字，无 i 图标、无卡底）。文字由控制器按 disclaimer_keys 取好；只是说明文字，读屏逐行读。
- */
+/** 首页口径页脚：列表最底两行次要文字，不画线、不带图标。文字由控制器按 disclaimer_keys 取好；读屏逐行读。 */
 @Composable
 internal fun HomeDisclaimerFooter(
     lines: List<String>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier) {
-        Box(modifier = Modifier.fillMaxWidth().height(CouliSizes.hairline).background(CouliColors.borderSubtle))
-        Column(
-            modifier = Modifier.padding(start = CouliSpacing.space1, end = CouliSpacing.space1, top = CouliSpacing.space3),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        ) {
-            lines.forEach { line -> Text(text = line, style = CouliTypography.caption, color = CouliColors.textSecondary) }
-        }
+    Column(
+        modifier = modifier.padding(horizontal = CouliSpacing.space1),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+    ) {
+        lines.forEach { line -> Text(text = line, style = CouliTypography.caption, color = CouliColors.textSecondary) }
     }
 }
 

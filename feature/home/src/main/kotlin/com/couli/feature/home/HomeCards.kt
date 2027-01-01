@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.CouliCategoryIcons
@@ -71,11 +73,11 @@ import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.DisclaimerNoteDialog
+import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
-import com.couli.core.designsystem.ProductCardGrid
 import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliCard
@@ -114,8 +116,9 @@ internal fun LazyListScope.homeCard(
                 Modifier
                     .widthIn(max = maxWidth.dp)
                     .fillMaxWidth()
-                    // 区块间距 12、左右 16（Main-v3）：每块只带下方间距，空块不留缝（列表顶另有一个 12 的起始项）
-                    .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = HomeLayout.blockGap)
+                    // 区块间距 12、左右 16：每块只带下方间距，空块不留缝（列表顶另有一个 12 的起始项）；横滑商品要滑到屏幕边，左右自己留
+                    .padding(horizontal = if (card is HomeCardUi.ProductScroll) CouliSpacing.space0 else CouliSpacing.space4)
+                    .padding(bottom = HomeLayout.blockGap)
                     .testTag(HomeTags.CARD_PREFIX + card.id),
         ) {
             when (card) {
@@ -305,14 +308,13 @@ private fun IconGridCard(
         }
         return
     }
-    // Main-v3：白卡内边距 16，行距 16、列距 8
     Column(
-        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
+        modifier = Modifier.fillMaxWidth().couliCard().padding(horizontal = CouliSpacing.space1, vertical = CouliSpacing.space3),
+        verticalArrangement = Arrangement.spacedBy(HomeLayout.iconGap),
     ) {
         // 列数按 props 的 columns，不随屏宽增加（APP-05a 第 17 条）
         cells.chunked(card.columns).forEach { row ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 row.forEach { cell -> IconCell(cell, controller, Modifier.weight(1f)) }
                 repeat(card.columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
@@ -335,9 +337,10 @@ private fun IconCell(
                 .heightIn(min = CouliSizes.touchTarget)
                 .clickable(role = Role.Button) { controller.open(tap) }
                 .semantics(mergeDescendants = true) { contentDescription = spoken }
-                .testTag(HomeTags.tap(tap.sectionId, tap.slot)),
+                .testTag(HomeTags.tap(tap.sectionId, tap.slot))
+                .padding(vertical = CouliSpacing.space1),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        verticalArrangement = Arrangement.spacedBy(HomeLayout.iconGap),
     ) {
         cell.adLabel?.let { AdLabel(it) }
         Box(contentAlignment = Alignment.TopEnd) {
@@ -355,11 +358,10 @@ private fun IconCell(
                 )
             }
         }
-        // 标签 12 次文字色（Main-v3）
         Text(
             text = cell.title,
             style = CouliTypography.caption,
-            color = CouliColors.textSecondary,
+            color = CouliColors.textPrimary,
             textAlign = TextAlign.Center,
         )
     }
@@ -472,12 +474,12 @@ private fun ActivityCard(
     card: HomeCardUi.Activity,
     controller: HomeController,
 ) {
-    // Main-v3：两列等宽白卡、列距 12；服务端只给一张时占整行（游客，G-V10）。装饰（步骤点、圆底图标）无字段，不做（G-V04）
+    // 两列等宽白卡；服务端只给一张时占整行（游客，G-V10）。装饰（步骤点、圆底图标）无字段，不做（G-V04）
     // 并排时等高、顶对齐：其中一张没有副标题（订单帮助），两个标题仍在同一行、大字号下底边也齐；独占一行时居中
     val align = if (card.cells.size > 1) Alignment.Top else Alignment.CenterVertically
     Row(
         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+        horizontalArrangement = Arrangement.spacedBy(HomeLayout.tileGap),
     ) {
         card.cells.forEach { cell ->
             val tap = cell.tap
@@ -492,7 +494,7 @@ private fun ActivityCard(
                         .semantics(mergeDescendants = true) {
                             // 纯图片入口（G12 允许只有 image + action）：没有标题时整个入口读草稿表的通用名称（R1-08）
                             if (cell.title == null) contentDescription = HomeDraftTexts.text(HomeDraftTexts.ACTIVITY_IMAGE)
-                        }.padding(CouliSpacing.space3)
+                        }.padding(horizontal = HomeLayout.activityInset, vertical = CouliSpacing.space3)
                         .testTag(HomeTags.tap(tap.sectionId, tap.slot)),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1, align),
             ) {
@@ -509,16 +511,15 @@ private fun ActivityCard(
                     }
                 }
                 cell.title?.let {
-                    // 标题 14/600，最多 2 行省略（brief §2.9）
                     Text(
                         text = it,
-                        style = CouliTextStyles.footnoteSemibold,
+                        style = CouliTextStyles.bodySemibold,
                         color = CouliColors.textPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                cell.subtitle?.let { Text(text = it, style = CouliTypography.caption, color = CouliColors.textSecondary) }
+                cell.subtitle?.let { Text(text = it, style = CouliTypography.footnote, color = CouliColors.textSecondary) }
             }
         }
     }
@@ -617,36 +618,7 @@ private fun NoticeRow(
     }
 }
 
-// ---------------------------------------------------------------- 商品卡（首页网格卡；不放购买按钮，G13）
-
-@Composable
-private fun ProductTile(
-    product: HomeProductUi,
-    controller: HomeController,
-    onInfo: (HomeProductUi) -> Unit,
-    modifier: Modifier = Modifier,
-    framed: Boolean = true,
-) {
-    val tap = product.tap
-    Box(
-        modifier =
-            modifier
-                .then(if (tap != null) Modifier.clickable(role = Role.Button) { controller.open(tap) } else Modifier)
-                .then(if (tap != null) Modifier.testTag(HomeTags.tap(tap.sectionId, tap.slot)) else Modifier),
-    ) {
-        // 首页紧凑返利块（r1 S2-5）：i 视觉 16 不撑高首行，命中区仍 48
-        ProductCardGrid(
-            data = product.data,
-            modifier = Modifier.fillMaxWidth(),
-            onInfo = { onInfo(product) },
-            framed = framed,
-            compactRebate = true,
-        )
-        // 「推广」角标在商品图左上 8（GUIDE §6）：带卡底时图片本身离卡边 8
-        val inset = if (framed) CouliSpacing.space2 + CouliSpacing.space2 else CouliSpacing.space2
-        product.adLabel?.let { AdLabel(it, Modifier.align(Alignment.TopStart).padding(inset)) }
-    }
-}
+// ---------------------------------------------------------------- 商品区块
 
 @Composable
 internal fun ProductNote(
@@ -670,44 +642,89 @@ internal fun ProductNote(
     )
 }
 
-/** 段卡标题行（Main-v3：17/600 在卡内；【更多 ›】强调色 14，命中区 48）。 */
+/** 区块标题行（在卡外）：标题，右边【换一组】【更多 ›】；一行放不下时按钮整块换到下一行靠右。 */
 @Composable
 internal fun SectionTitle(
     title: String,
     more: HomeTap?,
     controller: HomeController,
     modifier: Modifier = Modifier,
+    swap: HomeSwap? = null,
 ) {
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = title,
-            style = CouliTextStyles.bodySemibold,
-            color = CouliColors.textPrimary,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        if (more != null) {
-            Row(
-                modifier =
-                    Modifier
-                        .heightIn(min = CouliSizes.touchTarget)
-                        .clickable(role = Role.Button) { controller.open(more) }
-                        .padding(start = CouliSpacing.space2)
-                        .testTag(HomeTags.MORE_PREFIX + more.sectionId),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = more.titleOverride ?: HomeDraftTexts.text(HomeDraftTexts.SCROLL_MORE),
-                    style = CouliTypography.footnote,
-                    color = CouliColors.brandEmphasis,
-                )
-                Icon(
-                    CouliIcons.chevron,
-                    contentDescription = null,
-                    tint = CouliColors.brandEmphasis,
-                    modifier = Modifier.size(CouliSizes.iconSmall),
-                )
+    EndWrapRow(
+        modifier = modifier.fillMaxWidth().heightIn(min = CouliSizes.touchTarget),
+        verticalGap = CouliSpacing.space0,
+        start = {
+            Text(
+                text = title,
+                style = CouliTypography.title,
+                color = CouliColors.textPrimary,
+                modifier = Modifier.semantics { heading() },
+            )
+        },
+        end = {
+            Row {
+                if (swap != null) SwapButton(swap, controller)
+                if (more != null) MoreButton(more, controller)
             }
-        }
+        },
+    )
+}
+
+@Composable
+private fun SwapButton(
+    swap: HomeSwap,
+    controller: HomeController,
+) {
+    Row(
+        modifier =
+            Modifier
+                .heightIn(min = CouliSizes.touchTarget)
+                .clickable(enabled = swap.enabled, role = Role.Button) { controller.swapGroup(swap) }
+                .padding(start = CouliSpacing.space3)
+                .testTag(HomeTags.SWAP_PREFIX + swap.sectionId),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+    ) {
+        Icon(
+            CouliIcons.refresh,
+            contentDescription = null,
+            tint = if (swap.enabled) CouliColors.brandEmphasis else CouliColors.textSecondary,
+            modifier = Modifier.size(CouliSizes.iconSmall),
+        )
+        Text(
+            text = HomeDraftTexts.text(HomeDraftTexts.SCROLL_SWAP),
+            style = CouliTextStyles.footnoteMedium,
+            color = CouliColors.textSecondary,
+        )
+    }
+}
+
+@Composable
+private fun MoreButton(
+    more: HomeTap,
+    controller: HomeController,
+) {
+    Row(
+        modifier =
+            Modifier
+                .heightIn(min = CouliSizes.touchTarget)
+                .clickable(role = Role.Button) { controller.open(more) }
+                .padding(start = CouliSpacing.space3)
+                .testTag(HomeTags.MORE_PREFIX + more.sectionId),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = more.titleOverride ?: HomeDraftTexts.text(HomeDraftTexts.SCROLL_MORE),
+            style = CouliTextStyles.footnoteMedium,
+            color = CouliColors.brandEmphasis,
+        )
+        Icon(
+            CouliIcons.chevron,
+            contentDescription = null,
+            tint = CouliColors.brandEmphasis,
+            modifier = Modifier.size(CouliSizes.iconSmall),
+        )
     }
 }
 
@@ -717,16 +734,16 @@ private fun ProductGridCard(
     controller: HomeController,
 ) {
     var note by remember { mutableStateOf<HomeProductUi?>(null) }
-    // 整段放进白卡（Main-v3「超市百货」）：标题在卡内；窄屏 + 大字号放不下时整组单列（ProductCardGridLayout 同一口径，R2-01）
+    // 标题在卡外，每件商品一张白卡；窄屏 + 大字号放不下时整组单列
     Column(
-        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(HomeLayout.titleGap),
     ) {
         card.title?.let { SectionTitle(it, null, controller) }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val data = remember(card.items) { card.items.map { it.data } }
-            val columns = rememberProductGridColumns(data, maxWidth, card.columns, includeRebateHeader = true)
-            ProductRows(card.items, columns, controller, framed = false) { note = it }
+            val columns = rememberProductGridColumns(data, maxWidth, card.columns, home = true)
+            ProductRows(card.items, columns, controller) { note = it }
         }
     }
     ProductNote(note, controller) { note = null }
@@ -737,14 +754,17 @@ private fun ProductRows(
     items: List<HomeProductUi>,
     columns: Int,
     controller: HomeController,
-    framed: Boolean = true,
     onInfo: (HomeProductUi) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+    Column(verticalArrangement = Arrangement.spacedBy(HomeLayout.tileGap)) {
         items.chunked(columns).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
-                row.forEach { product -> ProductTile(product, controller, onInfo, Modifier.weight(1f), framed) }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+            // 同一排等高，返利那一行对齐在卡底
+            val share: Density.(Int) -> Int = { width -> (width - HomeLayout.tileGap.roundToPx() * (columns - 1)) / columns }
+            EqualHeightTiles(row, framed = true, tileWidth = share) { height ->
+                Row(horizontalArrangement = Arrangement.spacedBy(HomeLayout.tileGap)) {
+                    row.forEach { product -> ProductTile(product, controller, onInfo, Modifier.weight(1f).height(height)) }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
     }
@@ -769,8 +789,11 @@ private fun LazyListScope.feed(
                     Modifier
                         .widthIn(max = maxWidth.dp)
                         .fillMaxWidth()
-                        .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = HomeLayout.blockGap)
-                        .then(if (index == 0) Modifier.testTag(HomeTags.CARD_PREFIX + card.id) else Modifier),
+                        .padding(
+                            start = CouliSpacing.space4,
+                            end = CouliSpacing.space4,
+                            bottom = if (index == rows.lastIndex) HomeLayout.blockGap else HomeLayout.tileGap,
+                        ).then(if (index == 0) Modifier.testTag(HomeTags.CARD_PREFIX + card.id) else Modifier),
             ) {
                 ProductRows(row, columns, controller) { note = it }
             }
@@ -828,8 +851,44 @@ private fun LazyListScope.feed(
 
 internal const val FEED_COLUMNS = 2
 
-/** 首页版式常量（Main-v3）。 */
+/** 商品网格和紧跟着的物料流之间的一条线（X-64）：上下各 16（网格自己已经带了区块间距），两段都有商品才出；只是装饰。 */
+internal fun LazyListScope.feedDivider(
+    above: HomeCardUi?,
+    card: HomeCardUi,
+    maxWidth: Int,
+) {
+    if (above !is HomeCardUi.ProductGrid || card !is HomeCardUi.Feed || card.items.isEmpty()) return
+    item(key = HomeListKeys.divider(card.id), contentType = "divider") {
+        HorizontalDivider(
+            modifier =
+                Modifier
+                    .widthIn(max = maxWidth.dp)
+                    .padding(
+                        start = CouliSpacing.space4,
+                        end = CouliSpacing.space4,
+                        top = CouliSpacing.space4 - HomeLayout.blockGap,
+                        bottom = CouliSpacing.space4,
+                    ).testTag(HomeTags.DIVIDER_PREFIX + card.id),
+            thickness = CouliSizes.hairline,
+            color = CouliColors.borderSubtle,
+        )
+    }
+}
+
+/** 首页版式常量（app-home §2「首屏版式」）。 */
 internal object HomeLayout {
     /** 区块间距 12。 */
     val blockGap = CouliSpacing.space3
+
+    /** 区块标题到下面的卡片。 */
+    val titleGap = 2.dp
+
+    /** 商品卡、说明卡之间。 */
+    val tileGap = 10.dp
+
+    /** 金刚区两行之间、图标和名字之间。 */
+    val iconGap = 6.dp
+
+    /** 说明卡左右内边距。 */
+    val activityInset = 14.dp
 }

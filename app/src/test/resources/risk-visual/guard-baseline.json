@@ -1097,7 +1097,7 @@
   {"h": "2572e05579b1c43681b4de39b2e67fdf94e0d94cf6158db7ddaeb47005d5bfd9", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceComponents.kt"},
   {"h": "918ed0b7b1b0b7e293d6c86c5989adb6b891e6054ac9a382e9b5d668a896b139", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt"},
   {"h": "3c784225a405effc11f211c106954d5512f4eae2128e49350042591cf4dc013c", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceTerms.kt"},
-  {"h": "8968b0d3571c2d9a63f6fa64da1e715cdaa9f69fc24dae1e8f65e06a1ab58f6a", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
+  {"h": "15c3a0f1840c3cbdc797e8be8505536fc72fd29d91cdba3186646b5a28928c93", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt"},
   {"h": "428005b632cbbe13ba565f3f9e230a4d3a63f2811786af115c12b18ad4d7eb23", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt"},
   {"h": "53e874af38c8a70020187ff7fe1c29931007595ba7e98eee779ab56bebeb7d28", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt"},
   {"h": "0afbe288bae4b7315c3e8b4433c68c79fcfc941f86bcbe04d219abe659293343", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/RestoreLanding.kt"},
@@ -1649,8 +1649,8 @@
  "deleteLinkParams": [
   "tag:String"
  ],
- "iconsPrefixLines": 325,
- "iconsPrefix": "ac87adb33f63257677f200a4fca8c64bf0b771b42483be3440328d9b82fa0439",
+ "iconsPrefixLines": 334,
+ "iconsPrefix": "0309694db73b04b21464afaf46b7c4cec89994b0ed33f3a58c14a9ebbbe654ea",
  "iconsSuffix": "0af4e75b954b5bff2d0521ea414c61d4782d657f560dd646f51702ce08311528",
  "iconsMembers": [
   "alert",
@@ -1679,6 +1679,7 @@
   "link",
   "merge",
   "orders",
+  "refresh",
   "search",
   "settings",
   "shieldCheck",
