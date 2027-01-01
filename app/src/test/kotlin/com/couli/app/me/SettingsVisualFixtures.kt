@@ -101,6 +101,32 @@ internal object SettingsVisualFixtures {
 
     fun boards(): Map<String, JsonObject> = group.getValue("boards").jsonObject.mapValues { it.value.jsonObject }
 
+    /** `/v1/config` 的昵称限制一块（契约 ConfigNickname）。 */
+    fun nicknameConfig(
+        min: Int = 1,
+        max: Int = 16,
+        monthly: Int = 3,
+    ): JsonObject = Json.parseToJsonElement("""{"nickname":{"min_len":$min,"max_len":$max,"monthly_limit":$monthly}}""").jsonObject
+
+    /** 自助换号开关的客户端副本（features.flags）；[value] 是 JSON 字面量，null 时没有这个键。 */
+    fun phoneChangeConfig(value: String?): JsonObject =
+        Json
+            .parseToJsonElement(
+                if (value ==
+                    null
+                ) {
+                    """{"features":{"flags":{}}}"""
+                } else {
+                    """{"features":{"flags":{"account.phone_change_enabled":$value}}}"""
+                },
+            ).jsonObject
+
+    /** 带脱敏手机号的 Me（契约 Me.masked_phone）；[masked] 为 null 时服务端明确没给号码。 */
+    fun meWithPhone(
+        masked: String?,
+        bound: Boolean = true,
+    ): ApiResult = ok(JsonObject(profile() + mapOf("masked_phone" to JsonPrimitive(masked), "phone_bound" to JsonPrimitive(bound))))
+
     fun ok(data: JsonObject = JsonObject(emptyMap())): ApiResult = ApiResult.Success(data, trace, null)
 
     fun me(name: String = "settings_member"): ApiResult = ok(profile(name))

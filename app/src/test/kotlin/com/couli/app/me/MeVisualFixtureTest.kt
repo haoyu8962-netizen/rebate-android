@@ -61,7 +61,7 @@ class MeVisualFixtureTest {
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "28b8a4ed801ecdcd29481b1fc84314900b044846077814056409625857b8a971",
+                    "dc4d244cd9bf25dd4c8906332238f6d9e0984b4e6b3b00999c362e9a1ccdddd2",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f

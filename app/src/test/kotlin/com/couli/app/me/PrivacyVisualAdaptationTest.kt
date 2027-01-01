@@ -73,8 +73,8 @@ class PrivacyVisualAdaptationTest {
         full(rule.textUnder(MeTags.ABOUT_PRIVACY, t("app_update.privacy_policy")))
         full(host.pageText(PrivacyVisualFixtures.filed))
         full(rule.textUnder(MeTags.ABOUT_COPY, t("about.copy_diagnostics")))
-        full(host.pageText(t("about.copy_desc")))
-        assertEquals("真放大", 2f, host.pageText(t("about.copy_desc")).fontScale(), 0.01f)
+        full(host.pageText(t("about.copy_diagnostics.desc")))
+        assertEquals("真放大", 2f, host.pageText(t("about.copy_diagnostics.desc")).fontScale(), 0.01f)
     }
 
     @Test

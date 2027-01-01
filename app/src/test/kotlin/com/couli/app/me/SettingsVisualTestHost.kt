@@ -360,6 +360,7 @@ internal class SettingsVisualPalette {
     var control = Color.Unspecified
     var scrim = Color.Unspecified
     var brand = Color.Unspecified
+    var brandSubtle = Color.Unspecified
     var checked = Color.Unspecified
 
     @androidx.compose.runtime.Composable
@@ -380,6 +381,7 @@ internal class SettingsVisualPalette {
         control = CouliColors.borderControl
         scrim = CouliColors.overlayScrim
         brand = CouliColors.brandPrimary
+        brandSubtle = CouliColors.brandSubtle
         checked = CouliColors.controlChecked
     }
 }

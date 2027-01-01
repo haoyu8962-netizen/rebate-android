@@ -38,7 +38,10 @@ enum class CouliButtonVariant {
     PRIMARY,
     SECONDARY,
 
-    /** 浅色底胶囊：列表里重复出现的按钮（商品卡购买按钮，D-15），实底留给每屏的主按钮。 */
+    /**
+     * 浅色底：默认是列表里重复出现的小胶囊（商品卡购买按钮，D-15），实底留给每屏的主按钮；通栏的浅橙按钮（退出登录、复制诊断信息）
+     * 另传 standardShape = true。
+     */
     TONAL,
     TEXT,
 
@@ -75,15 +78,18 @@ fun CouliButton(
     /** 文字样式覆盖（APP-09v-b：记录页 14/500 链接与描边按钮）；null 按种类与尺寸取默认样式。 */
     textStyle: TextStyle? = null,
     pill: Boolean = false,
+    /** [CouliButtonVariant.TONAL] 改用其他按钮的圆角和 [size] 对应的内边距；默认 false 仍是小胶囊。对其他种类没有作用。 */
+    standardShape: Boolean = false,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val ring = focusRingVisible(interaction)
     val active = enabled && !loading
     val colors = buttonColors(variant, enabled = enabled, pressed = pressed)
-    val radius = if (pill || variant == CouliButtonVariant.TONAL) CouliRadius.pill else CouliRadius.button
+    val smallTonal = variant == CouliButtonVariant.TONAL && !standardShape
+    val radius = if (pill || smallTonal) CouliRadius.pill else CouliRadius.button
     val shape = RoundedCornerShape(radius)
-    val padding = buttonPadding(variant, size)
+    val padding = buttonPadding(size, tight = variant == CouliButtonVariant.TEXT || smallTonal)
     val style = textStyle ?: buttonTextStyle(variant, size)
     Box(
         modifier =
@@ -127,11 +133,11 @@ fun CouliButton(
 }
 
 private fun buttonPadding(
-    variant: CouliButtonVariant,
     size: CouliButtonSize,
+    tight: Boolean = false,
 ): PaddingValues =
     when {
-        variant == CouliButtonVariant.TEXT || variant == CouliButtonVariant.TONAL -> {
+        tight -> {
             PaddingValues(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
         }
 
@@ -311,7 +317,7 @@ internal fun OutlinedDisabledButton(
                 .background(CouliColors.backgroundSurface)
                 .border(CouliSizes.hairline, CouliColors.borderControl, shape)
                 .clickable(enabled = false, role = Role.Button) {}
-                .padding(buttonPadding(CouliButtonVariant.SECONDARY, size)),
+                .padding(buttonPadding(size)),
         contentAlignment = Alignment.Center,
     ) {
         WholeNumberText(

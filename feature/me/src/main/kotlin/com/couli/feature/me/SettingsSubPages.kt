@@ -27,8 +27,10 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.couliCard
+import com.couli.core.me.MeTexts
 import com.couli.core.me.NicknameCheck
 import com.couli.core.me.NicknameInput
+import com.couli.core.me.NicknameLimits
 import com.couli.core.me.NicknameOutcome
 import com.couli.core.me.WriteOutcome
 import com.couli.core.network.ApiResult
@@ -49,7 +51,7 @@ data class NicknameState(
 
 /**
  * 修改昵称（设置页的页内子页，G01、G27、G32；设计稿 SettingsNickname 一族）。表单构造时固定身份（APP-09 第 65 条）与原昵称；输入、清除、保存都只比较当前身份，
- * 不重新绑定。【保存】：去首尾空白后 1–16 个字素才可用、与当前昵称相同不可用；昵称 42901 禁用期在执行层（[NicknameBackend] 的 allowed）与页面两处生效；
+ * 不重新绑定。【保存】：去首尾空白后字素数在下发的长度范围里才可用、与当前昵称相同不可用；昵称 42901 禁用期在执行层（[NicknameBackend] 的 allowed）与页面两处生效；
  * 不自动重试写请求。离开页面（出栈、换代、撤回）清空输入草稿；已发出的保存不取消，但响应不改已出栈的页面。
  */
 class NicknameController(
@@ -68,7 +70,12 @@ class NicknameController(
 
     fun alive(): Boolean = !left && identity.current(deps.env)
 
-    fun check(input: String = mutable.value.input): NicknameCheck = NicknameInput.model(original, input)
+    /** 打开表单时取一次下发的长度和次数：说明、计数、判断用的是同一份；取不到为 null。 */
+    val limits: NicknameLimits? = NicknameLimits.of(deps.env.configData())
+
+    val longest: Int get() = limits?.longest ?: NicknameInput.MAX
+
+    fun check(input: String = mutable.value.input): NicknameCheck = NicknameInput.model(original, input, limits)
 
     fun onInput(text: String) {
         if (!alive()) return
@@ -177,26 +184,16 @@ internal fun NicknamePage(
         .collectAsStateWithLifecycle()
     val check = controller.check(state.input)
     val errorFocus = remember { FocusRequester() }
-    // 【保存】在底部固定白底操作栏（S19）；可用条件与回调原样，30415 后不置灰（G-S10）
     MeSubPage(
         tag = MeTags.NICKNAME_PAGE,
         title = texts.text("nickname.title"),
         texts = texts,
         onBack = onBack,
         contentPadding = SETTINGS_CONTENT_PADDING,
-        bottomSurface = true,
-        bottom = {
-            CouliButton(
-                text = texts.text("nickname.save"),
-                onClick = { controller.save() },
-                enabled = check.saveEnabled && !blocked && controller.editable,
-                loading = state.saving,
-                modifier = Modifier.fillMaxWidth().testTag(MeTags.NICKNAME_SAVE),
-            )
-        },
     ) {
         val error = state.error?.message(texts)
-        // 白卡内边距 16、纵向 8：可见标签 → 输入框 → 错误 / 提示行 + 计数 → 说明句（S17 / S18）
+        val longest = mapOf("max_len" to controller.longest.toString())
+        // 白卡内边距 16、纵向 8：可见标签 → 输入框 → 错误 / 提示行 + 计数（S17 / S18）；卡片下面是说明句，再下面紧跟【保存】
         Column(
             modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
@@ -214,7 +211,7 @@ internal fun NicknamePage(
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 val hint =
                     when {
-                        check.length > NicknameInput.MAX -> texts.text("nickname.too_long")
+                        check.length > controller.longest -> texts.format("nickname.too_long", longest)
                         check.length == 0 && state.input.isNotEmpty() -> texts.text("nickname.empty")
                         else -> null
                     }
@@ -226,16 +223,42 @@ internal fun NicknamePage(
                     }
                 }
                 Text(
-                    text = texts.format("nickname.counter", mapOf("n" to check.length.toString())),
+                    text = texts.format("nickname.counter", longest + ("n" to check.length.toString())),
                     style = CouliTypography.caption,
-                    color = if (check.length > NicknameInput.MAX) CouliColors.statusErrorText else CouliColors.textSecondary,
+                    color = if (check.length > controller.longest) CouliColors.statusErrorText else CouliColors.textSecondary,
                     modifier = Modifier.testTag(MeTags.NICKNAME_COUNTER),
                 )
             }
-            Text(text = texts.text("nickname.hint"), style = CouliTypography.caption, color = CouliColors.textSecondary)
         }
+        SettingsNote(nicknameNote(texts, controller.limits))
+        // 可用条件只看长度、是否改过和限流；30415 后不置灰（G-S10）
+        CouliButton(
+            text = texts.text("nickname.save"),
+            onClick = { controller.save() },
+            enabled = check.saveEnabled && !blocked && controller.editable,
+            loading = state.saving,
+            modifier = Modifier.fillMaxWidth().testTag(MeTags.NICKNAME_SAVE),
+        )
     }
 }
+
+/** 昵称说明：数字取下发的长度和次数，取不到时用不写数字的那一句（BR-TEXT-14 表 C）。 */
+private fun nicknameNote(
+    texts: MeTexts,
+    limits: NicknameLimits?,
+): String =
+    if (limits == null) {
+        texts.text("settings.nickname.hint.plain")
+    } else {
+        texts.format(
+            "settings.nickname.hint",
+            mapOf(
+                "min_len" to limits.shortest.toString(),
+                "max_len" to limits.longest.toString(),
+                "monthly_limit" to limits.monthlyLimit.toString(),
+            ),
+        )
+    }
 
 /** 通知设置子页的状态。[service] 为 null = 还没读到（或没有接口实现）。 */
 data class NotifyState(
@@ -415,7 +438,6 @@ internal fun NotifySettingsPage(
                         texts = texts,
                         tag = MeTags.NOTIFY_SWITCH,
                         enabled = !state.switching && !blocked,
-                        descBelow = true,
                         onChange = controller::toggle,
                     )
                 },

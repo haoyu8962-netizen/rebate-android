@@ -8,7 +8,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText as textIs
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.me.Diagnostics
 import com.couli.feature.me.MeTags
@@ -26,7 +25,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * 关于（brief-b-android P12–P19，画板 About-v2 / AboutBeforeFiling / AboutDark）：头部（图标 80、名字 17/600、版本 14 等宽数字）、AI 公示分组名在卡外、
- * 复制按钮带图标 + 居中说明、轻提示成功带对勾 / 失败不带；复制内容逐字等于白名单输出、统一写入口一次。App 图标没有新标记可依，按品牌色像素外接框量。
+ * 浅橙复制按钮带图标 + 左对齐说明、轻提示成功带对勾 / 失败不带；复制内容逐字等于白名单输出、统一写入口一次。App 图标没有新标记可依，按品牌色像素外接框量。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
@@ -168,7 +167,7 @@ class PrivacyVisualAboutTest {
 
     // ---------------------------------------------------------------- P17 复制按钮与说明
 
-    @Test fun p17CopyButtonHasCopyIcon20AndCenteredNoteEightBelow() {
+    @Test fun p17CopyButtonIsTonalWithCopyIcon20AndLeftAlignedNoteEightBelow() {
         host.launchAbout()
         val button = host.node(MeTags.ABOUT_COPY)
         val d = button.density()
@@ -184,10 +183,12 @@ class PrivacyVisualAboutTest {
         // 没有被撑宽（撑宽时居中排版会把字形推离图标，这正是原断言要拦的）。
         assertDp("文字节点紧贴字形（宽差 ≤ 1.5）：${text.box()} / ${text.glyphBox()}", text.glyphBox().width / d, text.box().width, d, 1.5f)
         assertDp("图标与文字间 8", 8f, text.textBox().left - icons.single().right, d, 1.5f)
-        val note = host.pageText(AppMeTexts.text("about.copy_desc"))
+        assertEquals("深橙字", host.palette.link, text.textStyle().color)
+        assertFalse("不再是白底描边", sameColor(host.pixels(button).at(b.left + 16 * d, b.center.y), host.palette.surface))
+        val note = host.pageText(AppMeTexts.text("about.copy_diagnostics.desc"))
         assertEquals("说明 12", 12f, note.textStyle().fontSize.value, 0.01f)
         assertEquals(host.palette.secondary, note.textStyle().color)
-        assertEquals("说明居中", TextAlign.Center, note.textStyle().textAlign)
+        assertDp("说明左对齐，缩进 4", 20f, note.glyphBox().left, d, 1.5f)
         assertDp("按钮到说明 8", 8f, note.textBox().top - b.bottom, d, 1f)
         assertDp("公示卡到按钮 16（块间）", 16f, b.top - card(host.pixels(filing), filing.textBox()).bottom, d, 1.5f)
     }

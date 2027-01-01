@@ -42,6 +42,9 @@ internal class SettingsVisualEnv : MeEnv {
     var webClears = 0
     var tipsResets = 0
 
+    /** 生效配置：默认只有昵称限制（取值同 BR-ID-39）；要测开关、别的上限或取不到时由用例换掉。 */
+    var config: JsonObject? = SettingsVisualFixtures.nicknameConfig()
+
     override fun identity() = identityFlow.value
 
     override fun sessionScope() = AccountRaw.FULL
@@ -57,7 +60,7 @@ internal class SettingsVisualEnv : MeEnv {
 
     override fun forceUpdate() = error("设置一族视觉测试不应触发强更")
 
-    override fun configData(): JsonObject? = null
+    override fun configData(): JsonObject? = config
 
     override fun availableRoutes() = routes
 

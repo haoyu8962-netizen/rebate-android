@@ -3,21 +3,15 @@ package com.couli.feature.me
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonVariant
-import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTypography
 import com.couli.core.me.AboutView
 import com.couli.core.me.Diagnostics
 import com.couli.core.me.SettingsItems
@@ -109,20 +103,13 @@ fun AboutScreen(
             AboutAgreements(texts = texts, onOpen = controller::openAgreement)
             controller.filing()?.let { filing -> AboutFiling(label = texts.text("about.filing_title"), text = filing) }
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-                CouliButton(
+                SettingsTonalButton(
                     text = texts.text("about.copy_diagnostics"),
                     onClick = controller::copyDiagnostics,
-                    variant = CouliButtonVariant.SECONDARY,
                     leadingIcon = CouliIcons.copy,
-                    modifier = Modifier.fillMaxWidth().testTag(MeTags.ABOUT_COPY),
+                    modifier = Modifier.testTag(MeTags.ABOUT_COPY),
                 )
-                Text(
-                    text = texts.text("about.copy_desc"),
-                    style = CouliTypography.caption,
-                    color = CouliColors.textSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                SettingsNote(texts.text("about.copy_diagnostics.desc"))
             }
         }
     }

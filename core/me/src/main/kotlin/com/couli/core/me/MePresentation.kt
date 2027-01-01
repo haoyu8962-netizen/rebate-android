@@ -538,17 +538,19 @@ data class NicknameCheck(
     val saveEnabled: Boolean,
 )
 
-/** 修改昵称的输入判定（G27）：去首尾空白后 1–16 个字素才可保存；与当前昵称相同不可保存。 */
+/** 修改昵称的输入判定（G27）：去首尾空白后字素数在下发的长度范围里才可保存（没取到时 1–[MAX]）；与当前昵称相同不可保存。 */
 object NicknameInput {
     const val MAX = 16
 
     fun model(
         current: String,
         input: String,
+        limits: NicknameLimits? = null,
     ): NicknameCheck {
         val trimmed = input.trim()
         val length = if (trimmed.isEmpty()) 0 else Graphemes.count(trimmed)
-        return NicknameCheck(trimmed, length, length in 1..MAX && trimmed != current.trim())
+        val allowed = (limits?.shortest ?: 1)..(limits?.longest ?: MAX)
+        return NicknameCheck(trimmed, length, length in allowed && trimmed != current.trim())
     }
 
     fun check(
