@@ -20,6 +20,7 @@ import com.couli.core.router.PrivacyState
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
 import com.couli.feature.me.MeDeps
+import com.couli.feature.me.MeEnv
 import com.couli.feature.me.MeGates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,9 +36,16 @@ internal class PromotionFixture(
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val env = MeVisualEnv()
+
+    /** 远程配置（帮助中心的文章等）；缺省没有。 */
+    var config: JsonObject? = null
+    private val configured =
+        object : MeEnv by env {
+            override fun configData(): JsonObject? = config
+        }
     val api = HomeVisualApi()
     var now = MeVisualFixtures.now
-    val deps = MeDeps(api, env, MeGates(scope, clock = { now }), clock = { now }, service = scope)
+    val deps = MeDeps(api, configured, MeGates(scope, clock = { now }), clock = { now }, service = scope)
     lateinit var access: PromotionAccess
     private var board: Clipboard0724Fixture? = null
     val clipboard get() = checkNotNull(board)

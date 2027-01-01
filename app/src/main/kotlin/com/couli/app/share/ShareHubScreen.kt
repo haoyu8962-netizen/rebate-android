@@ -1,15 +1,16 @@
 package com.couli.app.share
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -17,22 +18,21 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -40,31 +40,40 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.R
 import com.couli.app.clipboard.AppClipboard
-import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.app.clipboard.LookupItem
 import com.couli.app.discovery.DiscoveryDraftTexts
-import com.couli.app.discovery.DiscoveryItem
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoveryState
-import com.couli.app.discovery.value
+import com.couli.app.home.EntryIssues
+import com.couli.app.home.FixEntry
+import com.couli.app.home.NoticeRow
 import com.couli.app.search.SearchDraftTexts
 import com.couli.app.share.ShareDraftTexts.text
+import com.couli.core.clipboard.ClipboardCandidates
+import com.couli.core.clipboard.ClipboardRules
+import com.couli.core.clipboard.ParseNoticeAction
 import com.couli.core.designsystem.BadgedTitle
+import com.couli.core.designsystem.BuyButtonState
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliDivider
 import com.couli.core.designsystem.CouliFilterChip
 import com.couli.core.designsystem.CouliIcons
-import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.EndWrapRow
+import com.couli.core.designsystem.ErrorAnnouncement
+import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.NavBar
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
@@ -93,58 +102,24 @@ internal fun ShareHubRoute(
     val limited by access.deps.gates.discovery.blocked
         .collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
-    val focus = LocalFocusManager.current
+    LaunchedEffect(hub, limited) { if (!limited) hub.picker.start() }
     key(version) {
-        HubLayout(
-            back,
-            {
-                // 两个入口都可见。仅手动展开收藏时请求列表，切换来源仍由原选择器撤销旧勾选。
-                PickerCard(
-                    title = text("hub.input_tab"),
-                    active = hub.tab == 0,
-                    action = text("hub.show_input"),
-                    open = { hub.switch(0) },
-                ) {
-                    ParsePanel(hub, blocked, busy, board.rebateLookup.platforms())
-                }
-                PickerCard(
-                    title = text("share_hub.from_favorites"),
-                    active = hub.tab == 1,
-                    action = text("hub.show_favorites"),
-                    open = {
-                        focus.clearFocus()
-                        hub.switch(1)
-                    },
-                ) {
-                    FavoritePanel(hub, limited)
-                }
-            },
-            {
-                if (hub.selected != null) {
-                    CouliButton(
-                        text(if (hub.tab == 1) "share_hub.go_share" else "hub.generate"),
-                        hub::generate,
-                        Modifier.fillMaxWidth().testTag("hub.generate"),
-                        enabled = hub.selected?.let(hub::allowed) == true,
-                    )
-                }
-                if (hub.rejected) Hint(text("hub.stale"))
-            },
-            {
-                access.help("share_rules")?.let { Shortcut("hub.full_rules", it) }
-                if ("OrderList" in access.deps.env.availableRoutes()) Shortcut("hub.orders", access::orders)
-                if (access.allows("Earnings")) Shortcut("hub.earnings") { access.open("Earnings") }
-            },
-        )
+        HubLayout(back) {
+            ShareIntroduction(access)
+            HubCard(text("hub.input_tab")) { ParsePanel(hub, blocked, busy, board.rebateLookup.platforms()) }
+            val manage = hub.manage()
+            HubCard(
+                text("share_hub.from_favorites"),
+                end = { if (manage != null) HubLink(text("hub.manage"), manage, Modifier.testTag("hub.manage")) },
+            ) { FavoritePanel(hub, limited) }
+        }
     }
 }
 
 @Composable
 private fun HubLayout(
     back: () -> Unit,
-    picker: @Composable () -> Unit,
-    action: @Composable () -> Unit,
-    shortcuts: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         Modifier
@@ -163,58 +138,79 @@ private fun HubLayout(
                 .verticalScroll(rememberScrollState())
                 .padding(CouliSpacing.space4),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-        ) {
-            ShareIntroduction(shortcuts)
-            picker()
-        }
-        Column(
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .widthIn(max = HUB_MAX_WIDTH.dp)
-                .fillMaxWidth()
-                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
-        ) { action() }
+            content = content,
+        )
     }
 }
 
 private const val HUB_MAX_WIDTH = 600
-private const val ILLUSTRATION_MAX_SCALE = 1.3f
+
+/** 字放得比这还大时，横幅不画插图，并排的东西改成上下排。 */
+private const val WIDE_MAX_SCALE = 1.3f
 
 @Composable
-private fun PickerCard(
+private fun stacked(): Boolean = LocalDensity.current.fontScale > WIDE_MAX_SCALE
+
+@Composable
+private fun HubCard(
     title: String,
-    active: Boolean,
-    action: String,
-    open: () -> Unit,
-    content: @Composable () -> Unit,
+    end: @Composable () -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        Modifier
-            .fillMaxWidth()
-            .couliCard()
-            .then(if (active) Modifier else Modifier.clickable(role = Role.Button, onClick = open))
-            .padding(CouliSpacing.space4),
+        Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                title,
-                Modifier.weight(1f).semantics { heading() },
-                style = CouliTextStyles.bodySemibold,
-                color = CouliColors.textPrimary,
-            )
-            if (!active) {
-                Text(action, style = CouliTextStyles.footnoteMedium, color = CouliColors.textLink)
-                Icon(CouliIcons.chevron, null, Modifier.size(CouliSizes.iconSmall), tint = CouliColors.textLink)
-            }
-        }
-        if (active) content()
+        EndWrapRow(
+            Modifier.fillMaxWidth(),
+            start = {
+                Text(
+                    title,
+                    Modifier.semantics { heading() },
+                    style = CouliTextStyles.bodySemibold,
+                    color = CouliColors.textPrimary,
+                )
+            },
+            end = end,
+        )
+        content()
     }
 }
 
+/** 文字和箭头，左右不留边，能和标题对齐。 */
 @Composable
-private fun ShareIntroduction(shortcuts: @Composable () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun HubLink(
+    label: String,
+    tap: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    Row(
+        modifier
+            .clickable(role = Role.Button, onClick = tap)
+            .heightIn(min = CouliSizes.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1, Alignment.CenterHorizontally),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(CouliSizes.iconSmall), tint = CouliColors.textLink)
+        Text(label, style = CouliTextStyles.footnoteMedium, color = CouliColors.textLink)
+        Icon(CouliIcons.chevron, null, Modifier.size(CouliSizes.iconSmall), tint = CouliColors.textLink)
+    }
+}
+
+private class HubShortcut(
+    val label: String,
+    val icon: ImageVector,
+    val tap: () -> Unit,
+)
+
+@Composable
+private fun ShareIntroduction(access: PromotionAccess) {
+    val shortcuts =
+        listOfNotNull(
+            HubShortcut("hub.orders", CouliIcons.orders, access::orders).takeIf { "OrderList" in access.deps.env.availableRoutes() },
+            HubShortcut("hub.earnings", CouliIcons.trend) { access.open("Earnings") }.takeIf { access.allows("Earnings") },
+        )
     Column(
         Modifier
             .fillMaxWidth()
@@ -223,43 +219,48 @@ private fun ShareIntroduction(shortcuts: @Composable () -> Unit) {
             .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space4),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Column(
+                Modifier.weight(1f).padding(bottom = CouliSpacing.space2),
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+            ) {
                 Text(text("hub.title"), style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
                 Hint(text("share_hub.rule_note"))
-                Shortcut(if (expanded) "hub.less" else "hub.rules") { expanded = !expanded }
+                access.help("share_rules")?.let { HubLink(text("hub.rules"), it, Modifier.testTag("hub.rules")) }
             }
-            if (LocalDensity.current.fontScale <= ILLUSTRATION_MAX_SCALE) {
-                Image(painterResource(R.drawable.share_flight), null, Modifier.size(96.dp, 88.dp))
-            }
+            if (!stacked()) Image(painterResource(R.drawable.share_flight), null, Modifier.size(96.dp, 88.dp))
         }
-        if (expanded) Hint(text("hub.details"))
-        HorizontalDivider(color = CouliColors.brandSubtle)
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) { shortcuts() }
+        if (shortcuts.isNotEmpty()) {
+            HorizontalDivider(color = CouliColors.brandSubtle)
+            Shortcuts(shortcuts)
+        }
     }
 }
 
 @Composable
-private fun Shortcut(
+private fun Shortcuts(items: List<HubShortcut>) {
+    if (stacked()) {
+        Column(Modifier.fillMaxWidth()) { items.forEach { HubLink(text(it.label), it.tap, Modifier.fillMaxWidth(), it.icon) } }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        items.forEachIndexed { index, item ->
+            if (index > 0) VerticalDivider(Modifier.height(CouliSpacing.space5), color = CouliColors.borderSubtle)
+            HubLink(text(item.label), item.tap, Modifier.weight(1f), item.icon)
+        }
+    }
+}
+
+@Composable
+private fun TextAction(
     label: String,
     tap: () -> Unit,
-) {
-    val icon =
-        when (label) {
-            "hub.orders" -> CouliIcons.orders
-            "hub.earnings" -> CouliIcons.trend
-            "hub.full_rules" -> CouliIcons.info
-            else -> null
-        }
-    CouliButton(
-        text(label),
-        tap,
-        variant = CouliButtonVariant.TEXT,
-        size = CouliButtonSize.COMPACT,
-        leadingIcon = icon,
-        leadingIconSize = CouliSizes.iconSmall,
-        textStyle = CouliTextStyles.footnoteMedium,
-    )
-}
+) = CouliButton(
+    text(label),
+    tap,
+    variant = CouliButtonVariant.TEXT,
+    size = CouliButtonSize.COMPACT,
+    textStyle = CouliTextStyles.footnoteMedium,
+)
 
 @Composable
 private fun Hint(message: String) {
@@ -342,31 +343,56 @@ private fun ParsePanel(
         enabled = desk.input.isNotBlank() && !busy && !blocked,
         loading = desk.loading,
         loadingDescription = text("hub.loading"),
-        variant = if (desk.rows().isEmpty()) CouliButtonVariant.PRIMARY else CouliButtonVariant.SECONDARY,
+        variant = if (desk.items().isEmpty()) CouliButtonVariant.PRIMARY else CouliButtonVariant.SECONDARY,
     )
     ParseFeedback(hub, blocked)
 }
 
+/** 识别到的每一件直接【去分享】；分享不了的那一条说清原因，给能改、能搜的路。 */
 @Composable
 private fun ParseFeedback(
     hub: ShareHub,
     blocked: Boolean,
 ) {
     val desk = hub.lookup
-    val warning = if (blocked) "error.42901" else desk.messageKey ?: desk.response?.textKey
-    if (warning != null) {
-        Hint(ClipboardDraftTexts.text(warning).ifBlank { text("hub.error") })
-    } else if (desk.input.isNotBlank()) {
-        Hint(text(if (desk.duplicateCount > 0) "hub.dedup" else "hub.limit"))
+    if (desk.loading) return
+    val several = desk.entries.size > 1
+    val sent = desk.entries.any { it.state == ClipboardCandidates.EntryState.READY }
+    hub.fixing?.let { FixEntry(desk, it, { hub.fixing = null }, hub::replace) }
+    if (several && (desk.response != null || !sent)) {
+        EntryIssues(desk, { hub.fixing = it }, hub::searchFor)
+        // 一条都没交出去时，上面已经逐条说清
+        if (!sent) return
     }
-    desk.rows().forEach { row ->
-        val card = row.card
-        if (card != null && row.errorCode == null) {
-            ProductChoice(card, hub)
-        } else {
-            Hint(ClipboardDraftTexts.text("error.${row.errorCode}").ifBlank { text("hub.stale") })
-        }
+    val items = hub.items()
+    if (items.isEmpty() && blocked) Hint(text("error.42901"))
+    items.singleOrNull()?.notice?.let { ErrorAnnouncement(it.text, actionFocus = null) }
+    items.forEachIndexed { index, item ->
+        if (index > 0) CouliDivider()
+        ParsedItem(item, hub, several, blocked)
     }
+}
+
+@Composable
+private fun ParsedItem(
+    item: LookupItem,
+    hub: ShareHub,
+    several: Boolean,
+    blocked: Boolean,
+) {
+    val notice = item.notice
+    if (notice == null) {
+        item.card?.let { ProductRow(it, hub) }
+        return
+    }
+    val fixable = notice.unrecognized && hub.entryOf(item) != null
+    NoticeRow(
+        // 只有一件时不显示条号和标题（BR-PRICE-08 细则「无返利不出卡」）
+        item = if (several) item else item.copy(number = null, title = null),
+        notice = notice,
+        blocked = blocked,
+        fix = if (fixable) ({ hub.fixing = item.number?.minus(1) }) else null,
+    ) { hub.follow(item) }
 }
 
 @Composable
@@ -374,74 +400,40 @@ private fun FavoritePanel(
     hub: ShareHub,
     limited: Boolean,
 ) {
-    val page = hub.picker.page
+    val picker = hub.picker
+    val page = picker.page
     if (page == null) {
-        if (limited) Hint(text("error.42901")) else Shortcut("hub.retry") { hub.picker.more() }
+        if (limited) Hint(text("error.42901")) else TextAction("hub.retry") { picker.more() }
         return
     }
-    var filter by remember { mutableStateOf("") }
-    val visible = page.products
-    val platforms = visible.mapNotNull { it.card.value("platform") }.distinct()
-    var shop by remember { mutableStateOf<String?>(null) }
-    val active = shop?.takeIf { it in platforms && platforms.size > 1 }
-    if (platforms.size > 1) {
-        FavoritePlatforms(platforms, active) {
-            shop = it
-            hub.select(null)
-        }
+    val loaded = picker.loaded()
+    if (loaded.isNotEmpty() || page.phase == DiscoveryPhase.LOADING) FavoritePlatforms(picker.platform) { picker.platform = it }
+    val hidden = picker.hidden()
+    if (hidden > 0) Hint(DiscoveryDraftTexts.count("favorites.unavailable.notice", hidden))
+    val shown = picker.shown()
+    if (loaded.isNotEmpty() && shown.isEmpty()) Hint(text("hub.no_match"))
+    shown.forEachIndexed { index, card ->
+        if (index > 0) CouliDivider()
+        ProductRow(card, hub) { picker.view(card) }
     }
-    if (visible.isEmpty() && page.unavailable.isNotEmpty()) {
-        Hint(DiscoveryDraftTexts.count("favorites.unavailable.notice", page.unavailable.size))
-    }
-    if (visible.isNotEmpty()) {
-        CouliTextField(
-            value = filter,
-            onValueChange = {
-                filter = it
-                hub.select(null)
-            },
-            modifier = Modifier.fillMaxWidth().testTag("hub.filter"),
-            placeholder = text("hub.filter"),
-            clearLabel = text("hub.clear"),
-        )
-    }
-    FilteredFavorites(visible, filter.trim(), active, hub)
     if (limited) Hint(text("error.42901")) else FavoriteFooter(page, hub)
 }
 
-@Composable
-private fun FilteredFavorites(
-    visible: List<DiscoveryItem.Product>,
-    filter: String,
-    active: String?,
-    hub: ShareHub,
-) {
-    val matches = visible.filter { it.matchesFavorite(filter, active) }
-    if (visible.isNotEmpty() && matches.isEmpty() && filter.isNotBlank()) Hint(text("hub.no_match"))
-    matches.forEachIndexed { index, item ->
-        if (index > 0) HorizontalDivider(color = CouliColors.borderSubtle)
-        ProductChoice(item.card, hub)
-    }
-}
-
-private fun DiscoveryItem.Product.matchesFavorite(
-    query: String,
-    platform: String?,
-): Boolean =
-    (platform == null || card.value("platform") == platform) &&
-        card.value("title").orEmpty().contains(query, ignoreCase = true)
-
-/** 只按当前已加载的收藏分组，翻页、搜索或改平台时沿用原商品有效性检查。 */
+/** 四格常驻，只在已加载的收藏里分；没有的再【加载更多】。 */
 @Composable
 private fun FavoritePlatforms(
-    platforms: List<String>,
     selected: String?,
     select: (String?) -> Unit,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         CouliFilterChip(text("hub.all"), selected == null, { select(null) })
-        platforms.forEach { code ->
-            CouliFilterChip(SearchDraftTexts.text(ProductCardKeys.platform(code)), selected == code, { select(code) })
+        ClipboardRules.PLATFORMS.forEach { code ->
+            CouliFilterChip(
+                SearchDraftTexts.text(ProductCardKeys.platform(code)),
+                selected == code,
+                { select(code) },
+                Modifier.testTag("hub.platform.$code"),
+            )
         }
     }
 }
@@ -455,13 +447,13 @@ private fun FavoriteFooter(
         DiscoveryPhase.READY -> {
             if (page.items.isEmpty()) {
                 Hint(text("share_hub.favorites_empty"))
-                Shortcut("favorites.go_home", hub.picker::browse)
+                TextAction("favorites.go_home", hub.picker::browse)
             }
             if (page.products.any { ProductCardMapper.stale(it.card) }) {
-                Shortcut("hub.refresh") { hub.picker.more(refresh = true) }
+                TextAction("hub.refresh") { hub.picker.more(refresh = true) }
             }
-            if (page.nextCursor != null) Shortcut("hub.more") { hub.picker.more() }
-            if (page.nextCursor == null && page.products.isNotEmpty()) Hint(text("price_basis.general"))
+            if (page.nextCursor != null) TextAction("hub.more") { hub.picker.more() }
+            if (page.nextCursor == null && hub.picker.loaded().isNotEmpty()) Hint(text("price_basis.general"))
         }
 
         DiscoveryPhase.LOADING -> {
@@ -470,73 +462,97 @@ private fun FavoriteFooter(
 
         else -> {
             Hint(text("hub.error"))
-            Shortcut("hub.retry") { hub.picker.more() }
+            TextAction("hub.retry") { hub.picker.more() }
         }
     }
 }
 
+/** 一件商品：左边图、标题和价格，右边【去分享】。收藏里的点左边看详情（[view]）。 */
 @Composable
-private fun ProductChoice(
+private fun ProductRow(
     card: JsonObject,
     hub: ShareHub,
+    view: (() -> Unit)? = null,
 ) {
-    val selected = hub.selected === card
+    val mapped = hub.mapped(card)
     val enabled = hub.allowed(card)
-    val data = ProductCardMapper.map(card, SearchDraftTexts).data
-    val favorite = hub.tab == 1
-    val choice = Modifier.testTag("hub.choice").selectable(selected, enabled, Role.RadioButton) { hub.select(card) }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (favorite) Modifier else choice)
-            .padding(vertical = CouliSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        val detail =
-            if (favorite) {
-                Modifier.testTag("hub.detail").clickable(enabled = enabled, role = Role.Button) { hub.picker.view(card) }
-            } else {
-                Modifier
-            }
+    val stacked = stacked()
+    Column(Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space2).testTag("hub.product")) {
         Row(
-            Modifier.weight(1f).then(detail),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         ) {
-            ProductThumbnail(label = data.imageLabel, size = CouliSpacing.space16, imageUrl = data.imageUrl)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                BadgedTitle(data.platformName, data.title, style = CouliTextStyles.footnoteSemibold, platformCode = data.platformCode)
-                when {
-                    ProductCardMapper.stale(card) -> Hint(data.staleNote ?: text("hub.stale"))
-                    !enabled -> Hint(text("hub.invalid"))
-                    data.price != null -> data.price?.let { PriceTagMain(it, size = PriceTagSize.AI) }
-                    else -> data.priceUnavailableText?.let { Hint(it) }
+            val open =
+                if (view ==
+                    null
+                ) {
+                    Modifier
+                } else {
+                    Modifier.testTag("hub.detail").clickable(enabled = enabled, role = Role.Button, onClick = view)
                 }
-            }
+            ProductSummary(mapped, Modifier.weight(1f).then(open)) { ProductNote(card, mapped, enabled, hub) }
+            if (!stacked) ShareAction(card, mapped, enabled, hub)
         }
-        if (enabled) ChoicePill(selected, if (favorite) choice else Modifier)
+        if (stacked) Box(Modifier.align(Alignment.End)) { ShareAction(card, mapped, enabled, hub) }
+        if (hub.rejected === card) Hint(text("hub.stale"))
     }
 }
 
 @Composable
-private fun ChoicePill(
-    selected: Boolean,
-    modifier: Modifier,
+private fun ProductSummary(
+    mapped: MappedProductCard,
+    modifier: Modifier = Modifier,
+    note: @Composable () -> Unit,
 ) {
-    Box(
-        modifier.heightIn(min = CouliSizes.touchTarget).widthIn(min = CouliSizes.touchTarget),
-        contentAlignment = Alignment.Center,
+    val data = mapped.data
+    Row(
+        modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        Text(
-            text(if (selected) "hub.picked" else "hub.pick"),
-            Modifier
-                .background(
-                    if (selected) CouliColors.buttonPrimaryDefaultBackground else CouliColors.brandSubtle,
-                    RoundedCornerShape(CouliRadius.pill),
-                ).padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space2),
-            style = CouliTextStyles.footnoteMedium,
-            color = if (selected) CouliColors.buttonPrimaryDefaultText else CouliColors.brandEmphasis,
-        )
+        ProductThumbnail(label = data.imageLabel, size = CouliSpacing.space16, imageUrl = data.imageUrl)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            BadgedTitle(data.platformName, data.title, style = CouliTextStyles.footnoteSemibold, platformCode = data.platformCode)
+            note()
+        }
     }
+}
+
+/** 标题下面那一行：现在的价格，或为什么分享不了。 */
+@Composable
+private fun ProductNote(
+    card: JsonObject,
+    mapped: MappedProductCard,
+    enabled: Boolean,
+    hub: ShareHub,
+) {
+    val price = mapped.data.price
+    when {
+        mapped.stale -> Hint(text("hub.stale"))
+        mapped.priceUnavailable -> Hint(mapped.data.priceUnavailableText.orEmpty())
+        !enabled && !hub.supported(card) -> Hint(text("error.30131"))
+        !enabled && mapped.buyState != BuyButtonState.RETRY_LATER -> Hint(text("hub.stale"))
+        price != null -> PriceTagMain(price, size = PriceTagSize.AI)
+    }
+}
+
+/** 【去分享】；平台维护或查不到价格时是点不了的「稍后再试」，其他分享不了的不出按钮。 */
+@Composable
+private fun ShareAction(
+    card: JsonObject,
+    mapped: MappedProductCard,
+    enabled: Boolean,
+    hub: ShareHub,
+) {
+    if (!enabled && (mapped.stale || mapped.buyState != BuyButtonState.RETRY_LATER)) return
+    val title = mapped.data.title
+    CouliButton(
+        if (enabled) text("share_hub.go_share") else mapped.retryLaterText,
+        { hub.share(card) },
+        // 一屏好几个同名按钮，读屏要分得清是哪一件
+        Modifier.testTag("hub.share").semantics { stateDescription = title },
+        variant = CouliButtonVariant.TONAL,
+        size = CouliButtonSize.COMPACT,
+        enabled = enabled,
+    )
 }

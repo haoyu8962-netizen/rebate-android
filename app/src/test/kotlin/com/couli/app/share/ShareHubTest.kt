@@ -1,11 +1,18 @@
 package com.couli.app.share
 
 import android.app.Application
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText as textMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -15,9 +22,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
 import com.couli.app.me.MeVisualFixtures
 import com.couli.app.routing.RouteDestination
+import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
+import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.network.ApiResult
 import com.couli.core.router.PrivacyState
 import com.couli.feature.product.ShareHandoff
 import com.couli.feature.product.SharePayload
@@ -44,8 +54,9 @@ class ShareHubTest {
 
     @After fun close() = host.close()
 
-    private fun launch() {
+    private fun launch(reply: () -> ApiResult = { MeVisualFixtures.ok(favorites()) }) {
         host.start(HUB)
+        host.api.reply = { reply() }
         host.show { ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
     }
 
@@ -61,26 +72,303 @@ class ShareHubTest {
         assertEquals(1, host.clipboard.system.reads)
     }
 
-    @Test fun recognisingAndChoosingNeverCreateAShareLink() {
+    @Test fun recognisingNeverOpensOrCreatesAShareLink() {
         launch()
         rule.onNode(hasSetTextAction()).performTextReplacement(LINK)
         assertTrue(host.clipboard.requests.isEmpty())
-        rule.onNodeWithTag("hub.parse").performClick()
-        rule.runOnUiThread { host.clipboard.settle() }
-        rule.onNodeWithTag("hub.generate").assertDoesNotExist()
-        rule.onNodeWithTag("hub.choice").performClick()
+        recognise()
         assertTrue(host.clipboard.navigations.isEmpty())
-        rule.onNodeWithTag("hub.generate").performClick()
+        rule.onNodeWithTag("hub.share").performClick()
         val (route, params) = host.clipboard.navigations.single()
         assertEquals("ProductShare", route)
         assertEquals(setOf("platform", "product_key"), params.keys)
         assertTrue(host.sent("createShare").isEmpty())
     }
 
+    // ---------------------------------------------------------------- 两张卡常驻
+
+    @Test fun bothWaysToPickAreOpenFromTheStart() {
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:1", "收藏的茶杯"))) }
+        rule.onNodeWithTag("hub.parse").assertExists()
+        rule.onNodeWithText("收藏的茶杯", substring = true).assertExists()
+        assertEquals(1, host.sent("listFavorites").size)
+        recognise(LINK)
+        rule.onNodeWithText("0724商品", substring = true).assertExists()
+        rule.onNodeWithText("收藏的茶杯", substring = true).assertExists()
+        assertEquals(1, host.sent("listFavorites").size)
+    }
+
+    /** 每一行的【去分享】打开的就是那一行：筛过平台、翻过页、另一张卡里识别过之后也一样。 */
+    @Test fun everyRowSharesItsOwnProduct() {
+        var page =
+            JsonObject(
+                favorites(favorite("jd:1", "甲"), taobao("tb:1", "乙"), favorite("jd:2", "丙")) + ("next_cursor" to JsonPrimitive("more")),
+            )
+        launch { MeVisualFixtures.ok(page) }
+        shareRow("丙")
+        assertEquals("jd:2", lastShared())
+        rule.onNodeWithTag("hub.platform.taobao").performScrollTo().performClick()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(1)
+        shareRow("乙")
+        assertEquals("tb:1", lastShared())
+        rule.onNodeWithTag("hub.platform.pdd").performScrollTo().performClick()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(0)
+        rule.onNodeWithText("已加载的收藏中没有匹配商品").assertExists()
+        rule.onNodeWithText("全部").performScrollTo().performClick()
+        page = favorites(favorite("jd:9", "丁"))
+        rule.onNodeWithText("加载更多").performScrollTo().performClick()
+        recognise(LINK)
+        shareRow("甲")
+        assertEquals("jd:1", lastShared())
+        shareRow("丁")
+        assertEquals("jd:9", lastShared())
+        shareRow("0724商品")
+        assertEquals("tb:0724", lastShared())
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    /** 没能打开分享页：只在点的那一行说明，别的行和收藏都还在。 */
+    @Test fun aRowThatCannotOpenSaysSoItself() {
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:1", "甲"), favorite("jd:2", "乙"))) }
+        rule.runOnUiThread { host.env.routes -= "ProductShare" }
+        shareRow("乙")
+        assertTrue(host.clipboard.navigations.isEmpty())
+        rule.onAllNodesWithText(CHANGED).assertCountEquals(1)
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(2)
+    }
+
+    @Test fun managingFavoritesNeedsTheFavoritesPage() {
+        launch()
+        rule.onNodeWithText("管理收藏").assertDoesNotExist()
+    }
+
+    @Test fun managingFavoritesOpensTheFavoritesPage() {
+        host.env.routes += "Favorites"
+        launch()
+        rule.onNodeWithText("管理收藏").performScrollTo().performClick()
+        assertEquals(
+            "Favorites",
+            host.env.opened
+                .single()
+                .first,
+        )
+    }
+
+    @Test fun rulesAreHiddenUntilTheyAreConfigured() {
+        launch()
+        rule.onNodeWithText("分享规则").assertDoesNotExist()
+    }
+
+    @Test fun rulesOpenTheConfiguredArticle() {
+        host.env.routes += "Help"
+        host.config = json("""{"help_links":{"share_rules":{"route":"Help","params":{"article_id":"rules-1"}}}}""")
+        launch()
+        rule.onNodeWithText("分享规则").performClick()
+        assertEquals("Help" to json("""{"article_id":"rules-1"}"""), host.env.opened.single())
+    }
+
+    // ---------------------------------------------------------------- 识别失败：是哪一条、能改、能搜
+
+    /** 三条里第二条没认出来：【修改】拿出来的正好是第二条，改完只换这一段，旧结果撤下，不自动再查。 */
+    @Test fun fixingAFailedLinkTouchesOnlyThatLink() {
+        launch()
+        host.clipboard.response =
+            results("""{"card":${card("jd:1", "甲")}}""", """{"error_code":30132}""", """{"card":${card("jd:3", "丙")}}""")
+        recognise("\n\n  🎉 $JD 「甲」\n\n\n$LINK\n\n🎁 $JD2 「丙」\n")
+        rule.onNodeWithText("第 2 条").assertExists()
+        rule.onNodeWithText("这个链接或口令暂时识别不了").assertExists()
+        rule.onNodeWithTag("rebate.fix.2").performScrollTo().performClick()
+        field("rebate.fix.input").assert(textMatcher(LINK))
+        field("rebate.fix.input").performTextReplacement(OTHER)
+        rule.onNodeWithTag("rebate.fix.confirm").performClick()
+        field("hub.input").assert(textMatcher("\n\n  🎉 $JD 「甲」\n\n\n$OTHER\n\n🎁 $JD2 「丙」\n"))
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(0)
+        rule.onNodeWithText("第 2 条").assertDoesNotExist()
+        assertEquals(1, host.clipboard.parseBodies().size)
+    }
+
+    /** 同一个坏链接贴了两次：各按自己的位置改。 */
+    @Test fun theSameBadLineTwiceIsFixedByPosition() {
+        launch()
+        host.clipboard.response = results("""{"card":${card("jd:1", "甲")}}""", """{"card":${card("jd:3", "丙")}}""")
+        recognise("$JD\nabc123xyz\n$JD2\nabc123xyz")
+        rule.onNodeWithTag("rebate.fix.2").assertExists()
+        rule.onNodeWithTag("rebate.fix.4").performScrollTo().performClick()
+        field("rebate.fix.input").performTextReplacement(OTHER)
+        rule.onNodeWithTag("rebate.fix.confirm").performClick()
+        field("hub.input").assert(textMatcher("$JD\nabc123xyz\n$JD2\n$OTHER"))
+    }
+
+    /** 没取到商品名：带着平台去搜索，搜索框留空。 */
+    @Test fun aFailedLinkWithoutATitleSearchesItsPlatformOnly() {
+        launch()
+        for (code in listOf(30131, 30132)) {
+            host.clipboard.navigations.clear()
+            host.clipboard.response = results("""{"error_code":$code}""")
+            recognise(LINK)
+            rule.onNodeWithTag("rebate.fix.1").assertExists()
+            rule.onNodeWithText("用商品名搜索").performScrollTo().performClick()
+            assertEquals("$code", "Search" to json("""{"platform":"taobao"}"""), host.clipboard.navigations.single())
+        }
+    }
+
+    /** 平台的识别关着：不上传，每一条都说清，各能改、能搜。 */
+    @Test fun linksOfAClosedPlatformAreListedOneByOne() {
+        launch()
+        host.clipboard.config = json("""{"features":{"flags":{"clipboard.enabled.jd":false}}}""")
+        recognise("$JD\n$JD2 「保温杯」")
+        assertTrue(host.clipboard.parseBodies().isEmpty())
+        rule.onNodeWithTag("rebate.fix.1").assertExists()
+        rule.onNodeWithTag("rebate.fix.2").assertExists()
+        rule.onNodeWithTag("rebate.entry.search.1").performScrollTo().performClick()
+        rule.onNodeWithTag("rebate.entry.search.2").performScrollTo().performClick()
+        val opened = host.clipboard.navigations.map { it.second }
+        assertEquals(listOf(json("""{"platform":"jd"}"""), json("""{"q":"保温杯","platform":"jd"}""")), opened)
+    }
+
+    // ---------------------------------------------------------------- 暂无返利、已下架、价格过期
+
+    @Test fun noRebateAndOffShelfAreToldApartAndLeadToSimilarOnes() {
+        launch()
+        val none = card("jd:1", "保温杯", "no_rebate")
+        val off = card("jd:1", "保温杯").replace("\"availability\":\"ok\"", "\"availability\":\"off_shelf\"")
+        val cases =
+            listOf(
+                """{"card":$none}""" to "这件商品暂无返利",
+                """{"error_code":30148}""" to "这件商品暂无返利",
+                """{"card":$off}""" to "商品已下架",
+                """{"error_code":30141}""" to "商品已下架",
+            )
+        for ((row, sentence) in cases) {
+            host.clipboard.navigations.clear()
+            host.clipboard.response = results(row)
+            recognise("$JD 「保温杯」")
+            rule.onNodeWithText(sentence).assertExists()
+            // 说的是这件商品，不是链接没认出来：没有【修改】；只有一件时不写标题
+            rule.onNodeWithText("修改").assertDoesNotExist()
+            rule.onNode(textMatcher("保温杯")).assertDoesNotExist()
+            rule.onNodeWithTag("hub.share").assertDoesNotExist()
+            rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+            assertEquals(row, "Search" to json("""{"q":"保温杯","platform":"jd"}"""), host.clipboard.navigations.single())
+        }
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    @Test fun withoutATitleTheWayOnIsSearchingByName() {
+        launch()
+        for (row in listOf("""{"card":${card("jd:1", "", "no_rebate")}}""", """{"error_code":30148}""", """{"error_code":30141}""")) {
+            host.clipboard.navigations.clear()
+            host.clipboard.response = results(row)
+            recognise(JD)
+            rule.onNodeWithText("搜相似商品").assertDoesNotExist()
+            rule.onNodeWithText("修改").assertDoesNotExist()
+            rule.onNodeWithText("用商品名搜索").performScrollTo().performClick()
+            assertEquals(row, "Search" to json("""{"platform":"jd"}"""), host.clipboard.navigations.single())
+        }
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    /** 转不了链是这件商品的事；平台暂不支持返利时，这一行什么按钮都没有。 */
+    @Test fun aProductOrPlatformProblemIsNotFixedByChangingTheLink() {
+        launch()
+        host.clipboard.response = results("""{"error_code":30121}""")
+        recognise("$JD 「保温杯」")
+        rule.onNodeWithText("搜相似商品").assertExists()
+        rule.onNodeWithText("修改").assertDoesNotExist()
+        rule.runOnUiThread {
+            host.clipboard.clipboard.purchaseStatus = { ProductCardMapper.PURCHASE_NOT_LAUNCHED }
+            host.clipboard.clipboard.onPurchaseStatusChanged()
+        }
+        host.clipboard.response = results("""{"card":${card("jd:1", "保温杯")}}""")
+        recognise("$JD 「保温杯」")
+        rule.onNodeWithText("暂不支持返利", substring = true).assertExists()
+        listOf("修改", "搜相似商品", "用商品名搜索").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+    }
+
+    /** 刚识别出来没有返利或已下架的商品，收藏里的旧卡也不能再分享；改了输入、再识别别的，也不回来。 */
+    @Test fun aProductJustFoundUnshareableLeavesTheFavoritesToo() {
+        val off = card("jd:2", "乙").replace("\"availability\":\"ok\"", "\"availability\":\"off_shelf\"")
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:1", "甲"), favorite("jd:2", "乙"), favorite("jd:3", "丙"))) }
+        host.clipboard.response = results("""{"card":${card("jd:1", "甲", "no_rebate")}}""", """{"card":$off}""")
+        recognise("$JD\n$JD2")
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(1)
+        host.clipboard.response = results("""{"card":${card("jd:9", "丁")}}""")
+        recognise(JD)
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(2)
+        shareRow("丙")
+        assertEquals("jd:3", lastShared())
+        host.clipboard.response = results("""{"card":${card("jd:3", "丙", "no_rebate")}}""")
+        recognise(JD)
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(0)
+        rule.onNodeWithText("有 3 件收藏的商品暂时看不到").assertExists()
+        assertEquals(1, host.clipboard.navigations.size)
+    }
+
+    /** 再识别到同一件，接口却说能买：还是原来那一句和原来的去处，不出卡。 */
+    @Test fun theSameProductKeepsItsAnswerWhenRecognisedAgain() {
+        launch()
+        val none = card("jd:1", "保温杯", "no_rebate")
+        host.clipboard.response = results("""{"card":$none}""")
+        recognise("$JD 「保温杯」")
+        host.clipboard.response = results("""{"card":${card("jd:1", "保温杯")}}""", """{"card":${card("jd:2", "甲")}}""")
+        recognise("$JD\n$JD2")
+        rule.onNodeWithText("这件商品暂无返利").assertExists()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(1)
+        rule.onAllNodesWithText(CHANGED).assertCountEquals(0)
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        assertEquals("Search" to json("""{"q":"保温杯","platform":"jd"}"""), host.clipboard.navigations.single())
+        shareRow("甲")
+        assertEquals("jd:2", lastShared())
+    }
+
+    /** 还是先前那一句，按钮看这一次有没有标题：有标题就按它搜相似，没有就用商品名搜。 */
+    @Test fun theActionFollowsTheTitleOfTheLatestAnswer() {
+        launch()
+        host.clipboard.response = results("""{"card":${card("jd:1", "", "no_rebate")}}""")
+        recognise(JD)
+        rule.onNodeWithText("用商品名搜索").assertExists()
+        host.clipboard.response = results("""{"card":${card("jd:1", "保温杯")}}""")
+        recognise(JD)
+        rule.onNodeWithText("这件商品暂无返利").assertExists()
+        rule.onNodeWithText("用商品名搜索").assertDoesNotExist()
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        assertEquals("Search" to json("""{"q":"保温杯","platform":"jd"}"""), host.clipboard.navigations.single())
+        val origins = host.clipboard.routing.similarOrigins
+        assertEquals("原商品不在相似结果里", "jd:1", origins.claim("search", "保温杯", "jd")?.productKey)
+        host.clipboard.response = results("""{"card":${card("jd:1", "")}}""")
+        recognise(JD)
+        rule.onNodeWithText("这件商品暂无返利").assertExists()
+        rule.onNodeWithText("用商品名搜索").assertExists()
+        rule.onNodeWithText("搜相似商品").assertDoesNotExist()
+    }
+
+    /** 先识别、收藏后到：迟到的收藏里也没有它。 */
+    @Test fun favoritesThatArriveLaterLeaveItOutAsWell() {
+        var page = JsonObject(favorites(favorite("jd:5", "戊")) + ("next_cursor" to JsonPrimitive("more")))
+        launch { MeVisualFixtures.ok(page) }
+        host.clipboard.response = results("""{"card":${card("jd:1", "甲", "no_rebate")}}""")
+        recognise(JD)
+        page = favorites(favorite("jd:1", "甲"), favorite("jd:6", "己"))
+        rule.onNodeWithText("加载更多").performScrollTo().performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(2)
+        rule.onNode(hasTestTag("hub.share") and hasStateDescription("甲")).assertDoesNotExist()
+    }
+
+    @Test fun anOutdatedPriceAsksToPickAgain() {
+        launch()
+        host.clipboard.response = results("""{"card":${card("jd:1", "保温杯").replace("\"cta\"", "\"stale\":true,\"cta\"")}}""")
+        recognise(JD)
+        rule.onNodeWithText(CHANGED).assertExists()
+        rule.onNodeWithTag("hub.share").assertDoesNotExist()
+        assertTrue(host.clipboard.navigations.isEmpty())
+    }
+
+    // ---------------------------------------------------------------- 收藏
+
     /** 有可选商品时，查不到和无返利的商品不出行、不报原因和件数（D-32）。 */
     @Test fun favoritesThatCannotEarnCannotBeChosen() {
-        launch()
-        host.api.reply = {
+        launch {
             MeVisualFixtures.ok(
                 favorites(
                     favorite("jd:1", "能分享的音箱"),
@@ -89,13 +377,10 @@ class ShareHubTest {
                 ),
             )
         }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.onAllNodesWithTag("hub.choice").assertCountEquals(1)
+        rule.onAllNodesWithTag("hub.share").assertCountEquals(1)
         rule.onNodeWithText("没有返利的杯子", substring = true).assertDoesNotExist()
         rule.onNodeWithText("下架的旧商品", substring = true).assertDoesNotExist()
         rule.onNodeWithText("暂时看不到", substring = true).assertDoesNotExist()
-        rule.onNodeWithTag("hub.choice").performClick()
-        rule.onNodeWithTag("hub.generate").assertExists()
         assertEquals(
             "listFavorites",
             host.api.calls
@@ -104,26 +389,20 @@ class ShareHubTest {
         )
     }
 
-    @Test fun favoriteBodyViewsTheProductWithoutSelectingOrGeneratingMaterials() {
-        launch()
+    @Test fun favoriteBodyViewsTheProductWithoutSharingIt() {
         host.env.routes += "ProductDetail"
-        host.api.reply = { MeVisualFixtures.ok(favorites(favorite("jd:3", "收藏的茶杯"))) }
-        rule.onNodeWithText("从收藏夹选").performClick()
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:3", "收藏的茶杯"))) }
         rule.onNodeWithTag("hub.detail").performScrollTo().performClick()
         val (route, args) = host.clipboard.navigations.single()
         assertEquals("ProductDetail", route)
         assertEquals(JsonPrimitive("jd:3"), args["product_key"])
-        rule.onNodeWithTag("hub.generate").assertDoesNotExist()
         assertTrue(host.sent("createShare").isEmpty())
     }
 
-    @Test fun aFavoriteCanOnlyBeSharedByExplicitlyConfirmingTheSelection() {
-        launch()
-        host.api.reply = { MeVisualFixtures.ok(favorites(favorite("jd:4"))) }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.onNodeWithTag("hub.choice").performScrollTo().performClick()
+    @Test fun sharingAFavoriteOpensTheSharePageWithoutCreatingALink() {
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:4"))) }
         assertTrue(host.clipboard.navigations.isEmpty())
-        rule.onNodeWithText("去分享").performClick()
+        rule.onNodeWithText("去分享").performScrollTo().performClick()
         val (route, args) = host.clipboard.navigations.single()
         assertEquals("ProductShare", route)
         assertEquals(json("""{"platform":"jd","product_key":"jd:4"}"""), args)
@@ -132,8 +411,6 @@ class ShareHubTest {
 
     @Test fun onlyAnEmptyCollectionOffersTheWayHome() {
         launch()
-        host.api.reply = { MeVisualFixtures.ok(favorites()) }
-        rule.onNodeWithText("从收藏夹选").performClick()
         rule.onNodeWithText("收藏夹还没有商品，先去逛逛吧").assertExists()
         rule.onNodeWithText("去首页逛逛").performScrollTo().performClick()
         val destination = host.env.opened.single()
@@ -142,45 +419,65 @@ class ShareHubTest {
     }
 
     @Test fun leavingTheEligibleScopeStopsThePickerFromReadingAnotherPage() {
-        launch()
-        host.api.reply = {
+        launch {
             host.env.scope = "deletion_only"
             MeVisualFixtures.ok(JsonObject(favorites(favorite("jd:1", invalid = true)) + ("next_cursor" to JsonPrimitive("more"))))
         }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.waitForIdle()
         assertEquals(1, host.sent("listFavorites").size)
-        rule.onNodeWithTag("hub.choice").assertDoesNotExist()
+        rule.onNodeWithTag("hub.share").assertDoesNotExist()
         rule.onNodeWithText("暂时看不到", substring = true).assertDoesNotExist()
     }
 
     @Test fun allUnavailableFavoritesShowOneNoticeAndNoClearButton() {
-        launch()
-        host.api.reply = {
-            MeVisualFixtures.ok(favorites(favorite("jd:1", invalid = true), favorite("jd:2", basis = "no_rebate")))
-        }
-        rule.onNodeWithText("从收藏夹选").performClick()
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:1", invalid = true), favorite("jd:2", basis = "no_rebate"))) }
         rule.onNodeWithText("有 2 件收藏的商品暂时看不到").assertExists()
         rule.onNodeWithText("清除").assertDoesNotExist()
         rule.onNodeWithText("去首页逛逛").assertDoesNotExist()
-        rule.onAllNodesWithTag("hub.choice").assertCountEquals(0)
-        rule.onNodeWithTag("hub.generate").assertDoesNotExist()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(0)
+        rule.onNodeWithTag("hub.share").assertDoesNotExist()
     }
 
-    /** 选中后平台关了或进入维护，生成按钮立刻不可用。 */
-    @Test fun aClosedPlatformStopsGenerating() {
-        launch()
-        host.api.reply = { MeVisualFixtures.ok(favorites(favorite())) }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.onNodeWithTag("hub.choice").performClick()
+    /** 平台进入维护，这一行的按钮立刻点不了。 */
+    @Test fun aClosedPlatformStopsSharing() {
+        launch { MeVisualFixtures.ok(favorites(favorite())) }
+        rule.onNodeWithTag("hub.share").assertIsEnabled()
         rule.runOnUiThread {
             host.clipboard.clipboard.purchaseStatus = { "maintenance" }
             host.clipboard.clipboard.onPurchaseStatusChanged()
         }
         rule.waitForIdle()
-        rule.onNodeWithTag("hub.generate").assertIsNotEnabled()
+        rule.onNodeWithTag("hub.share").assertIsNotEnabled()
+        rule.onNodeWithText("去分享").assertDoesNotExist()
         assertTrue(host.clipboard.navigations.isEmpty())
     }
+
+    private fun recognise(text: String? = null) {
+        if (text != null) field("hub.input").performTextReplacement(text)
+        rule.onNodeWithTag("hub.parse").performScrollTo().performClick()
+        rule.runOnUiThread { host.clipboard.settle() }
+        rule.waitForIdle()
+    }
+
+    private fun field(tag: String) = rule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))
+
+    private fun shareRow(title: String) {
+        rule.onNode(hasTestTag("hub.share") and hasStateDescription(title)).performScrollTo().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun lastShared() =
+        (
+            host.clipboard.navigations
+                .last()
+                .second["product_key"] as JsonPrimitive
+        ).content
+
+    private fun results(vararg rows: String) = MeVisualFixtures.ok(json("""{"results":[${rows.joinToString(",")}]}"""))
+
+    private fun taobao(
+        key: String,
+        title: String,
+    ) = favorite(key, title).replace("\"platform\":\"jd\"", "\"platform\":\"taobao\"")
 
     @Test fun ordersOpenTheShareTabAndEarningsFollowTheSwitch() {
         launch()
@@ -194,6 +491,7 @@ class ShareHubTest {
     /** 服务端以 30413 拒绝后，分享赚和邀请好友本次登录内一直不再出现（BR-INV-19 只管这两个）；补填邀请码照旧跟服务端给的资格走；换了账号不受影响。 */
     @Test fun aRestrictedAccountLosesTheEntriesUntilItChanges() {
         launch()
+        host.api.reply = { MeVisualFixtures.ok(host.profile()) }
         rule.runOnUiThread {
             assertTrue(host.access.allows(HUB))
             assertTrue(host.access.allows(BACKFILL))
@@ -248,4 +546,11 @@ class ShareHubTest {
             assertTrue(closed)
             assertTrue(checkNotNull(share.config(page, "fresh", handoff, {})).copy("fresh"))
         }
+
+    private companion object {
+        const val JD = "https://u.jd.com/AbC123"
+        const val JD2 = "https://u.jd.com/AbC124"
+        const val OTHER = "https://e.tb.cn/h.Other1"
+        const val CHANGED = "商品状态已变化，请重新选品"
+    }
 }
