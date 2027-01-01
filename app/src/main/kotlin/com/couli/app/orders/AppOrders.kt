@@ -437,6 +437,17 @@ class AppOrders(
         ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(HELP_ROUTE, JsonObject(emptyMap())) } }
     }
 
+    /** App 真正进了后台（MainActivity.onStop，配置变更除外）：登记过外跳的页都记下离开过，包括此刻盖在下面的。 */
+    fun onAppBackground() = pages.values.forEach { it.onStop() }
+
+    /** 一次外跳：在哪个平台、外跳执行时的会话世代（外跳等待前捕获；回到前台后只比较，RC-01 同机制）。列表与详情登记的是同一次时，只拉一次卡。 */
+    class PendingJump internal constructor(
+        internal val platform: String,
+        internal val epoch: Long,
+    ) {
+        internal var pulled = false
+    }
+
     /** 一个发起页的待跟单卡：外跳执行了（[jumped]）→ 回到前台（[onStart]）后拉一次，只显示同平台那一张。 */
     class PendingPage(
         api: PageApi,
@@ -448,38 +459,39 @@ class AppOrders(
     ) {
         private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val service = PendingTrackService(api, env, pageScope, clock, rateGate, closedAttempts)
-        private var awaiting: String? = null
-
-        /** 外跳执行时的会话世代（外跳等待前捕获；回到前台后只比较，RC-01 同机制）。 */
-        private var awaitingEpoch = 0L
+        private var awaiting: PendingJump? = null
         private var stopped = false
 
         /** 购买执行器报告外跳已执行（拉起平台 App、浏览器或已复制口令）。 */
-        fun jumped(platform: String) {
-            awaiting = platform
-            awaitingEpoch = env.sessionEpoch()
+        fun jumped(platform: String): PendingJump = PendingJump(platform, env.sessionEpoch()).also(::expect)
+
+        /** 接着等另一页登记过的同一次外跳：哪一页先等到用户回来就由哪一页拉，另一页不再拉。 */
+        fun expect(jump: PendingJump) {
+            awaiting = jump
             stopped = false
         }
 
+        /** 离开了 App。 */
         fun onStop() {
             if (awaiting != null) stopped = true
         }
 
         /**
-         * 回到前台：外跳之后确实离开过（ON_STOP）才拉卡；之后的回前台按最新通知权限重算通知行。外跳时的会话世代已不是当前（会话存储已换号而通知
+         * 回到前台：外跳之后确实离开过 App（[onStop]）才拉卡；之后的回前台按最新通知权限重算通知行。外跳时的会话世代已不是当前（会话存储已换号而通知
          * 还没到）：丢掉这条外跳记录、不拉卡（不替新会话按旧会话的外跳拉卡；之后到达的会话通知照常清卡，RC-01 同机制）。
          */
         fun onStart() {
-            val platform = awaiting
-            if (platform != null && stopped) {
+            val jump = awaiting
+            if (jump != null && stopped) {
                 awaiting = null
                 stopped = false
-                if (awaitingEpoch != env.sessionEpoch()) {
+                if (jump.pulled || jump.epoch != env.sessionEpoch()) {
                     service.recompute()
                     return
                 }
+                jump.pulled = true
                 // 带外跳时捕获的世代（F-AND-30：由调用方传入固定世代）
-                service.refresh(awaitingEpoch, platform)
+                service.refresh(jump.epoch, jump.platform)
             } else {
                 service.recompute()
             }
@@ -578,7 +590,7 @@ fun OrderDetailRoute(
     OrderDetailScreen(config)
 }
 
-/** 发起页的生命周期交给待跟单卡：ON_STOP（外跳出去）→ ON_START（回到前台）后拉一次。 */
+/** 发起页回到前台（ON_START）交给待跟单卡；离开 App 看 [AppOrders.onAppBackground]，不看本页的 ON_STOP：被站内别的页盖住也会收到它。 */
 @Composable
 fun PendingPageLifecycle(page: AppOrders.PendingPage?) {
     page ?: return
@@ -586,11 +598,7 @@ fun PendingPageLifecycle(page: AppOrders.PendingPage?) {
     DisposableEffect(lifecycle, page) {
         val observer =
             LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_STOP -> page.onStop()
-                    Lifecycle.Event.ON_START -> page.onStart()
-                    else -> Unit
-                }
+                if (event == Lifecycle.Event.ON_START) page.onStart()
             }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }

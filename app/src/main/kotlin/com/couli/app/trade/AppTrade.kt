@@ -115,6 +115,9 @@ class AppTrade(
     val tips = JumpTipService(api) { sessionKey() }
     val pending: PurchasePending = RouterPurchasePending()
 
+    /** 这次运行里已经知道买不了的商品（搜索、详情共用一份）。 */
+    val unbuyable: UnbuyableProducts = SessionUnbuyableProducts(::identity)
+
     /** 统一客服出口（APP-12 brief §2.9；AppModule 接 AppMe）。没接时打开帮助中心。 */
     var customerService: (fromRoute: String) -> Unit = { open(HELP_ROUTE, JsonObject(emptyMap())) }
 
@@ -191,6 +194,7 @@ class AppTrade(
         webCodeAttempts?.clear()
         webCodeInbox?.clear()
         coldResume.clear()
+        unbuyable.clear()
         baichuan.onSessionReset()
     }
 
@@ -201,6 +205,7 @@ class AppTrade(
     fun clearForEnvironmentSwitch() {
         webCodeInbox?.clear()
         coldResume.clear()
+        unbuyable.clear()
     }
 
     /** 把 [clearForEnvironmentSwitch] 登记进切换环境的清理表（AppModule 与测试共用；同 AppOrders.connectCleanup）。 */

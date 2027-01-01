@@ -155,6 +155,8 @@ class ProductPageConfig(
     val priceTrend: TrendAccess? = null,
     /** 京东「PLUS 会员购买部分商品可能无返利」的开关；配置没给或为 false 都不显示。 */
     val jdPlusNote: () -> Boolean = { false },
+    /** 这次运行里已经知道本页商品买不了时的错误码（BR-PRICE-14）；没有为 null。进页与按响应更新时都先看它。 */
+    val unbuyable: () -> Int? = { null },
 )
 
 /** 购买流程的界面插槽（App 用 feature:trade 的组件填；feature 之间不互相依赖）。 */
@@ -196,7 +198,7 @@ class ProductDetailViewModel(
 ) : ViewModel() {
     var config: ProductPageConfig = initial
         private set
-    val controller = ProductDetailController(initial.api, initial.context, viewModelScope, initial.clock)
+    val controller = ProductDetailController(initial.api, initial.context, viewModelScope, initial.unbuyable, initial.clock)
 
     internal val feedback = ProductFeedbackController(controller, viewModelScope) { config }
     internal val favorite = initial.favorite?.invoke()
@@ -266,7 +268,6 @@ object ProductTags {
     const val RESEARCH = "product_research"
     const val LOADING = "product_loading"
     const val DISCLAIMER = "product_disclaimer"
-    const val COMPARE_REASON = "product_compare_reason"
     const val ASK_AI = "product_ask_ai"
     const val SHARE = "product_share"
     const val ANCHORS = "product_anchors"
@@ -293,11 +294,9 @@ private object ProductKeys {
     const val RETRY = "state.retry"
     const val GENERIC_ERROR = "error.50001"
     const val LOADING = "state.loading"
-    const val COMPARE_REASON = "no_rebate.price_compare"
-    const val COMPARE_SIMILAR = "no_rebate.price_compare.similar"
 
-    /** 下架状态提示（契约字典 error.30141）。 */
-    const val OFF_SHELF = "error.30141"
+    /** 买不了的原因（契约字典 error.<code>）。 */
+    fun cannotBuy(code: Int): String = "error.$code"
 }
 
 /** 商品详情（Product-v2、ProductJd、ProductDark、ProductPublic-v2 底栏、A11yFocusProduct；下架见 BR-PRICE-08）。 */
@@ -499,22 +498,6 @@ private fun OffShelfFocus(
     }
 }
 
-/** 比价无返利（open 复核后卡片的 no_rebate_cause=price_compare）：原因行 +【看看相似商品】在价格卡内（ProductPriceCompareCancelled-v2，BR-PRICE-08，D5）。 */
-private fun compareReason(
-    product: JsonObject,
-    model: ProductDetailViewModel,
-    texts: ProductTexts,
-): (@Composable () -> Unit)? =
-    if (product.textOf("no_rebate_cause") == PRICE_COMPARE) {
-        {
-            CompareReasonRow(texts.text(ProductKeys.COMPARE_REASON), texts.text(ProductKeys.COMPARE_SIMILAR)) {
-                model.config.actions.onSimilar(product)
-            }
-        }
-    } else {
-        null
-    }
-
 @Composable
 private fun ColumnScope.Content(
     state: ProductSnapshot,
@@ -533,8 +516,8 @@ private fun ColumnScope.Content(
             buyEnabled = view.buyEnabled,
             purchaseStatus = view.purchaseStatus,
         )
-    // BR-PRICE-08：已下架的详情只保留标题与状态提示。
-    val offShelfLabel = if (product.textOf("availability") == OFF_SHELF) texts.text(ProductKeys.OFF_SHELF) else null
+    // BR-PRICE-14、BR-PRICE-08：买不了的商品只保留标题与一句原因。
+    val offShelfLabel = UnbuyableProduct.code(product)?.let { texts.text(ProductKeys.cannotBuy(it)) }
     OffShelfFocus(offShelfLabel, view.buyEnabled, buyFocus)
     val scroll = rememberScrollState()
     val anchors = remember(scroll) { DetailAnchors(scroll) }
@@ -594,7 +577,6 @@ private fun ColumnScope.Content(
                             now = model.config.displayClock(),
                             plusNote = model.config.jdPlusNote(),
                             onCustomerService = model.config.actions.onCustomerService,
-                            compareReason = compareReason(product, model, texts),
                         )
                     ProductPriceCard(card.data, product, texts, extras)
                     model.trend?.let { PriceTrendPanel(it, model.config, product, with(anchors) { Modifier.section(DetailSection.TREND) }) }
@@ -612,11 +594,10 @@ private fun ColumnScope.Content(
 
 internal fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
-private const val PRICE_COMPARE = "price_compare"
 private const val OFF_SHELF = "off_shelf"
 
 /**
- * 底栏（D9）：【问问 AI】图标入口 +【购买】（价格不可用为「稍后再试」禁用，没有按钮键时禁用；下架换成【搜相似商品】）。读屏按可见文字 + 返利区间
+ * 底栏（D9）：【问问 AI】图标入口 +【购买】（价格不可用为「稍后再试」禁用，没有按钮键时禁用；买不了换成【搜相似商品】）。读屏按可见文字 + 返利区间
  * （A11yFocusProduct）。收藏位不绘制（G-D01，APP-16 插入）。
  */
 @Composable

@@ -10,7 +10,7 @@
   {"h": "b3823cd9edbbe7d3356574c1f965844af41f9f997d16ef009878461c1a4d665b", "p": "app/src/main/kotlin/com/couli/app/SessionCacheReconciler.kt"},
   {"h": "492c8be920e59d93abf15b46117bf68684951d673265a943721fe9847ef5d724", "p": "app/src/main/kotlin/com/couli/app/account/AppAccount.kt"},
   {"h": "1161c2176791a91c10d02907acaa1d975be60408ac1feb84b673301052f47a09", "p": "app/src/main/kotlin/com/couli/app/agent/AgentRoute.kt"},
-  {"h": "e88a438ff94dd97a756e9bf474abe2432a5c9b5afff256830e05996dc605b87a", "p": "app/src/main/kotlin/com/couli/app/agent/AppAgent.kt"},
+  {"h": "35f06fe83d453649459331111c5edd2fd936a77a4093b783ae9d0df1f2dc9819", "p": "app/src/main/kotlin/com/couli/app/agent/AppAgent.kt"},
   {"h": "942f2e24fc536dce38ffc7321899528b60afdf34ef6a7a45e95830473c028708", "p": "app/src/main/kotlin/com/couli/app/clientcore/AppConfig.kt"},
   {"h": "f44648867fbe913883f95016ff596821cea5e48aadcd5f78ef967c07c2dc3700", "p": "app/src/main/kotlin/com/couli/app/clientcore/AppTracker.kt"},
   {"h": "93dbec0eed47fc27fd48662bc668f4b9f65ec55a05d30758e734271f50bb2378", "p": "app/src/main/kotlin/com/couli/app/clientcore/PermissionHost.kt"},
@@ -39,7 +39,7 @@
   {"h": "45e36d126f8102e36b207ec5b3f3cf54e387fdb22941be1765eef8156534aa03", "p": "app/src/main/kotlin/com/couli/app/routing/AppRouting.kt"},
   {"h": "abb8c6317be825b0f135ba202a00d91f94a269f8d8dd804aa121cad499006666", "p": "app/src/main/kotlin/com/couli/app/routing/LaunchIntentSanitizer.kt"},
   {"h": "55af752a19dd3f4a0107b27472ed12ea04e6566d22a0b2cdb399dd86aa3be330", "p": "app/src/main/kotlin/com/couli/app/routing/NavTickets.kt"},
-  {"h": "9ca4330893e074dc527da4b6465248613ce8293dde80274628d926d84feeac32", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
+  {"h": "97a216255cbcf8ce484c40913d665d23b6e85bce8ad80fa1c1a45ad6f76d854d", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
   {"h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
   {"h": "197cabc71feedb4e5fd2932a6817f3717eceb2a1bf68efd4dadacd08af9e1c4b", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "b9742a11cda5152dd57281ca579c11fa78735456bed4b9444d95f1a8b0499779", "p": "app/src/main/kotlin/com/couli/app/shell/AppShellUpdate.kt"},
@@ -48,9 +48,9 @@
   {"h": "84f2a83847468c6d90fbdabe4ad3e445e585eca8e7a0b342704e0af34818e110", "p": "app/src/main/kotlin/com/couli/app/shell/TabShell.kt"},
   {"h": "baddf687847daa2ce222a07573a7f75ed8bc5095b76dee656c17e24400329198", "p": "app/src/main/kotlin/com/couli/app/trade/AndroidJumpPorts.kt"},
   {"h": "e143a3369da41ad73498e97f58442bc8f9c2cc0958e8610fa78d05ba6249ff2f", "p": "app/src/main/kotlin/com/couli/app/trade/AppProductImages.kt"},
-  {"h": "1799795796c558ec697d8e7bd9c15d1942493133298b0d42b0e13393c3940384", "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt"},
+  {"h": "257e56033184ea175e373feb287b1e4a8b2aea8179e3d74a1aff65af51ac9f7a", "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt"},
   {"h": "c1a59d014b51b100a6e2c71d3b48403e801427a0cfc68132e76a25b5bfa666b1", "p": "app/src/main/kotlin/com/couli/app/trade/AuthManageRoute.kt"},
-  {"h": "b07d87999226dabaaa33108e084a824e2f60d689339f61cbb08f6f279be07b12", "p": "app/src/main/kotlin/com/couli/app/trade/TradeDraftTexts.kt"},
+  {"h": "0da1bcc8d6231091ff8477fc303c46ef9cd720f83eba65ef7a9785e9ce1c34fa", "p": "app/src/main/kotlin/com/couli/app/trade/TradeDraftTexts.kt"},
   {"h": "966baeb2f2cba220886a7940efb5c7cf870d2316c011dc57c59d98e2dd280c5d", "p": "app/src/main/kotlin/com/couli/app/update/AndroidStoreAccess.kt"},
   {"h": "5f6ff38c3dc9499a215c671af3c9c51fcdbd1c343235ffb3d9397bd9f9652092", "p": "app/src/main/kotlin/com/couli/app/update/AppUpdate.kt"},
   {"h": "80e17af3c8aca2105786fb5009215cf74224a7a1608b40d888c059329165acc5", "p": "app/src/main/kotlin/com/couli/app/update/UpdateDraftTexts.kt"},
@@ -65,7 +65,7 @@
   {"h": "3607f6cf6a0ab819dc06f3cf48f823244f52e450991d246809c34640a354a062", "p": "app/src/test/kotlin/com/couli/app/account/AccountControllerIdentityWindowTest.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
   {"h": "344680922065bb9853b999e81f90dcc1ff3e2feab70c3998a5ad20a066767c28", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0715Test.kt"},
-  {"h": "d8ffbaeeeb838a4925cbc26465697247b3abc2bb37780f1e915044288c7b5d9b", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716R1Test.kt"},
+  {"h": "8e644545aa170e394a04a6a278a909c728b34abf9b42db9c60468941babc3e8f", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716R1Test.kt"},
   {"h": "3c80971d39769296091238a89cbdaf9b0041d72128120cc2f028470d1b000664", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0716Test.kt"},
   {"h": "88a7d1775cfee48ff3957955a8a45f076f1735d9114a8dff9280df34477c39b5", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0717ScopeGateTest.kt"},
   {"h": "117104407aeb5ec236f7c7ec94f47d5c64534f762fa3c490086ada7c119367c0", "p": "app/src/test/kotlin/com/couli/app/account/AccountFollowupAnd0717Test.kt"},
@@ -1261,7 +1261,6 @@
   {"h": "dada0f504725a689e2dfeffc47c5dabbdf2c958fb99d7f0549832dff402f0af1", "p": "app/src/test/snapshots/product-v/ProductOffShelfDark-dark.png"},
   {"h": "85e6d0c8487cf80758a144996512585d67bfb4536e14b6a33a742bcd2391bd3d", "p": "app/src/test/snapshots/product-v/ProductPriceChangedCancelled-v2-light.png"},
   {"h": "95d64313653903b006339a40655f3c8d529325676b10bc850faa4da25f13d2a3", "p": "app/src/test/snapshots/product-v/ProductPriceChangedRebateGoneCancelled-v2-light.png"},
-  {"h": "6be3f0d3b9de231f809efbc4c47a61b882dfb7c98159d6a6b5a3e92a6358986e", "p": "app/src/test/snapshots/product-v/ProductPriceCompareCancelled-v2-light.png"},
   {"h": "373daf8359474ab00df31f378700a1cf5758d81429a0eb048b4ca6a5400c506f", "p": "app/src/test/snapshots/product-v/ProductRebateGoneCancelled-v2-light.png"},
   {"h": "863552412f685dc85c49e21273f1ceaec9cecc3b77389b6bb61b9789ea0b3cc0", "p": "app/src/test/snapshots/product-v/purchase/ProductAuthBlocked-dark.png"},
   {"h": "23793b7444b7b1fbe1599450c25d290b89b0cc85dad18d95f76661dc321b915d", "p": "app/src/test/snapshots/product-v/purchase/ProductAuthBlocked-light.png"},
@@ -1274,7 +1273,7 @@
   {"h": "14c4b54fa83b8c247d18f4a5adeca5d256b6ed089268a6e19a1958dd12a0a12f", "p": "app/src/test/snapshots/product-v/purchase/ProductBuyOpening-v2-light.png"},
   {"h": "5c5b74765facf96b2325264164869d7d752547ed26cb9ca0bf627202a3e003d5", "p": "app/src/test/snapshots/product-v/purchase/ProductBuyTimeout-v2-light.png"},
   {"h": "372f38eb46f691e05eb1bd0c811be71cac69e40eb338e5f3be0941673d74b3f9", "p": "app/src/test/snapshots/product-v/purchase/ProductConvertPaused-v2-light.png"},
-  {"h": "de8e8ebc909e66d5e2e1c307a34ee54583057ad7c9bfcbcb63a0c93c8feb88d4", "p": "app/src/test/snapshots/product-v/purchase/ProductCouponGone-light.png"},
+  {"h": "17e46e04e03655f317229b65684b98dcd91d57ba7aba249aacdabbec0058d055", "p": "app/src/test/snapshots/product-v/purchase/ProductCouponGone-light.png"},
   {"h": "11521c5b189b8f4ffccd6124509146f4a0bad4ec89711c628d47f3a1abc883d0", "p": "app/src/test/snapshots/product-v/purchase/ProductJumpBrowser-v2-light.png"},
   {"h": "0ed9c63b721513bd7af5f17d118f804f36e85c25877947a41761fdbbebce143c", "p": "app/src/test/snapshots/product-v/purchase/ProductJumpNotInstalled-v2-dark.png"},
   {"h": "a5a60a1e99438bfd6963848c2728847d9de72b002a10c4b353de7c10ee6cd563", "p": "app/src/test/snapshots/product-v/purchase/ProductJumpNotInstalled-v2-light.png"},
@@ -1287,22 +1286,17 @@
   {"h": "72b65c8a8198cadb9a61df89e12577fea40b3ada68483dc81ba0449be050b79a", "p": "app/src/test/snapshots/product-v/purchase/ProductPendingTrackClaim-dark.png"},
   {"h": "2dee4e92becc5b299987ee5c9d6d5fb58fd69c58085d3430c46a729e7a06756e", "p": "app/src/test/snapshots/product-v/purchase/ProductPendingTrackClaim-light.png"},
   {"h": "70918f49539d748761a8863a539cf20b3e02f3cb6209b2c5b3c9f269aa95c386", "p": "app/src/test/snapshots/product-v/purchase/ProductPendingTrackDecided-v2-light.png"},
-  {"h": "56a1091ec024a5955c23405411b092b03d9c9a43fc0bb952b39ac4d20b789364", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChanged-v2-light.png"},
+  {"h": "c3046b141d77023ad246cfbda554b1a66741b1e1bd43bcd7986f987fe0d65042", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChanged-v2-light.png"},
   {"h": "0320875a57b769555ee270ab491a4ffd2884962c2344f2f886054063b720c36d", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedCancelled-v2-dark.png"},
   {"h": "e1acd4fb20f47993ce98bee44fcf07190583bee8c66aa9be1a61ee10522dbaff", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedCancelled-v2-light.png"},
-  {"h": "5f3eec16adfa86c91fcf436dc22460c08e26052516d0ce0419bf19150770b132", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedDark-dark.png"},
-  {"h": "cd2b6f5c49ca26e9df601186d95c84de7dada65b6614c2dd87dae125326dc7bf", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedRebateGone-v2-light.png"},
-  {"h": "d1f3a730d2d8e54d884638ffd7592ab5e3e9fa7e827b935d160b94f2195b55ff", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedRebateGoneCancelled-v2-light.png"},
-  {"h": "a04382bbbef7a0e2f425f706a0e03292e6547651ab355660d7860cda3a815b7f", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceCompareCancelled-v2-light.png"},
-  {"h": "979bc84ac9a1ace36d73a2094dcbf9aae7e029dcf09af1cdafd5c00c7dfc79a9", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceCompareNoRebate-v2-light.png"},
+  {"h": "7e8963944f4cac1db4e93d39c0a4dfca7d16bfd1b13ab4b0ee8372a104c15e8c", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedDark-dark.png"},
+  {"h": "c3046b141d77023ad246cfbda554b1a66741b1e1bd43bcd7986f987fe0d65042", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedRebateGone-v2-light.png"},
+  {"h": "e1acd4fb20f47993ce98bee44fcf07190583bee8c66aa9be1a61ee10522dbaff", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceChangedRebateGoneCancelled-v2-light.png"},
   {"h": "307fdc868c80b26a8c5c7731325954cabac00d551f8920b013a990c3ccdc26d5", "p": "app/src/test/snapshots/product-v/purchase/ProductPriceUnconfirmed-light.png"},
-  {"h": "ce79c7a2243e1066c38788e0eafef813dd38090a54d87858270c1550c5d6a7df", "p": "app/src/test/snapshots/product-v/purchase/ProductRebateGone-v2-light.png"},
-  {"h": "dfb6840a04bc2174bfbdb63b152e4488dba1044e7fb2637ad4a42b234e077741", "p": "app/src/test/snapshots/product-v/purchase/ProductRebateGoneCancelled-v2-light.png"},
   {"h": "f64ada3e00885e9b154b8d8187edf6ada085aa8f83202f52011fbc629075d0bb", "p": "app/src/test/snapshots/product-v/purchase/ProductRequoteCached-light.png"},
   {"h": "da5807f06860f7833e19051eae1c24c174acb945c8e2bb199e7bd576fa963a39", "p": "app/src/test/snapshots/product-v/purchase/state-30103-light.png"},
   {"h": "fa406d45e8214fc9bc904fb56394d7ec46267f23e5195285f6deacfff61433d8", "p": "app/src/test/snapshots/product-v/purchase/state-30151-light.png"},
   {"h": "cba4a23e0da905721fba14e5be6e23a1e3c5cfde7c4c696c461b8fbff84bcd2a", "p": "app/src/test/snapshots/product-v/purchase/state-auth-font200-h667-light.png"},
-  {"h": "7808e53a0fbf46e1492d3a498ad21f3b4b920cc0973974f541b8d33cc7450770", "p": "app/src/test/snapshots/product-v/purchase/state-compare-font200-h956-light.png"},
   {"h": "629188842cfffea21212cd29d7d3ee9587d58f90d57ac1bec5b3e53968e90431", "p": "app/src/test/snapshots/product-v/purchase/state-tip-font200-h667-light.png"},
   {"h": "c386bae335230c7c29d9ce1d5905f6d9b28091fba98e929f91078a0e0c0975f6", "p": "app/src/test/snapshots/product-v/purchase/state-unconfirmed-font200-h956-light.png"},
   {"h": "653d3a6488da84265bdd887d3f4b650e1692d2fed2c1e492f221976bfc205602", "p": "app/src/test/snapshots/product-v/state-ad-label-light.png"},
@@ -2253,15 +2247,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "086136ba0bf1f3275da9a02119fbf5a2a8c288b9264c58ae9f7aed8f707160e7"
+   "h": "9814e27aa7a1388708a0aa56288cf152dbf3244b9aa89802fbe7533035759d2c"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "e2aaf9bfe4e85978becdad9276863e8e5d66de9625396aa0953330d7d66fa147"
+   "h": "fa564d7380b203756673a227fc17687d5ae1eda933480fce90dd6f9a29e953b8"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "3bacefa92cdecce305ac8d04fd6bbc9a20c28fa6283e9c92d6b555293d6fa3fa"
+   "h": "653f72dd852e059a449f9aa9e5c91568f37726ca084e74fe29812072a01db81a"
   }
  ],
  "hostSheetCrops": [

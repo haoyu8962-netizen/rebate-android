@@ -114,7 +114,7 @@ class OpenPurchaseReviewR3Test {
     }
 
     @Test
-    fun r3_01_aLateBindingsQueryDoesNotCloseTheNewAttemptsRebateGoneConfirmation() =
+    fun r3_01_aLateBindingsQueryDoesNotCloseTheNewAttemptsPriceConfirmation() =
         runTest {
             val c = controller()
             pddAuthQueryInFlight(c)
@@ -129,11 +129,11 @@ class OpenPurchaseReviewR3Test {
             assertTrue("旧查询被取消", owner in api.cancelled)
             assertFalse("取消时归属已失效", owner.stillOwned())
             assertNull("旧的授权待办已作废", pending.peek())
-            // B：价格不变、返利归零 → 返利归零确认窗
-            api.succeed(opens().last(), TradeFixtures.openResult(attempt = "attempt-b", newMin = 0, newMax = 0))
+            // B：价格变动 → 改价确认窗
+            api.succeed(opens().last(), TradeFixtures.openResult(attempt = "attempt-b", priceChanged = true, newFinal = 4990))
             runCurrent()
             val confirm = c.state.value.dialog
-            assertTrue("B 显示返利归零确认", confirm is PurchaseDialog.ConfirmRebateGone)
+            assertTrue("B 显示改价确认", confirm is PurchaseDialog.ConfirmPrice)
             // A 的授权查询此刻才返回 active
             api.succeed(query, """{"items":[{"platform":"pdd","status":"active"}]}""")
             runCurrent()
@@ -146,7 +146,7 @@ class OpenPurchaseReviewR3Test {
             // 用户取消确认窗：仍按 B 的确认处理
             c.dismissDialog()
             assertEquals(
-                OpenPurchaseController.CANCELLED_REBATE_KEY,
+                "buy.cancelled.price_updated",
                 c.state.value.toast
                     ?.key,
             )
@@ -275,13 +275,13 @@ class OpenPurchaseReviewR3Test {
         }
 
     @Test
-    fun r3_03_theOpenConfirmedNoRebateButtonAndCompareReasonSurviveTheCouponSync() =
+    fun r3_03_theRebateStaysAsShownThroughTheCouponSync() =
         runTest {
             val c = controller()
             env.card = TradeFixtures.card(platform = "pdd")
             c.buy(env.card!!, null)
             runCurrent()
-            // 券失效 + 返利归零 + 比价无返利
+            // 券失效 + 返利为 0
             api.succeed(
                 opens().single(),
                 TradeFixtures.openResult(
@@ -297,9 +297,10 @@ class OpenPurchaseReviewR3Test {
             env.answerRefetch(quote(price = 4678, coupon = 500, final = 4178))
             val card = env.card!!
             assertEquals(500L, card.fenOf("coupon_fen"))
-            assertEquals("open 确认的无返利按钮保留（R2-02）", "btn.buy.no_rebate", card.cta())
-            assertEquals("price_compare", card.str("no_rebate_cause"))
-            assertEquals("no_rebate", card.str("rebate_basis"))
+            assertTrue("不写成「去购买（无返利）」", card.cta() != "btn.buy.no_rebate")
+            assertNull("不读比价原因", card.str("no_rebate_cause"))
+            assertEquals("返利一格不改", "normal", card.str("rebate_basis"))
+            assertEquals(234L, card.fenOf("rebate_max_fen"))
             assertTrue("有券标签按实际券额同步", PriceTerms.HAS_COUPON in card.tags())
         }
 

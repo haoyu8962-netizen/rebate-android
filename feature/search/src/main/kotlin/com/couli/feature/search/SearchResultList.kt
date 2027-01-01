@@ -1,5 +1,6 @@
 package com.couli.feature.search
 
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -46,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -409,6 +411,8 @@ private fun ColumnScope.ResultItems(
 ) {
     val (cards, rows) = results
     val currentRows by rememberUpdatedState(rows)
+    val freed = freedPlace(state.refused, listState, cards, rows.columns)
+    val collapse = if (freed == null) null else tween<IntOffset>(COLLAPSE_MILLIS, delayMillis = FADE_MILLIS)
     LazyColumn(
         state = listState,
         modifier =
@@ -422,7 +426,7 @@ private fun ColumnScope.ResultItems(
                         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (model.pendingScroll != null) model.restoreTakenOver(viewportAnchor(listState, currentRows))
                     }
-                },
+                }.ignoreTapsIn(freed),
         contentPadding = PaddingValues(CouliSpacing.space4),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
@@ -444,7 +448,14 @@ private fun ColumnScope.ResultItems(
             }
         }
         items(count = rows.rowCount, key = { row -> cardKey(cards[row * rows.columns].first) }) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+            // 单列里移走一张卡：先淡出，后面的再收上来；双列一行两张，直接重排
+            val leaving =
+                if (rows.columns == 1) {
+                    Modifier.animateItem(fadeInSpec = null, placementSpec = collapse, fadeOutSpec = tween(FADE_MILLIS))
+                } else {
+                    Modifier
+                }
+            Row(leaving.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
                 val slots = rows.slots(row)
                 for (slot in slots) {
                     val (raw, card) = cards[slot]
@@ -570,7 +581,10 @@ private fun ResultCard(
         val data = override?.text?.takeIf { buyState == BuyButtonState.NORMAL }?.let { card.data.copy(buyBase = it) } ?: card.data
         ProductCardList(
             data = data,
-            onBuy = { model.config.actions.onBuyIntent(raw, "$SPM_PREFIX${slot + 1}") },
+            onBuy = {
+                model.controller.noticeShown()
+                model.config.actions.onBuyIntent(raw, "$SPM_PREFIX${slot + 1}")
+            },
             buyState = buyState,
             retryLaterText = override?.text?.takeIf { buyState == BuyButtonState.RETRY_LATER } ?: card.retryLaterText,
             context = BuyButtonModel.CONTEXT_LIST,
@@ -578,46 +592,6 @@ private fun ResultCard(
             grid = grid,
             onInfo = { model.showDisclaimer(key, card.data.disclaimer) },
             infoFocus = focus,
-            // 下架（open 返回 availability=off_shelf 或 30141，执行器写进这张卡）：按钮由映射置灰，卡顶「商品已下架」胶囊 polite 播报，
-            // 不出轻提示（G-D07；与详情原位置灰一致）
-            statusLabel =
-                model.config.texts
-                    .text(OFF_SHELF_KEY)
-                    .takeIf { raw.string("availability") == OFF_SHELF },
-        )
-        // 比价无返利（open 复核后卡片的 no_rebate_cause=price_compare，或接口直接给出）：原因行 +【看看相似商品】，绑定这张卡（BR-PRICE-08，A-R1-16）
-        if (raw.string("no_rebate_cause") == PRICE_COMPARE) {
-            CompareReasonRow(texts = model.config.texts, tag = SearchTags.COMPARE_PREFIX + key) {
-                model.config.actions.onSimilar(raw)
-            }
-        }
-    }
-}
-
-/** 比价无返利的原因行（no_rebate.price_compare +【看看相似商品】，ProductPriceCompareCancelled）。 */
-@Composable
-private fun CompareReasonRow(
-    texts: SearchTexts,
-    tag: String,
-    onSimilar: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = CouliSpacing.space2).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-    ) {
-        Text(
-            text = texts.text(COMPARE_REASON_KEY),
-            style = CouliTypography.footnote,
-            color = CouliColors.textSecondary,
-            modifier = Modifier.weight(1f),
-        )
-        CouliButton(
-            text = texts.text(COMPARE_SIMILAR_KEY),
-            onClick = onSimilar,
-            variant = CouliButtonVariant.TEXT,
-            size = CouliButtonSize.COMPACT,
-            modifier = Modifier.testTag(tag + SIMILAR_SUFFIX),
         )
     }
 }
@@ -717,15 +691,6 @@ private fun AutoLoadMore(
 internal fun cardKey(raw: JsonObject): String = raw.string("product_key") ?: raw.string("link_id") ?: raw.hashCode().toString()
 
 private const val DISCLAIMER_MAX_HEIGHT = 160
-
-private const val PRICE_COMPARE = "price_compare"
-private const val OFF_SHELF = "off_shelf"
-
-/** 下架状态句（契约字典 error.30141「商品已下架」，与详情原位置灰的胶囊同键）。 */
-private const val OFF_SHELF_KEY = "error.30141"
-private const val COMPARE_REASON_KEY = "no_rebate.price_compare"
-private const val COMPARE_SIMILAR_KEY = "no_rebate.price_compare.similar"
-private const val SIMILAR_SUFFIX = "_similar"
 
 /** 搜索结果卡购买按钮的 spm（页面.模块.坑位，03 §4.7）。 */
 private const val SPM_PREFIX = "search.result_list."

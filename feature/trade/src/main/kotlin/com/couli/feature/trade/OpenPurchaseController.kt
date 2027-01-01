@@ -44,26 +44,12 @@ object PurchasePhase {
 
 /** 购买流程的弹层（每种对应设计稿一个画板）。 */
 sealed interface PurchaseDialog {
-    /** 价格变动（ProductPriceChanged）/ 券失效（[coupon]）确认；[rebateGone] 时合并无返利说明（ProductPriceChangedRebateGone）。 */
+    /** 价格变动 / 券失效（[coupon]）确认：只比较价格，返利同时为 0 也不提（BR-PRICE-13 / 14）。 */
     data class ConfirmPrice(
         val oldFen: Long?,
         val newFen: Long?,
-        val rebateGone: Boolean,
         val coupon: Boolean,
     ) : PurchaseDialog
-
-    /**
-     * 返利变为 0（ProductRebateGone）。[oldFen] / [newFen] 是本次 open 的原价与新价（价格变动未达阈值时可能不同，共性第 45 条：只有相同才写
-     * 「价格没有变化」）。
-     */
-    data class ConfirmRebateGone(
-        val priceFen: Long?,
-        val oldFen: Long? = null,
-        val newFen: Long? = priceFen,
-    ) : PurchaseDialog
-
-    /** 比价无返利（ProductPriceCompareNoRebate，BR-PRICE-08）。 */
-    data object CompareNoRebate : PurchaseDialog
 
     /**
      * 平台授权说明半屏（ProductAuthSheet）。[confirming]：已拿到授权凭证、bindings 还没结果，显示「正在确认授权结果」（auth.confirming；
@@ -106,13 +92,15 @@ sealed interface PurchaseDialog {
     /** 暂时无法打开淘宝（ProductJumpSdkFailed，BR-ATTR-27 淘宝行）。 */
     data object SdkFailed : PurchaseDialog
 
-    /** 带按钮的错误提示（30103 / 30121 / 30151 / 30153 / 50303）。 */
+    /** 带按钮的错误提示（30103 / 30151 / 30153 / 50303）。 */
     data class Notice(
         val textKey: String?,
         val traceId: String?,
         val noRebate: Boolean,
         val contact: Boolean,
         val retry: Boolean,
+        /** 给【搜相似商品】（30121，BR-TEXT-14 表 A）。 */
+        val similar: Boolean = false,
     ) : PurchaseDialog
 }
 
@@ -214,7 +202,7 @@ interface PurchaseEnv {
      * 按 [target] 的 product_key + item_ref 重取权威商品卡（getProduct；之后仍须用户再点），结果到达时用 [merge]（此刻页面上的那张卡,
      * 重取到的卡）→ 新卡 决定怎么落到页面上（A-R2-02，APP-06b 共性第 17 条）：
      * - 补齐价格字段（open 响应给不全价格、返利口径时，A-R1-07 / 08）：[CardPatch.fill]，只补此刻仍未知、且与本次 open 确认的价格 / 区间一致的
-     *   字段，保留 open 确认的 link_id、返利状态、比价原因与按钮；
+     *   字段，保留 open 确认的 link_id、返利状态与按钮；
      * - 重新加载（30144 链接失效，A-R1-09）：[CardPatch.reload]，整卡换成权威卡，但卡片版本已变（之后又有购买结果写进来）时不覆盖。
      * 失败、页面已离开时什么都不做（卡片保持原样）。
      */
@@ -223,18 +211,55 @@ interface PurchaseEnv {
         merge: (current: JsonObject, fresh: JsonObject) -> JsonObject,
     )
 
-    /** 帮助入口（/v1/config.help_links.<key>：{route, params}），没有配置为 null（不显示入口）。 */
-    fun helpLink(key: String): Pair<String, JsonObject>?
-
     /**
      * 外跳已执行（拉起了平台 App、交给了浏览器或已复制口令，BR-ATTR-27）：发起页在回到前台之后拉一次待跟单卡，只显示 [platform] 那一张
      * （APP-08 G07，BR-ATTR-21「外跳返回 App 后展示」）。缺省不做。
      */
     fun jumped(platform: String) = Unit
+
+    /**
+     * 这件商品买不了（BR-PRICE-08 / 14：下架、平台不支持返利）：不外跳，结论连同错误码 [code] 交给发起页，由发起页决定怎么显示。[code] 是服务端的
+     * 错误码（open 成功响应里 availability=off_shelf 时按下架的错误码）。[silent]：用户已经取消或离开之后才到，只记下并按它显示商品，不提示、不弹框。
+     * 缺省不做。
+     */
+    fun cannotBuy(
+        card: JsonObject,
+        code: Int,
+        silent: Boolean,
+    ) = Unit
+
+    /** 这次运行里任何一页已经知道这件商品买不了（[cannotBuy]）：不再发 open、不再外跳。缺省 false。 */
+    fun unbuyable(card: JsonObject): Boolean = false
+
+    /**
+     * 列表上的购买停在平台一侧的原因（没装平台 App、平台维护中、本设备不支持）：发起页是列表时先打开这件商品的详情，原因在详情里显示，返回 true；
+     * 发起页就是详情时返回 false，由本页显示。缺省 false。
+     */
+    fun explainInDetail(
+        card: JsonObject,
+        stop: PurchaseStop,
+    ): Boolean = false
 }
 
 /**
- * 一次购买尝试（不可变，A-R1-01 / 02）：用户这一次点击的原卡快照（改价、返利归零确认的判断基准）、完整的原请求（路径里的 link_id、请求体、
+ * 购买停在平台一侧的原因（[PurchaseEnv.explainInDetail]）。[tpwdCopied] = 这次外跳已把口令复制好；[textKey]、[traceId] 是服务端回答里的那一句与
+ * 追踪号，本机自己判断出来的没有。
+ */
+data class PurchaseStop(
+    val reason: String,
+    val tpwdCopied: Boolean = false,
+    val textKey: String? = null,
+    val traceId: String? = null,
+) {
+    companion object {
+        const val NOT_INSTALLED = "not_installed"
+        const val MAINTENANCE = "maintenance"
+        const val UNSUPPORTED = "unsupported"
+    }
+}
+
+/**
+ * 一次购买尝试（不可变，A-R1-01 / 02）：用户这一次点击的原卡快照（确认框「之前」一行与重放的基准）、完整的原请求（路径里的 link_id、请求体、
  * 幂等键）。超时【重试】、登录后的重放都只重放它；迟到响应可以更新展示的卡片（含 new_link_id），但不改它，所以不会消除确认要求，也不会让
  * 重试打到别的路径。新点击、授权完成后才建新的尝试。
  */
@@ -262,7 +287,7 @@ class PurchaseAttempt internal constructor(
 }
 
 /**
- * 购买执行器（APP-06b；03 §4.5、§7.4，TRADE-03 / 22，BR-PRICE-08 / 12 / 13，BR-ATTR-21 / 27，BR-ID-10 / 11 / 17 / 18 / 22 / 24）。一个
+ * 购买执行器（APP-06b；03 §4.5、§7.4，TRADE-03 / 22，BR-PRICE-08 / 12 / 13 / 14，BR-ATTR-21 / 27，BR-ID-10 / 11 / 17 / 18 / 22 / 24）。一个
  * 发起页一份，只在主线程使用。
  *
  * - 点击：基本模式先补同意（登记 pending_action，同意后恢复一次）；按此刻的平台状态再核对一次（maintenance 提示、not_launched 不发），
@@ -351,7 +376,7 @@ class OpenPurchaseController(
     /** 续执行许可（A-R1-03）。 */
     private var permit: Permit? = null
 
-    /** 最近一次成功响应（确认后外跳、比价弹窗用）。 */
+    /** 最近一次成功响应（确认后外跳用）。 */
     private var ready: ReadyJump? = null
 
     /** 被授权码拦下的上下文。 */
@@ -458,6 +483,9 @@ class OpenPurchaseController(
     /** 最近一次发出的 open 固定的账号（游客为 null）：它引出的弹窗、授权与重放都只算这个账号的。 */
     private var openAccount: String? = null
 
+    /** 同一刻的登录世代：同一个人退出再登录之后，之前那次的响应也不算这次登录的（[staleResponse]）。 */
+    private var openLogin = 0L
+
     /** 游客发起、登录已完成而待办暂缓时，登记那一刻确认的登录（会员 + 登录世代）：释放后只替这一次登录重放（BR-ID-10、03 §4.5）。 */
     private var heldFor: SessionIdentity? = null
 
@@ -538,7 +566,7 @@ class OpenPurchaseController(
         }
         keys.retry()
         grantPermit(attempt)
-        send(attempt, who.account)
+        send(attempt, who)
     }
 
     /** [confirmed]：调用方已核对过归属的那次身份，发送就用它、不另读；用户新的一次点击没有，在这里读。 */
@@ -582,14 +610,15 @@ class OpenPurchaseController(
         grantPermit(attempt)
         mutableState.value =
             mutableState.value.copy(platform = attempt.platform, card = card, notInstalled = false, notInstalledTpwd = false, latest = card)
-        send(attempt, who.account)
+        send(attempt, who)
     }
 
-    /** [account]：这一刻的会员账号，确认是游客为 null；不知道是谁时调用方不发（[knownIdentity]）。 */
+    /** [who]：这一刻确认的会员或游客；不知道是谁时调用方不发（[knownIdentity]）。 */
     private fun send(
         attempt: PurchaseAttempt,
-        account: String?,
+        who: SessionIdentity,
     ) {
+        val account = who.account
         request += 1
         val myRequest = request
         interrupt = LateResponsePolicy.NONE
@@ -599,6 +628,7 @@ class OpenPurchaseController(
         val owner = CallOwnership(api.epochs()) { !left && current === attempt && myRequest == request }
         // 会员发出的 open 固定这一刻的账号（03 §4.2）；游客为 null。之后这次尝试的弹窗与授权也只算它的（[stillFor]）
         openAccount = account
+        openLogin = who.loginEpoch
         heldFor = null
         owners += owner
         mutableState.value = mutableState.value.copy(phase = PurchasePhase.LOADING, dialog = null)
@@ -660,12 +690,7 @@ class OpenPurchaseController(
             return voidPurchase()
         }
         val late = LateResponsePolicy.decide(if (interrupt == TIMEOUT) LateResponsePolicy.CANCEL else interrupt)
-        if (!late.jump || !permitted(attempt)) {
-            // 取消、离开、后台、超时之后才到：只更新卡片（新价格、new_link_id、无返利状态），不外跳、不弹确认、不进登录 / 授权
-            ((result as? ApiResult.Success)?.data as? JsonObject)?.let { patchCard(attempt, it) }
-            if (mutableState.value.phase == PurchasePhase.LOADING) mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
-            return
-        }
+        if (!late.jump || !permitted(attempt)) return settleLate(result, attempt)
         mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
         when (result) {
             is ApiResult.Success -> {
@@ -688,15 +713,41 @@ class OpenPurchaseController(
         }
     }
 
+    /** 取消、离开、后台、超时之后才到的结果：不外跳、不弹确认、不进登录 / 授权。 */
+    private fun settleLate(
+        result: ApiResult,
+        attempt: PurchaseAttempt,
+    ) {
+        val refused = refusalOf(result)
+        if (refused == null) {
+            // 只更新卡片（新价格、new_link_id、无返利状态）
+            ((result as? ApiResult.Success)?.data as? JsonObject)?.let { patchCard(attempt, it) }
+            if (mutableState.value.phase == PurchasePhase.LOADING) mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
+            return
+        }
+        // 晚到的「买不了」也算数（BR-PRICE-14）：没有可重试的了，超时条收起；只有超时后一直在本页等着的用户才给原因，中途离开过前台的不给
+        mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
+        cannotBuy(attempt, refused, silent = interrupt != TIMEOUT)
+    }
+
     /**
-     * 会员发起的 open 在途时换了账号（BR-ID-10「切换账号时清除」）：换成别的会员或退成游客，任何结果都不替他往下走、不写卡、也不提示。
+     * 会员发起的 open 在途时换了账号或重新登录（BR-ID-10「切换账号时清除」）：换成别的会员、退成游客、同一个人退出又登录，任何结果都不替他往下走、
+     * 不写卡、也不提示。
      * 只有登录失效例外：10001 时会话也先变成游客，那条照常去登录。游客发起的不算换。
      */
     private fun staleResponse(result: ApiResult): Boolean {
         val now = env.identity()
-        val switched = openAccount != null && now.known && now.account != openAccount
+        val switched = openAccount != null && now.known && !now.isSame(openAccount)
         return switched && (now.account != null || !asksForLogin(result))
     }
+
+    /** 结果说的是这件商品买不了（下架、京东不支持返利）时的错误码。 */
+    private fun refusalOf(result: ApiResult): Int? =
+        when (result) {
+            is ApiResult.Failure -> result.code.takeIf { it == CODE_OFF_SHELF || it == CODE_UNSUPPORTED }
+            is ApiResult.Success -> CODE_OFF_SHELF.takeIf { (result.data as? JsonObject)?.text("availability") == BuyBlock.OFF_SHELF }
+            else -> null
+        }
 
     private fun asksForLogin(result: ApiResult): Boolean =
         result is ApiResult.Failure && OpenErrorAction.map(result.code, result.data).actionRaw == OpenErrorActions.LOGIN
@@ -707,8 +758,10 @@ class OpenPurchaseController(
     ) {
         val data = result.data as? JsonObject ?: JsonObject(emptyMap())
         val envelope = JsonObject(mapOf("code" to JsonPrimitive(0), "data" to data))
-        // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价 / 返利归零的确认（A-R1-01，BR-PRICE-13）
-        val outcome = OpenResponseAction.map(envelope, openContext(attempt.card, noRebateConfirmed = attempt.noRebate))
+        // 判断基准是尝试的原卡快照：迟到响应更新过的展示卡片不能消除改价的确认（A-R1-01，BR-PRICE-13）
+        val outcome = OpenResponseAction.map(envelope, openContext(attempt.card))
+        // 下架先于其它一切（BR-PRICE-14）：不外跳，也不再更新价格与链接
+        if (outcome.actionRaw == OpenActions.OFF_SHELF) return cannotBuy(attempt, CODE_OFF_SHELF)
         patchCard(attempt, data)
         val attemptId = data.text("attempt_id")
         val plan = data["jump"] as? JsonObject
@@ -721,34 +774,14 @@ class OpenPurchaseController(
         ready = jump
         if (outcome.requoteNotice) toast(REQUOTE_KEY)
         when (outcome.actionRaw) {
-            OpenActions.OFF_SHELF -> {
-                // 下架：卡片原位置灰（availability 已由 patchCard 写入），卡片状态胶囊 polite 播报，不再出轻提示（G-D07）
-                Unit
-            }
-
             OpenActions.CONFIRM_PRICE, OpenActions.CONFIRM_COUPON -> {
                 showDialog(
                     PurchaseDialog.ConfirmPrice(
                         oldFen = outcome.oldFinalFen,
                         newFen = outcome.newFinalFen,
-                        rebateGone = outcome.rebateGone,
                         coupon = outcome.actionRaw == OpenActions.CONFIRM_COUPON,
                     ),
                 )
-            }
-
-            OpenActions.CONFIRM_REBATE_GONE -> {
-                showDialog(
-                    PurchaseDialog.ConfirmRebateGone(
-                        priceFen = outcome.newFinalFen ?: outcome.oldFinalFen,
-                        oldFen = outcome.oldFinalFen,
-                        newFen = outcome.newFinalFen,
-                    ),
-                )
-            }
-
-            OpenActions.COMPARE_NO_REBATE -> {
-                showDialog(PurchaseDialog.CompareNoRebate)
             }
 
             else -> {
@@ -822,7 +855,15 @@ class OpenPurchaseController(
                         // 点击结果确认的平台状态：按平台记下（卡片映射隐藏返利、按钮禁用），新配置到达即被覆盖（A-R1-05 / 06）
                         val reason = if (outcome.silent) BuyBlock.NOT_LAUNCHED else BuyBlock.MAINTENANCE
                         env.markPlatformStatus(platform, reason)
-                        if (!outcome.silent) toast(outcome.textKey ?: MAINTENANCE_KEY, trace)
+                        val stop = PurchaseStop(PurchaseStop.MAINTENANCE, textKey = outcome.textKey, traceId = trace)
+                        if (!outcome.silent && !env.explainInDetail(latestCard(attempt), stop)) {
+                            toast(outcome.textKey ?: MAINTENANCE_KEY, trace)
+                        }
+                    }
+
+                    // 平台不支持给这件商品返利（BR-PRICE-08）：结论交给发起页，不弹框、不给无返利购买
+                    failure.code == CODE_UNSUPPORTED -> {
+                        cannotBuy(attempt, failure.code)
                     }
 
                     outcome.offerNoRebate || outcome.offerContact -> {
@@ -839,10 +880,8 @@ class OpenPurchaseController(
 
             OpenErrorActions.ERROR -> {
                 when (failure.code) {
-                    30141 -> {
-                        // 下架绑定这张卡（A-R1-05）
-                        updateCard(attempt) { it.with("availability", JsonPrimitive(BuyBlock.OFF_SHELF)) }
-                        // 不再出轻提示：卡片原位置灰 + 状态胶囊 polite 播报（G-D07）
+                    CODE_OFF_SHELF -> {
+                        cannotBuy(attempt, failure.code)
                     }
 
                     50303 -> {
@@ -883,23 +922,62 @@ class OpenPurchaseController(
     }
 
     /**
-     * open 上下文：[base] 卡片的价格与返利上限（OpenResponseAction 判返利归零用）；[noRebateConfirmed] = 这次是用户已确认的无返利购买
-     * （不再弹比价无返利确认，共性第 43 条）。
+     * 这件商品买不了（BR-PRICE-14、BR-PRICE-08）：不外跳、不弹框、不出轻提示，结论连同错误码交给发起页。下架同时写进这张卡（A-R1-05），之后
+     * 在这张卡上不再发 open；[silent]（见 [PurchaseEnv.cannotBuy]）时不动这张卡，由发起页按结论处理。
      */
-    private fun openContext(
-        base: JsonObject,
-        noRebateConfirmed: Boolean,
-    ): JsonObject {
-        val unknown = base.text("rebate_basis") == AMOUNT_UNKNOWN
-        val fields =
-            linkedMapOf<String, JsonElement>(
-                "currentPriceFen" to (base.fen("final_price_fen")?.let(::JsonPrimitive) ?: JsonNull),
-                "currentRebateMaxFen" to (base.fen("rebate_max_fen")?.let(::JsonPrimitive) ?: JsonNull),
-            )
-        if (unknown) fields["amountUnknown"] = JsonPrimitive(true)
-        if (noRebateConfirmed) fields["noRebateConfirmed"] = JsonPrimitive(true)
-        return JsonObject(fields)
+    private fun cannotBuy(
+        attempt: PurchaseAttempt,
+        code: Int,
+        silent: Boolean = false,
+    ) {
+        if (code == CODE_OFF_SHELF && !silent) updateCard(attempt) { it.with("availability", JsonPrimitive(BuyBlock.OFF_SHELF)) }
+        env.cannotBuy(latestCard(attempt), code, silent)
     }
+
+    /** 停在平台一侧的原因改在详情里说（发起页是列表）：返回 true 时本页不再提示。 */
+    private fun explainedInDetail(
+        card: JsonObject,
+        reason: String,
+        tpwdCopied: Boolean = false,
+    ): Boolean = env.explainInDetail(card, PurchaseStop(reason, tpwdCopied))
+
+    /**
+     * 列表上的购买停在平台一侧、由这张详情来说明（[PurchaseEnv.explainInDetail] 打开的那一页，商品就绪后调一次）：只显示原因，不发 open、不外跳。
+     * 正在购买或有弹窗时不打断。
+     */
+    fun explain(
+        card: JsonObject,
+        stop: PurchaseStop,
+    ) {
+        if (left || busy()) return
+        this.card = card
+        mutableState.value = mutableState.value.copy(platform = card.text("platform").orEmpty(), card = card)
+        when (stop.reason) {
+            PurchaseStop.NOT_INSTALLED -> showNotInstalled(card.text("platform").orEmpty(), stop.tpwdCopied)
+            PurchaseStop.MAINTENANCE -> toast(stop.textKey ?: MAINTENANCE_KEY, stop.traceId)
+        }
+    }
+
+    /**
+     * 安装提示（BR-ATTR-27 ②）。口令已复制时另有一句轻提示；淘宝还有常驻说明 +【复制淘口令】（G-D11，只换展示与键名，时机不变），
+     * 京东 / 拼多多维持原合并句。
+     */
+    private fun showNotInstalled(
+        platform: String,
+        copied: Boolean,
+    ) {
+        val tpwd = copied && platform == TAOBAO_PLATFORM
+        mutableState.value = mutableState.value.copy(notInstalled = true, notInstalledTpwd = tpwd)
+        if (copied) toast(if (tpwd) NOT_INSTALLED_TPWD_COPIED_KEY else NOT_INSTALLED_COPIED_KEY)
+    }
+
+    /** 发起页没有自己的排法时（对话里的历史卡不改），用弹框说明买不了的原因，给【搜相似商品】（BR-TEXT-14 表 A）。 */
+    fun sayCannotBuy(code: Int) =
+        showDialog(PurchaseDialog.Notice("error.$code", null, noRebate = false, contact = false, retry = false, similar = true))
+
+    /** open 上下文：[base] 卡片的金额是否未知（不做价格复核提示，BR-PRICE-08）。 */
+    private fun openContext(base: JsonObject): JsonObject =
+        JsonObject(mapOf("amountUnknown" to JsonPrimitive(base.text("rebate_basis") == AMOUNT_UNKNOWN)))
 
     /** 尝试那张卡的最新展示版本。 */
     private fun latestCard(attempt: PurchaseAttempt): JsonObject = if (CardPatch.sameCard(card, attempt.card)) card else attempt.card
@@ -937,7 +1015,7 @@ class OpenPurchaseController(
         val write: (JsonObject) -> JsonObject = { CardPatch.apply(it, data).with(CardPatch.FILL_GENERATION, JsonPrimitive(generation)) }
         val after = CardPatch.bump(write(before))
         updateCard(attempt, write)
-        // 只补齐价格 / 口径字段，不整卡替换：本次 open 确认的 link_id、返利状态、比价原因与按钮保留（A-R2-02，BR-PRICE-07 / 13）
+        // 只补齐价格 / 口径字段，不整卡替换：本次 open 确认的 link_id、返利状态与按钮保留（A-R2-02，BR-PRICE-13）
         val fill = CardPatch.fillFor(generation)
         env.refetchCard(after) { current, fresh -> fill(current, fresh).also { noteLatest(attempt, it) } }
     }
@@ -967,14 +1045,14 @@ class OpenPurchaseController(
 
     // ---------------------------------------------------------------- 确认与外跳
 
-    /** 弹层的主按钮：改价 / 返利归零 / 券失效【继续购买】、比价【仍去购买（无返利）】、JumpTip【知道了，去X】。用户这一下重新发许可。 */
+    /** 弹层的主按钮：改价 / 券失效【继续购买】、JumpTip【知道了，去X】。用户这一下重新发许可。 */
     @Suppress("CyclomaticComplexMethod") // 每种弹窗的主按钮逐项
     fun confirm() {
         val dialog = mutableState.value.dialog ?: return
         if (!stillFor(openAccount)) return
         val jump = ready
         when (dialog) {
-            is PurchaseDialog.ConfirmPrice, is PurchaseDialog.ConfirmRebateGone, PurchaseDialog.CompareNoRebate -> {
+            is PurchaseDialog.ConfirmPrice -> {
                 hideDialog()
                 // 继续之前复核最新平台购买状态与这张卡的可购状态（共性第 27、32 条）
                 jump?.takeIf { it.attempt === current && purchasable(latestCard(it.attempt)) }?.let {
@@ -1008,12 +1086,7 @@ class OpenPurchaseController(
         when (val dialog = mutableState.value.dialog) {
             is PurchaseDialog.ConfirmPrice -> {
                 hideDialog()
-                toast(if (dialog.rebateGone) CANCELLED_PRICE_REBATE_KEY else CANCELLED_PRICE_KEY)
-            }
-
-            is PurchaseDialog.ConfirmRebateGone, PurchaseDialog.CompareNoRebate -> {
-                hideDialog()
-                toast(CANCELLED_REBATE_KEY)
+                toast(CANCELLED_PRICE_KEY)
             }
 
             is PurchaseDialog.AuthSheet -> {
@@ -1125,23 +1198,30 @@ class OpenPurchaseController(
             // 平台未安装但口令已复制成功：同样算成功外跳（BR-ATTR-21，APP-08 共性第 33 条），回到前台后拉待跟单卡；安装提示照常
             JumpTypes.FINAL_NOT_INSTALLED -> {
                 env.jumped(jump.attempt.platform)
-                // 淘宝：常驻说明 +【复制淘口令】+「已复制淘口令」（G-D11，只换展示与键名，时机不变）；京东 / 拼多多维持原合并句
-                val tpwd = jump.attempt.platform == TAOBAO_PLATFORM
-                mutableState.value = mutableState.value.copy(notInstalled = true, notInstalledTpwd = tpwd)
-                toast(if (tpwd) NOT_INSTALLED_TPWD_COPIED_KEY else NOT_INSTALLED_COPIED_KEY)
+                if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED, tpwdCopied = true)) {
+                    showNotInstalled(jump.attempt.platform, copied = true)
+                }
             }
 
             else -> {
                 val onlySdk = outcome.run.executed.all { it == JumpTypes.SDK }
                 when {
                     // 淘宝 sdk 步骤不可用且没有可执行的后续步骤：提示、不外跳（BR-ATTR-27 淘宝行）
-                    outcome.sdkUnavailable && onlySdk -> showDialog(PurchaseDialog.SdkFailed)
+                    outcome.sdkUnavailable && onlySdk -> {
+                        showDialog(PurchaseDialog.SdkFailed)
+                    }
 
                     // 明确未安装（installed=false）、全部路径失败：安装提示（BR-ATTR-27 ②）；unknown 的失败不能当未安装（A-R1-13）
-                    jump.attempt.installed == INSTALLED_FALSE -> mutableState.value = mutableState.value.copy(notInstalled = true)
+                    jump.attempt.installed == INSTALLED_FALSE -> {
+                        if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED)) {
+                            showNotInstalled(jump.attempt.platform, copied = false)
+                        }
+                    }
 
                     // 通用跳转失败，按钮照常可再点
-                    else -> toast(JUMP_FAILED_KEY)
+                    else -> {
+                        toast(JUMP_FAILED_KEY)
+                    }
                 }
             }
         }
@@ -1336,10 +1416,16 @@ class OpenPurchaseController(
     ): Boolean = !left && gen == authGen && authContext === context && current === context.attempt
 
     /** 会话此刻确认是 [account]（null 为确认游客）；暂时不知道是谁也为 false。 */
-    private fun isCurrent(account: String?): Boolean = env.identity().let { it.known && it.account == account }
+    private fun isCurrent(account: String?): Boolean = env.identity().let { it.known && it.isSame(account) }
 
-    /** 会话此刻确认已不是 [account]（换成别的会员，或退成游客）；暂时不知道是谁不算换。 */
-    private fun switchedFrom(account: String?): Boolean = env.identity().let { it.known && it.account != account }
+    /**
+     * 还是 [account]，而且是发起这次购买的那一次登录：同一个人退出又登录之后，之前留下的超时条、弹窗、授权与外跳都不再接着走（[send] 会换上新的登录，
+     * 不先核对就分不出来了）。游客没有登录，只看还是不是游客。
+     */
+    private fun SessionIdentity.isSame(account: String?): Boolean = this.account == account && (account == null || loginEpoch == openLogin)
+
+    /** 会话此刻确认已不是 [account]（换成别的会员、退成游客，或他退出又登录过）；暂时不知道是谁不算换。 */
+    private fun switchedFrom(account: String?): Boolean = env.identity().let { it.known && !it.isSame(account) }
 
     /**
      * 往下走一步（弹窗里的动作、等待结果之后、延迟执行）之前核对会话仍是 [account]，是才返回 true。不是就作废这次购买（[voidPurchase]）：
@@ -1348,10 +1434,16 @@ class OpenPurchaseController(
      */
     private fun stillFor(account: String?): Boolean = confirmedAs(account) != null
 
-    /** 同 [stillFor]，是他时交回读到的这次身份：接着要发 open 的用它发，不另读一次。 */
-    private fun confirmedAs(account: String?): SessionIdentity? {
+    /**
+     * 同 [stillFor]，是他时交回读到的这次身份：接着要发 open 的用它发，不另读一次。[signedInAgain]：登录失效后去登录再回来的恢复，本来就是新的一次
+     * 登录，只核对是同一个人。
+     */
+    private fun confirmedAs(
+        account: String?,
+        signedInAgain: Boolean = false,
+    ): SessionIdentity? {
         val now = env.identity()
-        if (now.known && now.account == account) return now
+        if (now.known && if (signedInAgain) now.account == account else now.isSame(account)) return now
         voidPurchase()
         if (!now.known) toast(GENERIC_KEY)
         return null
@@ -1365,7 +1457,7 @@ class OpenPurchaseController(
         // 用户已经点了选择：之后晚到的令牌不再接手（[onLateSdkToken]）
         lateSdkChoice = null
         val now = knownIdentity()
-        if (now != null && now.account != openAccount) {
+        if (now != null && !now.isSame(openAccount)) {
             voidPurchase()
             return null
         }
@@ -1393,7 +1485,7 @@ class OpenPurchaseController(
      * [resumeAfterLogin] 同一口径）；暂时不知道是谁不算换账号，超时条留着。
      */
     private fun voidStaleTimeout(now: SessionIdentity = env.identity()): Boolean {
-        val switched = openAccount != null && now.known && now.account != openAccount
+        val switched = openAccount != null && now.known && !now.isSame(openAccount)
         if (mutableState.value.phase != PurchasePhase.TIMEOUT || !switched) return false
         voidPurchase()
         mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
@@ -1734,23 +1826,13 @@ class OpenPurchaseController(
     }
 
     /**
-     * 【看看相似商品】：同平台、原样标题打开搜索（BR-PRICE-08）。[product] 是入口所在的那张卡（详情首次进入、没点过购买也有，A-R1-15）；
-     * 比价弹窗里不给时用本次购买的卡。
+     * 【搜相似商品】：同平台、原样标题打开搜索（BR-PRICE-08）。[product] 是入口所在的那张卡（详情首次进入、没点过购买也有，A-R1-15）。
      */
-    fun similar(product: JsonObject? = null) {
+    fun similar(product: JsonObject) {
         if (voidStaleDialog()) return
         hideDialog()
-        env.open(SEARCH_ROUTE, similarParams(product ?: card))
+        env.open(SEARCH_ROUTE, similarParams(product))
     }
-
-    /** 比价说明【查看说明】：/v1/config.help_links.price_compare（没有配置不显示入口）。 */
-    fun viewExplanation() {
-        if (voidStaleDialog()) return
-        env.helpLink(HELP_PRICE_COMPARE)?.let { (route, params) -> env.open(route, params) }
-    }
-
-    /** 比价说明入口是否可见。 */
-    val explanationAvailable: Boolean get() = env.helpLink(HELP_PRICE_COMPARE) != null
 
     // ---------------------------------------------------------------- 登录 / 同意恢复、生命周期
 
@@ -1774,9 +1856,9 @@ class OpenPurchaseController(
         val login = heldFor
         val who =
             when {
-                login != null -> confirmedAs(login.account)?.takeIf { it.loginEpoch == login.loginEpoch }
+                login != null -> confirmedAs(login.account, signedInAgain = true)?.takeIf { it.loginEpoch == login.loginEpoch }
                 openAccount == null -> knownIdentity()
-                else -> confirmedAs(openAccount)
+                else -> confirmedAs(openAccount, signedInAgain = true)
             } ?: return
         replayAs(attempt, who)
     }
@@ -1801,7 +1883,7 @@ class OpenPurchaseController(
         current = replay
         ready = null
         grantPermit(replay)
-        send(replay, who.account)
+        send(replay, who)
     }
 
     /**
@@ -1833,6 +1915,9 @@ class OpenPurchaseController(
             interrupt = LateResponsePolicy.BACKGROUND
             timer?.cancel()
             mutableState.value = mutableState.value.copy(phase = PurchasePhase.IDLE)
+        } else if (interrupt == TIMEOUT) {
+            // 超时条照留、可以重试；晚到的结果不再当成用户还在等
+            interrupt = LateResponsePolicy.BACKGROUND
         }
         browserDecision?.complete(false)
     }
@@ -1897,17 +1982,17 @@ class OpenPurchaseController(
 
     /**
      * 此刻这张卡能发 open / 继续外跳（共性第 27、32 条）：所有发 open 与继续外跳的入口都经这里——点击、超时同键重试、授权后自动执行、
-     * 登录后重放、补同意恢复、无返利购买、确认框与 JumpTip 的继续、外跳每一步。下架（30141 / availability=off_shelf，按卡）、平台
-     * not_launched 不发；maintenance 提示后不发（含点击结果确认的 50301）。
+     * 登录后重放、补同意恢复、无返利购买、确认框与 JumpTip 的继续、外跳每一步。下架（30141 / availability=off_shelf，按卡）、别的页面
+     * 已经知道买不了（[PurchaseEnv.unbuyable]）、平台 not_launched 不发；maintenance 提示后不发（含点击结果确认的 50301）。
      */
     private fun purchasable(
         card: JsonObject,
         notify: Boolean = true,
     ): Boolean {
-        if (card.text("availability") == BuyBlock.OFF_SHELF) return false
+        if (card.text("availability") == BuyBlock.OFF_SHELF || env.unbuyable(card)) return false
         return when (env.platformStatus(card.text("platform").orEmpty())) {
             BuyBlock.MAINTENANCE -> {
-                if (notify) toast(MAINTENANCE_KEY)
+                if (notify && !explainedInDetail(card, PurchaseStop.MAINTENANCE)) toast(MAINTENANCE_KEY)
                 false
             }
 
@@ -2029,7 +2114,6 @@ class OpenPurchaseController(
         const val LOGIN_ROUTE = "Login"
         const val SEARCH_ROUTE = "Search"
         const val HELP_ROUTE = "Help"
-        const val HELP_PRICE_COMPARE = "price_compare"
 
         const val INSTALLED_TRUE = "true"
         const val INSTALLED_FALSE = "false"
@@ -2052,9 +2136,13 @@ class OpenPurchaseController(
         const val REQUOTE_KEY = "trade.requote_notice"
         const val JUMP_FAILED_KEY = "trade.jump_failed"
         const val JUMP_EXPIRED_KEY = "trade.jump_expired"
-        const val CANCELLED_PRICE_KEY = "trade.cancelled.price"
-        const val CANCELLED_PRICE_REBATE_KEY = "trade.cancelled.price_rebate"
-        const val CANCELLED_REBATE_KEY = "trade.cancelled.rebate"
+
+        /** 取消改价 / 券失效的确认框：只说价格已更新，不提返利（BR-PRICE-13）。 */
+        const val CANCELLED_PRICE_KEY = "buy.cancelled.price_updated"
+
+        /** 买不了的商品：下架、平台不支持给它返利（error-codes.yaml）。 */
+        private const val CODE_OFF_SHELF = 30141
+        private const val CODE_UNSUPPORTED = 30121
 
         /** 待办里的归属字段（本页 + 这次尝试，共性第 44 条；不是令牌，不上送）。 */
         internal const val OWNER = "client_owner"
@@ -2099,7 +2187,7 @@ class OpenPurchaseController(
  * - 券后价变了：final_price_fen 换新，券前价与券额响应没有 → 置未知（null，不用旧券额反推）；coupon_gone 只说明原券失效、不等于当前无券
  *   （可能换了新券，BR-PRICE-14，A-R3-02）：同样置未知，先去掉「有券」、按钮「领券购买」改「去购买」，重取补齐券额后 [fill] 再同步回来；
  *   两种都把预估返后置未知；
- * - 返利上限由 > 0 变为 0 → 暂无返利（rebate_basis=no_rebate、按钮「去购买（无返利）」、no_rebate_cause 原样），去掉返利口径句；
+ * - 这次的返利为 0 → 返利一格、按钮与口径句都不动，也不写「暂无返利」；响应里的 no_rebate_cause 不读（BR-PRICE-13、BR-PRICE-07）；
  * - 返利由 0 变为正数：清掉暂无返利的状态、原因与「去购买（无返利）」（口径响应没有 → rebate_basis 置未知，并标临时展示状态
  *   [ProductCardMapper.PROVISIONAL_REBATE]：按服务端区间显示，A-R2-01）；其余返利变化换新区间；预估返后置未知。金额未知（null）保持未知、不补 0。
  * 改价、券失效、返利变化（不含变为 0）时 [needsRefetch]：调用方按 product_key + item_ref 重取权威卡片，用 [fill] 只补齐仍未知的字段（A-R2-02）；
@@ -2133,30 +2221,14 @@ object CardPatch {
         val newMax = data.fen("new_rebate_max_fen")
         val newMin = data.fen("new_rebate_min_fen")
         val oldMax = card.fen("rebate_max_fen")
-        if (newMax == 0L) {
-            // 确定返利为 0（BR-PRICE-08，共性第 35、41 条）：不论原来是正数、0 还是未知（游客 login_required 登录后同键重放），一律写零金额、
-            // no_rebate、「去购买（无返利）」与本次原因（price_compare 才写，空值或未知值清除旧原因）。是否弹确认另按前后返利判断
-            // （OpenResponseAction），与写卡分开
-            val alreadyNone = oldMax == 0L && card.fen("rebate_min_fen") == 0L && card.text("rebate_basis") == NO_REBATE
-            out["rebate_min_fen"] = JsonPrimitive(0L)
-            out["rebate_max_fen"] = JsonPrimitive(0L)
-            out["rebate_basis"] = JsonPrimitive(NO_REBATE)
-            out.remove(ProductCardMapper.PROVISIONAL_REBATE)
-            // 原来不是确定的暂无返利：旧的预估返后按旧返利算，置未知；原来就是暂无返利则保留（同结果重放不改卡）
-            if (!alreadyNone) out["est_net_price_fen"] = JsonNull
-            out["no_rebate_cause"] =
-                data["no_rebate_cause"]?.takeIf { it is JsonPrimitive && it.isString && it.content == PRICE_COMPARE } ?: JsonNull
-            if ((card["cta"] as? JsonObject)?.text("text_key") != BUY_NO_REBATE) {
-                out["cta"] = JsonObject(mapOf("text_key" to JsonPrimitive(BUY_NO_REBATE)))
-            }
-            out["disclaimer_keys"] = JsonArray(card.texts("disclaimer_keys").filter { !it.startsWith(REBATE_PREFIX) }.map(::JsonPrimitive))
-        } else if (newMax != null && newMin != null && (newMax != oldMax || newMin != card.fen("rebate_min_fen"))) {
+        // 这次的返利为 0 只是这一次点击的结果，不写进卡片（BR-PRICE-13）；没给（null）是不知道，同样不动
+        if (newMax != null && newMin != null && newMax > 0L && (newMax != oldMax || newMin != card.fen("rebate_min_fen"))) {
             out["rebate_min_fen"] = JsonPrimitive(newMin)
             out["rebate_max_fen"] = JsonPrimitive(newMax)
             out["est_net_price_fen"] = JsonNull
-            if (newMax > 0L && (restored(card) || unknownRebate(card))) {
+            if (restored(card) || unknownRebate(card)) {
                 // 返利从无到有，或原来未知（游客 login_required / 金额缺失，登录后同键重放给出正数，共性第 41 条）：不留「暂无返利 /
-                // 登录查看返利 / 去购买（无返利）」与比价原因；口径响应没有 → 置未知并标临时展示状态，按服务端区间显示，等重取的权威卡片
+                // 登录查看返利 / 去购买（无返利）」；口径响应没有 → 置未知并标临时展示状态，按服务端区间显示，等重取的权威卡片
                 // 补口径；重取失败就一直按区间显示，不落入「暂无返利」（A-R1-08、A-R2-01）
                 out["rebate_basis"] = JsonNull
                 out[ProductCardMapper.PROVISIONAL_REBATE] = JsonPrimitive(true)
@@ -2185,7 +2257,7 @@ object CardPatch {
         { current, fresh -> if (current.fen(FILL_GENERATION) == generation) fill(current, fresh) else current }
 
     /** 响应给不全卡片要的字段（券前价、券额、预估返后、返利口径），要按 product_key + item_ref 重取权威卡片（A-R1-07 / 08）。 */
-    @Suppress("ReturnCount") // 改价、返利缺失、归零三个出口
+    @Suppress("ReturnCount") // 改价、返利缺失、这次为 0 三个出口
     fun needsRefetch(
         card: JsonObject,
         data: JsonObject,
@@ -2216,9 +2288,8 @@ object CardPatch {
 
     /**
      * 补齐价格字段（A-R2-02，APP-06b 共性第 17 条）：[current] 是此刻页面上的卡（已写入本次 open 确认的结果），[fresh] 是重取到的权威卡。
-     * 详情 / 搜索接口的报价不带本次 open 的比价预判（BR-PRICE-07 / 13：比价预判只针对本次 open，不写入搜索、详情缓存），所以通用报价仍有返利
-     * 是正常的，不能用它整卡替换：
-     * - link_id、返利区间、返利口径（含 no_rebate）、no_rebate_cause、按钮、可购状态、取价时间一律保留 [current] 的；
+     * 只补价格，不整卡替换；重取到的返利是 0 也不改返利一格（BR-PRICE-13）：
+     * - link_id、返利区间、返利口径、按钮、可购状态、取价时间一律保留 [current] 的；
      * - 券前价、券额只在此刻仍未知、且 [fresh] 的券后价与 [current] 一致时补上（价格对不上说明不是同一份报价，不补）；券额由未知补成已知时
      *   同步「有券」标签与普通购买按钮（领券购买 / 去购买，A-R3-02 / 03），「去购买（无返利）」不动；
      * - 临时展示状态：[fresh] 的区间与 [current] 一致且口径为 normal / price_compare_risk 时补上口径（连同返利口径句）、去掉临时标记；
@@ -2237,7 +2308,7 @@ object CardPatch {
         val samePrice = final != null && fresh.fen("final_price_fen") == final
         val missing = if (samePrice) listOf("price_fen", "coupon_fen").filter { current.fen(it) == null } else emptyList()
         missing.forEach { field -> fresh.fen(field)?.let { out[field] = JsonPrimitive(it) } }
-        // 券额由未知补成已知：同步「有券」标签与普通购买按钮（A-R3-02 / 03）；open 确认的「去购买（无返利）」与比价原因不动（A-R2-02）
+        // 券额由未知补成已知：同步「有券」标签与普通购买按钮（A-R3-02 / 03）；「去购买（无返利）」不动（A-R2-02）
         if ("coupon_fen" in missing) fresh.fen("coupon_fen")?.let { syncCoupon(out, it > 0L) }
         // 价格三字段都已知：不再是「待补齐」（共性第 34 条）
         if (JsonObject(out).fen("price_fen") != null && JsonObject(out).fen("coupon_fen") != null) out.remove(PRICE_PENDING)
@@ -2324,9 +2395,7 @@ object CardPatch {
     private val RANGE_BASES = setOf("normal", "price_compare_risk")
     private const val BUY_COUPON = "btn.buy.coupon"
     private const val BUY = "btn.buy"
-    private const val BUY_NO_REBATE = "btn.buy.no_rebate"
     private const val NO_REBATE = "no_rebate"
-    private const val PRICE_COMPARE = "price_compare"
     private const val REBATE_PREFIX = "rebate_"
     private const val COUPON_GONE = "coupon_gone"
     private const val OFF_SHELF = "off_shelf"

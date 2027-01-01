@@ -233,7 +233,44 @@ internal class FakeEnv(
         merges += merge
     }
 
-    override fun helpLink(key: String): Pair<String, JsonObject>? = null
+    /** 交给发起页的「买不了」结论：商品与错误码（按到达顺序）。 */
+    val cannotBuy = mutableListOf<Pair<JsonObject, Int>>()
+
+    /** 每次交结论时要不要提示（与 [cannotBuy] 一一对应）。 */
+    val silences = mutableListOf<Boolean>()
+
+    /** 别的页面已经知道这件商品买不了。 */
+    var unbuyable = false
+
+    override fun unbuyable(card: JsonObject): Boolean = unbuyable
+
+    override fun cannotBuy(
+        card: JsonObject,
+        code: Int,
+        silent: Boolean,
+    ) {
+        cannotBuy += card to code
+        silences += silent
+    }
+
+    /** 发起页是列表（先打开详情再说原因）；缺省是详情页。 */
+    var listPage = false
+    val stops = mutableListOf<Pair<JsonObject, PurchaseStop>>()
+
+    override fun explainInDetail(
+        card: JsonObject,
+        stop: PurchaseStop,
+    ): Boolean {
+        if (listPage) stops += card to stop
+        return listPage
+    }
+
+    /** 登记过的外跳（按调用顺序）。 */
+    val jumps = mutableListOf<String>()
+
+    override fun jumped(platform: String) {
+        jumps += platform
+    }
 }
 
 /** 测试数据。 */

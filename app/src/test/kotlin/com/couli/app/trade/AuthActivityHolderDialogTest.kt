@@ -96,8 +96,6 @@ class AuthActivityHolderDialogTest {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     /** 已就绪的真实适配层，照 SDK 版 variantBaichuanAdapter 的写法接到 [holder]。 */

@@ -172,8 +172,6 @@ class AppTradeReviewR1Test {
                     target: JsonObject,
                     merge: (JsonObject, JsonObject) -> JsonObject,
                 ) = Unit
-
-                override fun helpLink(key: String): Pair<String, JsonObject>? = null
             }
         val controller = trade.purchaseController(env, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         controller.buy(card, "product_detail.buy_bar.1")

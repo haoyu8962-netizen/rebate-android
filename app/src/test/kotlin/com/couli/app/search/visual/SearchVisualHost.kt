@@ -161,7 +161,7 @@ internal class SearchVisualHost(
                 SearchVisualFixtures.page(listOf(SearchVisualFixtures.card("tb_single")), more = true)
             }
 
-            "stale", "off_shelf", "compare", "price_unavailable", "long_title", "long_price" -> {
+            "stale", "compare", "price_unavailable", "long_title", "long_price" -> {
                 SearchVisualFixtures.page(listOf(SearchVisualFixtures.card(scenario)))
             }
 

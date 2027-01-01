@@ -31,7 +31,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "1799795796c558ec697d8e7bd9c15d1942493133298b0d42b0e13393c3940384"
+      "h": "257e56033184ea175e373feb287b1e4a8b2aea8179e3d74a1aff65af51ac9f7a"
     },
     {
       "p": "contract.lock",
@@ -459,7 +459,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "55a190df747f7d239872823efb017b2d5c7a20d5cd8ea155a044c8e81660c89f"
+      "h": "97f2c36ac725212efc8b81ecee15a445117a773e9d2dfee9d645e8de0f4afbfd"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -471,7 +471,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "51f7db3326cd217e44993d19f6fb468485088a6da1b51c727b5e96ea9709968e"
+      "h": "f6c8f9642e9ba2fa191a34f9cd160f8b64b679ea5a22f923012c0380c5fd5347"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -483,7 +483,7 @@
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchApp06bReviewR1Test.kt",
-      "h": "36906722698d5d20fbaec63a7fe4714416381d58df3a0ed5c17f71db5a07b56c"
+      "h": "79cbd7b868575813372a52b5bce92a5e9cb00730c13dbcf89a104126a8186ad7"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchApp06bReviewR2Test.kt",
@@ -539,15 +539,15 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "50233bc4afd8a330e189c512fa71eb8f278d7cac7643fe352d12fc3d9d0eb4ed"
+      "h": "1fc4d0eaf4dc8a2ffc8a4bd4e666f2fb53c5a5eed878c2f2de002cbab6c10f15"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",
-      "h": "571fa2d6132dcd319a36a1fef15460720d95d8d22abe5a7fecb2f33852b5743f"
+      "h": "4e69ee65c4e634746a11d0af9cdb24976926232cb2bc1dd936159fe4d64de19c"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt",
-      "h": "e3c1a9f17f41f303bedd777a876338f440027c1825ca194a778c0e75355cdadf"
+      "h": "ff8429e960e88a201ad1f5c07a543809e481542e53413e59ebbde5d6c77c0864"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt",
@@ -563,7 +563,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt",
-      "h": "65b7e537e52b9c1989450c870ebc2feaf29244218eabad390fc678fb6dadec50"
+      "h": "e985afc3ef2854905f4eaabc994a3922020e1adeb76a406c8ab08b290f02dc3d"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeAttempts.kt",
@@ -601,7 +601,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "object SearchTags {",
       "end": "/** 文案键",
-      "h": "a4e871b66c94d0a64896182e8a362376dfa4d75b100a9b4b43b4ac9d700987fb"
+      "h": "3cf031d24b18d9b30488b593eae10883ad719003d22c550af4efa200c9096cff"
     },
     {
       "n": "restore",
@@ -615,7 +615,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ColumnScope.ResultItems(",
       "end": "/**\n * 结果区底部常驻",
-      "h": "4f31f294a681ea03d6f236725e44a0c50014c4d528689af7abeb78dd50cc109b"
+      "h": "651b0a51c3d58226ff8b386469a11e6540063feeaf7dd325a8c886f0a23a7835"
     },
     {
       "n": "footer-reservation",
@@ -629,7 +629,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ResultCard(",
       "end": "/** 列表底部：加载更多",
-      "h": "b4c3c0359258bd2e0830ec9dde12152b9aa44d56bfd54d7d6916a93eb6cccce7"
+      "h": "396af26feba53cce6e104bcd97b9a1877b0af1da4374a13450201c735b74ea45"
     },
     {
       "n": "disclaimer-rules-and-auto-load",
@@ -773,8 +773,8 @@
     "model.config.pasteEntry",
     "model.config.purchase",
     "model.config.showSuggestions",
-    "model.config.texts",
     "model.controller.loadMore",
+    "model.controller.noticeShown",
     "model.controller.retry",
     "model.controller.setFilters",
     "model.controller::selectSort",
@@ -816,7 +816,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "e60627e91b299e3b166783482d844b633101aec8ad5a6bb0849a3fb1c778bdf4",
+  "appSearchQ11Normalized": "ab147ef959f82a6186343bca2bc4b8b9a5dde1452b4a9b8d986b0de0861f8106",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",

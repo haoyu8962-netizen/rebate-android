@@ -60,9 +60,14 @@ class SearchVisualSnapshotTest {
 
     @Test fun stale() = capture("SearchStale-light", "stale")
 
-    @Test fun offShelf() = capture("SearchOffShelf-light", "off_shelf")
+    @Test fun refused() = refused("SearchRefused-light")
 
-    @Test fun compare() = capture("SearchCompare-light", "compare")
+    @Test fun refusedDark() = refused("SearchRefused-dark", dark = true)
+
+    /** 320 宽加两倍字：原因与按钮都完整。 */
+    @Test
+    @Config(qualifiers = "w320dp-h956dp-xhdpi")
+    fun refusedLargeText() = refused("SearchRefused-font200-w320-light", code = 30121, fontScale = 2f)
 
     @Test fun unavailablePrice() = capture("SearchPriceUnavailable-light", "price_unavailable")
 
@@ -70,13 +75,32 @@ class SearchVisualSnapshotTest {
 
     @Test fun longPrice() = capture("SearchLongPrice-light", "long_price")
 
+    /** 第一张卡买不了：移走后剩下的卡与一句原因 +【搜相似商品】。 */
+    private fun refused(
+        name: String,
+        code: Int = 30141,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) = capture(name, "normal", dark, fontScale) {
+        rule.runOnIdle {
+            host.controller.refuse(
+                host.controller.state.value.items
+                    .first(),
+                code,
+            )
+        }
+        rule.waitForIdle()
+    }
+
     private fun capture(
         name: String,
         scenario: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        then: () -> Unit = {},
     ) {
         host.launch(scenario, dark, fontScale)
+        then()
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(300)
         captureScreenRoboImage("src/test/snapshots/search-v/$name.png")

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextClearance
@@ -49,7 +50,7 @@ import org.robolectric.annotation.Config
 /**
  * 第 1 轮评审 R1-09、R1-16、R1-17 在搜索页上的回归测试（整页 [SearchScreen] / 执行器 + 本地假服务）：
  * - R1-09：搜索卡按自己的 product_key + item_ref 重取权威卡片并替换（30144、open 响应给不全字段时）；
- * - R1-16：搜索卡 no_rebate_cause=price_compare 时渲染原因行与【看看相似商品】，操作绑定那张卡；
+ * - R1-16：搜索卡带 no_rebate_cause=price_compare 时不出原因行（BR-PRICE-07）；
  * - R1-17：滚动恢复任务绑定查询轮次与页面生命周期（用户拖动、新查询即取消；被覆盖时暂停、冻结位置记录；进后台同步保存）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -102,7 +103,7 @@ class SearchApp06bReviewR1Test {
     // ---------------------------------------------------------------- R1-16
 
     @Test
-    fun r1_16_aPriceCompareCardShowsTheReasonAndSimilarEntryBoundToThatCard() {
+    fun r1_16_aCompareCauseAddsNoReasonRowToTheCard() {
         val similar = mutableListOf<JsonObject>()
         val api =
             object : PageApi {
@@ -123,10 +124,11 @@ class SearchApp06bReviewR1Test {
             )
         rule.setContent { CouliTheme { SearchScreen(config) } }
         rule.waitForIdle()
-        rule.onNodeWithTag(SearchTags.COMPARE_PREFIX + "tb:0", useUnmergedTree = true).assertDoesNotExist()
-        rule.onNodeWithTag(SearchTags.COMPARE_PREFIX + "tb:1", useUnmergedTree = true).assertExists()
-        rule.onNodeWithTag(SearchTags.COMPARE_PREFIX + "tb:1_similar", useUnmergedTree = true).performClick()
-        assertEquals("tb:1", similar.single()["product_key"]!!.jsonPrimitive.content)
+        rule.onNodeWithTag(SearchTags.CARD_PREFIX + "tb:1", useUnmergedTree = true).assertExists()
+        for (text in listOf("这次被判为比价，没有返利", "看看相似商品")) {
+            rule.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        }
+        assertEquals(0, similar.size)
     }
 
     // ---------------------------------------------------------------- R1-17

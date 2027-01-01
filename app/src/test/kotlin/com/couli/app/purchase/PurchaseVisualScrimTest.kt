@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -48,13 +47,13 @@ class PurchaseVisualScrimTest {
 
     @Test fun priceDark() = purchase("price", true)
 
-    @Test fun rebateLight() = purchase("rebate", false)
+    @Test fun priceRebateLight() = purchase("price_rebate", false)
 
-    @Test fun rebateDark() = purchase("rebate", true)
+    @Test fun priceRebateDark() = purchase("price_rebate", true)
 
-    @Test fun compareLight() = purchase("compare", false)
+    @Test fun couponLight() = purchase("coupon", false)
 
-    @Test fun compareDark() = purchase("compare", true)
+    @Test fun couponDark() = purchase("coupon", true)
 
     @Test fun authFailedLight() = purchase("failed", false)
 
@@ -106,7 +105,7 @@ class PurchaseVisualScrimTest {
         dark: Boolean,
     ) {
         host.reference = { ScrimSamples() }
-        host.launch(if (scenario == "compare") "pdd_coupon" else "tb_coupon_range", dark = dark)
+        host.launch(dark = dark)
         host.prepare(scenario, rule)
         val measured = measurements()
         val auth = if (scenario == "failed") 1 else 0
@@ -129,10 +128,6 @@ class PurchaseVisualScrimTest {
         when (scenario) {
             "opening", "browser" -> {
                 rule.onNodeWithTag(TradeTags.LOADING_CANCEL).performClick()
-            }
-
-            "compare" -> {
-                rule.onNodeWithContentDescription("关闭").performClick()
             }
 
             else -> {

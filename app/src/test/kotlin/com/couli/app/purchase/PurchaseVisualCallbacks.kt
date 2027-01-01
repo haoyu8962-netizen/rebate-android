@@ -38,8 +38,6 @@ class PurchaseVisualCallbacks {
 
     @Implementation fun cancelBrowser() = run("cancelBrowser")
 
-    @Implementation fun viewExplanation() = run("viewExplanation")
-
     @Implementation fun similar(product: JsonObject?) {
         calls += "similar"
         Shadow.directlyOn<Unit, OpenPurchaseController>(

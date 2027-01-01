@@ -41,9 +41,7 @@ import com.couli.feature.product.ProductDetailScreen
 import com.couli.feature.search.SearchPhase
 import com.couli.feature.search.SearchSnapshot
 import com.couli.feature.search.SearchViewModel
-import com.couli.feature.trade.PurchaseDialog
 import com.couli.feature.trade.UnavailableWebCodeAuthorizer
-import com.couli.generated.Sort
 import javax.inject.Provider
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -51,6 +49,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -209,30 +208,17 @@ class SimilarExclusionTest {
         assertEquals("改词后仍不出现", listOf("tb:2"), page.state.value.keys)
     }
 
-    @Test fun priceCompareOriginIsOnlyLeftOutForThatSearch() {
-        val page = search().similarFromDetail(card(""""rebate_basis":"no_rebate","no_rebate_cause":"price_compare""""))
-        assertEquals(listOf("tb:2"), page.state.value.keys)
-        assertTrue(page.controller.selectSort(Sort.known.first { it != Sort.RELEVANCE }.raw))
-        assertEquals("同一个词换排序还是这次搜相似", listOf("tb:2"), page.state.value.keys)
-        page.type("别的词")
-        assertEquals("换了词就可以再出现", listOf(ORIGIN, "tb:2"), page.state.value.keys)
-    }
+    @Test fun aCompareCauseCountsAsNoRebate() = staysOut(""""rebate_basis":"no_rebate","no_rebate_cause":"price_compare"""")
 
-    /** 比价弹窗里的入口不带卡片：原商品是本次购买的那张。 */
-    @Test fun priceCompareDialogUsesTheCardBeingBought() {
+    /** 响应带比价原因：不弹框、不打开搜索（BR-PRICE-07、BR-PRICE-13）。 */
+    @Test fun aCompareAnswerNeverAsksOrOpensSearch() {
         val search = search()
         val route = RouteDestination("ProductDetail", """{"platform":"taobao","product_key":"$ORIGIN"}""", false)
         search.productConfig(route, "detail") {}
         val controller = checkNotNull(search.purchaseController("detail"))
         controller.buy(card("""$PRICED,"link_id":"link-1""""), AppSearch.PRODUCT_BUY_SPM)
-        assertEquals(PurchaseDialog.CompareNoRebate, controller.state.value.dialog)
-        controller.similar()
-        val (name, params) = opened.last()
-        assertEquals("Search", name)
-        val page = search.page("similar", params)
-        assertEquals(listOf("tb:2"), page.state.value.keys)
-        page.type("别的词")
-        assertEquals("比价只算这一次", listOf(ORIGIN, "tb:2"), page.state.value.keys)
+        assertNull(controller.state.value.dialog)
+        assertTrue("$opened", opened.isEmpty())
     }
 
     @Test fun onlyTheOriginLeftIsAnEmptyResultThatCanStillLoadMore() {
@@ -269,8 +255,10 @@ class SimilarExclusionTest {
         const val ORIGIN = "tb:1"
         const val TITLE = "样例商品"
         const val PRICED = """"rebate_basis":"estimated","rebate_min_fen":100,"rebate_max_fen":100,"final_price_fen":2990"""
+        const val EXPIRED_PLAN =
+            """{"primary":{"type":"h5","value":"https://u.example.test/a"},"fallbacks":[],"expire_at":"2020-01-01T00:00:00+08:00"}"""
         const val PRICE_COMPARE_REPLY =
-            """{"attempt_id":"attempt-1","jump":{"type":"taobao_sdk"},"price_changed":false,"old_final_price_fen":2990,
+            """{"attempt_id":"attempt-1","jump":$EXPIRED_PLAN,"price_changed":false,"old_final_price_fen":2990,
             "new_final_price_fen":2990,"new_link_id":null,"requote_failed":false,"new_rebate_min_fen":0,"new_rebate_max_fen":0,
             "no_rebate_cause":"price_compare","availability":"ok","quoted_at":"2026-10-02T09:30:05+08:00"}"""
         const val CONFIG =

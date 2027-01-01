@@ -49,6 +49,14 @@ class PurchaseVisualSnapshotTest {
 
     @Test fun unconfirmed() = capture("unconfirmed", "ProductPriceUnconfirmed-light")
 
+    @Test fun cannotBuy() = capture("cannot_buy", "state-30121-light")
+
+    @Test fun cannotBuyDark() = capture("cannot_buy", "state-30121-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h956dp-xhdpi")
+    fun cannotBuyFont200() = capture("cannot_buy", "state-30121-font200-w320-light", fontScale = 2f)
+
     @Test fun maintenance() = capture("maintenance", "ProductConvertPaused-v2-light")
 
     @Test fun browser() = capture("browser", "ProductJumpBrowser-v2-light")
@@ -61,21 +69,13 @@ class PurchaseVisualSnapshotTest {
 
     @Test fun coupon() = capture("coupon", "ProductCouponGone-light")
 
-    @Test fun rebate() = capture("rebate", "ProductRebateGone-v2-light")
-
     @Test fun price_rebate() = capture("price_rebate", "ProductPriceChangedRebateGone-v2-light")
-
-    @Test fun compare() = capture("compare", "ProductPriceCompareNoRebate-v2-light")
 
     @Test fun cached() = capture("cached", "ProductRequoteCached-light")
 
     @Test fun cancel_price() = capture("cancel_price", "ProductPriceChangedCancelled-v2-light")
 
-    @Test fun cancel_rebate() = capture("cancel_rebate", "ProductRebateGoneCancelled-v2-light")
-
     @Test fun cancel_price_rebate() = capture("cancel_price_rebate", "ProductPriceChangedRebateGoneCancelled-v2-light")
-
-    @Test fun cancel_compare() = capture("cancel_compare", "ProductPriceCompareCancelled-v2-light")
 
     @Test fun authDark() = capture("auth", "ProductAuthSheetDark-dark", dark = true)
 
@@ -101,9 +101,10 @@ class PurchaseVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h956dp-xhdpi")
     fun unconfirmedFont200() = capture("unconfirmed", "state-unconfirmed-font200-h956-light", fontScale = 2f)
 
+    /** 标题带两个价格：320 宽加两倍字也不截断。 */
     @Test
-    @Config(qualifiers = "w390dp-h956dp-xhdpi")
-    fun compareFont200() = capture("compare", "state-compare-font200-h956-light", fontScale = 2f)
+    @Config(qualifiers = "w320dp-h956dp-xhdpi")
+    fun priceFont200() = capture("price", "state-price-font200-w320-light", fontScale = 2f)
 
     @Test
     @Config(qualifiers = "w390dp-h1000dp-xhdpi")
@@ -159,10 +160,8 @@ class PurchaseVisualSnapshotTest {
                 else -> null
             }
         host.showTip = scenario == "tip"
-        host.explanation = scenario.contains("compare")
         val card =
             when {
-                scenario.contains("compare") -> "pdd_coupon"
                 scenario == "browser" -> "jd_no_coupon_single"
                 else -> "tb_coupon_range"
             }

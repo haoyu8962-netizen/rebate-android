@@ -304,10 +304,10 @@ class OpenPurchaseAccountOwnerTest {
                     OpenPurchaseController::confirm,
                 ),
                 Case(
-                    "返利归零确认",
+                    "价格变动且返利为 0 的确认",
                     {
-                        opened(TradeFixtures.openResult(newMin = 0, newMax = 0))
-                        assertTrue("前提：返利归零确认", dialog is PurchaseDialog.ConfirmRebateGone)
+                        opened(TradeFixtures.openResult(priceChanged = true, newFinal = 5990, newMin = 0, newMax = 0))
+                        assertTrue("前提：只问价格", dialog is PurchaseDialog.ConfirmPrice)
                     },
                     OpenPurchaseController::confirm,
                 ),
@@ -374,19 +374,18 @@ class OpenPurchaseAccountOwnerTest {
             )
         }
 
-    /** 比价无返利的弹窗。 */
-    private fun Page.compared() {
-        opened(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare"))
-        assertEquals("前提：比价无返利", PurchaseDialog.CompareNoRebate, dialog)
+    /** 响应里带比价原因的改价确认。 */
+    private fun Page.pricedWithACompareCause() {
+        opened(TradeFixtures.openResult(priceChanged = true, newFinal = 5990, newMin = 0, newMax = 0, cause = "price_compare"))
+        assertTrue("前提：改价确认", dialog is PurchaseDialog.ConfirmPrice)
     }
 
     @Test
-    fun g10_compareDialogActionsAfterTheAccountChangedOnlyCloseTheDialog() =
+    fun g10_priceDialogActionsAfterTheAccountChangedOnlyCloseTheDialog() =
         assertOnlyCloses(
             listOf(
-                Case("比价无返利的继续购买", { compared() }, OpenPurchaseController::confirm),
-                Case("比价无返利的看看相似商品", { compared() }, { it.similar() }),
-                Case("比价无返利的查看说明", { compared() }, OpenPurchaseController::viewExplanation),
+                Case("继续购买", { pricedWithACompareCause() }, OpenPurchaseController::confirm),
+                Case("取消", { pricedWithACompareCause() }, OpenPurchaseController::dismissDialog),
             ),
         )
 

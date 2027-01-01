@@ -397,8 +397,6 @@ class ClipboardServiceSources0724Test {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     companion object {

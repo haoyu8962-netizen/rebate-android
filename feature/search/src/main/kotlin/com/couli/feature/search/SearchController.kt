@@ -8,6 +8,7 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.RetryAfterGate
 import com.couli.core.network.percentEncode
+import com.couli.generated.Availability
 import com.couli.generated.Sort
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -126,13 +127,21 @@ data class SearchConditions(
     val fromRecognition: Boolean = false,
 )
 
-/**
- * 从【搜相似商品】【看看相似商品】打开的页面要去掉的原商品（BR-PRICE-08，客户端过滤）。[onlyKeyword]：比价无返利只算那一次点击的结论，只在搜
- * 这个词时去掉；来源是下架或本来就没有返利的为 null，换了词也不再出现。
- */
+/** 从【搜相似商品】打开的页面要去掉的原商品（BR-PRICE-08，客户端过滤）：换了词也不再出现。 */
 data class SearchExclusion(
     val productKey: String,
-    val onlyKeyword: String? = null,
+)
+
+/**
+ * 刚从列表移走的一张买不了的卡（BR-PRICE-14、BR-PRICE-08）：页面据此给一次带【搜相似商品】的轻提示，并让空出来的位置先不接点击。
+ * [key] 是 [cardKey]，[code] 是服务端的错误码，[serial] 每移走一张加 1；[noticed] = 提示已经给过。
+ */
+data class RefusedCard(
+    val key: String,
+    val card: JsonObject,
+    val code: Int,
+    val serial: Long,
+    val noticed: Boolean = false,
 )
 
 /** 搜索页的阶段。 */
@@ -182,6 +191,8 @@ data class SearchSnapshot(
     val round: Long = 0,
     /** [keyword] 来自一次识别提交：与关键词在同一次状态更新里写入、一起保存（评审 r2 S0-1）。 */
     val keywordFromRecognition: Boolean = false,
+    /** 最近一次从列表移走的卡；没有为 null。 */
+    val refused: RefusedCard? = null,
 ) {
     val loadMoreFailed: Boolean get() = loadMoreError != null
 
@@ -197,7 +208,7 @@ data class SearchSnapshot(
  * - 响应到达（挂起之后）再经 [SearchSession.accept] 复核，旧响应只丢弃，不改界面。
  * 只在主线程使用（[scope] 为主线程作用域）。
  */
-@Suppress("TooManyFunctions") // 页面每个入口一个函数
+@Suppress("TooManyFunctions", "LongParameterList") // 页面每个入口一个函数，依赖逐项给
 class SearchController(
     private val api: PageApi,
     private val config: SearchConfigPort,
@@ -206,6 +217,8 @@ class SearchController(
     private val links: SearchLinkPort? = null,
     /** 搜相似打开的页面要去掉的原商品；普通搜索为 null。 */
     private val excluded: SearchExclusion? = null,
+    /** 这次运行里已经知道买不了的商品（BR-PRICE-14、BR-PRICE-08）：不出卡。 */
+    private val unbuyable: (JsonObject) -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val session = SearchSession()
@@ -227,6 +240,9 @@ class SearchController(
     private var pager = SearchPager()
     private val owners = mutableListOf<CallOwnership>()
     private val refetchOwners = mutableListOf<CallOwnership>()
+
+    /** 当前这批结果里已经移走的卡（[cardKey]）：翻页后不再回来。重新搜第一页时清空，那时只看 [unbuyable]。 */
+    private val removed = mutableSetOf<String>()
 
     /** 页面已离开。只在主线程写；请求归属在网络线程上读，volatile 发布（评审 r2 S1-2）。 */
     @Volatile private var left = false
@@ -532,19 +548,61 @@ class SearchController(
     }
 
     /**
-     * 用 open 响应更新一张卡（APP-06b：新价格、new_link_id、无返利状态，BR-PRICE-12）：按 [match] 找到结果或推荐里的那张卡替换。
+     * 用 open 响应更新一张卡（APP-06b：新价格、new_link_id，BR-PRICE-12）：按 [match] 找到结果或推荐里的那张卡替换；更新后成了下架的不再出卡。
      */
     fun updateItem(
         match: (JsonObject) -> Boolean,
         transform: (JsonObject) -> JsonObject,
     ) {
         update { snapshot ->
-            snapshot.copy(
-                items = snapshot.items.map { if (match(it)) transform(it) else it },
-                fallbackItems = snapshot.fallbackItems.map { if (match(it)) transform(it) else it },
+            snapshot.showing(
+                snapshot.items.map { if (match(it)) transform(it) else it },
+                snapshot.fallbackItems.map { if (match(it)) transform(it) else it },
             )
         }
     }
+
+    /** 点购买得知 [card] 买不了（BR-PRICE-14、BR-PRICE-08）：把它从列表移走，下一张补上。[code] 是服务端的错误码，页面按它说明原因；[silent] 时不说。 */
+    fun refuse(
+        card: JsonObject,
+        code: Int,
+        silent: Boolean = false,
+    ) {
+        if (left) return
+        val key = cardKey(card)
+        removed += key
+        update { it.copy(refused = RefusedCard(key, card, code, serial = (it.refused?.serial ?: 0L) + 1, noticed = silent)) }
+        dropHidden()
+    }
+
+    /** 别的页面得知有商品买不了之后：把这一页里的也拿掉。 */
+    fun dropHidden() = update { it.showing(it.items, it.fallbackItems) }
+
+    /** 第 [serial] 张的提示给过了（到时间、点了【搜相似商品】、开始买别的、离开本页）：不再出现。 */
+    fun noticeShown(serial: Long? = s.refused?.serial) {
+        val refused = s.refused ?: return
+        if (refused.serial == serial && !refused.noticed) update { it.copy(refused = refused.copy(noticed = true)) }
+    }
+
+    /** 换成这些卡，去掉不出卡的；正在显示的结果被去掉最后一张时是空结果。 */
+    private fun SearchSnapshot.showing(
+        items: List<JsonObject>,
+        fallback: List<JsonObject>,
+    ): SearchSnapshot {
+        val shown = items.filterNot(::hidden)
+        return copy(
+            items = shown,
+            fallbackItems = fallback.filterNot(::hidden),
+            phase = if (phase == SearchPhase.CONTENT && shown.isEmpty()) SearchPhase.EMPTY else phase,
+        )
+    }
+
+    /** 不出卡的商品：搜相似的原商品、这批结果里已经移走的、服务端标了下架的、这次运行里已经知道买不了的。 */
+    private fun hidden(card: JsonObject): Boolean =
+        (excluded != null && card.string("product_key") == excluded.productKey) ||
+            cardKey(card) in removed ||
+            card.string("availability") == Availability.OFF_SHELF.raw ||
+            unbuyable(card)
 
     /**
      * 按 [card] 的 product_key + item_ref 重取权威商品卡（getProduct），用 [merge]（此刻列表里的那张卡, 重取到的卡）→ 新卡 落到结果或推荐里
@@ -768,6 +826,7 @@ class SearchController(
         if (!query.valid) return false
         val seq = beginRequest("search")
         pager = SearchPager()
+        removed.clear()
         // TODO(N-27)：begin 时是否清除已展示的旧结果未规定；这里清掉并显示加载态，避免新条件下仍显示旧条件的结果
         update { it.cleared().copy(phase = SearchPhase.LOADING, round = if (newRound) it.round + 1 else it.round) }
         scope.launch {
@@ -837,10 +896,9 @@ class SearchController(
         )
 
     private fun applyPager(seq: Long) {
-        // 去掉原商品只影响显示：页数与游标照旧，只剩原商品时是空结果、仍能继续翻页
-        val key = excluded?.takeIf { it.onlyKeyword == null || SearchQuery.normalizeKeyword(it.onlyKeyword) == s.keyword }?.productKey
-        val items = pager.items.filter { key == null || it.string("product_key") != key }
-        val fallback = pager.fallbackItems.filter { key == null || it.string("product_key") != key }
+        // 不出卡的只影响显示：页数与游标照旧，一张不剩时是空结果、仍能继续翻页
+        val items = pager.items.filterNot(::hidden)
+        val fallback = pager.fallbackItems.filterNot(::hidden)
         update {
             it.copy(
                 items = items,

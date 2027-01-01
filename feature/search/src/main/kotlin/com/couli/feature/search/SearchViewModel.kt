@@ -36,7 +36,7 @@ class SearchPageActions(
     val onOpenProduct: (platform: String, productKey: String, itemRef: String?) -> Unit = { _, _, _ -> },
     /** 卡片【购买】：交给 App 层的购买流程（APP-06b：feature:trade 的 OpenPurchaseController）。[spm] 为 search.result_list.<坑位>。 */
     val onBuyIntent: (card: JsonObject, spm: String) -> Unit = { _, _ -> },
-    /** 卡片比价无返利原因行的【看看相似商品】（BR-PRICE-08：同平台、原样标题，经 Router 打开 Search）；参数是那张卡。 */
+    /** 移走买不了的卡后轻提示里的【搜相似商品】（BR-PRICE-14：同平台、原样标题，经 Router 打开 Search）；参数是那张卡。 */
     val onSimilar: (card: JsonObject) -> Unit = {},
 )
 
@@ -138,6 +138,8 @@ class SearchPageConfig(
     val resultHeader: (() -> SearchResultHeader?)? = null,
     /** 从搜相似打开时要从结果里去掉的原商品（BR-PRICE-08）。 */
     val excluded: SearchExclusion? = null,
+    /** 这次运行里已经知道买不了的商品（BR-PRICE-14、BR-PRICE-08）：不出卡。 */
+    val unbuyable: (card: JsonObject) -> Boolean = { false },
 )
 
 /** 结果页可选的独立顶部内容。随搜索页作废，列表滚动和切换布局不重建。 */
@@ -203,6 +205,7 @@ class SearchViewModel(
             viewModelScope,
             links = initial.linkSubmit,
             excluded = initial.excluded,
+            unbuyable = initial.unbuyable,
             clock = initial.clock,
         )
     val state: StateFlow<SearchSnapshot> = controller.state

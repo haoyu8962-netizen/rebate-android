@@ -65,8 +65,6 @@ internal class PriceCardExtras(
     val plusNote: Boolean,
     /** 统一客服；没有接入时不画按钮。 */
     val onCustomerService: (() -> Unit)?,
-    /** 比价无返利的原因行，排在价格与标题之间。 */
-    val compareReason: (@Composable () -> Unit)?,
 )
 
 /** 优惠说明的三个数，都是接口原值，客户端不相减。 */
@@ -133,8 +131,6 @@ internal fun ProductPriceCard(
                 WholeNumberText(text = it, style = CouliTypography.caption, color = CouliColors.statusWarningText)
             }
         }
-        // 上面的券标签与原因行里的按钮命中区都溢出到行外，多留一档间距才不重叠
-        extras.compareReason?.let { reason -> Box(Modifier.padding(top = CouliSpacing.space3)) { reason() } }
         // 标题角色与测试标记放外层合并节点，平台与商品名读成一句
         Box(Modifier.semantics(mergeDescendants = true) { heading() }.testTag(DETAIL_TITLE_TAG)) {
             BadgedTitle(
