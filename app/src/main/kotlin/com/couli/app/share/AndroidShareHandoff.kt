@@ -6,12 +6,14 @@ import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.net.Uri
 import androidx.core.content.FileProvider
 import com.couli.app.clipboard.ShareReceiverActivity
 import com.couli.feature.product.ShareHandoff
 import com.couli.feature.product.SharePayload
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -77,7 +79,7 @@ object ShareIntents {
         return Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = mime
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
-            putExtra(Intent.EXTRA_TEXT, text)
+            if (text.isNotEmpty()) putExtra(Intent.EXTRA_TEXT, text)
             clipData =
                 ClipData(CLIP_LABEL, arrayOf(mime), ClipData.Item(uris.first())).apply {
                     uris.drop(1).forEach { addItem(ClipData.Item(it)) }
@@ -86,13 +88,14 @@ object ShareIntents {
         }
     }
 
-    /** 系统选择器（读权限与 ClipData 随系统转给选中的应用）；[exclude] 不出现在面板里。 */
+    /** 系统选择器（读权限与 ClipData 随系统转给选中的应用）；[exclude] 不出现在面板里；用户选了应用时系统经 [onChosen] 告知。 */
     fun chooser(
         send: Intent,
         title: String,
         exclude: ComponentName?,
+        onChosen: IntentSender? = null,
     ): Intent =
-        Intent.createChooser(send, title).apply {
+        Intent.createChooser(send, title, onChosen).apply {
             exclude?.let { putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(it)) }
             if ((send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0) addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -118,42 +121,61 @@ object ShareFiles {
         images: List<ByteArray>,
         now: Long,
     ): List<File> {
-        root.listFiles()?.filter { it.isDirectory && now - it.lastModified() > STALE_MILLIS }?.forEach { it.deleteRecursively() }
-        if (images.isEmpty()) return emptyList()
+        if (images.isEmpty()) {
+            dropStale(root, now)
+            return emptyList()
+        }
+        val batch = newBatch(root, now)
+        return images.mapIndexed { index, bytes -> add(batch, index, bytes) }
+    }
+
+    /** 新的一批（空目录），逐张用 [add] 写入；顺带删掉过期的旧批次。目录建不出来和写文件失败一样抛 [IOException]。 */
+    fun newBatch(
+        root: File,
+        now: Long,
+    ): File {
+        dropStale(root, now)
         var batch = File(root, now.toString())
         var suffix = 0
         while (batch.exists()) {
             suffix += 1
             batch = File(root, "$now-$suffix")
         }
-        check(batch.mkdirs()) { "share batch dir" }
-        return images.mapIndexed { index, bytes ->
-            File(batch, "%02d.%s".format(index + 1, extension(bytes))).apply { writeBytes(bytes) }
-        }
+        if (!batch.mkdirs()) throw IOException("share batch dir")
+        return batch
     }
 
+    /** 把第 [index] 张（0 起）写进 [batch]。 */
+    fun add(
+        batch: File,
+        index: Int,
+        bytes: ByteArray,
+    ): File = File(batch, "%02d.%s".format(index + 1, sniff(bytes).extension)).apply { writeBytes(bytes) }
+
+    private fun dropStale(
+        root: File,
+        now: Long,
+    ) {
+        root.listFiles()?.filter { it.isDirectory && now - it.lastModified() > STALE_MILLIS }?.forEach { it.deleteRecursively() }
+    }
+
+    fun commonMime(images: List<ByteArray>): String = commonType(images.map(::mime))
+
     /** 全部同类型时用它，否则用通配的图片类型 [IMAGE_ANY]。 */
-    fun commonMime(images: List<ByteArray>): String = images.map(::mime).distinct().singleOrNull() ?: IMAGE_ANY
+    fun commonType(mimes: List<String>): String = mimes.distinct().singleOrNull() ?: IMAGE_ANY
 
-    fun mime(bytes: ByteArray): String =
-        when (sniff(bytes)) {
-            Kind.PNG -> "image/png"
-            Kind.JPEG -> "image/jpeg"
-            Kind.GIF -> "image/gif"
-            Kind.WEBP -> "image/webp"
-            Kind.UNKNOWN -> IMAGE_ANY
-        }
+    fun mime(bytes: ByteArray): String = sniff(bytes).mime
 
-    private fun extension(bytes: ByteArray): String =
-        when (sniff(bytes)) {
-            Kind.PNG -> "png"
-            Kind.JPEG -> "jpg"
-            Kind.GIF -> "gif"
-            Kind.WEBP -> "webp"
-            Kind.UNKNOWN -> "img"
-        }
-
-    private enum class Kind { PNG, JPEG, GIF, WEBP, UNKNOWN }
+    private enum class Kind(
+        val mime: String,
+        val extension: String,
+    ) {
+        PNG("image/png", "png"),
+        JPEG("image/jpeg", "jpg"),
+        GIF("image/gif", "gif"),
+        WEBP("image/webp", "webp"),
+        UNKNOWN(IMAGE_ANY, "img"),
+    }
 
     @Suppress("MagicNumber") // 文件头的魔数
     private fun sniff(bytes: ByteArray): Kind =

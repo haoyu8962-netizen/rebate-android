@@ -82,10 +82,13 @@ class CustomTabAuthBrowserLauncher(
         if (host?.get() === activity) host = null
     }
 
+    /** 此刻的主页面；没有或正在关闭时为 null。桥的系统分享面板也从它弹出。 */
+    val activity: Activity? get() = host?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+
     override fun open(authUrl: String): Boolean = openInCustomTab(authUrl) || openInBrowser(authUrl)
 
     private fun openInCustomTab(authUrl: String): Boolean {
-        val activity = host?.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        val activity = this.activity
         val tabPackage = activity?.let { customTabsPackage(appContext.packageManager) }
         if (activity == null || tabPackage == null) return false
         val tab =

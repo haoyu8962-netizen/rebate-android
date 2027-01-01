@@ -70,7 +70,7 @@ class Fu0730FundsGuardTest {
             digest.update(0)
             digest.update(File(dir, path).readBytes())
         }
-        assertEquals("组件库文件数", 48, files.size)
+        assertEquals("组件库文件数", 49, files.size)
         assertEquals("组件库 core/designsystem/src/main 不改", DESIGN_SYSTEM_DIGEST, hex(digest.digest()))
     }
 
@@ -142,7 +142,9 @@ class Fu0730FundsGuardTest {
         // 加载失败（failure，默认无），问号加可选的焦点目标（helpFocus，默认无）；提现页都不用。文件数不变。旧值 0344a955…952f
         // 钱包首页重钉（规格 app-wallet §6 大字号与窄屏）：只改 WalletComponents.kt——余额主卡右侧的按钮放不下一行时换行；放得下时版式不变，
         // 提现页不用主卡。文件数不变。旧值 d57949de…70cf
-        const val DESIGN_SYSTEM_DIGEST = "51192ada9faecbbeb8fb30832820a67ac5e67d07108f71cb3f1bdc79c6cd59b7"
+        // 网页看大图（media.previewImage）重钉：新增 ImageViewer.kt（全屏看图的外壳，从分享素材大图预览提出来共用），已有的文件一份没改；
+        // 钱包和提现不用它，画面不变。文件数 48 → 49。旧值 e86c08e0…1849
+        const val DESIGN_SYSTEM_DIGEST = "e01e704cbad1c5af48ff9f3186a10d5749c8051225e09b8c8999a5cb0752321e"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

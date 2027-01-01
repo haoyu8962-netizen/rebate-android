@@ -129,6 +129,12 @@ internal class TrustedWebHolder : WebContainerHolder() {
     val h5LoadingText: String? get() = h5Loading.takeUnless { showsFailure }
     var onOpenExternal: (String) -> Unit = {}
 
+    /** 网页经 media.previewImage 打开的大图；null 为没有在看。 */
+    var preview by mutableStateOf<WebImagePreview?>(null)
+
+    /** 网页区域内底部还要让开的高度（dp）；读的时候按当前布局现算（app.getEnv 的 safe_area.bottom）。 */
+    var bottomSafeArea: () -> Int = { 0 }
+
     /** 当前这份目标的可信页面槽位（F-X-25 v2：切号时槽位不变，里面的 WebView 与控制器换新）。 */
     var page: TrustedWebPage? = null
 
@@ -190,9 +196,10 @@ internal class TrustedWebHolder : WebContainerHolder() {
     /** 换了要加载的地址：可信就收起失败态，不可信直接显示失败。 */
     fun onTargetChecked(trusted: Boolean) = if (trusted) failed = false else onLoadFailed()
 
-    /** 新文档已提交：叫出加载层的那份文档已不在，不会再有人收起它（新文档的桥调用都在这之后才放行）。 */
+    /** 新文档已提交：叫出加载层、大图的那份文档已不在（新文档的桥调用都在这之后才放行）。 */
     fun onDocumentStarted() {
         h5Loading = null
+        preview = null
         if (leavingFailed) failed = false
         leavingFailed = false
     }
@@ -202,9 +209,10 @@ internal class TrustedWebHolder : WebContainerHolder() {
         if (!failed) pageTitle = title
     }
 
-    /** 旧文档已不在：它叫出的加载层、设过的标题栏和网页标题都不留给下一份（切号后不能还显示上一个账号的标题）。 */
+    /** 旧文档已不在：它叫出的加载层与大图、设过的标题栏和网页标题都不留给下一份（切号后不能还显示上一个账号的标题）。 */
     private fun forgetDocument() {
         h5Loading = null
+        preview = null
         pageTitle = ""
         navBar.reset()
     }
@@ -311,7 +319,10 @@ fun TrustedWebScreen(
     val fontScale = LocalDensity.current.fontScale
     LaunchedEffect(holder.controller, fontScale) { holder.controller?.setFontScale(fontScale) }
     val insets = trustedWebInsets(navBar.hideBottomSafeArea, WindowInsets.safeDrawing, WindowInsets.ime)
+    val safeDrawing = WindowInsets.safeDrawing
+    val ime = WindowInsets.ime
     val density = LocalDensity.current
+    holder.bottomSafeArea = { uncoveredBottom(safeDrawing, trustedWebInsets(navBar.hideBottomSafeArea, safeDrawing, ime), density) }
     var barHeight by remember { mutableStateOf(0.dp) }
     val contentTop = if (navBar.visible && !navBar.immersive) barHeight else 0.dp
     Box(
@@ -371,6 +382,7 @@ fun TrustedWebScreen(
             }
         }
     }
+    holder.preview?.let { preview -> key(preview) { WebImagePreviewDialog(preview, onClose = { holder.preview = null }) } }
 }
 
 /** 建这个实例的页面槽位（只在第一次进入组合时）：WebView 与可信控制器由槽位经 [webViews] 建；拆除动作登记进 [holder]。 */
@@ -390,6 +402,8 @@ private fun createTrustedPage(
             toast = { message, long -> Toast.makeText(context, message, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show() },
             loading = { holder.h5Loading = it },
             navBar = holder.navBar::apply,
+            preview = { urls, index -> holder.preview = WebImagePreview(urls, index) },
+            bottom = { holder.bottomSafeArea() },
             close = holder::close,
         )
     val callbacks =
@@ -564,9 +578,8 @@ internal class ExternalWebHolder : WebContainerHolder() {
     var fullscreen by mutableStateOf<FullscreenView?>(null)
     var onProductIntent: (ProductIntent) -> Unit = {}
 
-    /** 最新一次组合给的识别入口；命中可能在后台线程，从那里取（[ExternalProducts.pin]）。 */
-    @Volatile
-    var products: ExternalProducts? = null
+    /** 识别入口：最新一次组合给的那个。 */
+    val products = ProductsSlot()
 
     /** 页面离开过前台、还没回来：这期间的命中不识别。刚打开、还在进场的不算。 */
     private var away = false
@@ -646,20 +659,7 @@ internal class ExternalWebHolder : WebContainerHolder() {
 
     /** 页面暂停或关闭：在途的识别和还没轮到的命中作废，回来也不补开。 */
     fun dropProduct() {
-        products?.cancel()
-        recognition = null
-    }
-
-    /** 命中的那一刻取识别入口（可能在后台线程）。取的同时页面移出组合的，当没有入口。 */
-    fun pinProducts(): ExternalProducts? {
-        val current = products
-        return current?.pin()?.takeIf { products === current }
-    }
-
-    /** 页面移出组合，或换了识别入口：先摘下 [gone] 再作废它，网页还活着也拿不到旧的。 */
-    fun releaseProducts(gone: ExternalProducts) {
-        if (products === gone) products = null
-        gone.cancel()
+        products.current?.cancel()
         recognition = null
     }
 
@@ -707,12 +707,12 @@ fun ExternalWebScreen(
     BindToBackStackEntry(holder)
     holder.onClose = onClose
     val scope = rememberCoroutineScope()
-    holder.products = products
+    holder.products.current = products
     // 立刻开始：第一个地址就是商品时，第一帧就是「识别中」，不先闪一下识别不了
     holder.onProductIntent = { intent ->
         if (scope.isActive) scope.launch(start = CoroutineStart.UNDISPATCHED) { holder.openProduct(intent) }
     }
-    DisposableEffect(products) { onDispose { holder.releaseProducts(products) } }
+    DisposableEffect(products) { onDispose { holder.products.release(products) } }
     LifecycleEvents(onResume = holder::onReturned, onPause = holder::onAway, onStop = holder::onAway)
     holder.browserAvailable = browserAvailable
     val factory = LocalWebViewFactory.current
@@ -889,7 +889,7 @@ private fun createExternalWebView(
             }
         val controller =
             ExternalWebViewController(webView, deps.policy, deps.linkPatterns, deps.flags, deps.track, callbacks, deps.appVersion) {
-                holder.pinProducts()
+                holder.products.pin()
             }
         holder.controller = controller
         holder.onTeardown(
@@ -1005,11 +1005,13 @@ private fun LifecycleEvents(
     }
 }
 
-/** 容器自身的界面能力（ui.toast、ui.showLoading / hideLoading、ui.setNavBar、nav.close）。 */
+/** 容器自身的界面能力（ui.toast、ui.showLoading / hideLoading、ui.setNavBar、media.previewImage、nav.close、safe_area.bottom）。 */
 private class ContainerUi(
     private val toast: (String, Boolean) -> Unit,
     private val loading: (String?) -> Unit,
     private val navBar: (JsonObject) -> Boolean,
+    private val preview: (List<String>, Int) -> Unit,
+    private val bottom: () -> Int,
     private val close: () -> Unit,
 ) : BridgeUi {
     override fun toast(
@@ -1022,6 +1024,13 @@ private class ContainerUi(
     override fun hideLoading() = loading(null)
 
     override fun setNavBar(params: JsonObject) = navBar(params)
+
+    override fun previewImages(
+        urls: List<String>,
+        index: Int,
+    ) = preview(urls, index)
+
+    override val bottomSafeArea: Int get() = bottom()
 
     override fun close() = close.invoke()
 }

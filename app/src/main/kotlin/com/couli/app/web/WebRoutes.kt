@@ -42,7 +42,7 @@ fun WebPageRoute(
     onClose: () -> Unit,
 ) {
     val url = page.param("url").orEmpty()
-    TrustedRoute(url, web, routing, onClose) { url }
+    TrustedRoute(RouteNames.WEB_PAGE, url, web, routing, onClose) { url }
 }
 
 /**
@@ -62,6 +62,7 @@ fun H5RoutePage(
 ) {
     val url = remember(page.paramsJson, spec, web) { web.h5Url(spec, page.paramsJson).orEmpty() }
     TrustedRoute(
+        route = spec.name,
         url = url,
         web = web,
         routing = routing,
@@ -71,9 +72,13 @@ fun H5RoutePage(
     ) { web.h5Url(spec, page.paramsJson).orEmpty() }
 }
 
-/** 可信容器（WebPage 与 H5 路由共用）。[defaultTitle]、[underMaintenance] 只有 H5 路由有。[freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。 */
+/**
+ * 可信容器（WebPage 与 H5 路由共用）。[route] 是打开的路由名（网页报的事件记它）。[defaultTitle]、[underMaintenance] 只有 H5 路由有。
+ * [freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。
+ */
 @Composable
 private fun TrustedRoute(
+    route: String,
     url: String,
     web: AppWeb,
     routing: AppRouting,
@@ -93,7 +98,7 @@ private fun TrustedRoute(
         url = url,
         config = config,
         // 宿主用容器实例自己的作用域：被盖住不取消，出栈时随容器拆除取消
-        hostFactory = { ui, scope -> web.newHost(ui, scope, entryId = entryId) },
+        hostFactory = { ui, scope -> web.newHost(ui, scope, entryId = entryId, page = route) },
         onOpenExternal = { url -> openExternal(routing, url) },
         onClose = onClose,
         retarget = { TrustedWebTarget(freshUrl(), web.trustedConfig()) },

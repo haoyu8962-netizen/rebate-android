@@ -17,11 +17,13 @@ import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.LegalCopies
 import com.couli.app.privacy.LegalCopy
 import com.couli.app.routing.AppRouting
+import com.couli.app.share.BridgeShare
 import com.couli.app.shell.parseConsentArticle
 import com.couli.app.update.AppUpdate
 import com.couli.core.bridge.BridgeCallValidity
 import com.couli.core.bridge.BridgeCallerState
 import com.couli.core.bridge.BridgeCode
+import com.couli.core.bridge.BridgeEvents
 import com.couli.core.bridge.BridgeHost
 import com.couli.core.bridge.BridgeOutcome
 import com.couli.core.bridge.BridgePrivacy
@@ -34,7 +36,6 @@ import com.couli.core.bridge.LinkPatterns
 import com.couli.core.bridge.WebConfigReader
 import com.couli.core.clientcore.BundledConfig
 import com.couli.core.clientcore.ClientEvent
-import com.couli.core.clientcore.ClientEvents
 import com.couli.core.clientcore.ConfigResolver
 import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
@@ -65,6 +66,8 @@ import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -107,9 +110,15 @@ class AppWeb(
     private val openAsset: (String) -> InputStream = { context.assets.open(it) },
     /** 存图到系统相册（桥 media.saveImage 用）；没给或本机存不了（Android 8、9）时不向 H5 声明这个方法。 */
     private val gallery: GallerySaver? = null,
+    /** 系统分享（桥 share.open 用）；没接分享面板的单元测试为 null，这时不向 H5 声明这个方法。 */
+    private val share: BridgeShare? = null,
 ) {
-    /** 这台设备做不了的桥方法。 */
-    private val unavailable = if (gallery?.supported == true) emptySet() else setOf(SAVE_IMAGE)
+    /** 这台设备做不了、或没接上的桥方法。 */
+    private val unavailable =
+        buildSet {
+            if (gallery?.supported != true) add(SAVE_IMAGE)
+            if (share == null) add(SHARE)
+        }
 
     private val bridgeLogin = BridgeLogin({ login.get() }, routing) { update.checkRound }
 
@@ -242,6 +251,8 @@ class AppWeb(
         callerOverride: ((BridgeCallerState) -> BridgeCallerState)? = null,
         /** 容器所在的回退栈条目（clipboard.setAutoDetect 的临时抑制只对这个容器实例生效，出栈即失效）。 */
         entryId: String? = null,
+        /** 容器打开的路由名（routes.json），埋点的 page 用。 */
+        page: String = PAGE,
     ): BridgeHost {
         // 调试替换（一致性页的示例规则、假定已登录）只在 debug / staging 生效，回环源只在 debug；其余构建一律丢弃（三端共性第 2 条）
         val patterns = patternsOverride?.takeIf { BuildConfig.DEBUG_FEATURES }
@@ -259,8 +270,9 @@ class AppWeb(
         }
         val override = callerOverride?.takeIf { BuildConfig.DEBUG_FEATURES }
         val caller = override?.let { adjust -> { adjust(callerState()) } } ?: ::callerState
-        // 生效配置一变（含远程禁用名单），传输层把新的方法列表推进已打开的页面（F-X-24 三端口径 A）
-        val host = BridgeHost(protocol, caller, Services(entryId), ui, ::awaitUpdate, scope, config.store.snapshots, unavailable)
+        // 生效配置（含远程禁用名单）或隐私状态一变，传输层把新的方法列表推进已打开的页面（F-X-24 三端口径 A，03 §5.2）
+        val changes = merge(config.store.snapshots, privacy.state.drop(1))
+        val host = BridgeHost(protocol, caller, Services(entryId, page, ui), ui, ::awaitUpdate, scope, changes, unavailable)
         return host.also(hosts::add)
     }
 
@@ -303,6 +315,9 @@ class AppWeb(
 
     private inner class Services(
         private val entryId: String?,
+        /** 容器打开的路由名：网页报的事件与桥诊断都记它。 */
+        private val page: String,
+        private val ui: BridgeUi,
     ) : BridgeServices {
         override fun env(): JsonObject =
             buildJsonObject {
@@ -311,8 +326,16 @@ class AppWeb(
                 put("build", BuildConfig.VERSION_CODE.toString())
                 put("os_version", Build.VERSION.RELEASE.orEmpty())
                 put("bridge_version", BridgeProtocol.contractVersion)
-                // 容器自己避开系统栏（safeDrawingPadding），页面区域内没有需要再让的安全区
-                put("safe_area", buildJsonObject { listOf("top", "bottom", "left", "right").forEach { put(it, 0) } })
+                // 顶部与两侧容器自己避开；底部在 H5 要求铺到底（hide_bottom_safe_area）时由页面自己让开
+                put(
+                    "safe_area",
+                    buildJsonObject {
+                        put("top", 0)
+                        put("bottom", ui.bottomSafeArea)
+                        put("left", 0)
+                        put("right", 0)
+                    },
+                )
                 // TODO(N-17)：渠道包接入后按构建渠道取值
                 put("channel", InstallChannel.OFFICIAL.raw)
             }
@@ -453,12 +476,21 @@ class AppWeb(
             return BridgeOutcome.Ok(saver.saveForBridge(urls, validity::stillValid))
         }
 
+        /** 图片下载期间换号、撤回同意、页面换文档或关闭后停止，不弹面板；这时的结果由 BridgeHost 按归属失效结束。 */
+        override suspend fun share(
+            channel: String?,
+            content: JsonObject,
+            validity: BridgeCallValidity,
+        ): BridgeOutcome = this@AppWeb.share?.share(channel, content, validity) ?: fail(BridgeCode.NOT_SUPPORTED)
+
         override fun track(
             name: String,
             props: JsonObject,
         ): BridgeOutcome {
-            // 只接受 Tracker 生成函数里给 H5 的事件（字段待定的页面类事件，props 暂不带）；其余丢弃。TODO(N-22)：H5 可报事件清单
-            H5_EVENTS[name]?.invoke(PAGE)?.let { tracker.get().track(it) }
+            val bridgeVersion = BridgeProtocol.contractVersion.toString()
+            val configVersion = EventDiagnostics.configVersion(data())
+            val event = BridgeEvents.of(name, props, page, bridgeVersion, configVersion) ?: return fail(BridgeCode.INVALID_PARAMS)
+            tracker.get().track(event)
             return BridgeOutcome.Ok()
         }
 
@@ -469,7 +501,7 @@ class AppWeb(
             // 诊断字段（03 §4.7，D10-1612 ④ (i)）：schema_version 取本端打包的 contracts/bridge.schema.json 顶层 version；
             // bridge_version 取桥版本（与上面 env() 的 bridge_version 同一来源 BridgeProtocol.contractVersion）；两者各有来源，
             // 数值相同不要紧。H5 发布版本原生取不到（地址里不带版本号，TODO(N-31)），填 unknown。组装见 EventDiagnostics.bridgeCall
-            tracker.get().track(EventDiagnostics.bridgeCall(PAGE, method, code, data()))
+            tracker.get().track(EventDiagnostics.bridgeCall(page, method, code, data()))
         }
 
         private fun owned(validity: BridgeCallValidity): CallOwnership = bridgeOwnership(inFlight, validity)
@@ -485,6 +517,7 @@ class AppWeb(
     companion object {
         private const val PAGE = "WebPage"
         private const val SAVE_IMAGE = "media.saveImage"
+        private const val SHARE = "share.open"
         private const val TAG = "AppWeb"
         private const val ISSUE_H5_TOKEN = "issueH5Token"
         private const val GET_AGREEMENT_VERSION = "getAgreementVersion"
@@ -501,16 +534,6 @@ class AppWeb(
 
         /** 10001 请先登录、10404 登录已过期：桥按未登录结束。 */
         private val LOGIN_CODES = setOf(10001, 10404)
-
-        private val H5_EVENTS: Map<String, (String) -> ClientEvent> =
-            mapOf(
-                "page_view" to { page -> ClientEvents.pageView(page) },
-                "exposure" to { page -> ClientEvents.exposure(page) },
-                "click" to { page -> ClientEvents.click(page) },
-                "search" to { page -> ClientEvents.search(page) },
-                "convert" to { page -> ClientEvents.convert(page) },
-                "h5_white_screen" to { page -> ClientEvents.h5WhiteScreen(page) },
-            )
 
         private fun fail(code: Int): BridgeOutcome = BridgeOutcome.Fail(code)
 

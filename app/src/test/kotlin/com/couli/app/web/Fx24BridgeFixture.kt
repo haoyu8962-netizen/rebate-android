@@ -13,6 +13,7 @@ import com.couli.app.gallery.GallerySaver
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RoutingPrivacyHooks
+import com.couli.app.share.BridgeShare
 import com.couli.app.update.AppUpdate
 import com.couli.app.update.StoreAccess
 import com.couli.core.bridge.BridgeHost
@@ -87,6 +88,12 @@ internal class Fx24BridgeFixture(
     private val extraConfig: JsonObject = JsonObject(emptyMap()),
     /** 存图到系统相册；缺省没接（同 Android 8、9）。 */
     private val gallery: GallerySaver? = null,
+    /** 系统分享；缺省没接。 */
+    private val share: BridgeShare? = null,
+    /** 容器界面的替身；缺省什么都不做。 */
+    private val ui: BridgeUi? = null,
+    /** 容器打开的路由名；缺省不传（同 WebPage）。 */
+    private val page: String? = null,
 ) : AutoCloseable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val now = 1_800_000_000_000L
@@ -98,6 +105,7 @@ internal class Fx24BridgeFixture(
     lateinit var host: BridgeHost
         private set
     private lateinit var update: AppUpdate
+    private lateinit var privacy: AppPrivacy
     private var pendingUpdate: CompletableDeferred<UpdateCheckOutcome>? = null
     lateinit var probe: Fx24BridgeProbe
         private set
@@ -156,8 +164,9 @@ internal class Fx24BridgeFixture(
         val gate =
             PrivacyGate(MemoryStore(), clock = { now }, bundledPolicyVersion = "1").apply {
                 retryScheduler = RetryScheduler { _, _ -> }
+                withdrawalCleanup = {}
             }
-        val privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { now }).also { it.coldStart() }
+        privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { now }).also { it.coldStart() }
         val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
         val routing =
             AppRouting(
@@ -255,8 +264,9 @@ internal class Fx24BridgeFixture(
                 },
                 customerService = { customerService },
                 gallery = gallery,
+                share = share,
             )
-        host = web.newHost(NoUi, scope)
+        host = if (page == null) web.newHost(ui ?: NoUi, scope) else web.newHost(ui ?: NoUi, scope, page = page)
         probe = Fx24BridgeProbe(host)
         awaitUpdateOk()
     }
@@ -288,6 +298,21 @@ internal class Fx24BridgeFixture(
     ): JsonObject = beginCall(method, params).awaitReply()
 
     fun clearSession() = tokens.clear()
+
+    /** 撤回同意（进入基本模式）。 */
+    fun withdrawConsent() {
+        privacy.withdraw()
+        pump()
+    }
+
+    /** 基本模式里重新同意。 */
+    fun consentAgain() {
+        privacy.requestFullFunction()
+        privacy.agree()
+        pump()
+    }
+
+    fun pump() = shadowOf(Looper.getMainLooper()).idle()
 
     fun beginCall(
         method: String,
@@ -392,7 +417,10 @@ internal class Fx24BridgeFixture(
         store.onForeground()
     }
 
-    fun bridgeEvents(): List<JsonObject> =
+    fun bridgeEvents(): List<JsonObject> = trackedEvents().filter { it["name"]?.jsonPrimitive?.content == "bridge_call" }
+
+    /** 已采集进本机队列的全部事件。 */
+    fun trackedEvents(): List<JsonObject> =
         trackerDisk
             ?.let {
                 Json.parseToJsonElement(it).jsonObject.getValue("events").jsonArray.map { item ->
@@ -404,7 +432,6 @@ internal class Fx24BridgeFixture(
                         ).jsonObject
                 }
             }.orEmpty()
-            .filter { it["name"]?.jsonPrimitive?.content == "bridge_call" }
 
     class CountingClipboard : SystemClipboard {
         var reads = 0

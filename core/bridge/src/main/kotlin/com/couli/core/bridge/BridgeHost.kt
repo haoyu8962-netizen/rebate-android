@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 /** 一个能力的结果：成功带 data（缺省 {}），失败带桥错误码。 */
 sealed interface BridgeOutcome {
@@ -183,7 +184,17 @@ interface BridgeServices {
         validity: BridgeCallValidity,
     ): BridgeOutcome = BridgeOutcome.Fail(BridgeCode.NOT_SUPPORTED)
 
-    /** track.event：只接受 Tracker 生成函数白名单里的事件；不在白名单的丢弃（不报错，TODO(N-22)）。 */
+    /**
+     * share.open：[channel]、[content] 是契约参数原样，已过参数校验与地址判定（BR-ATTR-29）；没指定渠道时 [channel] 为 null。
+     * 用户选了渠道才回 `{shared: true}`，关掉面板回 90004（04 §9）。没接分享面板的宿主返回 90001。
+     */
+    suspend fun share(
+        channel: String?,
+        content: JsonObject,
+        validity: BridgeCallValidity,
+    ): BridgeOutcome = BridgeOutcome.Fail(BridgeCode.NOT_SUPPORTED)
+
+    /** track.event：名字、属性、大小按事件表核对（[BridgeEvents]），不合规的不采集、回 90002（04 §9）。 */
     fun track(
         name: String,
         props: JsonObject,
@@ -207,8 +218,17 @@ interface BridgeUi {
 
     fun hideLoading()
 
-    /** ui.setNavBar：全部参数都生效时返回 true；有本端暂不支持的参数时什么都不改、返回 false（桥回 90001，第 23 条）。 */
+    /** ui.setNavBar：全部参数都生效时返回 true；带本端还不支持的参数时其余照常生效、返回 false（桥回 90001，第 23 条）。 */
     fun setNavBar(params: JsonObject): Boolean
+
+    /** media.previewImage：全屏看图，从第 [index] 张（0 起）开始。 */
+    fun previewImages(
+        urls: List<String>,
+        index: Int,
+    ) = Unit
+
+    /** 网页区域内底部还要让开的高度（dp，即网页的 CSS 像素）；app.getEnv 的 safe_area.bottom 用。容器自己已让开时为 0。 */
+    val bottomSafeArea: Int get() = 0
 
     fun close()
 }
@@ -217,8 +237,8 @@ interface BridgeUi {
  * BridgeHost（03 §5.3）：信封 → 协议准入（[BridgeProtocol.decide]）→ 能力是否在本端提供 → 强更守卫 → 分派到能力实现 → 标准响应。
  *
  * - 在途 id：与仍在处理中的调用相同的 id，后到的那次 90002、不执行（03 §5.3「信封 id」）。
- * - 本端提供的方法见 [IMPLEMENTED]，[declaredMethods] 只声明它们；契约里有、since.android 为 null 或本端还没实现的（trade.*、share.open、
- *   media.previewImage、ext.openApp）在准入通过后返回 90001（TODO 见 [NOT_IMPLEMENTED_TASKS]）；这台设备做不了的同样处理。
+ * - 本端提供的方法见 [IMPLEMENTED]，[declaredMethods] 只声明它们；契约里有、since.android 为 null 或本端还没实现的（trade.convertAndOpen、
+ *   trade.authorize、ext.openApp）在准入通过后返回 90001（TODO 见 [NOT_IMPLEMENTED_TASKS]）；这台设备做不了的同样处理。
  * - 强更守卫（03 §4.4「未知状态下的桥调用」）：检查中最多等 5 秒按未知；未知时只读方法照常、nav.open 只开只读页面、其余 90500；
  *   低于最低版本时全部 90500（从强更页进入的页面里只读方法照常）。被拒的调用不排队、不补执行。
  * - 异步方法按契约 timeout_ms 结束（90003）。
@@ -234,7 +254,7 @@ class BridgeHost(
     private val awaitUpdate: suspend () -> String,
     private val scope: CoroutineScope,
     /**
-     * 生效配置的变化信号（F-X-24 三端口径 A；App 传 ConfigStore.snapshots）：每次变化后重算 [declaredMethods]，经
+     * 影响 [declaredMethods] 的变化信号（F-X-24 三端口径 A；App 传生效配置与隐私状态的变化）：每次变化后重算，经
      * [watchDeclaredMethods] 交给传输层推进已打开的页面。缺省没有信号（单测、一致性页之外的替身）。
      */
     private val configChanges: Flow<*> = emptyFlow<Unit>(),
@@ -249,17 +269,19 @@ class BridgeHost(
     /**
      * 本端声明给 H5 的方法（`__REBATE_BRIDGE__.methods`，H5 SDK has() 据此判断）：契约里 since.android 不为 null、本端已实现（[IMPLEMENTED]）、
      * 且不在当前生效配置远程禁用名单里的方法（每次读取都取最新协议配置）。没实现的不声明：否则 H5 按「能用」显示按钮，点了只得到 90001。
+     * 没有同意隐私政策时不放 cs.open（03 §5.2）：那时打不开客服，H5 据此不显示「联系客服」。
      */
     val declaredMethods: List<String>
         get() {
-            val disabled = protocol().disabledMethods
+            val beforeConsent = if (caller().privacy == BridgePrivacy.CONSENTED) emptySet() else setOf(CS_OPEN)
+            val hidden = protocol().disabledMethods + unavailable + beforeConsent
             return BridgeContract.methods.values
-                .filter { it.sinceAndroid != null && it.name in IMPLEMENTED && it.name !in unavailable && it.name !in disabled }
+                .filter { it.sinceAndroid != null && it.name in IMPLEMENTED && it.name !in hidden }
                 .map { it.name }
         }
 
     /**
-     * 订阅 [declaredMethods]：生效配置每变一次就重算并交出一次（列表相同也交出——可信源等其他键的变化可能让此前被跳过的推送
+     * 订阅 [declaredMethods]：[configChanges] 每变一次就重算并交出一次（列表相同也交出——可信源等其他键的变化可能让此前被跳过的推送
      * 需要补上，去重由订阅方按自己的推送状态做）。[onChange] 在宿主作用域里调用（App 是主线程），订阅时先交出一次当前列表。
      * 返回的 Job 取消即退订；宿主 [dispose] 后自动结束。
      */
@@ -679,6 +701,11 @@ class BridgeHost(
                 navigation(self) { services.navOpen(params.text("route").orEmpty(), target, update) }
             }
 
+            "trade.openProduct" -> {
+                // 参数原样交给商品详情（item_ref 不解析、不改写，BR-PROD-11），守卫与 nav.open 相同
+                navigation(self) { services.navOpen(PRODUCT_DETAIL, params, update) }
+            }
+
             "nav.close" -> {
                 // 关闭本容器：回复在页面里执行完、复核归属之后才关闭（共性第 59、60 条）
                 navigation(self) { BridgeOutcome.Ok(afterReply = ui::close) }
@@ -708,11 +735,19 @@ class BridgeHost(
                 services.saveImages(params.strings("urls"), validity)
             }
 
+            "media.previewImage" -> {
+                ok { ui.previewImages(params.strings("urls"), (params["index"] as? JsonPrimitive)?.doubleOrNull?.toInt() ?: 0) }
+            }
+
+            "share.open" -> {
+                services.share(params.text("channel"), params["content"] as? JsonObject ?: JsonObject(emptyMap()), validity)
+            }
+
             "ext.openBrowser" -> {
                 services.openBrowser(params.text("url").orEmpty())
             }
 
-            "cs.open" -> {
+            CS_OPEN -> {
                 services.openCustomerService()
             }
 
@@ -734,8 +769,10 @@ class BridgeHost(
     companion object {
         private const val ASYNC = "async"
         private const val AUTH_LOGIN = "auth.login"
+        private const val CS_OPEN = "cs.open"
+        private const val PRODUCT_DETAIL = "ProductDetail"
 
-        /** 本端实现的方法（APP-04 任务书 §2.2；cs.open、ext.openBrowser、media.saveImage 随后补上）。 */
+        /** 本端实现的方法（APP-04 任务书 §2.2 与随后补上的）。 */
         val IMPLEMENTED: Set<String> =
             setOf(
                 "app.getEnv",
@@ -757,24 +794,23 @@ class BridgeHost(
                 "perm.request",
                 "track.event",
                 "ext.openBrowser",
-                "cs.open",
+                CS_OPEN,
                 "media.saveImage",
+                "media.previewImage",
+                "share.open",
+                "trade.openProduct",
             )
 
         /**
          * 本端还不实现、返回 90001 的方法与负责的任务（不臆造实现）：
-         * TODO(APP-07) trade.openProduct、trade.convertAndOpen、trade.authorize、ext.openApp（TradeJump 与授权）；
-         * TODO(APP-13) share.open、media.previewImage（分享与图片）；
+         * TODO(APP-07) trade.convertAndOpen、trade.authorize、ext.openApp（TradeJump 与授权）；
          * P1：trade.openUnionActivity、ext.openMiniProgram、media.scan、media.uploadImage（since 全为 null，不声明）。
          */
         val NOT_IMPLEMENTED_TASKS: Map<String, String> =
             mapOf(
-                "trade.openProduct" to "APP-07",
                 "trade.convertAndOpen" to "APP-07",
                 "trade.authorize" to "APP-07",
                 "ext.openApp" to "APP-07",
-                "share.open" to "APP-13",
-                "media.previewImage" to "APP-13",
             )
 
         /** 强更未知时照常执行的只读方法（03 §4.4「未知状态下的桥调用」第一类）。 */

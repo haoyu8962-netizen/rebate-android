@@ -50,3 +50,22 @@ interface ExternalProducts {
     /** 页面暂停、离开或关闭：作废在途的识别和还没轮到的命中。 */
     fun cancel()
 }
+
+/** 页面此刻的识别入口。网页比组合活得久：页面移出组合后它还可能去商品页，那时这里没有入口可用。 */
+internal class ProductsSlot {
+    /** 命中可能在后台线程，从那里读。 */
+    @Volatile
+    var current: ExternalProducts? = null
+
+    /** 命中的那一刻取入口。取的同时入口被摘下或换掉的，当没有。 */
+    fun pin(): ExternalProducts? {
+        val seen = current
+        return seen?.pin()?.takeIf { current === seen }
+    }
+
+    /** 页面移出组合，或换了入口：先摘下 [gone] 再作废它，不牵连已经换上的新入口。 */
+    fun release(gone: ExternalProducts) {
+        if (current === gone) current = null
+        gone.cancel()
+    }
+}

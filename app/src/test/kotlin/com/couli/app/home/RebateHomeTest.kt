@@ -461,7 +461,6 @@ class RebateHomeTest {
         rule.onNodeWithText(RebateCopy.chapterTitle(1)).assertIsDisplayed()
     }
 
-    /** 首页上方那一条分享提示里的【查返利】（搜索栏和卡片上也有同名按钮）；按钮的名字在读屏名里。 */
     /** 试搜后去购物 App 把商品分享回来：回到首页就看到【查返利】提示，不被课程页盖住；读到哪一课还记得。 */
     @Test fun aSharedProductIsOfferedOnTheHomePageAfterPractising() {
         openGuide()

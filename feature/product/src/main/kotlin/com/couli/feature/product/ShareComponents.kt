@@ -10,20 +10,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
@@ -38,23 +30,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.BitmapPainter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonSize
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliLoading
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
@@ -63,9 +48,14 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.ImageLoadState
 import com.couli.core.designsystem.ImagePlaceholder
+import com.couli.core.designsystem.ImageViewer
+import com.couli.core.designsystem.ImageViewerTags
+import com.couli.core.designsystem.ImageViewerTexts
+import com.couli.core.designsystem.ViewerImage
 
 // 分享素材网格与大图预览（APP-13s F4 / F5）。只由组件库的件拼成（ImagePlaceholder、CouliButton、CouliLoading、令牌）。
-// TODO(APP-13s-FU-DS-SHARE): 迁入 core:designsystem 并进组件目录 — blocked on 组件库源码由资金守卫 Fu0730FundsGuardTest 与
+// 全屏看图的外壳在 core:designsystem 的 ImageViewer（网页的看图共用）。
+// TODO(APP-13s-FU-DS-SHARE): 网格与选择圈迁入 core:designsystem 并进组件目录 — blocked on 组件库源码由资金守卫 Fu0730FundsGuardTest 与
 // search-visual-a 守卫冻结（新增文件须按 approvals #24 重钉），本切片不碰资金守卫。
 
 /** 分享素材一格（商品图 / 海报）的加载状态。 */
@@ -102,11 +92,11 @@ data class ShareTileTexts(
 /** 测试与冒烟用的标记。 */
 object ShareComponentTags {
     const val GRID = "share_grid"
-    const val VIEWER = "share_viewer"
-    const val VIEWER_CLOSE = "share_viewer_close"
-    const val VIEWER_POSITION = "share_viewer_position"
+    const val VIEWER = ImageViewerTags.VIEWER
+    const val VIEWER_CLOSE = ImageViewerTags.CLOSE
+    const val VIEWER_POSITION = ImageViewerTags.POSITION
     const val VIEWER_CHECK = "share_viewer_check"
-    const val VIEWER_RETRY = "share_viewer_retry"
+    const val VIEWER_RETRY = ImageViewerTags.RETRY
 
     fun tile(index: Int): String = "share_tile_$index"
 
@@ -289,7 +279,7 @@ data class ShareViewerTexts(
 )
 
 /**
- * 分享素材大图预览（APP-13s F4，未定稿按推荐默认，集中在这一个组件里便于改口）：系统全屏窗口（[Dialog]，不压栈、不改页面的滚动与状态）黑底；
+ * 分享素材大图预览（APP-13s F4，未定稿按推荐默认，集中在这一个组件里便于改口）：外壳是组件库的 [ImageViewer]；
  * 左上【关闭】，顶部居中「k / N」，右上与网格同一个选择圈（可在这里勾选 / 取消，显示分享序号）；左右滑在全部素材间切换，顺序与网格相同；
  * 单张加载中显示转圈，失败显示可重试状态（[onRetry]）。系统返回与【关闭】都调 [onClose]。只看图不触发任何业务动作。
  */
@@ -303,109 +293,34 @@ fun ShareImageViewer(
     onClose: () -> Unit,
     texts: ShareViewerTexts,
 ) {
-    if (tiles.isEmpty()) return
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        val pager = rememberPagerState(initialPage = initialIndex.coerceIn(0, tiles.lastIndex)) { tiles.size }
-        Box(modifier = Modifier.fillMaxSize().background(VIEWER_BACKGROUND).testTag(ShareComponentTags.VIEWER)) {
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize()) { page ->
-                ViewerPage(tile = tiles[page], onRetry = { onRetry(page) }, texts = texts)
-            }
-            val current = pager.currentPage
-            Row(
-                modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = CouliSpacing.space2),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 【关闭】：系统 IconButton，命中区与读屏框都是 48（读屏名挂在按钮本身，不挂在 24 的图标上，A3）
-                IconButton(
-                    onClick = onClose,
-                    modifier =
-                        Modifier
-                            .size(CouliSizes.touchTarget)
-                            .semantics { contentDescription = texts.close }
-                            .testTag(ShareComponentTags.VIEWER_CLOSE),
-                ) {
-                    Icon(CouliIcons.close, contentDescription = null, tint = CouliColors.textInverse)
-                }
-                Text(
-                    text = texts.position(current + 1, tiles.size),
-                    style = CouliTextStyles.bodySemibold,
-                    color = CouliColors.textInverse,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f).semantics { heading() }.testTag(ShareComponentTags.VIEWER_POSITION),
-                )
-                val ordinal = order.indexOf(current).takeIf { it >= 0 }?.plus(1)
-                ShareOrderCheck(
-                    ordinal = ordinal,
-                    onToggle = { onToggle(current) },
-                    label = texts.tiles.checkLabel(tiles[current], ordinal),
-                    onDark = true,
-                    hitSize = CouliSizes.touchTarget,
-                    modifier = Modifier.testTag(ShareComponentTags.VIEWER_CHECK),
-                )
-            }
-        }
-    }
+    ImageViewer(
+        count = tiles.size,
+        initialIndex = initialIndex,
+        onClose = onClose,
+        texts = ImageViewerTexts(texts.close, texts.position, texts.failed, texts.retry, texts.loading),
+        action = { index ->
+            val ordinal = order.indexOf(index).takeIf { it >= 0 }?.plus(1)
+            ShareOrderCheck(
+                ordinal = ordinal,
+                onToggle = { onToggle(index) },
+                label = texts.tiles.checkLabel(tiles[index], ordinal),
+                onDark = true,
+                hitSize = CouliSizes.touchTarget,
+                modifier = Modifier.testTag(ShareComponentTags.VIEWER_CHECK),
+            )
+        },
+    ) { index -> tiles[index].toViewerImage { onRetry(index) } }
 }
 
-@Composable
-private fun ViewerPage(
-    tile: ShareTile,
-    onRetry: () -> Unit,
-    texts: ShareViewerTexts,
-) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val image = tile.image
-        when {
-            tile.state == ShareTileState.READY && image != null -> {
-                Image(
-                    bitmap = image,
-                    contentDescription = tile.label,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            tile.state == ShareTileState.FAILED -> {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-                ) {
-                    Icon(
-                        CouliIcons.image,
-                        contentDescription = null,
-                        tint = CouliColors.textInverse,
-                        modifier = Modifier.size(CouliSizes.iconLarge),
-                    )
-                    Text(text = texts.failed, style = CouliTypography.footnote, color = CouliColors.textInverse)
-                    CouliButton(
-                        text = texts.retry,
-                        onClick = onRetry,
-                        variant = CouliButtonVariant.SECONDARY,
-                        size = CouliButtonSize.COMPACT,
-                        modifier = Modifier.testTag(ShareComponentTags.VIEWER_RETRY),
-                    )
-                }
-            }
-
-            else -> {
-                CouliLoading(description = texts.loading)
-            }
-        }
+private fun ShareTile.toViewerImage(onRetry: () -> Unit): ViewerImage =
+    when {
+        state == ShareTileState.READY && image != null -> ViewerImage.Ready(image, label)
+        state == ShareTileState.FAILED -> ViewerImage.Failed(onRetry)
+        else -> ViewerImage.Loading
     }
-}
 
 private const val SHARE_GRID_COLUMNS = 4
 private val SHARE_CHECK_GLYPH = 22.dp
 
 /** 网格选择圈本体（22 的圆 + 四周 3）：贴格子右上角；系统最小触控尺寸把命中区外扩到 48（A1）。 */
 internal val SHARE_CHECK_HIT = 28.dp
-
-/**
- * 大图预览的黑底（F4「黑底」，深浅色一致）：取主图浮层令牌 color.overlay.on-image（深浅同值的黑色 55%）的不透明版本，不手抄色值。
- */
-private val VIEWER_BACKGROUND: Color = CouliColors.all.getValue(ON_IMAGE_TOKEN).copy(alpha = 1f)
-
-private const val ON_IMAGE_TOKEN = "overlay.on-image"

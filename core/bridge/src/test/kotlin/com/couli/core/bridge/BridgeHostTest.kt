@@ -208,7 +208,7 @@ class BridgeHostTest {
 
     @Test
     fun notImplementedMethodsAnswer90001AfterAdmissionAndWhitelistComesFirst() {
-        call("trade.openProduct", """{"platform":"taobao","product_key":"vector-product"}""")
+        call("trade.convertAndOpen", """{"platform":"taobao","product_key":"vector-product"}""", gesture = true)
         assertEquals(90001, lastCode())
         // ext.openApp：trade_only 目标的白名单拒绝先于「本端未实现」
         call("ext.openApp", """{"target":"taobao","url":"https://example.com/"}""", id = "id-2")
