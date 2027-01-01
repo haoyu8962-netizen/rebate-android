@@ -340,6 +340,12 @@ internal class AuthManageVisualHost(
             .fetchSemanticsNode()
             .boundsInRoot.width
 
+    fun rootHeight(): Float =
+        rule
+            .onRoot()
+            .fetchSemanticsNode()
+            .boundsInRoot.height
+
     // ---------------------------------------------------------------- 操作（真实触摸）
 
     /** 真实触摸点一次；只有可滚动祖先时才先滚到可见（lessons：tap() 只对可滚节点 performScrollTo）。 */

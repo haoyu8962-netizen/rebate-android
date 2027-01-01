@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,7 +95,7 @@ data class ProductCardData(
     val quotedAt: String? = null,
     /**
      * 金额隐藏（BR-TEXT-10；三端统一裁定）：隐藏时返利标签显示「预估返 ****」（读屏「预估返，金额已隐藏」），
-     * 购买按钮只显示动词；价格、口径 i、「以结算为准」照常。遮罩与读屏文案由调用方从字典给。
+     * 购买按钮只显示动词；价格、口径 i 照常。遮罩与读屏文案由调用方从字典给。
      */
     val amountMask: AmountMask? = null,
     /**
@@ -110,7 +112,7 @@ data class ProductCardData(
      * [ProductCardMapper] 原样带入。
      */
     val platformCode: String? = null,
-    /** 推广标识（契约 ad_label，BR-TEXT-17）：非 null 时原样显示为角标（详情头图左上，APP-06v G-D04）；不 trim、不换字。 */
+    /** 推广标识（契约 ad_label，BR-TEXT-17）：非 null 时原样显示为角标（详情头图左上、列表卡商品图右上）；不 trim、不换字。 */
     val adLabel: String? = null,
     /**
      * 映射已把同卡单一返利金额填进购买动词（btn.buy.rebate「购买预估返 ¥2.69」，FU-X-CTA-KEY-DRIFT R1）时由 [ProductCardMapper] 给出，
@@ -156,19 +158,19 @@ data class ProductRank(
     val sales: String?,
 )
 
-/** 列表卡的两种用处：搜索卡（主价 22，底行左侧口径说明）与 AI 卡（主价 17，口径按钮在右上角）。 */
+/** 列表卡的两种用处：搜索卡（主价 22）与 AI 卡（主价 17）。 */
 enum class ProductCardVariant {
     SEARCH,
     AI,
 }
 
 /**
- * 列表商品卡（GUIDE §7.2.1 定稿写法）：左图右文；标题前平台来源标签；优惠标签一行；价格行 = 口径词 + 主价 + 返利标签
- * （放不下返利标签整块换行）；副行；底行左口径说明、右购买按钮（放不下按钮整块换到下一行靠右）。
- * 不缩字号、不截断金额；只有标题两行截断。无返利时列表隐藏返利标签（BR-TEXT-10）。
- * 主价、返利标签任一金额段（区间按破折号分段）或副行金额在右栏整块放不下（窄屏 + 大字号）时，价格行与副行移到图片下方
- * 占整卡宽度（价格区降级）；金额本身从不拆开（R2-01）。
- * [ProductCardData.price] 为 null（金额未知）时只显示返利文案，不显示任何价格。
+ * 列表商品卡（全 App 一套写法，GUIDE §7.2.1、design/ui-rules README §2「商品 Cell」）：左图右文；标题前平台文字标签；优惠标签一行；
+ * 价格行 = 口径词 + 主价 + 券标签；副行只留规格限定语与预售说明；动作行左口径 ⓘ、右购买按钮（放不下按钮整块换到下一行靠右）。
+ * 返利只写一次：按钮上有金额就不再画返利标签，按钮上没有金额（未知、隐藏、停用、稍后再试）时标签在价格行。无返利不画标签（BR-TEXT-10）。
+ * 不缩字号、不截断金额；只有标题两行截断。
+ * 主价、返利任一金额段或副行金额在右栏整块放不下（窄屏 + 大字号）时，价格与动作移到图片下方占整卡宽度；金额本身从不拆开（R2-01）。
+ * [ProductCardData.price] 为 null（金额未知）时不显示任何价格。
  */
 @Suppress("CyclomaticComplexMethod") // 卡片各区按数据逐项组合
 @Composable
@@ -196,38 +198,41 @@ fun ProductCardList(
      * 默认 null 不画，旧调用外观不变。
      */
     statusLabel: String? = null,
-    /** 搜索和助手的单值报价按调用方启用。默认列表和剪贴板保留各自的文案。 */
+    /** 按钮只写金额「预估返 ¥x」（搜索、AI 按调用方启用）；默认用字典给的整句「购买预估返 ¥x」。版式相同。 */
     searchRebateOnly: Boolean = false,
     /** 搜索双列卡共用同一个操作区，缩略图改到标题上方。 */
     grid: Boolean = false,
     /** 收藏、榜单等整卡打开详情的列表：金额写在同一处，没有下单按钮。 */
     detailOnly: Boolean = false,
     rank: ProductRank? = null,
+    /** 购买按钮样式：列表里重复出现的用浅色次级；整个半屏只有这一张卡、它就是主按钮时传 [CouliButtonVariant.PRIMARY]（D-15）。 */
+    buyVariant: CouliButtonVariant = CouliButtonVariant.TONAL,
+    /**
+     * 卡下画一条分割线：平铺列表（[framed] = false，条目间距 space3）里除最后一条外都传 true。线到内容留 space3，与下一条的间距相同。
+     */
+    divider: Boolean = false,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggleInfo: () -> Unit = onInfo ?: { expanded = !expanded }
-    val ai = variant == ProductCardVariant.AI
-    // AI 横排卡的口径 i 在右上角；双列时右上角是商品图，改到底部一行
-    val cornerInfo = ai && !grid
     // 整卡同一份隐藏状态：只传 amountHidden=true（没给遮罩）时返利标签、读屏与按钮一起隐藏（R1-08）
     val shown = data.withAmountHidden(amountHidden)
-    val action = if (detailOnly) shown.detailAction(buyState) else shown.listAction(searchRebateOnly, buyState, retryLaterText)
-    val priceSize = if (ai || grid) PriceTagSize.AI else PriceTagSize.LIST
+    val action = if (detailOnly) shown.detailAction(buyState) else shown.listAction(searchRebateOnly, context, buyState, retryLaterText)
+    val priceSize = if (variant == ProductCardVariant.AI || grid) PriceTagSize.AI else PriceTagSize.LIST
     val metrics = rememberAmountMetrics()
     val density = LocalDensity.current
-    // 金额按钮版式只看这张卡的报价，不看按钮状态：点购买进入加载时只换按钮里的字，整卡不跳动。
-    val quoted = action.quoted
-    val tagInPrice = action.tagInPrice
+    // 版式只看这张卡的报价，不看按钮状态：点购买进入加载时只换按钮里的字，整卡不跳动。
+    val tagInPrice = action?.tagInPrice != false
     val priceBlockMinWidth =
-        remember(shown, priceSize, metrics, quoted, tagInPrice) {
-            shown.listPriceBlockMinWidth(metrics, priceSize, quoted, tagInPrice)
-        }
+        remember(shown, priceSize, metrics, tagInPrice) { shown.listPriceBlockMinWidth(metrics, priceSize, tagInPrice) }
     val inset =
         when {
             !framed -> CouliSpacing.space0
             grid -> CouliSpacing.space2
             else -> CouliSpacing.space3
         }
+    val actionRow: @Composable () -> Unit = {
+        ListActionRow(shown, action, buyState, grid, expanded, toggleInfo, infoFocus, onBuy, buyVariant, retryLaterOutlined)
+    }
     BoxWithConstraints(modifier = modifier.fillMaxWidth().then(if (framed) Modifier.couliCard() else Modifier)) {
         // 右栏宽 = 卡宽 − 两侧内边距 − 左图 − 间距；任一金额段放不下右栏时价格区移到整卡宽度
         val rightColumn = maxWidth - inset * 2 - CouliSizes.listThumbnail - CouliSpacing.space3
@@ -242,73 +247,51 @@ fun ProductCardList(
                         BadgedTitle(
                             platformName = shown.platformName,
                             title = shown.title,
-                            style = if (quoted) CouliTextStyles.footnoteSemibold else CouliTypography.footnote,
-                            modifier = if (ai && !grid) Modifier.padding(end = CouliSpacing.space8 - CouliSpacing.space1) else Modifier,
+                            style = CouliTextStyles.footnoteSemibold,
+                            platformCode = shown.platformCode,
                         )
                         rank?.sales?.takeIf(String::isNotBlank)?.let {
                             Text(it, style = CouliTextStyles.footnoteMedium, color = CouliColors.textSecondary)
                         }
-                        val benefits =
-                            if (quoted && shown.price?.couponAmount != null) {
-                                shown.benefitTags.filterNot { it.text == PriceTerms.HAS_COUPON }
-                            } else {
-                                shown.benefitTags
-                            }
-                        BenefitTagRow(tags = benefits)
+                        // 有券额标签时，服务端的通用「有券」不再重复一枚
+                        val couponShown = shown.price?.couponAmount != null
+                        BenefitTagRow(tags = shown.benefitTags.filterNot { couponShown && it.text == PriceTerms.HAS_COUPON })
                         if (!priceFullWidth) {
-                            ListPriceBlock(data = shown, size = priceSize, quoted = quoted, tagInPrice = tagInPrice)
-                            if (quoted) QuoteActionRow(shown, action, buyState, grid, expanded, toggleInfo, infoFocus, onBuy)
+                            ListPriceBlock(data = shown, size = priceSize, tagInPrice = tagInPrice)
+                            actionRow()
                         }
                     }
                 }
-                if (priceFullWidth) ListPriceBlock(data = shown, size = priceSize, quoted = quoted, tagInPrice = tagInPrice)
+                if (priceFullWidth) ListPriceBlock(data = shown, size = priceSize, tagInPrice = tagInPrice)
                 shown.staleNote?.takeIf { !shown.priceUnavailable && shown.price != null }?.let {
                     Text(text = it, style = CouliTypography.caption, color = CouliColors.textSecondary)
                 }
-                if (quoted && priceFullWidth) {
-                    QuoteActionRow(shown, action, buyState, grid, expanded, toggleInfo, infoFocus, onBuy)
-                } else if (!quoted) {
-                    EndWrapRow(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = CouliSizes.touchTarget),
-                        start = {
-                            if (!cornerInfo) {
-                                SettleNoteWithInfo(
-                                    data = shown,
-                                    expanded = expanded,
-                                    onToggle = toggleInfo,
-                                    infoFocus = infoFocus,
-                                )
-                            }
-                        },
-                        end = {
-                            if (!detailOnly) {
-                                BuyButton(
-                                    base = action.text,
-                                    rebate = shown.displayedRebate,
-                                    onClick = onBuy,
-                                    context = context,
-                                    state = buyState,
-                                    amountHidden = shown.amountHidden || searchRebateOnly,
-                                    retryLaterText = if (retryLaterText == shown.buyBase) action.text else retryLaterText,
-                                    retryLaterOutlined = retryLaterOutlined,
-                                    amountVerbSpoken = action.spoken,
-                                )
-                            }
-                        },
-                    )
-                }
+                if (priceFullWidth) actionRow()
                 if (expanded && onInfo == null) DisclaimerFooter(lines = shown.disclaimer.map { DisclaimerLine(it, icon = null) })
             }
-        }
-        if (cornerInfo && shown.showsDisclaimerButton && !quoted) {
-            DisclaimerInfoButton(
-                label = shown.infoLabel,
-                expanded = expanded,
-                onToggle = toggleInfo,
-                modifier = Modifier.align(Alignment.TopEnd).then(infoFocus?.let { Modifier.couliFocusTarget(it) } ?: Modifier),
-            )
+            if (divider) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(top = CouliSpacing.space3),
+                    thickness = CouliSizes.hairline,
+                    color = CouliColors.borderSubtle,
+                )
+            }
         }
     }
+}
+
+/** 推广角标（契约 ad_label，BR-TEXT-17）：原样写在商品图右上角，左上留给榜单名次；随整卡一起被读到。 */
+@Composable
+private fun BoxScope.AdCorner(label: String?) {
+    if (label != null) AdTag(label, Modifier.align(Alignment.TopEnd))
+}
+
+@Composable
+private fun AdTag(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    CouliTag(text = label, tone = CouliTagTone.OUTLINE, modifier = modifier.padding(CouliSpacing.space1))
 }
 
 private const val TOP_RANKS = 3
@@ -318,26 +301,43 @@ private fun ListThumbnail(
     data: ProductCardData,
     rank: ProductRank?,
 ) {
-    if (rank == null) {
-        ProductThumbnail(label = data.imageLabel, size = CouliSizes.listThumbnail, imageUrl = data.imageUrl)
-        return
-    }
-    val top = rank.number in 1..TOP_RANKS
     Box(Modifier.width(CouliSizes.listThumbnail)) {
         ProductThumbnail(label = data.imageLabel, size = CouliSizes.listThumbnail, imageUrl = data.imageUrl)
-        Text(
-            text = rank.number.toString(),
-            style = CouliTextStyles.footnoteSemibold,
-            color = if (top) CouliColors.textInverse else CouliColors.textPrimary,
-            modifier =
-                Modifier
-                    .background(
-                        if (top) CouliColors.brandPrimary else CouliColors.backgroundMuted,
-                        RoundedCornerShape(topStart = CouliRadius.small, bottomEnd = CouliRadius.small),
-                    ).padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
-                    .semantics { contentDescription = rank.spoken },
-        )
+        when {
+            rank == null -> {
+                AdCorner(data.adLabel)
+            }
+
+            data.adLabel == null -> {
+                RankBadge(rank)
+            }
+
+            // 一行放不下（大字号、两位数名次）时角标换到名次下面，不叠在一起
+            else -> {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    RankBadge(rank)
+                    AdTag(data.adLabel)
+                }
+            }
+        }
     }
+}
+
+@Composable
+private fun RankBadge(rank: ProductRank) {
+    val top = rank.number in 1..TOP_RANKS
+    Text(
+        text = rank.number.toString(),
+        style = CouliTextStyles.footnoteSemibold,
+        color = if (top) CouliColors.textInverse else CouliColors.textPrimary,
+        modifier =
+            Modifier
+                .background(
+                    if (top) CouliColors.brandPrimary else CouliColors.backgroundMuted,
+                    RoundedCornerShape(topStart = CouliRadius.small, bottomEnd = CouliRadius.small),
+                ).padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1)
+                .semantics { contentDescription = rank.spoken },
+    )
 }
 
 /** 网格图片铺满卡片宽度，失效状态在图上方单独占行，避免覆盖商品信息。 */
@@ -356,12 +356,15 @@ private fun SearchGridImage(
         } else {
             RoundedCornerShape(CouliRadius.small)
         }
-    ProductThumbnail(
-        label = data.imageLabel,
-        modifier = Modifier.fillMaxWidth().aspectRatio(SEARCH_GRID_IMAGE_RATIO),
-        imageUrl = data.imageUrl,
-        shape = shape,
-    )
+    Box {
+        ProductThumbnail(
+            label = data.imageLabel,
+            modifier = Modifier.fillMaxWidth().aspectRatio(SEARCH_GRID_IMAGE_RATIO),
+            imageUrl = data.imageUrl,
+            shape = shape,
+        )
+        AdCorner(data.adLabel)
+    }
 }
 
 /**
@@ -370,103 +373,107 @@ private fun SearchGridImage(
  */
 val MappedProductCard.offersQuoteButton: Boolean get() = ctaKey == "btn.buy.rebate"
 
+/** 购买按钮上的字与读屏；[tagInPrice]：按钮上没有这笔返利，返利标签画在价格行（金额整卡只写一次）。 */
 private data class ListAction(
     val text: String,
     val spoken: String?,
-    /** 采用金额按钮的版式（价格行不再画返利标签与推算到手价）。 */
-    val quoted: Boolean = false,
-    /** 返利标签画在价格行：默认版式，以及金额按钮停用、稍后再试时（按钮上没有金额了）。加载只是片刻，不补标签，免得卡片跳动。 */
     val tagInPrice: Boolean = true,
 )
 
-/** 整卡打开详情的列表：单值金额用金额按钮的版式，点它同样打开详情；区间、遮罩、不可用时金额标签照旧在价格行，没有按钮。 */
-private fun ProductCardData.detailAction(state: BuyButtonState): ListAction {
-    val amountShown = !priceUnavailable && !amountHidden
-    return if (state == BuyButtonState.NORMAL && amountShown && displayedRebate.singleAmount != null) {
-        ListAction(displayedRebate.text, displayedRebate.spoken, quoted = true, tagInPrice = false)
-    } else {
-        ListAction("", null)
-    }
+/** 整卡打开详情的列表：单值金额写成按钮，点它同样打开详情；区间、遮罩、不可用时金额标签在价格行，没有按钮（null）。 */
+private fun ProductCardData.detailAction(state: BuyButtonState): ListAction? {
+    val amountShown = state == BuyButtonState.NORMAL && !priceUnavailable && displayedRebate.singleAmount != null
+    return if (amountShown) ListAction(displayedRebate.text, displayedRebate.spoken, tagInPrice = false) else null
 }
 
 /**
- * 只消费映射已填好金额且未被流程覆盖的搜索动作。沿用原口播，避免再次拼接返利后缀。
- * 加载、停用、稍后再试时按钮只有状态字；遮罩或价格不可用时回到默认版式，原动作也可能含有金额，此时仅显示不带金额的购买动词。
+ * 购买按钮写什么（BR-TEXT-12）。只有正常状态、单一金额、没隐藏时按钮才带返利金额：
+ * - [rebateOnly]（搜索、AI）写「预估返 ¥x」，读屏沿用映射给的整句（保留「购买」）；购买流程换过的字不拼金额；
+ * - 默认写映射填好的整句「购买预估返 ¥x」，其他动词按 [BuyButtonModel] 拼「 · 预估返 ¥x」。
+ * 其余状态只有动词或状态字，动词里原本填了金额的换成 btn.buy，免得隐藏、停用时把金额漏出来。加载只是片刻，不补标签，免得卡片跳动。
  */
 private fun ProductCardData.listAction(
-    searchRebateOnly: Boolean,
+    rebateOnly: Boolean,
+    context: String,
     state: BuyButtonState,
     retryLaterText: String,
 ): ListAction {
-    val spoken = amountVerbSpoken()
-    val fallback = DefaultTexts.text(ProductCardKeys.BUY_FALLBACK).orEmpty()
+    val mapped = amountVerbSpoken()
+    val verb = if (mapped == null) buyBase else DefaultTexts.text(ProductCardKeys.BUY_FALLBACK).orEmpty()
+    val amount = displayedRebate.singleAmount.takeIf { !priceUnavailable && context in BuyButtonModel.contextsShowingAmount }
+    val onButton = amount != null && (mapped != null || !rebateOnly)
     return when {
-        !searchRebateOnly || spoken == null -> {
-            ListAction(buyBase, spoken)
+        state == BuyButtonState.RETRY_LATER -> {
+            ListAction(if (retryLaterText == buyBase) verb else retryLaterText, null)
         }
 
-        amountHidden || priceUnavailable -> {
-            ListAction(fallback, null)
+        state != BuyButtonState.NORMAL -> {
+            ListAction(verb, null, tagInPrice = state != BuyButtonState.LOADING || !onButton)
         }
 
-        displayedRebate.singleAmount == null -> {
-            ListAction(if (state == BuyButtonState.NORMAL) buyBase else fallback, spoken.takeIf { state == BuyButtonState.NORMAL })
+        !onButton -> {
+            ListAction(verb, null)
         }
 
-        state == BuyButtonState.NORMAL -> {
-            ListAction(displayedRebate.text, spoken, quoted = true, tagInPrice = false)
+        mapped != null -> {
+            ListAction(if (rebateOnly) displayedRebate.text else buyBase, mapped, tagInPrice = false)
         }
 
         else -> {
-            val waiting = state == BuyButtonState.RETRY_LATER && retryLaterText != buyBase
-            ListAction(if (waiting) retryLaterText else fallback, null, quoted = true, tagInPrice = state != BuyButtonState.LOADING)
+            ListAction(
+                text = BuyButtonModel.text(buyBase, displayedRebate, amountHidden = false, context = context),
+                spoken = buyBase + PriceTerms.SPOKEN_PAUSE + displayedRebate.spoken,
+                tagInPrice = false,
+            )
         }
     }
 }
 
-/** 金额按钮一行：口径 i 在左、按钮在右。沿用标准触控、焦点、加载与停用行为，文字取自同一份返利。 */
-@Suppress("LongParameterList") // 卡片内部的一行：数据、动作与状态、说明开关与焦点、点击
+/** 动作行：口径 i 在左、购买按钮在右。沿用标准触控、焦点、加载与停用行为。没有说明也没有按钮时不占地方。 */
+@Suppress("LongParameterList") // 卡片内部的一行：数据、动作与状态、说明开关与焦点、点击、按钮样式
 @Composable
-private fun QuoteActionRow(
+private fun ListActionRow(
     data: ProductCardData,
-    action: ListAction,
+    action: ListAction?,
     state: BuyButtonState,
     grid: Boolean,
     expanded: Boolean,
     toggleInfo: () -> Unit,
     infoFocus: FocusRequester?,
     onBuy: () -> Unit,
+    variant: CouliButtonVariant,
+    retryLaterOutlined: Boolean,
 ) {
-    val usable = state == BuyButtonState.NORMAL || state == BuyButtonState.LOADING
+    if (action == null && !data.showsDisclaimerButton) return
     EndWrapRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalGap = if (grid) CouliSpacing.space0 else CouliSpacing.space2,
-        start = { SettleNoteWithInfo(data, expanded, toggleInfo, infoFocus) },
+        start = { DisclaimerInfo(data, expanded, toggleInfo, infoFocus) },
         end = {
+            if (action == null) return@EndWrapRow
+            if (retryLaterOutlined && state == BuyButtonState.RETRY_LATER) {
+                OutlinedDisabledButton(text = action.text, size = CouliButtonSize.COMPACT)
+                return@EndWrapRow
+            }
             CouliButton(
                 text = action.text,
                 onClick = onBuy,
-                variant = CouliButtonVariant.TEXT,
+                variant = variant,
                 size = CouliButtonSize.COMPACT,
-                enabled = usable,
+                enabled = state == BuyButtonState.NORMAL || state == BuyButtonState.LOADING,
                 loading = state == BuyButtonState.LOADING,
                 textStyle = if (grid) CouliTextStyles.captionSemibold else CouliTextStyles.footnoteSemibold,
                 accessibilityLabel = action.spoken,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(CouliRadius.pill))
-                        .background(if (usable) CouliColors.brandSubtle else CouliColors.backgroundMuted),
             )
         },
     )
 }
 
-/** 列表卡价格行。金额已在操作区的搜索卡仅绘制商品价格与优惠。 */
+/** 列表卡价格行：主价 + 券标签；返利金额没写在按钮上时，返利标签也在这一行。 */
 @Composable
 private fun ListPriceBlock(
     data: ProductCardData,
     size: PriceTagSize,
-    quoted: Boolean,
     tagInPrice: Boolean,
 ) {
     if (data.priceUnavailableText != null) {
@@ -480,32 +487,33 @@ private fun ListPriceBlock(
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             if (data.price != null) PriceTagMain(content = data.price, size = size)
-            if (quoted) data.price?.couponAmount?.let { CouliTag("$it ${PriceTerms.COUPON}", tone = CouliTagTone.SELECTED) }
+            data.price?.couponAmount?.let { CouliTag("$it ${PriceTerms.COUPON}", tone = CouliTagTone.SELECTED, wholeNumber = true) }
             if (tagInPrice && data.rebate.kind != RebateKind.NONE) RebateTag(content = data.displayedRebate)
         }
-        PriceSubLines(lines = data.listSubLines(quoted))
+        PriceSubLines(lines = data.listSubLines())
     }
 }
 
-/** 列表卡价格区最窄宽度（px）：主价、返利标签（按破折号分段后）、副行金额三者中最宽的不可拆分块。 */
+/** 列表卡价格区最窄宽度（px）：主价、券额标签、返利金额（标签按破折号分段，或按钮上那一段）、副行金额中最宽的不可拆分块。 */
 private fun ProductCardData.listPriceBlockMinWidth(
     metrics: AmountMetrics,
     size: PriceTagSize,
-    quoted: Boolean,
     tagInPrice: Boolean,
 ): Int =
     maxOf(
         metrics.priceMain(price, size),
-        if (!tagInPrice || rebate.kind == RebateKind.NONE) 0 else metrics.rebateTag(displayedRebate),
-        metrics.subLineAmounts(listSubLines(quoted)),
+        metrics.couponTag(price?.couponAmount),
+        when {
+            rebate.kind == RebateKind.NONE -> 0
+            tagInPrice -> metrics.rebateTag(displayedRebate)
+            else -> metrics.buttonAmount(displayedRebate)
+        },
+        metrics.subLineAmounts(listSubLines()),
     )
 
-private fun ProductCardData.listSubLines(quoted: Boolean): List<String> =
-    if (quoted) {
-        price?.copy(subLine = null)?.subLines(specNote = specNote, includeNoCoupon = false).orEmpty()
-    } else {
-        priceSubLines()
-    }
+/** 列表卡副行：规格限定语与预售说明。券只留券标签，不写「券前 · 券」「无券」（D-10）。 */
+private fun ProductCardData.listSubLines(): List<String> =
+    price?.copy(subLine = null)?.subLines(specNote = specNote, includeNoCoupon = false).orEmpty()
 
 /** 网格卡内容最窄宽度（px）：卡内边距 + max(主价、返利块最宽的一段金额、副行金额)。 */
 internal fun ProductCardData.gridMinWidth(
@@ -550,28 +558,22 @@ internal fun ProductCardData.gridRebateHeaderMinWidth(
 /** 副行：没有价格（金额未知）时一行都没有——规格说明也是价格信息（BR-PRICE-08）。不含「预估返后」（BR-PRICE-09：界面不展示）。 */
 private fun ProductCardData.priceSubLines(): List<String> = price?.subLines(specNote = specNote).orEmpty()
 
+/** 口径 i；价格不可用或没有说明时不画。 */
 @Composable
-private fun SettleNoteWithInfo(
+private fun DisclaimerInfo(
     data: ProductCardData,
     expanded: Boolean,
     onToggle: () -> Unit,
-    infoFocus: FocusRequester? = null,
+    infoFocus: FocusRequester?,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // 比价区间时显示「以结算为准」（BR-PRICE-07 rebate_compare）；单一金额只有口径按钮。价格不可用时没有返利区，也不显示
-        if (data.rebate.kind == RebateKind.RANGE && !data.priceUnavailable) {
-            Text(text = PriceTerms.SETTLE_BASIS, style = CouliTypography.caption, color = CouliColors.textSecondary)
-        }
-        // 48 命中区比 16 图标大，向左收 12 让图标贴近文字 / 卡片内边距（设计稿用负外边距达到同样效果，GUIDE §7.2.1）
-        if (data.showsDisclaimerButton) {
-            DisclaimerInfoButton(
-                label = data.infoLabel,
-                expanded = expanded,
-                onToggle = onToggle,
-                modifier = Modifier.offset(x = -CouliSpacing.space3).then(infoFocus?.let { Modifier.couliFocusTarget(it) } ?: Modifier),
-            )
-        }
-    }
+    if (!data.showsDisclaimerButton) return
+    // 48 命中区比 16 图标大，向左收 12 让图标贴近文字 / 卡片内边距（设计稿用负外边距达到同样效果，GUIDE §7.2.1）
+    DisclaimerInfoButton(
+        label = data.infoLabel,
+        expanded = expanded,
+        onToggle = onToggle,
+        modifier = Modifier.offset(x = -CouliSpacing.space3).then(infoFocus?.let { Modifier.couliFocusTarget(it) } ?: Modifier),
+    )
 }
 
 @Composable
@@ -676,7 +678,7 @@ fun ProductCardGrid(
             modifier = Modifier.padding(horizontal = CouliSpacing.space1),
             verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
         ) {
-            BadgedTitle(platformName = data.platformName, title = data.title)
+            BadgedTitle(platformName = data.platformName, title = data.title, platformCode = data.platformCode)
             BenefitTagRow(tags = data.benefitTags)
             val info = onInfo.takeIf { data.showsDisclaimerButton }
             val rebateShown = data.rebate.kind != RebateKind.NONE

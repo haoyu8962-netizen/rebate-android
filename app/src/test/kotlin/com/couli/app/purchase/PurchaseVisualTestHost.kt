@@ -26,6 +26,8 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.designsystem.LocalProductImageLoader
+import com.couli.core.designsystem.SnackbarAnchor
+import com.couli.core.designsystem.snackbarAnchor
 import com.couli.feature.product.ProductDetailController
 import com.couli.feature.product.ProductDetailScreen
 import com.couli.feature.product.ProductPageActions
@@ -69,6 +71,7 @@ internal class PurchaseVisualTestHost(
     var buyClicks = 0
     var reference: @Composable () -> Unit = {}
     var extraBanner: @Composable () -> Unit = {}
+    private val toastAnchor = SnackbarAnchor()
     var showTip = false
     var explanation = false
     var card = ProductVisualFixtures.card()
@@ -215,10 +218,12 @@ internal class PurchaseVisualTestHost(
                 ),
             purchase =
                 ProductPurchaseSlots(
-                    overlay = { PurchaseOverlay(controller, TradeDraftTexts, it) },
+                    overlay = { PurchaseOverlay(controller, TradeDraftTexts, it, toastAnchor) },
                     banner = {
-                        PurchaseTimeoutBanner(controller, TradeDraftTexts)
-                        extraBanner()
+                        Column(Modifier.snackbarAnchor(toastAnchor)) {
+                            PurchaseTimeoutBanner(controller, TradeDraftTexts)
+                            extraBanner()
+                        }
                     },
                     button = {
                         val state by controller.state.collectAsStateWithLifecycle()

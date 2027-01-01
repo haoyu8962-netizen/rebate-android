@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.AmountGrid
 import com.couli.core.designsystem.AmountValueSize
+import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDivider
 import com.couli.core.designsystem.CouliIconButton
@@ -58,7 +59,6 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.NumberLine
-import com.couli.core.designsystem.PlatformBadge
 import com.couli.core.designsystem.ProductThumbnail
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
@@ -552,8 +552,8 @@ private fun MutedPill(
 }
 
 /**
- * 商品卡（O29）：平台徽标 +「查看商品 ›」（放不下换行右对齐）；64 商品图（分享单其他商品为文档图标占位）+ 右列 标题 14/500（不限行数、不省略：
- * 完整名在详情显示）→ 件数 → 订单号 +【复制】紧随（同列表卡）。回调不变。
+ * 商品卡（O29）：64 商品图（分享单其他商品为文档图标占位）+ 右列 平台标签与标题同一段 14/500（不限行数、不省略：完整名在详情显示）→ 件数 →
+ * 订单号 +【复制】紧随（同列表卡）；最后一行右对齐「查看商品 ›」。回调不变。
  */
 @Composable
 internal fun ProductCard(
@@ -569,15 +569,6 @@ internal fun ProductCard(
         modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        EndWrapRow(
-            modifier = Modifier.fillMaxWidth(),
-            start = { PlatformBadge(name = texts.text("platform.${summary.platform}"), platformCode = summary.platform) },
-            end = {
-                if (ViewProductEntry.of(detail) != null) {
-                    LinkButton(texts.text("order_detail.view_product"), onViewProduct, Modifier.testTag(OrderTags.DETAIL_VIEW_PRODUCT))
-                }
-            },
-        )
         Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
             if (summary.isOtherProduct) {
                 OtherProductThumbnail()
@@ -585,7 +576,13 @@ internal fun ProductCard(
                 ProductThumbnail(label = texts.text("order_list.image_placeholder"), size = THUMB.dp, imageUrl = titleView.imageUrl)
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                if (title.isNotEmpty()) Text(text = title, style = CouliTextStyles.footnoteMedium, color = CouliColors.textPrimary)
+                BadgedTitle(
+                    platformName = texts.text("platform.${summary.platform}"),
+                    title = title,
+                    style = CouliTextStyles.footnoteMedium,
+                    maxLines = Int.MAX_VALUE,
+                    platformCode = summary.platform,
+                )
                 summary.quantity?.let {
                     Text(
                         text = texts.format("order_list.quantity", mapOf("n" to it.toString())),
@@ -601,6 +598,13 @@ internal fun ProductCard(
                     copyTag = OrderTags.DETAIL_COPY,
                 )
             }
+        }
+        if (ViewProductEntry.of(detail) != null) {
+            LinkButton(
+                texts.text("order_detail.view_product"),
+                onViewProduct,
+                Modifier.align(Alignment.End).testTag(OrderTags.DETAIL_VIEW_PRODUCT),
+            )
         }
     }
 }

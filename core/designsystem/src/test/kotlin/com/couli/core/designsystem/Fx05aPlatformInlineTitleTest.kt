@@ -15,7 +15,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** BadgedTitle 旧调用必须为新增图标预留宽度；标题可省略，平台中文名不可被行内占位截掉。 */
+/** 标题可省略，标题前的平台名不可被行内占位截掉：实底标签（拼多多）与带图标的描边标签（唯品会）都要量够宽度。 */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w320dp-h914dp-xxhdpi", fontScale = 2f)
@@ -23,13 +23,18 @@ class Fx05aPlatformInlineTitleTest {
     @get:Rule val rule = createComposeRule()
 
     @Test
-    fun inlineBadgeKeepsItsFullNameAtTwoHundredPercentFontScale() {
+    fun solidTagKeepsItsFullNameAtTwoHundredPercentFontScale() = keepsFullName("拼多多")
+
+    @Test
+    fun outlinedBadgeKeepsItsFullNameAtTwoHundredPercentFontScale() = keepsFullName("唯品会")
+
+    private fun keepsFullName(name: String) {
         rule.setContent {
             CouliTheme {
-                BadgedTitle(platformName = "拼多多", title = "全脂纯牛奶 250ml × 24 盒 整箱装", modifier = Modifier)
+                BadgedTitle(platformName = name, title = "全脂纯牛奶 250ml × 24 盒 整箱装", modifier = Modifier)
             }
         }
-        val nodes = rule.onAllNodes(hasText("拼多多", substring = false), useUnmergedTree = true).fetchSemanticsNodes()
+        val nodes = rule.onAllNodes(hasText(name, substring = false), useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("必须检查徽标里的真实文字", 1, nodes.size)
         val node = nodes.single()
         val results = mutableListOf<TextLayoutResult>()
@@ -40,6 +45,6 @@ class Fx05aPlatformInlineTitleTest {
         assertFalse(result.isLineEllipsized(0))
         assertFalse(result.didOverflowHeight)
         val textWidth = result.getLineRight(0) - result.getLineLeft(0)
-        assertTrue("新增 14dp 图标后行内占位必须增加，不能压缩中文名", textWidth <= node.boundsInRoot.width + 1)
+        assertTrue("行内占位不能压缩中文名", textWidth <= node.boundsInRoot.width + 1)
     }
 }

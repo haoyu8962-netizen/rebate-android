@@ -2,6 +2,7 @@ package com.couli.app.agent
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -21,6 +22,8 @@ import com.couli.core.agent.AgentJson
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.designsystem.SnackbarAnchor
+import com.couli.core.designsystem.snackbarAnchor
 import com.couli.feature.agent.AgentPageUi
 import com.couli.feature.agent.AgentScreen
 import com.couli.feature.agent.AgentWithdrawRow
@@ -50,6 +53,8 @@ fun AgentRoute(
     val texts = trade?.texts ?: TradeDraftTexts
     val ui =
         remember(agent, purchase, readonly) {
+            // 购买提示放在输入区上方
+            val toastAnchor = SnackbarAnchor()
             AgentPageUi(
                 texts = AgentDraftTexts,
                 mapCard = { card ->
@@ -68,9 +73,9 @@ fun AgentRoute(
                         searchPurchaseButton(state, texts, agent.purchaseCardOf(c, view), c.currentCard)
                     }
                 },
-                purchaseOverlay = { purchase?.let { PurchaseOverlay(it, texts, buyFocus = null) } },
+                purchaseOverlay = { purchase?.let { PurchaseOverlay(it, texts, buyFocus = null, toastAnchor = toastAnchor) } },
                 // open 超过 8 秒：输入区上方的超时提示条，【重试】走同一执行器的 retryAfterTimeout（原尝试、原幂等键，BR-PRICE-13，Android R1-03）
-                purchaseBanner = { purchase?.let { PurchaseTimeoutBanner(it, texts) } },
+                purchaseBanner = { Box(Modifier.snackbarAnchor(toastAnchor)) { purchase?.let { PurchaseTimeoutBanner(it, texts) } } },
                 paste = agent.paste,
                 visible = agent.visible,
                 blocked = agent.blocked,

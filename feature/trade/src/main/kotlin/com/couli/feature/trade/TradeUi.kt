@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -47,15 +46,17 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSizes
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
 import com.couli.core.designsystem.PriceTagModel
 import com.couli.core.designsystem.ProductCardTexts
+import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.network.ResultSignals
 import kotlinx.coroutines.delay
@@ -256,12 +257,14 @@ fun PurchaseTimeoutBanner(
 /**
  * 购买浮层：加载层（ProductBuyOpening，可取消）、「将通过浏览器打开」（ProductJumpBrowser）、各确认框与半屏、轻提示。
  * [buyFocus] 是购买按钮的焦点：弹层关闭后焦点回到它（A11yFocusAuthSheet「返回」）。
+ * [toastAnchor]：轻提示放在页面底部，让开挂了这个标记的底栏或提示条。
  */
 @Composable
 fun PurchaseOverlay(
     controller: OpenPurchaseController,
     texts: TradeTexts,
     buyFocus: FocusRequester?,
+    toastAnchor: SnackbarAnchor? = null,
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     val vars = mapOf("platform_name" to texts.text(TradeKeys.platform(state.platform)))
@@ -282,7 +285,7 @@ fun PurchaseOverlay(
         )
     }
     state.dialog?.let { PurchaseDialogs(it, controller, texts, vars, buyFocus) }
-    state.toast?.let { toast -> TradeToast(toast, texts.format(toast.key, vars), controller::consumeToast) }
+    state.toast?.let { toast -> TradeToast(toast, texts.format(toast.key, vars), controller::consumeToast, anchor = toastAnchor) }
 }
 
 /**
@@ -297,31 +300,29 @@ fun WebCodeOrphanOverlayHost(
 ) {
     val state by overlay.collectAsStateWithLifecycle()
     if (state.confirming) BlockingLayer(texts.text(TradeKeys.CONFIRMING), cancel = null, onCancel = {}, tag = TradeTags.CONFIRMING)
-    state.toast?.let { toast -> TradeToast(toast, texts.format(toast.key, emptyMap()), onToastShown) }
+    // 挂在 App 根部，不知道下面是哪一页：留出一条底栏的高度
+    val aboveBottomBar = Modifier.padding(bottom = CouliSpacing.space16 + CouliSpacing.space4)
+    state.toast?.let { toast -> TradeToast(toast, texts.format(toast.key, emptyMap()), onToastShown, aboveBottomBar) }
 }
 
-/** 顶部轻提示：显示 [TOAST_MILLIS] 后调 [onShown]（消费）。[message] 已按键取好；5xxxx 带 trace6。 */
+/** 底部轻提示：显示 [TOAST_MILLIS] 后调 [onShown]（消费）。[message] 已按键取好；5xxxx 带 trace6。 */
 @Composable
 private fun TradeToast(
     toast: PurchaseToast,
     message: String,
     onShown: () -> Unit,
+    modifier: Modifier = Modifier,
+    anchor: SnackbarAnchor? = null,
 ) {
     LaunchedEffect(toast.id) {
         delay(TOAST_MILLIS)
         onShown()
     }
-    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+    CouliSnackbarHost(modifier, anchor) {
         val kind = toastKind(toast.key)
-        CouliToast(
+        CouliSnackbar(
             message = ResultSignals.withTrace6(message, toast.traceId),
-            modifier =
-                Modifier
-                    .padding(
-                        top = CouliSpacing.space12,
-                        start = CouliSpacing.space4,
-                        end = CouliSpacing.space4,
-                    ).testTag(TradeTags.TOAST),
+            modifier = Modifier.testTag(TradeTags.TOAST),
             icon = toastIcon(toast.key),
             announcementId = toast.id,
             iconTint = if (kind == ToastKind.WARNING) CouliColors.statusWarningText else CouliColors.textSecondary,

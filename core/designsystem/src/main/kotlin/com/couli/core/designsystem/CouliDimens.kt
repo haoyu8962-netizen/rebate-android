@@ -26,6 +26,8 @@ object CouliSpacing {
 /** 圆角令牌 radius.*（dp）。 */
 @Immutable
 object CouliRadius {
+    /** 标题前的平台文字标签（[PlatformTitleTag]）。 */
+    val tag: Dp = token("tag")
     val small: Dp = token("small")
     val button: Dp = token("button")
     val card: Dp = token("card")

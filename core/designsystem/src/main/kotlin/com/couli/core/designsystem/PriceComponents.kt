@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.CouliTextStyles.tabular
+import com.couli.generated.DefaultTexts
+import com.couli.generated.Platform
 
 /** 价格的排版尺寸：列表搜索卡 22/700、AI 卡 17/700、详情大卡 34/700（GUIDE §3 / §7.2.1，Product 画板）。 */
 enum class PriceTagSize {
@@ -187,6 +190,10 @@ class AmountMetrics internal constructor(
         size: PriceTagSize,
     ): Int = if (content == null) 0 else textWidth(content.mainAmount, priceAmountStyle(size))
 
+    /** 券额标签最窄宽度：内边距 + 金额那一段（「券」字可以换到下一行）。 */
+    fun couponTag(amount: String?): Int =
+        if (amount == null) 0 else with(density) { CouliSpacing.space2.roundToPx() * 2 } + textWidth(amount, CouliTypography.caption)
+
     /** 返利标签最窄宽度：内边距 + max(钟表 + 标签字，最宽的一段金额)；区间在破折号处断开后每段独占一行。 */
     fun rebateTag(
         content: RebateTagContent,
@@ -198,6 +205,10 @@ class AmountMetrics internal constructor(
         val label = icon + textWidth(content.label, if (large) CouliTextStyles.footnoteMedium else CouliTypography.caption)
         return padding + maxOf(label, rebateSegments(content, rebateAmountStyle(large)))
     }
+
+    /** 金额写在列表卡购买按钮上时，按钮里金额那一段的最窄宽度（含按钮内边距）。 */
+    fun buttonAmount(content: RebateTagContent): Int =
+        with(density) { CouliSpacing.space2.roundToPx() * 2 } + rebateSegments(content, CouliTextStyles.footnoteSemibold)
 
     /** 最宽的一段返利金额（区间按破折号分两段）。 */
     fun rebateSegments(
@@ -477,7 +488,46 @@ private fun platformBadgeIconWidth(
 ): Dp = if (platformIconAssetPath(badgeIconCode(name, platformCode)) != null) PlatformIconSize.BADGE.dp + CouliSpacing.space1 else 0.dp
 
 /**
- * 标题最前放平台来源标签（行内，GUIDE §7.2.1）；标题按 [maxLines] 截断（标题是唯一允许省略的文字）。
+ * 标题前平台文字标签的底色；认不出的平台返回 null，由 [BadgedTitle] 退回描边样式。
+ * 天猫的平台编码仍是 taobao（BR-PROD-10），只有字不同，所以淘宝再看一眼标签上写的是不是「天猫」。
+ */
+@Composable
+@ReadOnlyComposable
+private fun platformTagColor(
+    name: String,
+    platformCode: String?,
+): Color? {
+    val tmall = name == DefaultTexts.text(ProductCardKeys.TAG_TMALL)
+    return when (if (tmall && platformCode == null) Platform.TAOBAO.raw else badgeIconCode(name, platformCode)) {
+        Platform.TAOBAO.raw -> if (tmall) CouliColors.platformTagTmall else CouliColors.platformTagTaobao
+        Platform.JD.raw -> CouliColors.platformTagJd
+        Platform.PDD.raw -> CouliColors.platformTagPdd
+        else -> null
+    }
+}
+
+/** 标题前的平台文字标签（BR-TEXT-14 表 C `platform.tag.*`）：实底白字、不带图标。读屏由所在标题一起读，自身隐藏。 */
+@Composable
+private fun PlatformTitleTag(
+    name: String,
+    color: Color,
+) {
+    Text(
+        text = name,
+        style = CouliTypography.caption,
+        color = CouliColors.textInverse,
+        softWrap = false,
+        modifier =
+            Modifier
+                .background(color, RoundedCornerShape(CouliRadius.tag))
+                .padding(horizontal = CouliSpacing.space1)
+                .semantics { hideFromAccessibility() },
+    )
+}
+
+/**
+ * 标题最前放平台文字标签（行内，与标题同一段富文本，第二行顶格）：淘宝、天猫、京东、拼多多是实底标签（[PlatformTitleTag]），
+ * 认不出的平台是描边胶囊（[PlatformBadge]）。标题按 [maxLines] 截断（标题是唯一允许省略的文字）；没有平台名就只有标题。
  * 读屏把来源与标题合成一项，来源在前（adaptation-a11y-spec §8）。[description] 给了就替代这句读屏（详情下架「商品已下架，淘宝 …」）；
  * [color] 是标题字色（下架次要色）。两者默认与原来一样。
  */
@@ -495,14 +545,18 @@ fun BadgedTitle(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val badgeStyle = CouliTypography.caption
+    val tagColor = platformTagColor(platformName, platformCode)
+    val solid = tagColor != null
     val iconWidth = platformBadgeIconWidth(platformName, platformCode)
     val placeholder =
-        remember(platformName, iconWidth, density) {
+        remember(platformName, iconWidth, density, solid) {
             val measured = measurer.measure(platformName, badgeStyle)
             with(density) {
-                // 徽标左右内边距 + 描边 + 行内右侧间距 + 左侧图标与图文间距（F-X-05a，否则中文名被挤掉）
-                val horizontal = (CouliSpacing.space2 * 2 + CouliSizes.hairline * 2 + CouliSpacing.space1 + iconWidth).roundToPx()
-                val height = maxOf(CouliSizes.badgeHeight.roundToPx(), measured.size.height)
+                // 标签左右内边距 + 行内右侧间距；描边样式另有描边、左侧图标与图文间距（F-X-05a，否则中文名被挤掉）
+                val inset =
+                    if (solid) CouliSpacing.space1 * 2 else CouliSpacing.space2 * 2 + CouliSizes.hairline * 2 + iconWidth
+                val horizontal = (inset + CouliSpacing.space1).roundToPx()
+                val height = if (solid) measured.size.height else maxOf(CouliSizes.badgeHeight.roundToPx(), measured.size.height)
                 Placeholder(
                     width = (measured.size.width + horizontal).toSp(),
                     height = height.toSp(),
@@ -512,7 +566,8 @@ fun BadgedTitle(
         }
     val text =
         buildAnnotatedString {
-            appendInlineContent(BADGE_ID, platformName)
+            // 行内内容的替代文字不许空串
+            if (platformName.isNotEmpty()) appendInlineContent(BADGE_ID, platformName)
             append(title)
         }
     Text(
@@ -526,12 +581,16 @@ fun BadgedTitle(
                 BADGE_ID to
                     InlineTextContent(placeholder) {
                         Box(modifier = Modifier.padding(end = CouliSpacing.space1), contentAlignment = Alignment.CenterStart) {
-                            PlatformBadge(name = platformName, platformCode = platformCode)
+                            if (tagColor != null) {
+                                PlatformTitleTag(platformName, tagColor)
+                            } else {
+                                PlatformBadge(name = platformName, platformCode = platformCode)
+                            }
                         }
                     },
             ),
         // 唯一允许省略的文字：标签让 200% 字号布局检查只对商品标题放行省略（不得含金额，DS-02）
-        modifier = modifier.semantics { contentDescription = description ?: "$platformName $title" }.testTag(TITLE_ELLIPSIS_TAG),
+        modifier = modifier.semantics { contentDescription = description ?: "$platformName $title".trim() }.testTag(TITLE_ELLIPSIS_TAG),
     )
 }
 

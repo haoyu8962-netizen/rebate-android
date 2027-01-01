@@ -8,11 +8,11 @@ import com.couli.app.product.iconMaskDifference
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
 
-/** CouliToast：内边距 12dp、图标 20dp，行内垂直居中；保持 v1 的取样位置。 */
+/** CouliSnackbar：左内边距 16dp（M3）、图标 20dp，行内垂直居中；保持 v1 的取样位置。 */
 internal fun SemanticsNode.toastIconBounds(): Rect {
     val density = layoutInfo.density.density
     val size = (20 * density).toInt()
-    val left = boundsInRoot.left + 12 * density
+    val left = boundsInRoot.left + 16 * density
     val top = boundsInRoot.center.y - size / 2f
     return Rect(left, top, left + size, top + size)
 }

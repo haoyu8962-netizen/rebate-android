@@ -3,7 +3,6 @@
 
 package com.couli.feature.trade
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,8 +40,9 @@ import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliSizes
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.NavBar
@@ -491,7 +491,6 @@ fun AuthManageScreen(config: AuthManageConfig) {
     val controller = model.controller
     val state by controller.state.collectAsStateWithLifecycle()
     val texts = config.texts
-    BackHandler { config.onBack() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, controller) {
         val observer =
@@ -570,10 +569,9 @@ fun AuthManageScreen(config: AuthManageConfig) {
             delay(TOAST_MILLIS)
             controller.consumeToast()
         }
-        Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-            CouliToast(
+        CouliSnackbarHost {
+            CouliSnackbar(
                 message = ResultSignals.withTrace6(texts.text(toast.key), toast.traceId),
-                modifier = Modifier.padding(top = CouliSpacing.space12, start = CouliSpacing.space4, end = CouliSpacing.space4),
                 icon = authManageToastIcon(toast.key),
                 announcementId = toast.id,
                 iconTint = CouliColors.statusWarningText,

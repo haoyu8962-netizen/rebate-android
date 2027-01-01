@@ -42,6 +42,8 @@ import com.couli.core.clipboard.ParseInputService
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.ProductDetailState
+import com.couli.core.designsystem.SnackbarAnchor
+import com.couli.core.designsystem.snackbarAnchor
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.PageApi
@@ -144,6 +146,9 @@ class AppSearch(
             private set
         var search: SearchController? = null
         val controller: OpenPurchaseController = trade.purchaseController(this, scope)
+
+        /** 轻提示要让开的位置：一页一个，不随重组重建。 */
+        val toastAnchor = SnackbarAnchor()
         private val owner = trade
 
         /** 正在为哪张卡打开搜相似（卡上的入口）；没有时是比价弹窗，原商品是本次购买的卡。 */
@@ -472,9 +477,9 @@ class AppSearch(
     ): SearchPurchaseSlots {
         val texts = trade?.texts ?: TradeDraftTexts
         return SearchPurchaseSlots(
-            overlay = { PurchaseOverlay(page.controller, texts, buyFocus = null) },
+            overlay = { PurchaseOverlay(page.controller, texts, buyFocus = null, toastAnchor = page.toastAnchor) },
             banner = {
-                Column {
+                Column(Modifier.snackbarAnchor(page.toastAnchor)) {
                     PendingCards(entryId)
                     PurchaseTimeoutBanner(page.controller, texts)
                 }
@@ -493,10 +498,11 @@ class AppSearch(
     ): ProductPurchaseSlots {
         val texts = trade?.texts ?: TradeDraftTexts
         return ProductPurchaseSlots(
-            overlay = { focus -> PurchaseOverlay(page.controller, texts, focus) },
+            overlay = { focus -> PurchaseOverlay(page.controller, texts, focus, page.toastAnchor) },
+            // 这一条插在内容与底栏之间，它的上沿就是轻提示要让开的位置：不遮购买按钮。
             // 待跟单卡（设计稿 ProductPendingTrack：内容与底栏之间）+ 超时提示条 + 淘宝未安装的常驻说明（紧贴底栏上方，G-D11）
             banner = {
-                Column {
+                Column(Modifier.snackbarAnchor(page.toastAnchor)) {
                     PendingCards(entryId)
                     PurchaseTimeoutBanner(page.controller, texts)
                     PurchaseNotInstalledBanner(page.controller, texts)

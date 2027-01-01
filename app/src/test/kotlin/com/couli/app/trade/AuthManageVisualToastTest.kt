@@ -11,6 +11,7 @@ import com.couli.app.me.firstFromLeft
 import com.couli.app.me.firstFromRight
 import com.couli.app.me.textBox
 import com.couli.app.me.textStyle
+import com.couli.app.me.touch
 import com.couli.app.trade.AuthManageVisualHost.Companion.BIND
 import com.couli.app.trade.AuthManageVisualHost.Companion.GRANT
 import com.couli.app.trade.AuthManageVisualHost.Companion.UNAUTHORIZED_KEY
@@ -26,9 +27,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * APP-06w 轻提示（A12、G-A07 / D10-414 ④）：本页失败类轻提示一律带警告三角（status.warning.text）、位置维持页顶、2.5 秒、播报一次；
+ * APP-06w 轻提示（A12、G-A07 / D10-414 ④）：本页失败类轻提示一律带警告三角（status.warning.text）、位置在页面底部、2.5 秒、播报一次；
  * 文案 / trace6 拼接 / 消费时机不变。键表是 AuthManageParts.kt 的纯函数 authManageToastIcon(key)（反射取，不让本测试依赖新符号编译）。
- * 底版应红：三角 / 键表；应绿：文案、页顶、播报一次、消费（回归）。
+ * 底版应红：三角 / 键表；应绿：文案、页底、播报一次、消费（回归）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
@@ -85,15 +86,16 @@ class AuthManageVisualToastTest {
         assertWarningToast(message)
     }
 
-    /** 页顶、2.5 秒、播报一次：位置与时长不变（G-A07 位置不对照画板卡下的设计证据）。 */
-    @Test fun g07ToastStaysOnTopTwoAndAHalfSecondsAndSpeaksOnce() {
+    /** 页面底部、不盖住平台行、2.5 秒、播报一次。 */
+    @Test fun g07ToastSitsAtTheBottomTwoAndAHalfSecondsAndSpeaksOnce() {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.failure("c30101")
         host.launch("taobao_unbound")
         val message = host.text(AuthManageVisualFixtures.wording("c30101"))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         val toast = host.textNode(message).textBox()
-        val name = host.inRow("taobao", host.name("taobao")).textBox()
-        assertTrue("轻提示在页顶（在第一行平台名之上）", toast.top < name.top)
+        val grant = host.node(host.grantTag("taobao")).touch()
+        assertTrue("轻提示在页面底部", toast.top > host.rootHeight() * 0.8f)
+        assertTrue("不盖住【去授权】", toast.top > grant.bottom)
         host.advance(1_000)
         assertEquals("播报恰一次（announcementId = toast.id）", 1, host.spoken.count { it == message })
         assertEquals("1 秒时仍在", 1, host.countText(message))

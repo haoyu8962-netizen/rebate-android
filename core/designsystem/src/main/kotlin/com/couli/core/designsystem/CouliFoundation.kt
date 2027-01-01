@@ -290,6 +290,7 @@ fun CouliTag(
     modifier: Modifier = Modifier,
     tone: CouliTagTone = CouliTagTone.OUTLINE,
     icon: ImageVector? = null,
+    wholeNumber: Boolean = false,
 ) {
     val (background, content) =
         when (tone) {
@@ -316,6 +317,10 @@ fun CouliTag(
         if (icon != null) {
             Icon(imageVector = icon, contentDescription = null, tint = content, modifier = Modifier.size(CouliSizes.iconTiny))
         }
-        Text(text = text, style = CouliTypography.caption, color = content)
+        if (wholeNumber) {
+            WholeNumberText(text = text, style = CouliTypography.caption, color = content)
+        } else {
+            Text(text = text, style = CouliTypography.caption, color = content)
+        }
     }
 }

@@ -23,8 +23,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.productPixels
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliSnackbar
 import com.couli.core.designsystem.CouliTheme
-import com.couli.core.designsystem.CouliToast
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -34,7 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** T1 正反控制：真实 CouliToast + 同一像素判据；错误只注入测试参数，不变异产品源码。 */
+/** T1 正反控制：真实 CouliSnackbar + 同一像素判据；错误只注入测试参数，不变异产品源码。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h956dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -117,7 +117,7 @@ class PurchaseVisualToastOracleTest {
             CouliTheme(darkTheme = dark) {
                 tint = if (expectedIcon == CouliIcons.alert) CouliColors.statusWarningText else CouliColors.textSecondary
                 Box(Modifier.fillMaxSize().padding(4.dp)) {
-                    CouliToast(
+                    CouliSnackbar(
                         "样例提示",
                         modifier = Modifier.align(Alignment.TopStart).testTag("oracle_toast"),
                         icon = actualIcon,

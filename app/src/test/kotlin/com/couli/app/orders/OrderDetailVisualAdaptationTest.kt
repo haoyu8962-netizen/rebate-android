@@ -115,7 +115,7 @@ class OrderDetailVisualAdaptationTest {
                 .detail("detail_stress")
                 .getValue("title")
                 .jsonPrimitive.content
-        val title = rule.onNodeWithText(text, useUnmergedTree = true).performScrollTo()
+        val title = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).performScrollTo()
         title.assertNoTextOverflow()
         assertEquals(
             14f,

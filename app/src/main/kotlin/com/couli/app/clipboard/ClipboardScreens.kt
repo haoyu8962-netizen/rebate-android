@@ -549,6 +549,8 @@ private fun CardListRows(
                         retryLaterOutlined = true,
                         // 单张（HomeClipboardCard-v3）卡直接排在半屏里、不再套卡框；多张仍按搜索卡外观逐张成卡
                         framed = result.rows.size > 1,
+                        // 单张时它是半屏唯一的主按钮，用实底；多张按列表用浅色次级（D-15）
+                        buyVariant = if (result.rows.size > 1) CouliButtonVariant.TONAL else CouliButtonVariant.PRIMARY,
                     )
                 }
             } else {

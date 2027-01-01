@@ -22,7 +22,7 @@ internal object ClipboardMaterialVisualFixture {
     fun data(): ProductCardData {
         val mapped = ProductCardMapper.map(ClipboardVisualFixtures.card(), SearchDraftTexts).data
         return mapped.copy(
-            price = checkNotNull(mapped.price).copy(subLine = line),
+            specNote = line,
             buyBase = ACTION,
         )
     }

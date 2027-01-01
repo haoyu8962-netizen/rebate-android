@@ -112,7 +112,7 @@ class OrderDetailVisualStructureTest {
 
     @Test fun productTitleIs14MediumAndNumberSharesItsColumn() {
         host.launch()
-        val title = rule.onNodeWithText("样例商品 C：洗衣液 3kg", useUnmergedTree = true)
+        val title = rule.onNodeWithText(OrderDraftTexts.text("platform.jd") + "样例商品 C：洗衣液 3kg", useUnmergedTree = true)
         val number = rule.onNodeWithTag(OrderTags.DETAIL_ORDER_NO, useUnmergedTree = true)
         assertEquals(
             14f,
@@ -164,7 +164,7 @@ class OrderDetailVisualStructureTest {
 
     @Test fun shareOtherHasNoViewProductCopyOrVisibleImagePlaceholder() {
         host.launch(OrderDetailVisualFixtures.detail("detail_share"))
-        rule.onNodeWithText(OrderDraftTexts.text("order_list.other_product")).assertExists()
+        rule.onNodeWithText(OrderDraftTexts.text("order_list.other_product"), substring = true).assertExists()
         rule.onNodeWithTag(OrderTags.DETAIL_VIEW_PRODUCT).assertDoesNotExist()
         rule.onNodeWithTag(OrderTags.DETAIL_COPY).assertDoesNotExist()
         rule.onNodeWithText(OrderDraftTexts.text("order_list.image_placeholder")).assertDoesNotExist()
