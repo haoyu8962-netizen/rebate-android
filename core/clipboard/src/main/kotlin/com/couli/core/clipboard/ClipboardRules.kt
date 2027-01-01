@@ -95,7 +95,7 @@ data class ClipboardRules(
 object ClipboardText {
     /** http(s) 链接：只取 ASCII URL 字符，遇到空白、全角与中文标点即止（G03、G04）。 */
     private val LINK = Regex("(?i)https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+")
-    private val TITLE = Regex("「([^「」]+)」")
+    internal val TITLE = Regex("「([^「」]+)」")
 
     /** 首行链接的常见包装（评审 S2-6）：前缀、开 / 收括号与引号（全角、半角）。 */
     private val LINK_LABELS = listOf("链接：", "链接:")

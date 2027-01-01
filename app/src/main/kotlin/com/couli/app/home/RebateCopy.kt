@@ -11,8 +11,8 @@ internal object RebateCopy {
     const val MORE = "帮助中心"
     const val CHECK_NOTE = "复制商品链接或口令来查"
     const val PASTE = "粘贴"
-    const val EMPTY_CLIP = "未读到内容，请复制商品链接后再试"
     const val SOURCE = "商品链接或口令"
+    const val PASTE_HERE = "粘贴商品链接或口令"
     const val PLATFORM_LINK = "商品链接"
     const val GUIDE_INTRO = "第一单，怎么拿返利？"
     const val GUIDE_DONE = "全部课程已读完"
@@ -61,15 +61,22 @@ internal object RebateCopy {
         name: String,
     ) = "在凑狸粘贴${name}商品链接${if (shop == "taobao") "或淘口令" else ""}，查看这件商品的预估返利。"
 
-    const val INPUT = "粘贴商品链接或口令，多条可换行"
+    const val INPUT = "多条链接可用空格或换行分开"
     const val PROGRESS = "正在查询"
     const val AGAIN = "重新查询"
-    const val DETAIL = "查看商品"
+    const val DETAIL = "查看商品与购买方式"
+    const val BY_NAME = "按商品名搜索"
+    const val HOW_TO_READ = "怎么看优惠券和预估返利？"
+    const val SHOW_SOURCE = "查看原文并修改"
+    const val FIX = "修改"
+    const val CONFIRM = "确定"
+    const val CANCEL = "取消"
+    const val PICK_ONE = "选一件查看返利和购买方式"
+    const val DUPLICATE = "重复，已合并"
+    const val UNKNOWN = "无法识别"
     const val CHECK_TITLE = "这件能返多少？"
     const val GUIDE_TITLE = "第一次用凑狸？"
     const val GUIDE_NOTE = "从复制商品链接到查看返利"
-    const val FAILED = "未能获取商品，请检查链接后重试"
-    const val LOOKUP_HELP = "在商品页点分享，复制链接或口令。粘贴后点「查返利」。"
 
     fun resultNumber(index: Int) = "第 $index 条"
 
@@ -77,13 +84,18 @@ internal object RebateCopy {
         position: Int,
         size: Int,
     ) = "第 $position 张，共 $size 张"
+}
 
-    fun summary(
-        count: Int,
-        returned: Int,
-        duplicates: Int,
-    ) = buildString {
-        append("已查 $count 条，返回 $returned 条")
-        if (duplicates > 0) append("，已合并 $duplicates 条重复内容")
-    }
+/** 查返利页核对多条时按条数、条号拼的字。 */
+internal object RebateEntryCopy {
+    fun submitted(count: Int) = "已提交 $count 条"
+
+    fun found(count: Int) = "识别到 $count 件商品"
+
+    fun entryState(
+        number: Int,
+        state: String,
+    ) = "${RebateCopy.resultNumber(number)} · $state"
+
+    fun fixTitle(number: Int) = "${RebateCopy.FIX}${RebateCopy.resultNumber(number)}"
 }

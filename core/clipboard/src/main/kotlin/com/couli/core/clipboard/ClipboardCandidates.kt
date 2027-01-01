@@ -221,6 +221,34 @@ object ClipboardCandidates {
         val items: List<ClipboardCandidate>,
         val duplicates: Int,
         val tooMany: Boolean,
+        /** 用户提交的每一条，按出现顺序；没有任何平台的链接或口令时为空（识别关着的平台也算有）。 */
+        val entries: List<Entry> = emptyList(),
+    )
+
+    enum class EntryState {
+        /** 会发去识别。 */
+        READY,
+
+        /** 与前面某一条相同，已合并。 */
+        DUPLICATE,
+
+        /** 本机认不出。 */
+        UNRECOGNIZED,
+
+        /** 是平台的商品链接或口令，但这个平台的识别现在关着。 */
+        UNSUPPORTED,
+
+        /** 超过一次能查的条数。 */
+        OVER_LIMIT,
+    }
+
+    /** 用户提交的一条：[text] 是原文第 [start] 到 [end] 个字符，改这一条只换这一段。 */
+    data class Entry(
+        val text: String,
+        val start: Int,
+        val end: Int,
+        val state: EntryState,
+        val candidate: ClipboardCandidate? = null,
     )
 
     fun batch(
@@ -231,7 +259,19 @@ object ClipboardCandidates {
         val all = ordered(text, rules, shareDomains)
         val unique = all.distinctBy { it.raw }
         val limit = rules.maxUploadLinks.coerceAtLeast(0)
-        return Batch(unique.take(limit), all.size - unique.size, unique.size > limit)
+        val closed = off(text, all, shareDomains)
+        val entries = if (all.isEmpty() && closed.isEmpty()) emptyList() else BatchLines(text, all, closed, limit).entries()
+        return Batch(unique.take(limit), all.size - unique.size, unique.size > limit, entries)
+    }
+
+    /** 放开全部平台时认得、现在不认的候选的位置（规则表只会收紧，不会放宽）。 */
+    private fun off(
+        text: String,
+        active: List<ClipboardCandidate>,
+        shareDomains: List<String>,
+    ): List<ClipboardSpan> {
+        val known = active.map { it.index }.toSet()
+        return ordered(text, ClipboardRules.defaults, shareDomains).filter { it.index !in known }.map { ClipboardSpan(it.raw, it.index) }
     }
 
     private fun ordered(

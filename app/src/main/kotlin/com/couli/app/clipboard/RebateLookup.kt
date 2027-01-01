@@ -3,14 +3,24 @@ package com.couli.app.clipboard
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.couli.app.search.SearchDraftTexts
+import com.couli.core.clipboard.CandidateExtractor
 import com.couli.core.clipboard.ClipboardCandidate
 import com.couli.core.clipboard.ClipboardCandidates
+import com.couli.core.clipboard.ClipboardClassifier
 import com.couli.core.clipboard.ClipboardRules
+import com.couli.core.clipboard.ClipboardText
+import com.couli.core.clipboard.ClipboardTitlePolicy
 import com.couli.core.clipboard.ParseAction
+import com.couli.core.clipboard.ParseFailure
 import com.couli.core.clipboard.ParseInputService
+import com.couli.core.clipboard.ParseNotice
+import com.couli.core.clipboard.ParseNotices
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
+import com.couli.core.clipboard.ParseSubject
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.core.designsystem.RebateKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -52,6 +62,18 @@ internal class GuideProgress(
     }
 }
 
+/** 查到的一条：[notice] 为 null 时照 [card] 出卡，否则不出卡、只说这一句。 */
+internal data class LookupItem(
+    /** 是用户提交的第几条，从 1 数；对不上原文时为 null。 */
+    val number: Int?,
+    val card: JsonObject?,
+    val notice: ParseNotice?,
+    val title: String?,
+    val platform: String?,
+    /** 【用商品名搜索】带过去的词；原文里没有商品名时为 null。 */
+    val prefill: String?,
+)
+
 /** 原文不进路由、磁盘、日志或 SavedState。详情覆盖首页时只留本次已完成的查询。 */
 @Suppress("LongParameterList", "TooManyFunctions") // 位置检查、限流与两种下一步动作由剪贴板模块注入；页面的每个动作一个入口。
 internal class RebateLookup(
@@ -85,7 +107,17 @@ internal class RebateLookup(
         private set
     var response by mutableStateOf<ParseAction?>(null)
         private set
-    var messageKey by mutableStateOf<String?>(null)
+
+    /** 没发请求就有结论的错误码（认不出、平台关着、限流中）。 */
+    private var localCode by mutableStateOf<Int?>(null)
+    val messageKey: String? get() = localCode?.let { "error.$it" }
+
+    /** 有结果时点了粘贴、剪贴板里没有文字：结果上方只多那一句。 */
+    var pastedNothing by mutableStateOf(false)
+        private set
+
+    /** 请求没拿到结果：断网还是超时。 */
+    var failure by mutableStateOf<ParseFailure?>(null)
         private set
     var duplicateCount by mutableStateOf(0)
         private set
@@ -94,6 +126,10 @@ internal class RebateLookup(
 
     /** 这次输入的链接超过一次能查的条数，只查了前几条。 */
     var truncated by mutableStateOf(false)
+        private set
+
+    /** 这次提交的每一条，含重复的和认不出的。 */
+    var entries by mutableStateOf<List<ClipboardCandidates.Entry>>(emptyList())
         private set
 
     private var ticket: Long? = null
@@ -247,7 +283,10 @@ internal class RebateLookup(
         position = 0
         input = value
         response = null
-        messageKey = null
+        localCode = null
+        pastedNothing = false
+        failure = null
+        entries = emptyList()
         duplicateCount = 0
         submittedCount = 0
         truncated = false
@@ -272,13 +311,16 @@ internal class RebateLookup(
         val unique = batch.items
         val upload = ClipboardCandidates.uploadOf(unique, input, activeRules, shares)
         if (candidate == null || upload == null || candidate.blocked) {
-            messageKey = message(candidate?.blocked == true)
+            localCode = refusal(candidate?.blocked == true, shares)
+            // 平台的识别关着：链接不上传，标题仍可带去搜索
+            if (localCode == ParseResultAction.UNSUPPORTED) entries = batch.entries
             return
         }
         accepted = unique
         duplicateCount = batch.duplicates
         submittedCount = unique.size
         truncated = batch.tooMany
+        entries = batch.entries
         val id = board.beginSearchSubmit(board.currentOrigin())
         ticket = id
         currentIdentity = board.searchSubmitIdentity()
@@ -291,7 +333,7 @@ internal class RebateLookup(
                     val result = parser.parse(upload, owner, candidate.title, scene = "search", expectedAccount = account)
                     val owned = !result.dropped && ticket == id && board.stillOwned(id)
                     if (owned && accepted.all { it.stillAllowed(board.rules()) }) {
-                        publish(result.action)
+                        publish(result.action, result.failure)
                     }
                 } finally {
                     if (ticket == id) {
@@ -303,7 +345,23 @@ internal class RebateLookup(
             }
     }
 
-    private fun publish(action: ParseAction?) {
+    /** 没有上传时说哪一句。输入里有商品，只是这个平台的识别被后台关着，说不支持（BR-ID-16 细则「服务端开关」）。 */
+    private fun refusal(
+        blocked: Boolean,
+        shares: List<String>,
+    ): Int {
+        val product = CandidateExtractor.extract(input, ClipboardRules.defaults, shares).kindRaw == ClipboardClassifier.KIND_PRODUCT
+        return when {
+            blocked -> ParseResultAction.RATE_LIMITED
+            product -> ParseResultAction.UNSUPPORTED
+            else -> ParseResultAction.UNRECOGNIZED
+        }
+    }
+
+    private fun publish(
+        action: ParseAction?,
+        cause: ParseFailure?,
+    ) {
         val failures = action?.rows.orEmpty().mapNotNull { it.errorCode }
         if (action?.actionRaw == ParseResultAction.FORCE_UPDATE || ParseResultAction.FORCE_UPDATE_CODE in failures) {
             board.onForceUpdate()
@@ -311,29 +369,143 @@ internal class RebateLookup(
         }
         if (action?.actionRaw == ParseResultAction.RETRY_AFTER || ParseResultAction.RATE_LIMITED in failures) limit(action?.disableMs)
         response = action
-        if (action == null) messageKey = ParseInputService.NETWORK_TEXT_KEY
+        failure = cause
+        if (action == null) localCode = GENERIC_ERROR
+    }
+
+    /** 点了粘贴、剪贴板里没有文字：和认不出说同一句（BR-ID-16 细则 ①）。商品已经有结论时，结果和输入都留着。 */
+    fun nothingToPaste() {
+        if (concluded()) {
+            pastedNothing = true
+            return
+        }
+        edit(input)
+        localCode = ParseResultAction.UNRECOGNIZED
+    }
+
+    /** 至少一件有了结论：出了卡，或没有卡但说清了这件商品怎么了。单条失败的错误码在 [response] 上，多条的在各行上。 */
+    private fun concluded(): Boolean =
+        response?.errorCode in ParseNotices.PRODUCT_CODES || rows().any { it.card != null || it.errorCode in ParseNotices.PRODUCT_CODES }
+
+    /** 只换原文里的这一条，别的一字不动；换完要用户再点一次查询。 */
+    fun replace(
+        entry: ClipboardCandidates.Entry,
+        value: String,
+    ): Boolean {
+        if (loading || value.isBlank() || entry !in entries) return false
+        edit(input.replaceRange(entry.start, entry.end, value.trim()))
+        return true
+    }
+
+    /** 页面上要列出的每一条；整次没查成时只有一条。没查过为空。 */
+    fun items(): List<LookupItem> {
+        val rows = rows()
+        if (rows.isEmpty()) return listOfNotNull(wholeFailure())
+        return rows.mapIndexed { index, row -> item(row.card, row.errorCode, entryOf(row.hitRaw, index, rows.size)) }
+    }
+
+    /** 整次没查成的那一条；提交了多条又对不上是哪条时，没有条号和标题，也不预填。 */
+    private fun wholeFailure(): LookupItem? {
+        val code = localCode ?: response?.let { it.errorCode ?: GENERIC_ERROR } ?: return null
+        return item(null, code, entryOf(response?.hitRaw, index = 0, size = 1) ?: closedOne())
+    }
+
+    /** 什么都没上传、平台关着的正好只有一条时，就是它。 */
+    private fun closedOne() =
+        entries
+            .singleOrNull {
+                it.state == ClipboardCandidates.EntryState.UNSUPPORTED
+            }.takeIf { localCode == ParseResultAction.UNSUPPORTED }
+
+    private fun queried() = entries.filter { it.state == ClipboardCandidates.EntryState.READY }
+
+    /** 结果按提交的顺序返回；带了原链接的先按链接对；条数对不上（同款合并过）又没有原链接时不猜。 */
+    private fun entryOf(
+        raw: String?,
+        index: Int,
+        size: Int,
+    ): ClipboardCandidates.Entry? {
+        val sent = queried()
+        return sent.firstOrNull { it.candidate?.raw == raw } ?: sent.getOrNull(index).takeIf { sent.size == size }
+    }
+
+    private fun item(
+        card: JsonObject?,
+        code: Int?,
+        entry: ClipboardCandidates.Entry?,
+    ): LookupItem {
+        val platform = card?.let { (it["platform"] as? JsonPrimitive)?.content } ?: entry?.candidate?.platform
+        val named = (card?.get("title") as? JsonPrimitive)?.content?.takeIf(String::isNotBlank)
+        val title = named ?: entry?.let(::quotedIn)
+        val notice =
+            ParseNotices.of(
+                ParseSubject(
+                    errorCode = code,
+                    failure = failure,
+                    card = card,
+                    noRebate =
+                        card != null && ProductCardMapper
+                            .map(card, SearchDraftTexts)
+                            .data.rebate.kind == RebateKind.NONE,
+                    platform = platform,
+                    platformUnsupported = platform?.let(board.purchaseStatus) == ProductCardMapper.PURCHASE_NOT_LAUNCHED,
+                    title = title,
+                    link = entry?.candidate?.raw,
+                    traceId = response?.traceId,
+                ),
+            )
+        val number = entry?.let { entries.indexOf(it) + 1 }
+        return LookupItem(number, card, notice, title, platform, title ?: entry?.let(::nameIn))
+    }
+
+    private fun quotedIn(entry: ClipboardCandidates.Entry): String? =
+        ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(entry.text), board.rules(), board.shareDomains())
+
+    /**
+     * 这一条里的商品名（BR-TEXT-14 表 A 30132）：口令取「」内或首行，链接只取「」内——链接前后的字多半是聊天内容。
+     * 本机什么都没认出来时没有条目，也就不会把普通文字带去搜索。平台的识别关着的那一条同样只取「」内。
+     */
+    fun nameIn(entry: ClipboardCandidates.Entry): String? {
+        val token = entry.candidate?.kindRaw == ClipboardCandidate.KIND_TPWD
+        val name = if (token) ClipboardText.localPrefill(entry.text, board.rules(), board.shareDomains()) else quotedIn(entry)
+        return name?.take(SEARCH_WORD_MAX)
     }
 
     fun rows(): List<ParseRow> {
         val result = response ?: return emptyList()
-        return result.card?.let { listOf(ParseRow(it, null, null)) } ?: result.rows
+        return result.card?.let { listOf(ParseRow(it, null, result.hitRaw)) } ?: result.rows
     }
 
     fun viewCard(card: JsonObject): Boolean = current(card) && board.canViewProduct(card) && open(card)
 
-    /** 无返利的商品不出卡，只给【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」）：同平台、原样标题。 */
-    fun searchSimilar(card: JsonObject): Boolean = current(card) && similar(card)
+    /** 无返利的商品不出卡，只给【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」）：同平台、原样标题；卡上没有标题时用 [title]。 */
+    fun searchSimilar(
+        card: JsonObject,
+        title: String? = null,
+    ): Boolean = current(card) && similar(if (title == null) card else JsonObject(card + ("title" to JsonPrimitive(title))))
+
+    /** 没有卡、只从分享文案里知道标题的那一条（如 30141）：同平台、按标题搜。 */
+    fun searchSimilar(item: LookupItem): Boolean {
+        item.card?.let { return searchSimilar(it, item.title) }
+        val fields = listOfNotNull(item.title?.let { "title" to it }, item.platform?.let { "platform" to it })
+        return live() && item in items() && similar(JsonObject(fields.associate { (name, value) -> name to JsonPrimitive(value) }))
+    }
 
     /** [card] 是本次查询的结果，账号、规则与所在页面都没变。看详情、搜相似不发识别请求，不受限流影响。 */
-    private fun current(card: JsonObject): Boolean {
+    private fun current(card: JsonObject): Boolean = live() && rows().any { it.card === card && it.errorCode == null }
+
+    private fun live(): Boolean {
         val active = page == RebatePage.LOOKUP && !loading && atSource()
         if (!active || currentIdentity?.invoke() != true) return false
-        val allowed = accepted.isNotEmpty() && accepted.all { it.stillAllowed(board.rules()) }
-        return allowed && rows().any { it.card === card && it.errorCode == null }
+        return accepted.isNotEmpty() && accepted.all { it.stillAllowed(board.rules()) }
     }
 
     private companion object {
         val SUPPORTED = setOf("taobao", "jd", "pdd")
+        const val GENERIC_ERROR = 50001
+
+        /** 搜索页参数 q 的长度上限。 */
+        const val SEARCH_WORD_MAX = 100
     }
 }
 
@@ -345,5 +517,3 @@ internal fun AppClipboard.canViewProduct(card: JsonObject): Boolean {
     val live = status != ProductCardMapper.PURCHASE_NOT_LAUNCHED && status != ProductCardMapper.PURCHASE_MAINTENANCE
     return live && available && hasIdentity
 }
-
-private fun message(blocked: Boolean) = if (blocked) "error.42901" else "error.30132"

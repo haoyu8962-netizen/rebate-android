@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -115,10 +116,11 @@ class RebateHomeTest {
     @Test fun pasteSaysWhenThereIsNothingToPaste() {
         openLookup()
         rule.onNodeWithTag("rebate.paste").performClick()
-        rule.onNodeWithText(RebateCopy.EMPTY_CLIP).assertIsDisplayed()
+        rule.onNodeWithText(UNRECOGNIZED).assertIsDisplayed()
+        rule.onNodeWithText("用商品名搜索").assertIsDisplayed()
         rule.runOnUiThread { host.system.content = ClipRead.Text(LINK) }
         rule.onNodeWithTag("rebate.paste").performClick()
-        rule.onNodeWithText(RebateCopy.EMPTY_CLIP).assertDoesNotExist()
+        rule.onNodeWithText(UNRECOGNIZED).assertDoesNotExist()
         rule.onNodeWithText(LINK).assertExists()
         assertEquals("点一次读一次", 2, host.system.reads)
         assertEquals(0, parses())
@@ -148,7 +150,7 @@ class RebateHomeTest {
         }
         ask(LINK)
         assertEquals("这件商品暂无返利|搜相似商品", rowText())
-        rule.onNodeWithTag("rebate.similar").performClick()
+        rule.onNodeWithText("搜相似商品").performClick()
         host.idle()
         val request = checkNotNull(host.routing.router.lastOutcome.value).request
         assertEquals("Search", request.route)
@@ -180,7 +182,7 @@ class RebateHomeTest {
             assertTrue("$basis：$row", row.endsWith("商品已下架|搜相似商品"))
             assertFalse("$basis：$row", row.contains("¥") || row.contains("29.9") || row.contains("2.69") || row.contains("暂无返利"))
         }
-        rule.onNodeWithTag("rebate.similar").performClick()
+        rule.onNodeWithText("搜相似商品").performClick()
         host.idle()
         assertEquals(
             "Search",
@@ -207,6 +209,114 @@ class RebateHomeTest {
         ask((1..4).joinToString("\n") { "https://e.tb.cn/h.Other$it" })
         rule.onNodeWithTag("rebate.limit").assertIsDisplayed()
         rule.onNodeWithText("一次最多识别 3 个链接。").assertExists()
+    }
+
+    // ---------------------------------------------------------------- 查返利页的四种样子
+
+    @Test fun theEmptyPageOffersTheTwoWaysOut() {
+        openLookup()
+        rule.onNodeWithText("粘贴商品链接或口令").assertIsDisplayed()
+        rule.onNodeWithText("多条链接可用空格或换行分开").assertExists()
+        rule.onNodeWithText("用商品名搜索").assertDoesNotExist()
+        rule.onNodeWithTag("rebate.link.guide").performClick()
+        assertEquals(RebatePage.GUIDE, host.clipboard.rebateLookup.page)
+        systemBack()
+        rule.onNodeWithTag("rebate.link.search").performClick()
+        host.idle()
+        assertEquals("Search", openedRoute())
+        assertNull(openedQuery())
+    }
+
+    /** 查到一件：返利、券后价、券和说明都在，主按钮去看商品。 */
+    @Test fun oneProductShowsItsCouponAndExplainsTheAmounts() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "整箱抽纸"))), "t", null) }
+        ask(LINK)
+        assertTrue(rowText(), rowText().contains("¥10 券"))
+        rule.onNodeWithTag("rebate.explain").performClick()
+        rule.onNodeWithText("知道了").performClick()
+        rule.onNodeWithTag("rebate.explain").assertExists()
+        rule.onNodeWithTag("rebate.open").performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    @Test fun theWholeProductRowOpensTheDetail() {
+        host.api.reply = { Clipboard0724Fixture.success() }
+        ask(LINK)
+        rule.onNodeWithTag("rebate.product.0").performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    /** 识别不了：【用商品名搜索】带着分享文案里的标题，没有标题就是空的搜索框（BR-TEXT-14 表 A 30132）。 */
+    @Test fun anUnrecognisedLinkCanBeSearchedByItsTitle() = searchAfterUnrecognised("$LINK 「儿童保温杯」", "儿童保温杯")
+
+    @Test fun anUnrecognisedBareLinkOpensAnEmptySearch() = searchAfterUnrecognised(LINK, null)
+
+    private fun searchAfterUnrecognised(
+        text: String,
+        query: String?,
+    ) {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json("""{"results":[{"error_code":30132}]}"""), "t", null) }
+        ask(text)
+        rule.onNodeWithText(UNRECOGNIZED).assertIsDisplayed()
+        rule.onNodeWithTag("rebate.next").performClick()
+        host.idle()
+        assertEquals("Search", openedRoute())
+        assertEquals(query, openedQuery())
+    }
+
+    /** 普通文字可能是私人内容：不上传，也不带去搜索（BR-ID-16 ②）。 */
+    @Test fun plainTextIsNeverCarriedToTheSearch() {
+        ask("晚上回家吃饭「记得带钥匙」")
+        rule.onNodeWithText(UNRECOGNIZED).assertIsDisplayed()
+        assertEquals(0, parses())
+        rule.onNodeWithTag("rebate.next").performClick()
+        host.idle()
+        assertEquals("Search", openedRoute())
+        assertNull(openedQuery())
+    }
+
+    /** 断网：说清楚，输入还在，点【重试】只再发一次。 */
+    @Test fun offlineKeepsTheInputAndRetriesOnce() {
+        host.api.reply = { ApiResult.TransportFailure("disconnect", null, null, false) }
+        ask(LINK)
+        rule.onNodeWithText("网络不可用").assertIsDisplayed()
+        rule.onNodeWithText("请检查网络后重试").assertIsDisplayed()
+        rule.onNodeWithText(LINK).assertExists()
+        host.api.reply = { Clipboard0724Fixture.success() }
+        rule.onNodeWithTag("rebate.next").performClick()
+        host.idle()
+        assertEquals(2, parses())
+        rule.onNodeWithTag("rebate.open").assertExists()
+    }
+
+    /** 几条一起查：重复的、认不出的各说一句；改一条，别的原文一字不差。 */
+    @Test fun oneLineOfABatchIsFixedWithoutTouchingTheOthers() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"), card("tb:2", "乙"))), "t", null) }
+        ask("$LINK\n$LINK\n这一条不是链接\n$OTHER")
+        rule.onNodeWithText("已提交 4 条").assertIsDisplayed()
+        rule.onNodeWithText("第 2 条 · 重复，已合并").assertIsDisplayed()
+        rule.onNodeWithText("第 3 条 · 无法识别").assertIsDisplayed()
+        rule.onNodeWithText("识别到 2 件商品").assertIsDisplayed()
+        rule.onNodeWithTag("rebate.fix.2").assertDoesNotExist()
+        rule.onNodeWithTag("rebate.fix.3").performClick()
+        rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement("https://u.jd.com/abc123")
+        rule.onNodeWithTag("rebate.fix.confirm").performClick()
+        host.idle()
+        assertEquals("$LINK\n$LINK\nhttps://u.jd.com/abc123\n$OTHER", host.clipboard.rebateLookup.input)
+        rule.onNodeWithTag("rebate.row.0").assertDoesNotExist()
+        assertEquals("改完要用户自己再点查询", 1, parses())
+    }
+
+    @Test fun theOriginalTextOfABatchCanBeOpenedAndEdited() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"), card("tb:2", "乙"))), "t", null) }
+        ask("$LINK\n$OTHER")
+        rule.onNodeWithTag("rebate.submit").assertDoesNotExist()
+        rule.onNodeWithTag("rebate.source").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement(OTHER)
+        assertEquals(OTHER, host.clipboard.rebateLookup.input)
+        rule.onNodeWithTag("rebate.submit").assertIsEnabled()
     }
 
     // ---------------------------------------------------------------- 首页卡组、平台栏与运营入口
@@ -352,11 +462,6 @@ class RebateHomeTest {
     }
 
     /** 首页上方那一条分享提示里的【查返利】（搜索栏和卡片上也有同名按钮）；按钮的名字在读屏名里。 */
-    private fun sharePrompt() =
-        rule
-            .onNodeWithTag(ClipboardUi.PROMPT_ACTION)
-            .assertContentDescriptionEquals(ClipboardDraftTexts.text("clipboard.share_prompt.action"))
-
     /** 试搜后去购物 App 把商品分享回来：回到首页就看到【查返利】提示，不被课程页盖住；读到哪一课还记得。 */
     @Test fun aSharedProductIsOfferedOnTheHomePageAfterPractising() {
         openGuide()
@@ -366,7 +471,7 @@ class RebateHomeTest {
         share(LINK)
         assertTrue(checkNotNull(host.clipboard.prompt.value).share)
         assertNull(host.clipboard.rebateLookup.page)
-        sharePrompt().assertIsDisplayed()
+        assertSharePromptShown()
         rule.onNodeWithText(RebateCopy.GUIDE).performClick()
         rule.onNodeWithText(RebateCopy.resume(1)).assertExists()
     }
@@ -389,7 +494,7 @@ class RebateHomeTest {
         assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
         share(LINK)
         assertNull(host.clipboard.rebateLookup.page)
-        sharePrompt().assertIsDisplayed()
+        assertSharePromptShown()
     }
 
     /** 没有订单和余额流水的去处时，不给点了没用的按钮，只写怎么走过去。 */
@@ -560,6 +665,14 @@ class RebateHomeTest {
         }
     }
 
+    /** 首页自己也有「查返利」，这里只认分享提示条上的那一颗（它只有读屏名，按字找不到）。 */
+    private fun assertSharePromptShown() {
+        rule
+            .onNodeWithTag(ClipboardUi.PROMPT_ACTION)
+            .assertContentDescriptionEquals(ClipboardDraftTexts.text("clipboard.share_prompt.action"))
+            .assertIsDisplayed()
+    }
+
     private fun openGuide() {
         host.launch()
         rule.onNodeWithText(RebateCopy.GUIDE).performClick()
@@ -574,6 +687,21 @@ class RebateHomeTest {
         rule.onNodeWithText(label).performScrollTo().performClick()
         host.idle()
     }
+
+    private fun openedQuery() =
+        checkNotNull(host.routing.router.lastOutcome.value)
+            .request.params
+            ?.get("q")
+            ?.let { (it as JsonPrimitive).content }
+
+    private fun card(
+        key: String,
+        title: String,
+    ) = """{"card":{"product_key":"$key","item_ref":"v1.a.b","platform":"taobao","title":"$title","price_fen":5990,"final_price_fen":4990,
+        "coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal","availability":"ok",
+        "disclaimer_keys":["price_basis","rebate_estimate"]}}"""
+
+    private fun rows(vararg cards: String) = """{"results":[${cards.joinToString(",")}]}"""
 
     private fun openedRoute() = checkNotNull(host.routing.router.lastOutcome.value).request.route
 
@@ -626,5 +754,7 @@ class RebateHomeTest {
     private companion object {
         const val MINE = "我的"
         const val HOME = "首页"
+        const val UNRECOGNIZED = "这个链接或口令暂时识别不了"
+        const val OTHER = "https://e.tb.cn/h.Other1"
     }
 }

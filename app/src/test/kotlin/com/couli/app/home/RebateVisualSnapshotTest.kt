@@ -94,6 +94,89 @@ class RebateVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h2400dp-xhdpi")
     fun lookupFont200() = lookup("Lookup-font200-w390", fontScale = 2f)
 
+    @Test fun lookupEmpty() {
+        launch()
+        rule.onNodeWithTag("home_rebate_action").performClick()
+        host.idle()
+        capture("Lookup-empty")
+    }
+
+    @Test fun lookupOneLight() = lookup("Lookup-one-light", text = LINK, results = ONE)
+
+    @Test fun lookupOneDark() = lookup("Lookup-one-dark", dark = true, text = LINK, results = ONE)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-xhdpi")
+    fun lookupOneNarrow() = lookup("Lookup-one-font200-w320", fontScale = 2f, text = LINK, results = ONE)
+
+    @Test fun lookupBadLight() = lookup("Lookup-bad-light", text = LINK, results = BAD)
+
+    @Test fun lookupBadDark() = lookup("Lookup-bad-dark", dark = true, text = LINK, results = BAD)
+
+    @Test
+    @Config(qualifiers = "w390dp-h1800dp-xhdpi")
+    fun lookupBadFont200() = lookup("Lookup-bad-font200-w390", fontScale = 2f, text = LINK, results = BAD)
+
+    @Test fun lookupNoRebate() = lookup("Lookup-none", text = LINK, results = NONE)
+
+    @Test fun lookupBatchSource() {
+        launch()
+        ask(LINK_BATCH, RESULTS)
+        rule.onNodeWithTag("rebate.source").performClick()
+        host.idle()
+        capture("Lookup-source-open")
+    }
+
+    /** 查到商品以后点粘贴而剪贴板是空的：结果上方多一句。 */
+    @Test fun lookupPasteEmpty() {
+        launch()
+        ask(LINK, ONE)
+        rule.onNodeWithTag("rebate.paste").performClick()
+        host.idle()
+        capture("Lookup-paste-empty")
+    }
+
+    /** 同上，查到的是「商品已下架」：那一句和【搜相似商品】都还在。 */
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-xhdpi")
+    fun lookupPasteEmptyOffShelf() {
+        launch(dark = true, fontScale = 2f)
+        ask("$LINK 「儿童保温杯」", OFF_SHELF)
+        rule.onNodeWithTag("rebate.paste").performClick()
+        host.idle()
+        capture("Lookup-paste-empty-off-shelf-dark-font200-w320")
+    }
+
+    /** 两件里有一件查不到价格：那一件不显示金额，按钮点不了。 */
+    @Test fun lookupPriceless() = lookup("Lookup-priceless-light", text = PAIR, results = PRICELESS)
+
+    @Test
+    @Config(qualifiers = "w320dp-h2400dp-xhdpi")
+    fun lookupPricelessNarrow() =
+        lookup("Lookup-priceless-dark-font200-w320", dark = true, fontScale = 2f, text = PAIR, results = PRICELESS)
+
+    /** 一批里有一条的平台关着识别：那一条给【用商品名搜索】和【修改】。 */
+    @Test fun lookupClosedLight() = closed("Lookup-closed-light")
+
+    @Test fun lookupClosedDark() = closed("Lookup-closed-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1800dp-xhdpi")
+    fun lookupClosedNarrow() = closed("Lookup-closed-font200-w320", fontScale = 2f)
+
+    private fun closed(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.config =
+            Clipboard0724Fixture.json(
+                """{"clipboard":{"consent_version":"1"},"features":{"flags":{"clipboard.enabled.jd":false},
+                "platform_status":{"taobao":"on"},"search_status":{"taobao":"on"}}}""",
+            )
+        lookup(name, dark, fontScale, text = "$LINK\nabc123xyz\nhttps://u.jd.com/AbC123 「蓝牙耳机」", results = TISSUE)
+    }
+
     @Test fun guideLight() = guide("Guide-light")
 
     @Test fun guideDark() = guide("Guide-dark", dark = true)
@@ -204,19 +287,28 @@ class RebateVisualSnapshotTest {
         capture(name)
     }
 
-    /** 一次查三条：有返利、无返利、识别不了。 */
+    /** 默认一次交五条：一条重复、一条认不出，查到的三条是有返利、无返利和已下架。 */
     private fun lookup(
         name: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        text: String = LINK_BATCH,
+        results: String = RESULTS,
     ) {
         launch(dark, fontScale)
-        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(RESULTS), "trace-b4", null) }
+        ask(text, results)
+        capture(name)
+    }
+
+    private fun ask(
+        text: String,
+        results: String,
+    ) {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(results), "trace-b4", null) }
         rule.onNodeWithTag("home_rebate_action").performClick()
-        rule.onNode(hasSetTextAction()).performTextReplacement("$LINK\nhttps://e.tb.cn/h.Other1\nhttps://e.tb.cn/h.Other2")
+        rule.onNode(hasSetTextAction()).performTextReplacement(text)
         rule.onNodeWithTag("rebate.submit").performClick()
         host.idle()
-        capture(name)
     }
 
     private fun guide(
@@ -260,10 +352,30 @@ class RebateVisualSnapshotTest {
     private fun capture(name: String) = rule.onRoot().captureRoboImage("src/test/snapshots/rebate-v/$name.png")
 
     private companion object {
+        const val LINK_BATCH = "$LINK\n$LINK\n这一条不是链接\nhttps://e.tb.cn/h.Other1\nhttps://e.tb.cn/h.Other2"
         const val RESULTS =
             """{"results":[{"card":{"product_key":"tb:1","item_ref":"v1.a.b","platform":"taobao","title":"维达抽纸 3 层 100 抽 24 包 整箱",
             "price_fen":5990,"final_price_fen":4990,"coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal",
-            "availability":"ok"}},{"card":{"product_key":"tb:2","platform":"taobao","title":"没有返利的商品","final_price_fen":2990,
+            "disclaimer_keys":["price_basis","rebate_estimate"],"availability":"ok"}},{"card":{"product_key":"tb:2","platform":"taobao","title":"没有返利的商品","final_price_fen":2990,
             "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}},{"error_code":30141}]}"""
+        const val ONE =
+            """{"results":[{"card":{"product_key":"jd:1","item_ref":"v1.a.b","platform":"jd","title":"蓝牙耳机 标准版 奶白色",
+            "price_fen":9900,"final_price_fen":8900,"coupon_fen":1000,"rebate_min_fen":270,"rebate_max_fen":270,"rebate_basis":"normal",
+            "disclaimer_keys":["price_basis","rebate_estimate"],"availability":"ok"}}]}"""
+        const val PAIR = "$LINK\nhttps://e.tb.cn/h.Other1"
+        const val PRICELESS =
+            """{"results":[{"card":{"product_key":"tb:1","item_ref":"v1.a.b","platform":"taobao","title":"维达抽纸 3 层 100 抽 24 包 整箱",
+            "price_fen":5990,"final_price_fen":4990,"coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal",
+            "disclaimer_keys":["price_basis","rebate_estimate"],"availability":"ok"}},{"card":{"product_key":"tb:2","platform":"taobao",
+            "title":"全脂纯牛奶 250ml 整箱","rebate_basis":"normal","availability":"price_unavailable"}}]}"""
+        const val TISSUE =
+            """{"results":[{"card":{"product_key":"tb:1","item_ref":"v1.a.b","platform":"taobao","title":"维达抽纸 3 层 100 抽 24 包 整箱",
+            "price_fen":5990,"final_price_fen":4990,"coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal",
+            "disclaimer_keys":["price_basis","rebate_estimate"],"availability":"ok"}}]}"""
+        const val BAD = """{"results":[{"error_code":30132}]}"""
+        const val OFF_SHELF = """{"results":[{"error_code":30141}]}"""
+        const val NONE =
+            """{"results":[{"card":{"product_key":"tb:2","platform":"taobao","title":"没有返利的商品","final_price_fen":2990,
+            "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}}]}"""
     }
 }

@@ -88,7 +88,7 @@
   {"h": "55af752a19dd3f4a0107b27472ed12ea04e6566d22a0b2cdb399dd86aa3be330", "p": "app/src/main/kotlin/com/couli/app/routing/NavTickets.kt"},
   {"h": "9ca4330893e074dc527da4b6465248613ce8293dde80274628d926d84feeac32", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
   {"h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
-  {"h": "66c4e7cb13ad8960980115e3a1ef210aae481832558b4353ee50040b6bce88a1", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
+  {"h": "197cabc71feedb4e5fd2932a6817f3717eceb2a1bf68efd4dadacd08af9e1c4b", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "b9742a11cda5152dd57281ca579c11fa78735456bed4b9444d95f1a8b0499779", "p": "app/src/main/kotlin/com/couli/app/shell/AppShellUpdate.kt"},
   {"h": "661df0c79bd0165b83b486e66138a38d56182b984fbce5e82b534a367c99d3aa", "p": "app/src/main/kotlin/com/couli/app/shell/PrivacyPrompt.kt"},
   {"h": "d67a29a17b7c1bca81f21026087c7fd7f5b0e21ab735a28e14e28ba1f5975b4d", "p": "app/src/main/kotlin/com/couli/app/shell/ShellDraftTexts.kt"},
@@ -103,7 +103,7 @@
   {"h": "80e17af3c8aca2105786fb5009215cf74224a7a1608b40d888c059329165acc5", "p": "app/src/main/kotlin/com/couli/app/update/UpdateDraftTexts.kt"},
   {"h": "c3a30d691eef76b84d620f2f3f0551d2338f448b70e31c4051f41b774ce68f8b", "p": "app/src/main/kotlin/com/couli/app/update/UpdatePages.kt"},
   {"h": "e4e0140d3f20665fd17f015351236abd1551d4bc333f2000caefa46f6436f369", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
-  {"h": "0a15d5b99a30e1ab9ee4ee4c654102a23dbe4fa052fe7aacb79a7ba121fe1fad", "p": "app/src/main/kotlin/com/couli/app/web/AppWeb.kt"},
+  {"h": "160ca83da7328d39d77572858be60a9834a1c2a50f404a050da62d14e80dfc6b", "p": "app/src/main/kotlin/com/couli/app/web/AppWeb.kt"},
   {"h": "1c0fff0b4574f2703761ed7a7cae5e5f8aa0257be2a99aae5dbe3c59d47dd96e", "p": "app/src/main/kotlin/com/couli/app/web/BridgeLogin.kt"},
   {"h": "91aad8b6052c291a774d1b0e28360e4e7e85a325516739d6c107a8a0d81b1026", "p": "app/src/main/kotlin/com/couli/app/web/BridgeRouting.kt"},
   {"h": "490ba70c32ad88bb1cd47845d923f303df4be70481925ebabaf2940975ddad82", "p": "app/src/main/kotlin/com/couli/app/web/BridgeSignedOperations.kt"},
@@ -2137,19 +2137,19 @@
   {"h": "59b4ac1c37bbda91303789bceb9ea0f69ddcdff16ffda3e3342b0be486cd7bba", "p": "core/clipboard/build.gradle.kts"},
   {"h": "0a45262887a6cc03115516a423bfe232a72076a20c98bf28e031f6894f2efa99", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/AndroidClipboardAdapter.kt"},
   {"h": "e3ce39b0f5fd732cf1f0911654d02122d9738fcb0820a1b85400436d599cb05e", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/CandidateExtractor.kt"},
-  {"h": "04a77b26c7e7d59f2174b295277548474f2645634adc91b29e6effa4aa3c765d", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardActions.kt"},
-  {"h": "003547c0944ed46ae8c75343acbe1797f7bd1410b4a02756634fe22c21a276fe", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardCandidates.kt"},
+  {"h": "a9f36ebb2c39759b625c86d379140fb0847dc002e80b488c5bd8eeb4b58292a5", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardActions.kt"},
+  {"h": "4eedc4426ff3dd73efe6b178e567f28ff2753b94f06a0c0b61ec221d2345766c", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardCandidates.kt"},
   {"h": "9423a27d4175a3e0a37297448efad86842e394aa61fd2c19e131f359ff2841d4", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardClassifier.kt"},
   {"h": "510f251c58114abc4bba2b0a45c0bcf130245547709b663150228a23c1660a7c", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardHashes.kt"},
   {"h": "3f71b2868fdb01cdc3dfbbde5f79398698945810f3454e151ad5d5e95ccb24fa", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardRecords.kt"},
-  {"h": "ee5dad2db07d25dc600a40bcb83ebca478addc28bfac311a1822136c888f4309", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardRules.kt"},
+  {"h": "050b2e846fd1a5781fd52fabeb3356fe717095864342515c4a6ebec2cd83899c", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardRules.kt"},
   {"h": "e30e5caeb358c939196d0304d5fd520f4491c1c9aa6a3e13636e78d5b777c37c", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardSensitive.kt"},
   {"h": "3aa9a2cb5253f3e2b600f8de9e79f98794f8dd1375ffabdfbd62aa2be16c2fa7", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ClipboardUi.kt"},
   {"h": "3fd00ce5aa6b1de0840a4edf27dbc937f11de63f58a54c97876dd64b5173587e", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ImportCoordinator.kt"},
   {"h": "07ec6578b125d1768e1ba3b9cc163a696954a561503cfa03f901f1eee5186d05", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ImportGates.kt"},
   {"h": "a0aaba2108af64ec8299d2209ff93d3f0ac0983e1c5be323751f9803042b5521", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ImportPreferenceStore.kt"},
   {"h": "08edb2aba585fcc6e98f3a9a4c5ad46b23f5ab7bb1131cc0b99d54cccb5e5de2", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ImportTask.kt"},
-  {"h": "6e46e0417fce28787b5bd2a46afcc93548dc845a14ca99b885c8b66148364b29", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ParseInputService.kt"},
+  {"h": "192bae376dcdb0b454d9f72cce3cae5b5319ec4f9042f3d7004ece5c581303be", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/ParseInputService.kt"},
   {"h": "295beb6756afe561d8a78f18d1ca0f8b8099add4edfd5fb7389965bcaa87496d", "p": "core/clipboard/src/main/kotlin/com/couli/core/clipboard/SystemClipboard.kt"},
   {"h": "ff870a85e1fe86f27ed32b273137e962492f21108dde9ac9b72d0b816e80875c", "p": "core/clipboard/src/test/kotlin/com/couli/core/clipboard/AndroidClipboardAdapter0724Test.kt"},
   {"h": "0804ea3334fe04532f6a11730e3966beca5579db60f68dc8d5a0216c3f1f50d9", "p": "core/clipboard/src/test/kotlin/com/couli/core/clipboard/AndroidSystemClipboardTest.kt"},
@@ -2976,27 +2976,27 @@
  "mergedAm": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "74ee7098cf2de67771036159507d9d485e7b16e738041c9832b19e2c41345491",
+   "h": "49386c7868c9653ff2a78c317de7ecad7155a551b21fdcf9c681f13c5f146a16",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "353fb42e0f9b77ec89d9ea051cdc7311b3a438362de6511d80b45c1f6c780526",
+   "h": "77cd7413bd5f26f9cd4e5ff31d12bc982645e59e6e8e4818dc08243dc6966dac",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "32749975bbe1c9dececb1b5b24250b5ee9a1c8f021369aa6382f5406abb45cfd",
+   "h": "fc58981fc8a73a81ef8922e09d0aa503c85920e8cdf98684715931fb42a266d1",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "31e9d94e4f08a95fb344c9e2b1983c1856d6f21aa4c438d72aef313383b08d42",
+   "h": "9d5c6bfe005c6f2df33b99433c1281fe68999241a6b75c6934ffda64af1d03a2",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "2b520601b3815c79042af472f8f0f87ba6b2bd2fa6e4b83f0425c8c92d88dbc1",
+   "h": "c0c5ce065230a2de34fd3e76c75012b0c6fbb1eb785e74c4d42dcea3f2fbac27",
    "swaps": 1
   }
  ],

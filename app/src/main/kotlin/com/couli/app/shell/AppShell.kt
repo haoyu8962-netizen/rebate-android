@@ -523,7 +523,10 @@ internal fun agreementParams(
     version: Int?,
 ): JsonObject = JsonObject(listOfNotNull("type" to JsonPrimitive(type), version?.let { "version" to JsonPrimitive(it) }).toMap())
 
-internal fun inAppRequest(route: String): RouteRequest = RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)
+internal fun inAppRequest(
+    route: String,
+    params: Map<String, JsonPrimitive> = emptyMap(),
+): RouteRequest = RouteRequest(route, JsonObject(params), RouteSource.IN_APP)
 
 internal const val AGREEMENT_ROUTE = "Agreement"
 internal const val PRIVACY_CENTER_ROUTE = "PrivacyCenter"
@@ -639,7 +642,9 @@ private fun HomeTabContent(
         Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
             RebateWorkspace(
                 board,
-                onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
+                onSearch = { word ->
+                    routing.router.open(inAppRequest(SEARCH_ROUTE, word?.let { mapOf("q" to JsonPrimitive(it)) }.orEmpty()))
+                },
                 onHelp = { routing.router.open(inAppRequest("Help")) },
                 onOrders = { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) },
                 onLedger = { routing.router.open(inAppRequest("Ledger")) },
