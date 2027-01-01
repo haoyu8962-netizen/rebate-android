@@ -12,6 +12,7 @@ import com.couli.core.network.ApiResult
 import com.couli.feature.wallet.WalletTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -19,7 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 提现页的断网、收款账号读不到、换页被拒，加上待确认时的加载与失败（规格 app-withdraw §1）。 */
+/** 提现页的断网、收款账号或余额读不到、换页被拒，加上待确认时的加载与失败（规格 app-withdraw §1）。 */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -63,6 +64,21 @@ class WithdrawPageStatesSnapshotTest {
         shot("frozen-font200-w320-light", fontScale = 2f) {
             host.api.rules = WithdrawVisualFixtures.ok(WithdrawVisualFixtures.rules("blocked_account_frozen"))
         }
+
+    /** 没取到可提现余额：只有余额卡换成加载失败，其余置灰。 */
+    @Test fun balanceMissing() = shot("balance-missing-light") { noBalance() }
+
+    @Test fun balanceMissingDark() = shot("balance-missing-dark", dark = true) { noBalance() }
+
+    @Test fun balanceMissingFont200() = shot("balance-missing-font200-w390-light", fontScale = 2f) { noBalance() }
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun balanceMissingNarrowFont200() = shot("balance-missing-font200-w320-light", fontScale = 2f) { noBalance() }
+
+    private fun noBalance() {
+        host.api.rules = WithdrawVisualFixtures.ok(JsonObject(WithdrawVisualFixtures.rules() - "withdrawable_fen"))
+    }
 
     @Test fun rejectedPageChange() =
         shot("submitted-stays-light", input = true) {

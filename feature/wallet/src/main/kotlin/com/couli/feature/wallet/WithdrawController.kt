@@ -77,6 +77,8 @@ data class WithdrawSnapshot(
     val version: Long = 0,
     /** 页内读取（页头、估算）失败的提示：42901、5xxxx + trace6（APP-09 共性第 3 条）；整页已有内容时不换成错误态。 */
     val readError: Notice? = null,
+    /** rules 正在读（最近发出的那一次还没回来）：余额卡的【重试】等待中不再发。 */
+    val rulesReading: Boolean = false,
     /** 收款账号读取失败的说明，显示在收款账号那一格里（与 rules 的 [readError] 分开保存）；没有可说的错误时为 null。 */
     val payoutError: Notice? = null,
     /** 提交得到 30306 后本页记下的服务端阻断（共性第 10 条）：只有之后成功取得、明确允许的 rules 才解除。 */
@@ -149,6 +151,9 @@ class WithdrawController(
     val pageInstance: String = UUID.randomUUID().toString()
     private var seq = 0L
     private var appliedSeq = 0L
+
+    /** 最近发出的那次 rules 请求；输入变化只推进 [seq]，不影响它。 */
+    private var readingSeq = 0L
     private var estimateJob: Job? = null
     private val owners = mutableListOf<CallOwnership>()
 
@@ -310,6 +315,8 @@ class WithdrawController(
         if (initial && s.rules == null) update { it.copy(phase = WithdrawSnapshot.LOADING, loadError = null) }
         val probe = deps.gates.read.probe()
         val owner = ownership(sendEpoch, probe, bound)
+        readingSeq = request
+        update { it.copy(rulesReading = true) }
         scope.launch {
             val call =
                 ApiCall(
@@ -321,6 +328,7 @@ class WithdrawController(
             val result = deps.api.send(call)
             owners -= owner
             if (left) return@launch
+            readingEnded(request)
             if (deps.env.sessionEpoch() != sendEpoch) {
                 // 仍是最新一次而本进程登录世代已变（换代还没确认，FU-AND-0717 第 3 轮）：首次加载不停在加载中，进可重试的错误态
                 if (request == seq && s.rules == null) identityHeld()
@@ -334,6 +342,11 @@ class WithdrawController(
             }
             onRules(result, request, account, amount, probe)
         }
+    }
+
+    /** 最近发出的那次 rules 回来了（不论结果）；更早的不算。 */
+    private fun readingEnded(request: Long) {
+        if (request == readingSeq) update { it.copy(rulesReading = false) }
     }
 
     /**
@@ -409,6 +422,8 @@ class WithdrawController(
                 it.copy(
                     phase = WithdrawSnapshot.CONTENT,
                     rules = rules,
+                    // 没有余额就没有估算：更晚的那次还没回来时，也不留着之前的数
+                    estimate = if (rules.withdrawableFen == null) EstimateUi.Hidden else it.estimate,
                     loadError = null,
                     readError = null,
                     serverBlocked = it.serverBlocked && !unblock,
@@ -641,7 +656,14 @@ class WithdrawController(
         }
     }
 
-    fun retry() {
+    fun retry() = reread(withPayout = true)
+
+    /** 余额卡的【重试】（没取到可提现余额）：只重取 rules，已读到的收款账号不动；上一次还没回来时不再发。 */
+    fun retryBalance() {
+        if (!s.rulesReading) reread(withPayout = false)
+    }
+
+    private fun reread(withPayout: Boolean) {
         if (left || deps.gates.read.active) return
         if (identityAborted || identityPending()) {
             // 读取因身份中止：取一份快照走统一的恢复入口（第一次确认接管并补取；换代按它重建；仍未知停在可重试的错误态）
@@ -650,7 +672,7 @@ class WithdrawController(
             return
         }
         fetchRules(s.inputFen, initial = true)
-        fetchPayout()
+        if (withPayout) fetchPayout()
     }
 
     fun openPayout() = deps.env.open(WalletRoutes.PAYOUT_ACCOUNT, EMPTY)

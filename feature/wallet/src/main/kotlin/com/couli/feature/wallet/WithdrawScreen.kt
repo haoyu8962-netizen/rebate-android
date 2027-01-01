@@ -593,6 +593,7 @@ private fun WithdrawBottomBar(content: @Composable androidx.compose.foundation.l
 /**
  * 可填写的表单：上 8、左右 16、下 0、块间 12。页顶错误条（金额类提交错误改在金额框下，G-W13）→ 余额卡 →「现在不能提」的原因与去处 → 收款账号 →
  * 金额卡（金额框、上限、档位、分隔线 + 估算）→ 两句时效说明。不能提现时不出收款账号与时效说明（G-W14）；收款账号没读到时不出时效说明、【提交】置灰。
+ * 没取到可提现余额时余额卡换成加载失败加【重试】，金额框、【全部提现】、【提交】置灰，时效说明不出；收款账号照常。
  * 有待确认的一笔时不画这一页（见 [WithdrawPendingSection]）。所有回调在这里按渲染时的版本 / 表单身份捕获。
  */
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // 页面各区块的显示条件逐项
@@ -633,39 +634,21 @@ private fun WithdrawContent(
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
         WithdrawFlowNotices(controller, flow, texts, skipAmount = true)
-        state.readError?.let {
+        // 没取到余额时，读取失败的说明写在余额卡里，页顶不再放一条
+        state.readError?.takeUnless { display.balanceMissing }?.let {
             RetryErrorBar(it, texts, WalletTags.WITHDRAW_READ_ERROR, retryEnabled = !readBlocked) { controller.retry() }
         }
-        // W37：标签 14 次文字 → 34/700 等宽大数（间距 4）→ 次数 12（间距 8）；标签与金额合成一个读屏元素（WITHDRAW_BALANCE）
-        Column(
-            modifier = Modifier.fillMaxWidth().withdrawCard().padding(CouliSpacing.space4),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        ) {
-            Column(
-                modifier = Modifier.semantics(mergeDescendants = true) {}.testTag(WalletTags.WITHDRAW_BALANCE),
-                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-            ) {
-                Text(text = texts.text("wallet.withdrawable"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-                // 判据 1 / D10-1265：页头余额经共用整段数字件（全限定名引用：本文件前 305 行受资金守卫冻结，不加 import）
-                com.couli.core.designsystem.WholeNumberText(
-                    text = CouliFormat.money(display.balanceFen),
-                    style = CouliTextStyles.amountDisplay,
-                    color = CouliColors.textPrimary,
-                )
-            }
-            Text(
-                text =
-                    texts.format(
-                        "withdraw.remaining_counts",
-                        mapOf(
-                            "daily" to display.dailyRemaining.toString(),
-                            "monthly" to display.monthlyRemaining.toString(),
-                        ),
-                    ),
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.testTag(WalletTags.WITHDRAW_REMAINING),
+        val balance = display.balanceFen
+        if (balance == null) {
+            BalanceCardFailed(
+                state.readError,
+                texts,
+                reading = state.rulesReading,
+                blocked = readBlocked,
+                onRetry = controller::retryBalance,
             )
+        } else {
+            BalanceCard(balance, display, texts)
         }
         // 进页就能判断的原因紧跟余额卡；去处是用户点了才去（openGuide 捕获渲染时版本）
         if (guide.actionRaw != WithdrawBlockGuide.NONE) GuideBox(guide, texts, guideRules) { controller.openGuide(version) }
@@ -681,9 +664,9 @@ private fun WithdrawContent(
         }
         WalletCard {
             AmountField(model, state, display, texts, editable, flow, amountError)
-            EstimateRow(state, texts, onHelp)
+            if (!display.balanceMissing) EstimateRow(state, texts, onHelp)
         }
-        if (canWithdraw && state.payoutRead.settled) {
+        if (canWithdraw && !display.balanceMissing && state.payoutRead.settled) {
             TimingNotes(display.slaText, WalletTags.WITHDRAW_SLA, texts.text("withdraw.irrevocable"))
         }
     }
@@ -703,6 +686,45 @@ private fun WithdrawContent(
             // r1 S2-2：视觉 21、命中 48 分离（页面私有件，不改共用按钮 48 最小高）
             WithdrawRulesLink(texts.text("withdraw.rules_link"), WalletTags.WITHDRAW_RULES_LINK, controller::openRules)
         }
+    }
+}
+
+/** 余额卡（W37）：标签 14 次文字 → 34/700 等宽大数（间距 4）→ 次数 12（间距 8）；标签与金额合成一个读屏元素（WITHDRAW_BALANCE）。 */
+@Composable
+private fun BalanceCard(
+    balanceFen: Long,
+    display: WithdrawRulesDisplay,
+    texts: WalletTexts,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().withdrawCard().padding(CouliSpacing.space4),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) {}.testTag(WalletTags.WITHDRAW_BALANCE),
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            Text(text = texts.text("wallet.withdrawable"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            // 判据 1 / D10-1265：页头余额经共用整段数字件（全限定名引用：本文件前 305 行受资金守卫冻结，不加 import）
+            com.couli.core.designsystem.WholeNumberText(
+                text = CouliFormat.money(balanceFen),
+                style = CouliTextStyles.amountDisplay,
+                color = CouliColors.textPrimary,
+            )
+        }
+        Text(
+            text =
+                texts.format(
+                    "withdraw.remaining_counts",
+                    mapOf(
+                        "daily" to display.dailyRemaining.toString(),
+                        "monthly" to display.monthlyRemaining.toString(),
+                    ),
+                ),
+            style = CouliTypography.caption,
+            color = CouliColors.textSecondary,
+            modifier = Modifier.testTag(WalletTags.WITHDRAW_REMAINING),
+        )
     }
 }
 
@@ -831,7 +853,8 @@ private fun AmountField(
         value = state.amountText,
         onValueChange = { model.onAmountChange(it, owner) },
         tag = WalletTags.WITHDRAW_INPUT,
-        placeholder = if (!display.amountEditable) texts.text("withdraw.realname_placeholder") else null,
+        // 没取到余额也锁着金额框，那时不说「完成实名后可输入」
+        placeholder = if (!display.amountEditable && !display.balanceMissing) texts.text("withdraw.realname_placeholder") else null,
         error = fieldError ?: placedError?.message(texts),
         enabled = editable,
         keyboardType = KeyboardType.Decimal,

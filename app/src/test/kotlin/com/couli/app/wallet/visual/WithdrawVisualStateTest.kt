@@ -1,8 +1,10 @@
 package com.couli.app.wallet.visual
 
 import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -31,8 +33,9 @@ class WithdrawVisualStateTest {
     @Test fun malformedBalanceNeverBecomesZeroAndRetryOnlyReadsOnce() {
         host.api.rules = WithdrawVisualFixtures.ok(JsonObject(WithdrawVisualFixtures.rules() + ("withdrawable_fen" to JsonNull)))
         host.launch()
-        rule.onNodeWithTag(WalletTags.WITHDRAW_LOAD_ERROR).assertIsDisplayed()
-        rule.onNodeWithTag(WalletTags.WITHDRAW_BALANCE).assertDoesNotExist()
+        rule.onNodeWithTag(WalletTags.WITHDRAW_LOAD_ERROR).assertDoesNotExist()
+        rule.onNodeWithText("加载失败", useUnmergedTree = true).assertIsDisplayed()
+        rule.onAllNodesWithText("¥0", substring = true, useUnmergedTree = true).assertCountEquals(0)
         assertEquals(1, host.api.calls.count { it.operationId == "getWithdrawRules" })
         host.api.rules = WithdrawVisualFixtures.ok(WithdrawVisualFixtures.rules())
         rule.onNodeWithText(WalletDraftTexts.text("wallet.retry")).performClick()

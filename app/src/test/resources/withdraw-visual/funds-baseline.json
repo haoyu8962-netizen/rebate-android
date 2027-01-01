@@ -31,11 +31,11 @@
     "core/wallet/src/main/kotlin/com/couli/core/wallet/SensitiveOutcome.kt": "40f695df662581bb8d360d3413f598822b161403e6ab01de55a9fdfe94e555d5",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletErrors.kt": "a58a1f36038f0e169a5cb56a00ba1bc05aa7b350fdaefaee6ef7e06adb1fa0a3",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletGates.kt": "35b8bd3f24164adf33fdd3d613ff694896491c7fb6b6b3a5fbd9903e2b1daf8a",
-    "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletJson.kt": "0ebf62001b0341a10c13e84ae1ff2b45da2511c9aa832e7033ffacdf3fcdea3c",
+    "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletJson.kt": "4ab4b336fbf0fed8c0952480b1de10c5561e2acc4b2a268375ce7b85da009790",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletJsonWiring.kt": "2719d041f02fb33d986f3ea70953dd0bd8e144f345da169df24d7e05f426ff1b",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletMisc.kt": "844648b5586635fd54c0e08c73acb5a27b8b29a3f367bbac5c3ae0f5d1899dec",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletSummaryView.kt": "298a8140630b9757ebaf63499de282fe716b8326269fee14bd676a8d2c3e51d5",
-    "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawLogic.kt": "d1312fd2c0b59a8aefcf1730011fd663c4ea82ab494e3f4689790ac24ed1d6f8",
+    "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawLogic.kt": "ff99d4ec9e67cd8f530848aa0b4b5e8b2398ba2f7f21c126ad36393898221a3c",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawalText.kt": "a9ed21346b6fb137cc69d80482fd4af15d956b9fc0bce0c0092deb67a40569ab",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/stepup/StepUpController.kt": "a2495ff04f5a98c12a098f10c8c62e3d9585f2d559d8d9184e0348be94d23953",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/stepup/StepUpPorts.kt": "2b55bff671b37553acdcaaf214dd48b304936da5f6a3cd578818532488d1580e",
@@ -43,7 +43,7 @@
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountController.kt": "8191fc8172de6eab0fe8a070f9162a2a1b44397782b667ea19a336567ae90482",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/SensitiveFlow.kt": "c4637889fedb2cb506c778cf481257a32c8243f4a129da84b9ccf159a2e94ea0",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WalletPorts.kt": "c8f1817fbee96292dba2621ce168ece6cd265b4a86f8f1695cf642c053c8abe2",
-    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt": "b4f1dea476e4beb2e6d3281af5b538e6216b8ca62d2b724a203555c93e24fcf2"
+    "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt": "70e6bbfa16bdfad2af5986e5c2cd8ee752137d63386c18506a7c55f591949c7c"
   },
   "prefix": {
     "path": "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawScreen.kt",

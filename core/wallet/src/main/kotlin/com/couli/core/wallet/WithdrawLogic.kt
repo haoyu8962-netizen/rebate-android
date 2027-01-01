@@ -73,9 +73,11 @@ sealed interface EstimateLine {
  * 提现页的显示结论（BR-WDR-04 细则「提现页的金额输入与提交后去向」）。客户端不判断余额够不够、最低额、步长、次数、费税、到账时间：
  * 能不能提只看 can_withdraw / block_code，【全部提现】只填 max_withdrawable_fen，估算只显示服务端 est_*，时效只按 Config 的 withdraw.sla_text
  * 或 BR-TEXT-07 原文（提交前不预判单据走向）。
+ * [balanceFen] 为 null = 没取到可提现余额（BR-TEXT-10 细则「金额缺失」）：它是这一页操作的依据，金额框、【全部提现】、【提交】都不可用，上限、快捷档位、
+ * 估算都没有。
  */
 data class WithdrawRulesDisplay(
-    val balanceFen: Long,
+    val balanceFen: Long?,
     val dailyRemaining: Long,
     val monthlyRemaining: Long,
     val maxLineFen: Long?,
@@ -86,7 +88,10 @@ data class WithdrawRulesDisplay(
     val slaText: String,
     val submitEnabled: Boolean,
     val amountEditable: Boolean,
-)
+) {
+    /** 没取到可提现余额：余额卡换成加载失败加【重试】。 */
+    val balanceMissing: Boolean get() = balanceFen == null
+}
 
 object WithdrawRulesView {
     const val ESTIMATE_KEY = "withdraw.estimate"
@@ -100,13 +105,14 @@ object WithdrawRulesView {
         slaText: String?,
         texts: WalletTexts = WalletDraftTexts,
     ): WithdrawRulesDisplay {
-        val can = rules.canWithdraw
+        val balance = rules.withdrawableFen
+        val can = rules.canWithdraw && balance != null
         val allEnabled = can && rules.maxWithdrawableFen > 0
         return WithdrawRulesDisplay(
-            balanceFen = rules.withdrawableFen,
+            balanceFen = balance,
             dailyRemaining = rules.dailyRemaining,
             monthlyRemaining = rules.monthlyRemaining,
-            maxLineFen = rules.maxWithdrawableFen.takeIf { can && it < rules.withdrawableFen },
+            maxLineFen = rules.maxWithdrawableFen.takeIf { can && balance != null && it < balance },
             allEnabled = allEnabled,
             allFen = rules.maxWithdrawableFen.takeIf { allEnabled },
             quick = if (can) rules.quickAmountsFen else emptyList(),
@@ -114,17 +120,17 @@ object WithdrawRulesView {
             slaText = slaText?.takeIf { it.isNotBlank() } ?: texts.text(SLA_DEFAULT_KEY),
             submitEnabled = can && inputFen != null,
             // 只有未实名（30304）时金额框不可输入（照 WithdrawRealName 稿，G29）
-            amountEditable = rules.blockCode != REALNAME_BLOCK || can,
+            amountEditable = balance != null && (rules.blockCode != REALNAME_BLOCK || can),
         )
     }
 
-    /** 估算：输入不合法、不能提、est_net_fen 为 null、费税有缺 → 隐藏；费税都为 0 → net_only。 */
+    /** 估算：输入不合法、不能提、没取到可提现余额、est_net_fen 为 null、费税有缺 → 隐藏；费税都为 0 → net_only。 */
     @Suppress("ReturnCount") // 逐项隐藏条件
     fun estimate(
         rules: WithdrawRules,
         inputFen: Long?,
     ): EstimateLine {
-        if (inputFen == null || !rules.canWithdraw) return EstimateLine.Hidden
+        if (inputFen == null || !rules.canWithdraw || rules.withdrawableFen == null) return EstimateLine.Hidden
         val net = rules.estNetFen ?: return EstimateLine.Hidden
         val fee = rules.estFeeFen ?: return EstimateLine.Hidden
         val tax = rules.estTaxFen ?: return EstimateLine.Hidden
