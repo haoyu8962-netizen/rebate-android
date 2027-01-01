@@ -152,7 +152,7 @@ class Fu0729SettingsRowStructureTest {
         assertEquals("剪贴板开关行不变：max(48, 文字 + 上下 8)", expected / d, Fu0729Rows.frame(node).height / d, 0.5f)
     }
 
-    @Test fun notifyServiceCardTitleRowStaysMin44() {
+    @Test fun notifyServiceCardKeepsItsOwnPadding() {
         host.launch()
         host.openNotify()
         val card = host.node(MeTags.NOTIFY_SWITCH)
@@ -160,7 +160,8 @@ class Fu0729SettingsRowStructureTest {
         val frame = Fu0729Rows.frame(card)
         val desc = rule.textUnder(MeTags.NOTIFY_SWITCH, AppMeTexts.text("notify.service_desc")).textBox()
         assertDp("通知服务卡下内边距 12 不变", 12f, frame.bottom - desc.bottom, d, 0.5f)
-        assertDp("通知服务卡标题行仍 min 44（不跟改 52）", 44f, desc.top - 4 * d - (frame.top + 12 * d), d, 0.5f)
+        val title = rule.textUnder(MeTags.NOTIFY_SWITCH, AppMeTexts.text("notify.service")).textBox()
+        assertDp("通知服务卡上内边距 12 不变（不跟改 52）", 12f, title.top - frame.top, d, 0.5f)
     }
 
     @Test fun agentWithdrawRowStaysMax48OrTextPlus24() {

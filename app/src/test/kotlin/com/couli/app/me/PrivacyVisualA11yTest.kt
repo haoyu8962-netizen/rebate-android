@@ -96,7 +96,7 @@ class PrivacyVisualA11yTest {
             t("about.filing_title"),
             PrivacyVisualFixtures.filed,
             t("about.copy_diagnostics"),
-            t("about.copy_desc"),
+            t("about.copy_diagnostics.desc"),
         )
         listOf(t("about.app_name"), t("about.filing_title")).forEach { name ->
             assertTrue("读屏标题：$name", nodes.any { it.isHeading() && name in it.spokenParts() })

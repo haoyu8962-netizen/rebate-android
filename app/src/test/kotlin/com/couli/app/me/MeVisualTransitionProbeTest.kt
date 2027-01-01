@@ -75,5 +75,32 @@ class MeVisualTransitionProbeTest {
         }
     }
 
+    @Test fun theNewPageMaySayItsOwnLineOnce() {
+        launch()
+        probe().check(copied, finished = { identity == "basic" }, ownAnnouncements = listOf(OWN)) {
+            identity = "basic"
+            message.value = ""
+            active += OWN
+        }
+    }
+
+    @Test fun theNewPageSayingItsOwnLineTwiceIsRejected() {
+        launch()
+        val failure =
+            assertThrows(AssertionError::class.java) {
+                probe().check(copied, finished = { identity == "basic" }, ownAnnouncements = listOf(OWN)) {
+                    identity = "basic"
+                    message.value = ""
+                    active += OWN
+                    active += OWN
+                }
+            }
+        assertTrue(failure.message.orEmpty().contains("newActive=[$OWN, $OWN]"))
+    }
+
     private fun probe() = MeVisualTransitionProbe(rule, active) { identity }
+
+    private companion object {
+        const val OWN = "当前为基本模式"
+    }
 }

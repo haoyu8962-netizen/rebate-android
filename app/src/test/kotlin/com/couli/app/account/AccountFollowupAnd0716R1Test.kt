@@ -139,8 +139,6 @@ class AccountFollowupAnd0716R1Test : AccountHarness() {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     private fun purchaseSetUp(): Pair<AppTrade, OpenPurchaseController> {

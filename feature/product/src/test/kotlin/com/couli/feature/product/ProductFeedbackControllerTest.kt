@@ -66,7 +66,7 @@ class ProductFeedbackControllerTest {
                 feedbackEnabled = { enabled },
                 loginEpoch = { login },
             )
-        detail = ProductDetailController(api, config.context, backgroundScope, config.clock)
+        detail = ProductDetailController(api, config.context, backgroundScope, clock = config.clock)
         detail.loadSeeded(config.platform, config.productKey, ref, product)
         feedback = ProductFeedbackController(detail, backgroundScope) { config }
         feedback.open()

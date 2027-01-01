@@ -301,8 +301,6 @@ class AndroidJumpPortsInstalledTest {
             target: JsonObject,
             merge: (JsonObject, JsonObject) -> JsonObject,
         ) = Unit
-
-        override fun helpLink(key: String): Pair<String, JsonObject>? = null
     }
 
     /** 查包就出错的系统包管理器（系统服务断开这类，不是「没有这个包」）。 */

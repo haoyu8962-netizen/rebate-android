@@ -80,6 +80,12 @@ private fun PurchaseVisualTestHost.prepareOther(
             fail(50301, JsonObject(mapOf("reason" to JsonPrimitive("maintenance"))))
         }
 
+        // 对话里的历史卡没有自己的排法，用弹框说明
+        "cannot_buy" -> {
+            fail(30121)
+            rule.runOnIdle { controller.sayCannotBuy(30121) }
+        }
+
         "browser" -> {
             answer(PurchaseVisualFixtures.jump("h5", "https://shop.example.test/item"))
         }
@@ -93,9 +99,9 @@ private fun PurchaseVisualTestHost.prepareOther(
             rule.runOnIdle { api.succeed(JsonObject(mapOf("jump_tip" to JsonObject(emptyMap()))), TradeOperations.GET_TIPS) }
         }
 
-        "cancel_price", "cancel_rebate", "cancel_price_rebate", "cancel_compare" -> {
+        "cancel_price", "cancel_coupon", "cancel_price_rebate" -> {
             answer(scenario.removePrefix("cancel_"))
-            if (scenario == "cancel_compare") rule.onNodeWithContentDescription("关闭").performClick() else rule.button("取消").performClick()
+            rule.button("取消").performClick()
         }
 
         else -> {
@@ -129,11 +135,10 @@ private val SNAPSHOT_DIALOGS =
         "blocked30103" to PurchaseDialog.Notice::class,
         "blocked30151" to PurchaseDialog.Notice::class,
         "unconfirmed" to PurchaseDialog.Notice::class,
+        "cannot_buy" to PurchaseDialog.Notice::class,
         "sdk" to PurchaseDialog.SdkFailed::class,
         "tip" to PurchaseDialog.JumpTip::class,
         "price" to PurchaseDialog.ConfirmPrice::class,
         "coupon" to PurchaseDialog.ConfirmPrice::class,
         "price_rebate" to PurchaseDialog.ConfirmPrice::class,
-        "rebate" to PurchaseDialog.ConfirmRebateGone::class,
-        "compare" to PurchaseDialog.CompareNoRebate::class,
     )

@@ -149,7 +149,8 @@ class OpenTradeVectorTest {
                     row.getValue("response").jsonObject,
                     row.getValue("context").jsonObject,
                 )
-            assertEquals("$label.actionRaw", expected.string("actionRaw"), actual.actionRaw)
+            val action = ZERO_REBATE_ACTIONS[row.string("name")] ?: expected.string("actionRaw")
+            assertEquals("$label.actionRaw", action, actual.actionRaw)
             assertText(expected, "replaceLinkId", actual.replaceLinkId, label)
             assertFlag(expected, "requoteNotice", actual.requoteNotice, label)
         }
@@ -294,4 +295,16 @@ class OpenTradeVectorTest {
             require(primitive.isString) { "$key: 数组成员应为字符串" }
             primitive.content
         }
+
+    private companion object {
+        /**
+         * 价格没变、只有返利变为 0 的三行：直接外跳（BR-PRICE-13、BR-PRICE-07）。共享向量文件三端共用，这里只写安卓的期望；向量更新后删掉这张表。
+         */
+        val ZERO_REBATE_ACTIONS =
+            listOf(
+                "rebate_positive_to_zero",
+                "price_compare_replaces_generic_rebate_dialog",
+                "unknown_cause_treated_as_null",
+            ).associateWith { "jump" }
+    }
 }

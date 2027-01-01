@@ -430,7 +430,7 @@ class FollowUp0607Test {
             env.status = "on"
             c.buy(env.card!!, null)
             runCurrent()
-            api.fail(opens().last(), 30121)
+            api.fail(opens().last(), 30151)
             runCurrent()
             assertTrue(c.state.value.dialog is PurchaseDialog.Notice)
             env.status = "not_launched"
@@ -457,9 +457,9 @@ class FollowUp0607Test {
 
     // ---------------------------------------------------------------- 28
 
-    /** 第 28 条：30141 下架写进这张卡后，卡片映射的购买按钮立即置灰（搜索卡与详情同一映射）。 */
+    /** 第 28 条：30141 的结论交给发起页、不外跳；已标下架的卡，购买按钮置灰（搜索卡与详情同一映射）。 */
     @Test
-    fun c28_offShelfGreysTheCardsBuyButtonThroughTheMapping() =
+    fun c28_offShelfIsHandedToThePageAndAnOffShelfCardIsGreyed() =
         runTest {
             val c = controller()
             env.card = TradeFixtures.card()
@@ -468,7 +468,10 @@ class FollowUp0607Test {
             runCurrent()
             api.fail(opens().single(), 30141)
             runCurrent()
-            assertEquals("下架即置灰", BuyButtonState.DISABLED, mapped(env.card!!).buyState)
+            assertEquals(listOf(30141), env.cannotBuy.map { it.second })
+            assertTrue("不外跳", ports.launched.isEmpty())
+            val offShelf = JsonObject(TradeFixtures.card() + ("availability" to JsonPrimitive("off_shelf")))
+            assertEquals("下架即置灰", BuyButtonState.DISABLED, mapped(offShelf).buyState)
         }
 
     // ---------------------------------------------------------------- 32 / 40
@@ -569,21 +572,16 @@ class FollowUp0607Test {
 
     // ---------------------------------------------------------------- 35
 
-    /** 第 35 条：零返利保持为零：按本次响应更新原因（空值清除 price_compare 与相似入口；新出现 price_compare 加上）。 */
+    /** 第 35 条：响应里的比价原因不读，也不写进卡片；返利为 0 不改卡片的返利一格。 */
     @Test
-    fun c35_zeroStaysZeroStillUpdatesTheNoRebateCause() {
-        val zero =
-            CardPatch.apply(
-                TradeFixtures.card(),
-                obj(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare")),
-            )
-        assertEquals("price_compare", zero.str("no_rebate_cause"))
-        val cleared = CardPatch.apply(zero, obj(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = null)))
-        assertNull("空值清除旧原因", cleared.str("no_rebate_cause"))
-        val unknown = CardPatch.apply(zero, obj(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "future_reason")))
-        assertNull("未知值清除旧原因", unknown.str("no_rebate_cause"))
-        val added = CardPatch.apply(cleared, obj(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare")))
-        assertEquals("新出现 price_compare 要加上", "price_compare", added.str("no_rebate_cause"))
+    fun c35_theNoRebateCauseIsNeverWrittenToTheCard() {
+        val card = TradeFixtures.card()
+        listOf("price_compare", "future_reason", null).forEach { cause ->
+            val patched = CardPatch.apply(card, obj(TradeFixtures.openResult(newMin = 0, newMax = 0, cause = cause)))
+            assertNull("$cause", patched.str("no_rebate_cause"))
+            assertEquals("$cause：返利一格不改", 234L, patched.fenOf("rebate_max_fen"))
+            assertEquals("$cause：返利一格不改", "normal", patched.str("rebate_basis"))
+        }
     }
 
     // ---------------------------------------------------------------- 36
@@ -609,10 +607,11 @@ class FollowUp0607Test {
 
     // ---------------------------------------------------------------- 41 / 43
 
-    /** 第 41、43 条：游客卡（返利未知）登录后同键重放得到零返利 + price_compare：弹比价确认，卡片写成确定的暂无返利。 */
+    /** 第 41、43 条：游客卡（返利未知）登录后同键重放得到零返利：直接外跳，不读比价原因。 */
     @Test
-    fun c41_c43_aGuestReplayWithZeroRebateAndPriceCompareAsksAndWritesNoRebate() =
+    fun c41_c43_aGuestReplayWithZeroRebateJumpsWithoutAsking() =
         runTest {
+            ports.appLaunches = true
             val c = controller()
             env.card = guestCard()
             c.buy(env.card!!, null)
@@ -623,13 +622,11 @@ class FollowUp0607Test {
             runCurrent()
             api.succeed(opens().last(), TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare"))
             runCurrent()
-            assertEquals("原返利未知也要比价确认", PurchaseDialog.CompareNoRebate, c.state.value.dialog)
-            assertTrue("确认前不外跳", ports.launched.isEmpty())
-            val card = env.card!!
-            assertEquals("no_rebate", card.str("rebate_basis"))
-            assertEquals(0L, card.fenOf("rebate_max_fen"))
-            assertEquals("btn.buy.no_rebate", card.cta())
-            assertEquals("price_compare", card.str("no_rebate_cause"))
+            answerTips()
+            assertNull("不弹框", c.state.value.dialog)
+            assertNull("不出提示", c.state.value.toast)
+            assertEquals(1, ports.launched.size)
+            assertNull("不读比价原因", env.card!!.str("no_rebate_cause"))
         }
 
     /** 第 41 条：游客卡登录后得到正返利：清掉 login_required，先按服务端区间临时显示，再补齐口径。 */
@@ -642,17 +639,16 @@ class FollowUp0607Test {
         assertTrue("要重取补口径", CardPatch.needsRefetch(guestCard(), obj(TradeFixtures.openResult(newMin = 100, newMax = 300))))
     }
 
-    /** 第 43 条：用户已确认的无返利购买（no_rebate=true）返回 price_compare：不再重复弹比价确认。 */
+    /** 第 43 条：返回 price_compare 时一律直接外跳，不管原返利是未知、为 0，还是这次选了无返利购买。 */
     @Test
-    fun c43_aConfirmedNoRebatePurchaseIsNotAskedAgain() {
+    fun c43_aCompareCauseNeverAsks() {
         val response = obj("""{"code":0,"data":${TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare")}}""")
-        val unknown = obj("""{"currentPriceFen":4678,"currentRebateMaxFen":null}""")
-        assertEquals(OpenActions.COMPARE_NO_REBATE, OpenResponseAction.map(response, unknown).actionRaw)
-        val confirmed = obj("""{"currentPriceFen":4678,"currentRebateMaxFen":null,"noRebateConfirmed":true}""")
-        assertEquals(OpenActions.JUMP, OpenResponseAction.map(response, confirmed).actionRaw)
-        // 修订后的第 43 条：原返利为 0 也要确认（BR-PRICE-08 无豁免），只看这次是否已确认无返利购买
-        val alreadyZero = obj("""{"currentPriceFen":4678,"currentRebateMaxFen":0}""")
-        assertEquals("原返利为 0 同样确认", OpenActions.COMPARE_NO_REBATE, OpenResponseAction.map(response, alreadyZero).actionRaw)
+        listOf(
+            """{"currentPriceFen":4678,"currentRebateMaxFen":null}""",
+            """{"currentPriceFen":4678,"currentRebateMaxFen":0}""",
+            """{"currentPriceFen":4678,"currentRebateMaxFen":234}""",
+            """{"currentPriceFen":4678,"currentRebateMaxFen":null,"noRebateConfirmed":true}""",
+        ).forEach { assertEquals(it, OpenActions.JUMP, OpenResponseAction.map(response, obj(it)).actionRaw) }
     }
 
     // ---------------------------------------------------------------- 44

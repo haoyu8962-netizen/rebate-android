@@ -1,11 +1,13 @@
 package com.couli.feature.home
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.home.HomeCard
 import com.couli.core.home.HomeJson
 import com.couli.core.home.HomePage
@@ -63,14 +65,14 @@ fun SearchTopContent(controller: HomeController) {
     val state by controller.state.collectAsStateWithLifecycle()
     val card = state.cards.singleOrNull() ?: return
     if (!controller.owned()) return
-    Column(Modifier.testTag(SEARCH_TOP)) {
+    Column(Modifier.testTag(SEARCH_TOP), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         when (card) {
             is HomeCardUi.Banner -> {
                 BannerCard(card, controller, active = false)
             }
 
             is HomeCardUi.ProductScroll -> {
-                ProductScrollCard(card, controller)
+                ProductScrollCard(card, controller, inset = CouliSpacing.space0)
                 if (state.disclaimers.isNotEmpty()) HomeDisclaimerFooter(state.disclaimers)
             }
 

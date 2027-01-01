@@ -10,6 +10,7 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.shell.AGREEMENT_ROUTE
 import com.couli.app.shell.agreementParams
+import com.couli.core.designsystem.CouliFormat
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
@@ -28,6 +29,7 @@ import com.couli.feature.login.BindPhoneOwner
 import com.couli.feature.login.BindPhonePageActions
 import com.couli.feature.login.BindPhonePageConfig
 import com.couli.feature.login.BindPhoneService
+import com.couli.feature.login.InviteReward
 import com.couli.feature.login.LastLoginMethodStore
 import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.LoginHost
@@ -51,13 +53,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 
 /** 登录成功后在外壳上显示的提示（邀请码绑定成功、未生效都只出轻提示；BR-INV-06 细则）。 */
 sealed interface LoginNotice {
@@ -441,6 +447,12 @@ class AppLogin(
      */
     var helpLink: (key: String) -> Pair<String, JsonObject>? = { null }
 
+    /** /v1/config.invite 的现读（AppModule 接 AppTrade.inviteConfig）：邀请奖励活动的开关与金额，没配为 null。 */
+    var inviteConfig: () -> JsonObject? = { null }
+
+    /** 配置每变一次发一次（AppModule 接 AppTrade.configChanges）：开着的登录页据此重取奖励一句。 */
+    var configChanges: Flow<Any> = emptyFlow()
+
     /** 登录有效完成时的登录世代（APP-12 推送上报只认它为「真实登录成功」，共性第 3 条；AppModule 接 AppMe）。 */
     var onLoginCompleted: (loginEpoch: Long) -> Unit = {}
 
@@ -478,6 +490,8 @@ class AppLogin(
                     onLoggedIn = ::onLoggedIn,
                     onOAuthLoggedIn = ::onOAuthLoggedIn,
                 ),
+            inviteReward = ::inviteReward,
+            inviteRewardChanges = configChanges,
         )
     }
 
@@ -741,15 +755,25 @@ class AppLogin(
      * 登录求助（BR-TEXT-14 表 C login.help_entry / login.code.help_entry；坑 18）：每次点击现读 help_links.login_help；只有 route = Help 且
      * params.article_id 是非空白字符串时打开那篇文章，其余（没配、不是对象、别的路由、article_id 缺失 / 空白 / 非字符串）打开帮助中心首页。
      */
-    private fun openLoginHelp() {
-        val link = helpLink(LOGIN_HELP_KEY)
-        val article =
-            link
-                ?.takeIf { it.first == HELP_ROUTE }
-                ?.second
-                ?.get(ARTICLE_ID)
-                ?.let { it as? JsonPrimitive }
-                ?.takeIf { it.isString && it.content.isNotBlank() }
+    private fun openLoginHelp() = openHelp(helpArticle(LOGIN_HELP_KEY))
+
+    /** 邀请奖励一句与【活动规则】（BR-INV-24 ⑨）：活动开着且金额大于 0 才有；规则文章没配好就只有句子、没有按钮。 */
+    private fun inviteReward(): InviteReward? {
+        val fen = inviteRewardFen(inviteConfig()) ?: return null
+        return InviteReward(CouliFormat.money(fen), helpArticle(INVITE_REWARD_RULES_KEY)?.let { article -> { openHelp(article) } })
+    }
+
+    /** help_links.<key> 指向的帮助文章；没配或不合法为 null。 */
+    private fun helpArticle(key: String): JsonPrimitive? =
+        helpLink(key)
+            ?.takeIf { it.first == HELP_ROUTE }
+            ?.second
+            ?.get(ARTICLE_ID)
+            ?.let { it as? JsonPrimitive }
+            ?.takeIf { it.isString && it.content.isNotBlank() }
+
+    /** 打开一篇帮助文章；null 打开帮助中心首页。 */
+    private fun openHelp(article: JsonPrimitive?) {
         val params = article?.let { JsonObject(mapOf(ARTICLE_ID to it)) } ?: JsonObject(emptyMap())
         routing.router.open(RouteRequest(HELP_ROUTE, params, RouteSource.IN_APP))
     }
@@ -778,6 +802,7 @@ class AppLogin(
         /** 帮助中心（登录求助的回退、统一客服出口没接时的缺省，坑 19）。 */
         const val HELP_ROUTE = "Help"
         const val LOGIN_HELP_KEY = "login_help"
+        const val INVITE_REWARD_RULES_KEY = "invite_reward_rules"
         const val ARTICLE_ID = "article_id"
         const val AUTH_PHONE = "phone"
         const val INVITE_BOUND = "bound"
@@ -792,4 +817,11 @@ class AppLogin(
         const val WAIT_POLL_MS = 100L
         const val NANOS_PER_MILLI = 1_000_000L
     }
+}
+
+/** 邀请奖励的金额（分）：invite.reward_enabled 明确是布尔 true、invite.reward_amount_fen 是大于 0 的整数才有；其余一律当没开。 */
+internal fun inviteRewardFen(invite: JsonObject?): Long? {
+    val enabled = (invite?.get("reward_enabled") as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
+    if (!enabled) return null
+    return (invite?.get("reward_amount_fen") as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull?.takeIf { it > 0 }
 }

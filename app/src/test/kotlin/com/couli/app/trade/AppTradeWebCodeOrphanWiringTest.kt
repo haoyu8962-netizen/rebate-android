@@ -175,8 +175,6 @@ class AppTradeWebCodeOrphanWiringTest {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     /** 冷启动回跳的尝试记录：发起于本进程启动之前、当前账号。 */

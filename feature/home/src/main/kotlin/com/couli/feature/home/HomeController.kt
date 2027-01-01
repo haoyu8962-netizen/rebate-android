@@ -133,6 +133,74 @@ class HomeController(
     /** banner 当前帧（切 Tab、从子页返回保持，G23）。 */
     val bannerFrames: MutableMap<String, Int> = mutableMapOf()
 
+    /** 今日精选横着滑到哪一件（按商品记；从详情返回、切 Tab 回来保持）。换页、换一组后从第一件开始。 */
+    private class RowPosition(
+        val index: Int,
+        val key: String,
+        val offset: Int,
+    )
+
+    private val rowPositions = mutableMapOf<String, RowPosition>()
+
+    fun saveRowPosition(
+        sectionId: String,
+        items: List<HomeProductUi>,
+        index: Int,
+        offset: Int,
+    ) {
+        items.getOrNull(index)?.let { rowPositions[sectionId] = RowPosition(index, it.key, offset) }
+    }
+
+    /** 上次停的那一件现在的序号与像素偏移；那一件已经不在了，就停在它后面那一件。 */
+    fun rowPosition(
+        sectionId: String,
+        items: List<HomeProductUi>,
+    ): Pair<Int, Int> {
+        val saved = rowPositions[sectionId] ?: return 0 to 0
+        val index = if (items.getOrNull(saved.index)?.key == saved.key) saved.index else items.indexOfFirst { it.key == saved.key }
+        return if (index >= 0) index to saved.offset else saved.index.coerceIn(0, maxOf(items.lastIndex, 0)) to 0
+    }
+
+    /**
+     * 今日精选的几组：看过的组留着，可以来回换。每组件数与第一组相同；[spare] 是已经取到、还没凑满一组的。
+     * [cursor] 接着取的位置，null 表示服务端没有更多了。
+     */
+    private class Picks(
+        val groups: List<List<HomeProductUi>>,
+        val cursor: String?,
+        val shown: Int = 0,
+        val spare: List<HomeProductUi> = emptyList(),
+        val loading: Boolean = false,
+    ) {
+        val size: Int get() = groups.first().size
+        val items: List<HomeProductUi> get() = groups[shown]
+        val known: List<HomeProductUi> get() = groups.flatten() + spare
+
+        /** 不用联网就能换到的下一组；要先联网，或者根本没有，为 null。 */
+        fun next(): Picks? =
+            when {
+                shown < groups.lastIndex -> Picks(groups, cursor, shown + 1, spare)
+                spare.size >= size -> Picks(groups.plusElement(spare.take(size).slotted()), cursor, groups.size, spare.drop(size))
+                cursor == null && groups.size > 1 -> Picks(groups, null, 0, spare)
+                else -> null
+            }
+
+        fun loading(value: Boolean) = Picks(groups, cursor, shown, spare, value)
+
+        fun fetched(
+            fresh: List<HomeProductUi>,
+            next: String?,
+        ) = Picks(groups, next, shown, spare + fresh, loading)
+
+        /** 坑位按这一组里的位置从 1 编。 */
+        private fun List<HomeProductUi>.slotted() = mapIndexed { index, item -> item.copy(tap = item.tap?.copy(slot = index + 1)) }
+    }
+
+    private val picks = mutableMapOf<String, Picks>()
+
+    private fun picksOf(sectionId: String): Picks? =
+        picks[sectionId] ?: products[sectionId]?.takeIf { it.items.isNotEmpty() }?.let { Picks(listOf(it.items), it.cursor) }
+
     private class ProductState(
         val items: List<HomeProductUi> = emptyList(),
         val cursor: String? = null,
@@ -471,6 +539,7 @@ class HomeController(
         reportDropped(target)
         publish(showing = level)
         loadSections()
+        publish()
         scheduleNoticeExpiry()
         scheduleBadgeExpiry()
         scheduleWindows(since)
@@ -502,6 +571,8 @@ class HomeController(
     /** 换页（或进 StateLoadFailed）：各卡的数据、失败与待恢复的加载都属于旧渲染世代，一并清掉。 */
     private fun clearSectionState() {
         products.clear()
+        picks.clear()
+        rowPositions.clear()
         cardSeq.clear()
         apiNotices.clear()
         noticeErrors.clear()
@@ -529,6 +600,7 @@ class HomeController(
             mutable.value.copy(
                 render = ticket,
                 showing = showing,
+                productsPending = productKeys.isEmpty() && products.values.any { it.loading && !it.offline },
                 pageVersion = current?.version,
                 cards = cards,
                 disclaimers = disclaimers(productKeys),
@@ -694,9 +766,9 @@ class HomeController(
             }
 
             is HomeCard.ProductScroll -> {
-                products[card.id]?.items?.takeIf { it.isNotEmpty() }?.let { items ->
+                picksOf(card.id)?.let { picks ->
                     val more = card.moreAction?.let { entryTap(ticket, card.id, 0, it) }?.takeIf { routable(it.target) }
-                    HomeCardUi.ProductScroll(card.id, card.title, more, items)
+                    HomeCardUi.ProductScroll(card.id, card.title, more, picks.items, swap(card.id, picks, ticket))
                 }
             }
 
@@ -804,7 +876,7 @@ class HomeController(
                         items.forEach { element ->
                             product(sectionId, element, (previous?.items?.size ?: 0) + mapped.size + 1)?.let(mapped::add)
                         }
-                        val next = (data[NEXT_CURSOR] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        val next = nextCursor(data)
                         val all = previous?.items.orEmpty() + mapped
                         // D10-607 D4：这张卡还没有任何商品、这页空但带游标 → 不等触底接着取，最多 EMPTY_PAGE_REFETCH_MAX 次（之后按空卡隐藏）；
                         // 已有商品时照常等触底。商品池卡同样适用，取到一页商品后不翻页（D6）。
@@ -932,6 +1004,98 @@ class HomeController(
         products.filterValues { it.offline && !it.loading }.keys.forEach { loadProducts(it, cursor = null) }
         publish()
     }
+
+    /** 搜索页顶部的运营位只展示一组。 */
+    private fun swap(
+        sectionId: String,
+        picks: Picks,
+        ticket: HomeRenderTicket,
+    ): HomeSwap? {
+        val local = picks.next() != null
+        if (searchTop || (!local && picks.cursor == null)) return null
+        return HomeSwap(ticket, sectionId, picks.shown, enabled = !picks.loading && (local || !rateLimited))
+    }
+
+    /**
+     * 【换一组】：先用已经取到的，不够一组再用服务端给的游标接着取。正看的那一组在新的一组凑满之前不动；
+     * 后面凑不满一组时，看过几组就回到第一组，只有一组就说没有更多、收起按钮。
+     */
+    @Suppress("ReturnCount") // 条件依次提前返回
+    fun swapGroup(swap: HomeSwap) {
+        if (!current(swap.render)) return
+        val picks = picksOf(swap.sectionId) ?: return
+        if (picks.loading || picks.shown != swap.group) return
+        interacted(swap.render)
+        if (showNextGroup(swap.sectionId, picks) || picks.cursor == null) return
+        if (deps.gate.active) {
+            say(HomeErrors.message(HomeErrors.RATE_LIMITED, null))
+            return
+        }
+        fetchGroup(swap.sectionId, picks)
+    }
+
+    private fun showNextGroup(
+        sectionId: String,
+        from: Picks,
+    ): Boolean {
+        val next = from.next() ?: return false
+        picks[sectionId] = next
+        rowPositions.remove(sectionId)
+        publish()
+        return true
+    }
+
+    private fun fetchGroup(
+        sectionId: String,
+        from: Picks,
+    ) {
+        val port = deps.port ?: return
+        val gen = renderGen
+        picks[sectionId] = from.loading(true)
+        publish()
+        scope.launch {
+            var now = from
+            var failure: HomeFailure? = null
+            var requests = 0
+            while (failure == null && now.cursor != null && now.spare.size < now.size) {
+                if (requests++ > EMPTY_PAGE_REFETCH_MAX) {
+                    now = now.fetched(emptyList(), next = null)
+                    break
+                }
+                val probe = deps.gate.probe()
+                val result = port.listSectionItems(PAGE_KEY, sectionId, now.cursor, homeCall(probe))
+                if (!owned() || gen != renderGen) return@launch
+                val disable = ResultSignals.disableMillis(result)
+                if (disable > 0) deps.gate.start(disable)
+                val data = (result as? ApiResult.Success)?.data as? JsonObject
+                val items = data?.get(ITEMS) as? JsonArray
+                if (items == null) {
+                    failure = HomeErrors.failure(result, probe.gated(result))
+                } else {
+                    now = now.fetched(freshItems(sectionId, items, now.known), nextCursor(data))
+                }
+            }
+            val settled = now.loading(false)
+            picks[sectionId] = settled
+            when {
+                failure != null -> say(if (failure.rateLimited) failure.message else HomeDraftTexts.text(HomeDraftTexts.TIMEOUT))
+                !showNextGroup(sectionId, settled) -> say(HomeDraftTexts.text(HomeDraftTexts.NO_MORE))
+            }
+            publish()
+        }
+    }
+
+    /** 这一页里没出现过的商品。 */
+    private fun freshItems(
+        sectionId: String,
+        items: JsonArray,
+        known: List<HomeProductUi>,
+    ): List<HomeProductUi> {
+        val seen = known.mapTo(mutableSetOf()) { it.key }
+        return items.mapIndexedNotNull { index, element -> product(sectionId, element, known.size + index + 1) }.filter { seen.add(it.key) }
+    }
+
+    private fun nextCursor(data: JsonObject): String? = (data[NEXT_CURSOR] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     /** 信息流触底：加载下一页（一页失败只停在【重试】）。 */
     @Suppress("ReturnCount") // 条件依次提前返回
@@ -1319,8 +1483,14 @@ class HomeController(
     }
 
     private fun showToast(message: String) {
+        say(message)
+        mutable.value = mutable.value.copy(refreshing = false)
+    }
+
+    /** 只弹提示，不动正在进行的下拉刷新（它由自己的结果结束）。 */
+    private fun say(message: String) {
         toastSerial += 1
-        mutable.value = mutable.value.copy(toast = HomeToast(toastSerial, message), refreshing = false)
+        mutable.value = mutable.value.copy(toast = HomeToast(toastSerial, message))
     }
 
     fun consumeToast(toastId: Long) {

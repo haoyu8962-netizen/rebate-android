@@ -220,6 +220,8 @@ class MainActivity : ComponentActivity() {
         home.onForeground(false)
         agent.onForeground(false)
         if (!isChangingConfigurations) search.trade?.onAppBackground()
+        // 外跳登记：真正离开过 App，回来才拉待跟单卡
+        if (!isChangingConfigurations) search.orders?.onAppBackground()
         // 淘宝 web_code 授权：离开前台（旋转等配置变更的重建不算）
         if (!isChangingConfigurations) authReturns.stopped()
         // 导航票据（APP-12 G09）：真正进入后台算一次（回前台后，进后台之前发起的请求得到 10006 不再导航）

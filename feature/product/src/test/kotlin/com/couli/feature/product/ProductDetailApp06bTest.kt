@@ -41,7 +41,7 @@ import org.robolectric.annotation.Config
  * - 27：按 features.platform_status 禁用购买（maintenance「稍后再试」），订阅配置变化后立即生效，点击不发出购买意图；
  * - 30：合并的「平台 + 商品名」有读屏标题角色；
  * - 31：not_launched 隐藏返利金额、预估返后及读屏金额，只留价格与禁用按钮；
- * - 比价无返利原因行（open 复核后卡片 no_rebate_cause=price_compare）与【看看相似商品】；按 open 响应更新卡片。
+ * - 按 open 响应更新卡片；卡片里的比价原因不读，没有原因行（BR-PRICE-07）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36], qualifiers = "w411dp-h914dp-xxhdpi")
@@ -137,7 +137,7 @@ class ProductDetailApp06bTest {
     }
 
     @Test
-    fun openResponseUpdatesTheCardAndCompareReasonOffersSimilarItems() {
+    fun openResponseUpdatesTheCardAndTheCompareCauseIsIgnored() {
         show()
         rule.runOnIdle {
             controller!!.updateProduct { card ->
@@ -154,10 +154,11 @@ class ProductDetailApp06bTest {
             }
         }
         rule.waitForIdle()
-        rule.onNodeWithTag(ProductTags.COMPARE_REASON).assertExists()
         rule.onNodeWithText("去购买（无返利）").assertExists()
-        rule.onNodeWithText("看看相似商品").performClick()
-        assertEquals("tb:1", (similar.single()["product_key"] as JsonPrimitive).content)
+        for (text in listOf("这次被判为比价，没有返利", "看看相似商品")) {
+            rule.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        }
+        assertEquals(0, similar.size)
     }
 
     @Test

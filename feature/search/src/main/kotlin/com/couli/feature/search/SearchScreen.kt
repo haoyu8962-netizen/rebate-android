@@ -2,6 +2,7 @@ package com.couli.feature.search
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -55,8 +56,8 @@ object SearchTags {
     const val RESULTS = "search_results"
     const val CARD_PREFIX = "search_card_"
 
-    /** 卡片下的比价无返利原因行（后接 [cardKey]）；其中【看看相似商品】再加后缀 _similar。 */
-    const val COMPARE_PREFIX = "search_compare_"
+    /** 移走买不了的卡后的轻提示。 */
+    const val REFUSED = "search_refused"
     const val ERROR = "search_error"
     const val RETRY = "search_retry"
     const val NOTICE = "search_notice"
@@ -127,11 +128,16 @@ internal object SearchKeys {
     const val PLATFORM_NAME = "platform_name"
     const val TRACE6 = "trace6"
 
+    /** 移走买不了的卡后的轻提示（契约字典 error.<code> 与按钮）。 */
+    const val SIMILAR = "btn.search_similar"
+
+    fun refused(code: Int): String = "error.$code"
+
     fun sort(raw: String): String = "search.sort.$raw"
 }
 
 /**
- * 搜索页（设计稿 Search、SearchTyping、SearchEmpty、SearchFilterPrice、SearchCardCompare、SearchDisclaimerNote、AdaptNarrowSearch）。
+ * 搜索页（设计稿 Search、SearchTyping、SearchEmpty、SearchFilterPrice、SearchDisclaimerNote、AdaptNarrowSearch）。
  * ViewModel 取导航回退栈项的 SavedStateHandle（进程被系统回收后按保存的页面状态恢复，A-R2-03）。
  */
 @Composable
@@ -143,6 +149,17 @@ fun SearchScreen(config: SearchPageConfig) {
 /** 给定 ViewModel 的搜索页（测试里用来模拟「销毁旧 ViewModel、用同一份保存状态新建」）。 */
 @Composable
 internal fun SearchScreen(
+    model: SearchViewModel,
+    config: SearchPageConfig,
+) {
+    Box(Modifier.fillMaxSize()) {
+        SearchPage(model, config)
+        RefusedNotice(model, config.texts)
+    }
+}
+
+@Composable
+private fun SearchPage(
     model: SearchViewModel,
     config: SearchPageConfig,
 ) {

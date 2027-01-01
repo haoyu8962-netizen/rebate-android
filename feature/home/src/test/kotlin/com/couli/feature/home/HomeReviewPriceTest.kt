@@ -62,8 +62,8 @@ class HomeReviewPriceTest {
     private fun assertLongAmounts() {
         driver.show("scroll", scale = 2f, fixture = HomeReviewFixtures.product("scroll", longAmounts = true))
         val data = HomeReviewFixtures.firstProduct(driver.controller).data
-        val subLine = checkNotNull(data.price?.subLine)
-        assertTrue(subLine.contains("199999.98") && subLine.contains("99999.99"))
+        val coupon = "${checkNotNull(data.price?.couponAmount)} 券"
+        assertEquals("¥99999.99 券", coupon)
         rule.onNodeWithTag(HomeTags.tap("scroll", 1)).assertExists()
         val nodes =
             rule.onAllNodes(
@@ -75,15 +75,15 @@ class HomeReviewPriceTest {
         repeat(nodes.fetchSemanticsNodes().size) { index ->
             nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action -> assertTrue(action(layouts)) }
         }
-        val expected = setOf("¥99999.99", "¥88888.88", "–¥99999.99", subLine)
+        val expected = setOf("¥99999.99", "¥88888.88", "–¥99999.99", coupon)
         val selected = layouts.filter { it.layoutInput.text.text in expected }
-        assertEquals("不能靠删掉金额或副行通过", expected, selected.map { it.layoutInput.text.text }.toSet())
+        assertEquals("不能靠删掉金额或券标签通过", expected, selected.map { it.layoutInput.text.text }.toSet())
         selected.forEach { layout ->
             val text = layout.layoutInput.text.text
             assertFalse("$text 宽度裁切", layout.didOverflowWidth)
             assertFalse("$text 高度裁切", layout.didOverflowHeight)
             assertEquals(text.length, layout.getLineEnd(layout.lineCount - 1))
-            if (text != subLine) assertEquals("金额段不能拆数字", 1, layout.lineCount)
+            assertEquals("金额段不能拆数字", 1, layout.lineCount)
             repeat(layout.lineCount) { assertFalse("$text 不能省略", layout.isLineEllipsized(it)) }
         }
     }

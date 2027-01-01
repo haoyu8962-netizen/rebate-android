@@ -16,10 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
+import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSizes
@@ -57,7 +58,7 @@ internal fun toastIcon(notice: MeNotice?): ImageVector? = if (notice?.key in SUC
 internal val SETTINGS_ROW_MIN_HEIGHT: Dp = CouliSizes.visualTarget + CouliSpacing.space2
 
 /**
- * 一个分组：分组名（12 次文字、左缩进 4、读屏标题）→ 白卡（卡内上下 4）。名到卡 8；组与组之间由页面列间距 12 + 分组名上边距 8 = 20；
+ * 一个分组：分组名（14/600 次文字、左缩进 4、读屏标题）→ 白卡（卡内上下 4）。名到卡 8；组与组之间由页面列间距 12 + 分组名上边距 8 = 20；
  * 第一组分组名不加上边距（内容上 8，S1 / S2 / S3）。[label] 为 null 时只有卡（游客无名分组、撤回 AI 行）。
  */
 @Composable
@@ -67,7 +68,9 @@ internal fun SettingsGroup(
     rows: List<@Composable () -> Unit>,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-        if (label != null) GroupLabel(label, top = if (first) CouliSpacing.space0 else CouliSpacing.space2)
+        if (label != null) {
+            GroupLabel(label, top = if (first) CouliSpacing.space0 else CouliSpacing.space2, style = CouliTextStyles.footnoteSemibold)
+        }
         // 与 RowCard 同写法（白卡、行间 1px 分隔线与卡内边距齐），另加卡内上下 4；RowCard 本身不改（其他页面共用）
         Column(modifier = Modifier.fillMaxWidth().couliCard().padding(vertical = CouliSpacing.space1)) {
             rows.forEachIndexed { index, row ->
@@ -129,14 +132,39 @@ internal fun GuestFooter(
     }
 }
 
-/**
- * 【退出登录】高 48（Settings-v2）：组件库次按钮标准尺寸是 17/500 一行（行高 25.5）+ 上下 12 = 49.5；改用紧凑内边距（上下 8）+ 同一 17/500 文字，
- * 由组件库最小高 48 定高，字号放大时随文字长高。
- */
-internal val SETTINGS_LOGOUT_SIZE = CouliButtonSize.COMPACT
+/** 设置一族卡片或按钮旁边的说明句：12 次文字，左右各缩进 4（与分组名左齐）。 */
+@Composable
+internal fun SettingsNote(text: String) {
+    Text(
+        text = text,
+        style = CouliTypography.caption,
+        color = CouliColors.textSecondary,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = CouliSpacing.space1),
+    )
+}
 
-/** 【退出登录】文字 17/500（与组件库次按钮标准文字同一样式）。 */
-internal val SETTINGS_LOGOUT_TEXT: TextStyle = CouliTextStyles.bodyMedium
+/** 设置一族的通栏浅橙按钮（【退出登录】【复制诊断信息】）：14/600，圆角 12，高不小于 48，字号放大时随文字长高。 */
+@Composable
+internal fun SettingsTonalButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    leadingIcon: ImageVector? = null,
+) {
+    CouliButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        variant = CouliButtonVariant.TONAL,
+        size = CouliButtonSize.COMPACT,
+        enabled = enabled,
+        loading = loading,
+        leadingIcon = leadingIcon,
+        standardShape = true,
+    )
+}
 
 /** 基本模式提示条（SettingsBasic，G-S08 ④）：muted 底、info 20 次文字色、14/500 主文字；距上一张卡 20。静态文字，无动作。 */
 @Composable

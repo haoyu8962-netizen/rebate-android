@@ -200,7 +200,7 @@ class RebateLookupMatchTest {
                     assertTrue(label, desk.searchSimilar(only()))
                     assertEquals(label, mapOf("q" to "儿童保温杯", "platform" to "taobao"), searched())
                     val excluded = f.routing.similarOrigins.claim(label, "儿童保温杯", "taobao")
-                    assertEquals(label, SearchExclusion("tb:1", onlyKeyword = null), excluded)
+                    assertEquals(label, SearchExclusion("tb:1"), excluded)
                 }
             }
         }

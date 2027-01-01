@@ -158,13 +158,13 @@ class OpenPurchaseReviewR2Test {
     // ---------------------------------------------------------------- R2-02
 
     @Test
-    fun r2_02_aGenericDetailQuoteThatStillHasRebateDoesNotOverrideTheOpenPriceComparison() =
+    fun r2_02_aGenericDetailQuoteOnlyFillsThePriceAfterAZeroRebateOpen() =
         runTest {
             val c = controller()
             env.card = TradeFixtures.card(platform = "pdd")
             c.buy(env.card!!, null)
             runCurrent()
-            // open：改价 + 返利归零 + 比价无返利 + 换链接
+            // open：改价 + 返利为 0 + 换链接
             api.succeed(
                 opens().single(),
                 TradeFixtures.openResult(
@@ -177,25 +177,24 @@ class OpenPurchaseReviewR2Test {
                 ),
             )
             runCurrent()
-            val confirm = c.state.value.dialog as PurchaseDialog.ConfirmPrice
-            assertTrue("改价 + 返利归零先确认", confirm.rebateGone)
+            assertTrue("只问价格", c.state.value.dialog is PurchaseDialog.ConfirmPrice)
             assertEquals("改价后发了补齐价格的重取", 1, env.refetched)
             // 详情接口的通用报价（同价、仍有返利、别的 link_id）到达
             env.answerRefetch(genericQuote(final = 3999))
             val card = env.card!!
             assertEquals("保留 open 确认的 link_id", "link-9", card.str("link_id"))
-            assertEquals("no_rebate", card.str("rebate_basis"))
-            assertEquals("price_compare", card.str("no_rebate_cause"))
-            assertEquals("btn.buy.no_rebate", (card["cta"] as JsonObject).str("text_key"))
-            assertEquals(0L, card.fenOf("rebate_max_fen"))
+            assertEquals("返利一格不改", "normal", card.str("rebate_basis"))
+            assertNull("不读比价原因", card.str("no_rebate_cause"))
+            assertEquals(123L, card.fenOf("rebate_min_fen"))
+            assertEquals(234L, card.fenOf("rebate_max_fen"))
             assertEquals("券前价补齐", 4999L, card.fenOf("price_fen"))
             assertEquals("券额补齐", 1000L, card.fenOf("coupon_fen"))
             val view = mapped(card)
-            assertEquals("经卡片映射仍是暂无返利", RebateKind.NONE, view.data.rebate.kind)
+            assertEquals("经卡片映射仍是原来的返利区间", RebateKind.RANGE, view.data.rebate.kind)
             assertNotNull("价格补齐后可显示", view.data.price)
-            // 关闭确认框之后卡片仍是比价无返利
+            // 关闭确认框之后卡片还是这样
             c.dismissDialog()
-            assertEquals("price_compare", env.card!!.str("no_rebate_cause"))
+            assertEquals(234L, env.card!!.fenOf("rebate_max_fen"))
             assertEquals("link-9", env.card!!.str("link_id"))
         }
 

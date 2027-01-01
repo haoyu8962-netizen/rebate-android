@@ -60,7 +60,9 @@ import com.couli.feature.product.ProductPageActions
 import com.couli.feature.product.ProductPageConfig
 import com.couli.feature.product.ProductPhase
 import com.couli.feature.product.ProductPurchaseSlots
+import com.couli.feature.product.ProductSnapshot
 import com.couli.feature.product.TrendAccess
+import com.couli.feature.product.UnbuyableProduct
 import com.couli.feature.search.SearchConfigPort
 import com.couli.feature.search.SearchController
 import com.couli.feature.search.SearchHistory
@@ -77,6 +79,7 @@ import com.couli.feature.trade.OpenPurchaseController
 import com.couli.feature.trade.PurchaseEnv
 import com.couli.feature.trade.PurchaseNotInstalledBanner
 import com.couli.feature.trade.PurchaseOverlay
+import com.couli.feature.trade.PurchaseStop
 import com.couli.feature.trade.PurchaseTimeoutBanner
 import com.couli.feature.trade.purchaseButton
 import com.couli.feature.trade.searchPurchaseButton
@@ -92,6 +95,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -152,25 +156,47 @@ class AppSearch(
         val toastAnchor = SnackbarAnchor()
         private val owner = trade
 
-        /** 正在为哪张卡打开搜相似（卡上的入口）；没有时是比价弹窗，原商品是本次购买的卡。 */
+        /** 正在为哪张卡打开搜相似。 */
         private var similarTo: JsonObject? = null
+
+        /** 本页是详情时的那件商品（平台、product_key）。 */
+        var goods: Pair<String, String>? = null
+
+        /** 列表上的购买停在平台一侧、由本页（详情）说明的原因：商品就绪后说一次。 */
+        var toExplain: PurchaseStop? = null
+
+        /** 本页最近一次外跳的登记。 */
+        private var lastJump: AppOrders.PendingJump? = null
         private var cardReadyWatch: Job? = null
         private var unsubscribeColdResume: (() -> Unit)? = null
 
         /**
          * 详情页的执行器建好了（D10-3690 接入点 1）：记下它；之后详情卡每次就绪（进入内容态）、恢复槽每次有变化（票刚登记）都试认领一次冷启动恢复槽
          * （[claimColdResume]）。回到前台那一次由 [ProductDetailRoute] 的 ON_START 调 [AppSearch.claimColdAuthResume]。恢复槽的通知切到主线程，
-         * 页面离开（[release]）之后已排进主线程的也不再认领。
+         * 页面离开（[release]）之后已排进主线程的也不再认领。就绪时还有 [toExplain] 的，接着说明原因。
          */
         fun bindProduct(detail: ProductDetailController) {
             product = detail
             cardReadyWatch?.cancel()
             cardReadyWatch =
                 scope.launch {
+                    // 打开详情才知道下架、没有返利的也记下，列表一起拿掉（BR-PRICE-14、BR-PRICE-08）；算在开始取商品时的那次登录上
+                    launch {
+                        var session = owner.unbuyable.session()
+                        launch {
+                            detail.state.map { it.phase }.distinctUntilChanged().collect {
+                                if (it == ProductPhase.LOADING) session = owner.unbuyable.session()
+                            }
+                        }
+                        detail.state.map(::unbuyableCodeOf).distinctUntilChanged().filterNotNull().collect { code ->
+                            goods?.let { (platform, key) -> owner.unbuyable.record(platform, key, code, session) }
+                            dropUnbuyable()
+                        }
+                    }
                     detail.state
                         .map { it.phase == ProductPhase.CONTENT && it.product != null }
                         .distinctUntilChanged()
-                        .collect { ready -> if (ready) claimColdResume() }
+                        .collect { ready -> if (ready && !claimColdResume()) explain() }
                 }
             if (unsubscribeColdResume == null) {
                 val active = AtomicBoolean(true)
@@ -196,7 +222,46 @@ class AppSearch(
             return card != null && controller.claimColdAuthResume(card)
         }
 
-        /** 卡上的【搜相似商品】【看看相似商品】。 */
+        private fun explain() {
+            val stop = toExplain ?: return
+            val card = product?.state?.value?.product ?: return
+            toExplain = null
+            controller.explain(card, stop)
+        }
+
+        /**
+         * 这件商品买不了（BR-PRICE-14、BR-PRICE-08）：记下来，这次运行里搜索与详情都按它显示；详情只留标题与原因，列表移走这张卡并说明原因
+         * （[silent] 时只移走）。
+         */
+        override fun cannotBuy(
+            card: JsonObject,
+            code: Int,
+            silent: Boolean,
+        ) {
+            val platform = card.text("platform")
+            val key = card.text("product_key")
+            if (platform != null && key != null) owner.unbuyable.record(platform, key, code)
+            product?.cannotBuy(code)
+            search?.refuse(card, code, silent)
+            dropUnbuyable()
+        }
+
+        override fun unbuyable(card: JsonObject): Boolean = unbuyableCode(card.text("platform"), card.text("product_key")) != null
+
+        /** 没装平台 App、平台维护中：列表先打开这件商品的详情，原因在详情里说（app-search「外跳前的说明」）；进不了详情的卡在本页说。 */
+        @Suppress("ReturnCount") // 本页就是详情、进不了详情、已打开详情
+        override fun explainInDetail(
+            card: JsonObject,
+            stop: PurchaseStop,
+        ): Boolean {
+            if (product != null) return false
+            val platform = card.text("platform") ?: return false
+            val key = card.text("product_key") ?: return false
+            openProduct(platform, key, card.text("item_ref"), Explaining(platform to key, stop, lastJump.takeIf { stop.tpwdCopied }))
+            return true
+        }
+
+        /** 提示里、详情底栏上的【搜相似商品】。 */
         fun similar(card: JsonObject) {
             similarTo = card
             controller.similar(card)
@@ -249,11 +314,14 @@ class AppSearch(
             product?.refreshCard(merge) ?: search?.refetchItem(target, merge)
         }
 
-        override fun helpLink(key: String): Pair<String, JsonObject>? = owner.helpLink(key)
-
         /** 外跳已执行：回到前台后拉一次待跟单卡，只显示同平台那一张（APP-08 G07）。 */
         override fun jumped(platform: String) {
-            orders?.pendingFor(entryId)?.jumped(platform)
+            lastJump = orders?.pendingFor(entryId)?.jumped(platform)
+        }
+
+        /** 口令在列表上已经复制好：用户可能就在详情里去平台，详情接着等同一次外跳。 */
+        fun expect(jump: AppOrders.PendingJump) {
+            orders?.pendingFor(entryId)?.expect(jump)
         }
 
         fun release() {
@@ -279,6 +347,55 @@ class AppSearch(
     }
 
     private val main = Handler(Looper.getMainLooper())
+
+    /** 要在详情里说明原因的那件商品（平台、product_key）；[jump]：口令已复制时列表上登记的那次外跳。 */
+    private class Explaining(
+        val goods: Pair<String, String>,
+        val stop: PurchaseStop,
+        val jump: AppOrders.PendingJump?,
+    )
+
+    /** 刚从列表打开、还没被详情认领的说明；下一个新打开的详情页认领，不是它的作废。 */
+    private var explaining: Explaining? = null
+
+    /** 详情页 [entryId] 的购买；新打开的那一次记下是哪件商品，并认领 [explaining]。 */
+    private fun detailPurchase(
+        entryId: String?,
+        platform: String,
+        key: String,
+    ): PurchasePage? {
+        val opening = entryId !in purchases
+        val page = purchase(entryId)
+        if (opening && page != null) {
+            page.goods = platform to key
+            val mine = explaining?.takeIf { it.goods == page.goods }
+            explaining = null
+            page.toExplain = mine?.stop
+            mine?.jump?.let(page::expect)
+        }
+        return page
+    }
+
+    /** 这次运行里已经知道这件商品买不了时的错误码。 */
+    private fun unbuyableCode(
+        platform: String?,
+        key: String?,
+    ): Int? = if (platform != null && key != null) trade?.unbuyable?.code(platform, key) else null
+
+    /** 详情页此刻显示的是买不了的商品时的错误码。 */
+    private fun unbuyableCodeOf(shown: ProductSnapshot): Int? =
+        when {
+            shown.phase == ProductPhase.ERROR && shown.errorCode == ProductDetailController.OFF_SHELF -> shown.errorCode
+            shown.phase == ProductPhase.NO_REBATE -> UnbuyableProduct.NO_REBATE
+            else -> shown.product?.let(UnbuyableProduct::code)
+        }
+
+    /** 又知道了一件买不了的商品：开着的搜索页都把它拿掉，回退栈里同一件商品的详情也照买不了显示。 */
+    private fun dropUnbuyable() =
+        purchases.values.toList().forEach { page ->
+            page.search?.dropHidden()
+            page.goods?.let { (platform, key) -> unbuyableCode(platform, key) }?.let { page.product?.cannotBuy(it) }
+        }
 
     /**
      * 进程级搜索历史（FU-AND-SEARCH-LINK-OWNER）：关键词请求的写出通知（网络线程）在这里切回主线程记账，不挂在页面的 viewModelScope 上——
@@ -374,17 +491,18 @@ class AppSearch(
             actions =
                 SearchPageActions(
                     onBack = onBack,
-                    onOpenProduct = ::openProduct,
+                    onOpenProduct = { platform, key, itemRef -> openProduct(platform, key, itemRef) },
                     onBuyIntent = { card, spm ->
                         purchase?.controller?.buy(card, spm)
                             ?: buyIntent(card, context().let { ProductDetailState.map(card, it).publicMode })
                     },
-                    // 搜索卡比价无返利原因行的【看看相似商品】：用这张卡构造参数（A-R1-16）
+                    // 移走买不了的卡后的【搜相似商品】：用移走的那张卡构造参数（BR-PRICE-14）
                     onSimilar = { card -> purchase?.similar(card) ?: openSimilar(card) },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
-            purchase = purchase?.let { searchSlots(it, entryId) } ?: SearchPurchaseSlots(),
+            purchase = purchase?.let(::searchSlots) ?: SearchPurchaseSlots(),
             bindController = { controller -> purchase?.search = controller },
+            unbuyable = { card -> unbuyableCode(card.text("platform"), card.text("product_key")) != null },
             restoreGate = ::awaitUpdateCheck,
             // 「粘贴查返利」（APP-07）：基本模式不读剪贴板，不显示
             pasteEntry =
@@ -474,18 +592,13 @@ class AppSearch(
             else -> SearchLinkOutcome.Handled
         }
 
-    private fun searchSlots(
-        page: PurchasePage,
-        entryId: String?,
-    ): SearchPurchaseSlots {
+    private fun searchSlots(page: PurchasePage): SearchPurchaseSlots {
         val texts = trade?.texts ?: TradeDraftTexts
         return SearchPurchaseSlots(
             overlay = { PurchaseOverlay(page.controller, texts, buyFocus = null, toastAnchor = page.toastAnchor) },
+            // 列表不插待跟单卡（BR-ATTR-21）；回前台照常拉取，由 [PendingPageLifecycle] 管
             banner = {
-                Column(Modifier.snackbarAnchor(page.toastAnchor)) {
-                    PendingCards(entryId)
-                    PurchaseTimeoutBanner(page.controller, texts)
-                }
+                Column(Modifier.snackbarAnchor(page.toastAnchor)) { PurchaseTimeoutBanner(page.controller, texts) }
             },
             button = { card ->
                 val state by page.controller.state.collectAsStateWithLifecycle()
@@ -549,7 +662,7 @@ class AppSearch(
         val params = params(destination)
         val platform = params.text("platform") ?: return null
         val key = params.text("product_key") ?: return null
-        val purchase = purchase(entryId)
+        val purchase = detailPurchase(entryId, platform, key)
         return ProductPageConfig(
             api = api,
             texts = SearchDraftTexts,
@@ -579,19 +692,19 @@ class AppSearch(
             purchase = purchase?.let { productSlots(it, entryId) } ?: ProductPurchaseSlots(),
             // 详情卡就绪、票刚登记时试认领冷启动恢复槽（D10-3690；搜索页不接，票到期照 C-4 只提示再点一次）
             bindController = { controller -> purchase?.bindProduct(controller) },
+            unbuyable = { unbuyableCode(platform, key) },
             subscribeConfig = { listener ->
                 val unsubscribe = configPort.subscribe(listener)
                 // 游客撤回同意仍是公开态，商品卡可能完全没变，反馈入口也要随之关闭；登录、退出时反馈草稿要当场作废。
                 val watch =
                     CoroutineScope(Dispatchers.Main.immediate).launch {
                         // 同级账号切换不会改变 session 枚举。Me 身份还包含账号和登录世代。
-                        val identities = me?.identity ?: emptyFlow()
                         merge(
                             routing.privacy,
                             routing.session,
                             routing.update,
                             routing.router.heldReleases,
-                            identities,
+                            me?.identity ?: emptyFlow(),
                         ).collect { listener() }
                     }
                 val dispose: () -> Unit = {
@@ -619,7 +732,7 @@ class AppSearch(
         withTimeoutOrNull(UPDATE_WAIT_MILLIS) { routing.update.first { it != UpdateCheck.CHECKING } }
     }
 
-    /** 比价无返利【看看相似商品】（没有购买执行器时）：同平台、原样标题（BR-PRICE-08），参数与执行器同一个函数。 */
+    /** 【搜相似商品】（没有购买执行器时）：同平台、原样标题（BR-PRICE-08），参数与执行器同一个函数。 */
     private fun openSimilar(product: JsonObject) {
         val params = OpenPurchaseController.similarParams(product)
         routing.similarOrigins.put(product, params)
@@ -691,7 +804,9 @@ class AppSearch(
         platform: String,
         productKey: String,
         itemRef: String?,
+        explain: Explaining? = null,
     ) {
+        explaining = explain
         val fields = linkedMapOf<String, JsonElement>("platform" to JsonPrimitive(platform), "product_key" to JsonPrimitive(productKey))
         itemRef?.let { fields["item_ref"] = JsonPrimitive(it) }
         open(PRODUCT_ROUTE, JsonObject(fields))

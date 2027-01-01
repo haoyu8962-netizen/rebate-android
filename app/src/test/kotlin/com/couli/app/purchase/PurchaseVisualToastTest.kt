@@ -39,7 +39,7 @@ class PurchaseVisualToastTest {
 
     @Test fun cancelledPriceUsesInfoAndDoesNotJump() = toast("cancel_price")
 
-    @Test fun cancelledRebateUsesInfoAndDoesNotJump() = toast("cancel_rebate")
+    @Test fun cancelledCouponUsesInfoAndDoesNotJump() = toast("cancel_coupon")
 
     @Test fun cancelledPriceRebateUsesInfoAndDoesNotJump() = toast("cancel_price_rebate")
 

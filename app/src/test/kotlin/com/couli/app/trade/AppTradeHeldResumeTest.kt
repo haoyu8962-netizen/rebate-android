@@ -139,8 +139,6 @@ class AppTradeHeldResumeTest {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     private fun trade(routing: AppRouting): AppTrade =

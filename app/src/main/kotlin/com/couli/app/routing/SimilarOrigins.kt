@@ -1,13 +1,11 @@
 package com.couli.app.routing
 
 import com.couli.feature.search.SearchExclusion
-import com.couli.generated.NoRebateCause
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * 【搜相似商品】【看看相似商品】的原商品：打开的搜索页要把它从结果里去掉（BR-PRICE-08）。Search 的路由参数只有 q、platform，原商品只在进程内
+ * 【搜相似商品】的原商品：打开的搜索页要把它从结果里去掉（BR-PRICE-08）。Search 的路由参数只有 q、platform，原商品只在进程内
  * 经这里交给那一页；进程被回收后重开的页面没有这份记录，不再过滤。只在主线程用。
  */
 class SimilarOrigins {
@@ -31,7 +29,7 @@ class SimilarOrigins {
             if (key == null || params.isEmpty()) {
                 null
             } else {
-                Waiting(q, params.text("platform"), SearchExclusion(key, onlyKeyword = if (unavailable(product)) null else q.orEmpty()))
+                Waiting(q, params.text("platform"), SearchExclusion(key))
             }
     }
 
@@ -54,15 +52,6 @@ class SimilarOrigins {
     fun retain(ids: Set<String>) {
         claimed.keys.retainAll(ids)
     }
-
-    /** 商品本身下架或没有返利（判定条件见 BR-PRICE-08 细则「搜相似商品」，不认识的原因按没有处理）；比价无返利只是那一次点击的结论，不算。 */
-    private fun unavailable(product: JsonObject): Boolean =
-        product.text("availability") == "off_shelf" ||
-            (
-                product.text("rebate_basis") == "no_rebate" &&
-                    NoRebateCause.known.none { it.raw == product.text("no_rebate_cause") } &&
-                    (product["tlj"] ?: JsonNull) == JsonNull
-            )
 
     private fun JsonObject.text(name: String): String? =
         (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotEmpty)

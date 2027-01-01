@@ -38,6 +38,24 @@ class SettingsVisualSnapshotTest {
 
     @Test fun settingsPublic() = page("Settings-v2-light")
 
+    @Test fun settingsMaskedPhone() = maskedPhone("Settings-masked-phone-light")
+
+    @Test fun settingsMaskedPhoneDark() = maskedPhone("Settings-masked-phone-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun settingsMaskedPhoneFont200w320() = maskedPhone("Settings-masked-phone-font200-w320-light", fontScale = 2f)
+
+    /** 自助换号关着：点手机号行只出提示，仍停在设置页。 */
+    @Test fun phoneChangeOffToast() {
+        host.api.answers[SettingsVisualApi.GET_ME] = SettingsVisualFixtures.meWithPhone(MASKED)
+        host.env.config = SettingsVisualFixtures.phoneChangeConfig("false")
+        host.launch()
+        host.tapRow(SettingsRows.PHONE)
+        host.settle("暂不支持自助换号") { host.has(MeTags.TOAST) }
+        shot("settings-phone-change-off-toast-light")
+    }
+
     @Test fun settingsBeta() = page("settings-beta-no-delete-light", public = false)
 
     @Test
@@ -314,6 +332,15 @@ class SettingsVisualSnapshotTest {
         shot(name)
     }
 
+    private fun maskedPhone(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.api.answers[SettingsVisualApi.GET_ME] = SettingsVisualFixtures.meWithPhone(MASKED)
+        page(name, dark = dark, fontScale = fontScale)
+    }
+
     private fun nicknamePage(
         dark: Boolean = false,
         fontScale: Float = 1f,
@@ -359,6 +386,7 @@ class SettingsVisualSnapshotTest {
 
     private companion object {
         const val DIR = "src/test/snapshots/settings-v"
+        const val MASKED = "138****5678"
         const val FRAME_SETTLE_MS = 300L
         const val SHEET_SETTLE_MS = 600L
     }

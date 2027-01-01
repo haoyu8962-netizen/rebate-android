@@ -25,8 +25,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * APP-12w-a S1–S7、S9–S11（brief-android §2）：设置主页的分组、卡片、行、底部，全部在真实页面上量（文字盒 / 像素 / 布局子树），先正后反。
- * 画板 Settings-v2：内容上 8、左右 16；分组名 12 次文字左缩进 4、名到卡 8、组间 20；卡内上下 4；行 52（节距 53）、chevron 20、值与箭头 4、
- * 标题与右侧 12；动作行无 ›；【退出登录】距上卡 20、高 48、通栏次按钮。
+ * 画板 Settings-v2（分组名与【退出登录】按 UI-r4 `account.settings`）：内容上 8、左右 16；分组名 14/600 次文字左缩进 4、名到卡 8、组间 20；卡内上下 4；行 52（节距 53）、chevron 20、值与箭头 4、
+ * 标题与右侧 12；动作行无 ›；【退出登录】距上卡 20、高 48、通栏浅橙按钮。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1039dp-xhdpi")
@@ -67,7 +67,8 @@ class SettingsVisualStructureTest {
             assertDp("卡片左缘 16", 16f, cardLeft, d)
             assertDp("分组名左缩进 4（相对卡片）", 4f, label.left - cardLeft, d)
             val style = rule.textNode(name).textStyle()
-            assertEquals("分组名 12", 12f, style.fontSize.value, 0.01f)
+            assertEquals("分组名 14", 14f, style.fontSize.value, 0.01f)
+            assertEquals("分组名 600", FontWeight.W600, style.fontWeight)
             assertEquals("分组名次文字色", host.palette.secondary, style.color)
             val heading =
                 rule
@@ -133,11 +134,11 @@ class SettingsVisualStructureTest {
         assertTrue("动作行仍可点", config.contains(SemanticsActions.OnClick))
     }
 
-    @Test fun s6s7PhoneShowsBoundStatusAndPublicBuildHasDeleteRow() {
+    @Test fun s6s7PhoneWithoutMaskedNumberShowsBoundStatusAndPublicBuildHasDeleteRow() {
         host.launch(public = true)
         val phone = host.row(SettingsRows.PHONE)
         val spoken = rule.onNodeWithTag(MeTags.SETTINGS_ROW_PREFIX + SettingsRows.PHONE).fetchSemanticsNode().spokenParts()
-        assertTrue("S6 手机号值仍是「已绑定」（G-S04 无脱敏字段）：$spoken", spoken.any { it == "已绑定" })
+        assertTrue("S6 服务端没给脱敏号码时写「已绑定」：$spoken", spoken.any { it == "已绑定" })
         assertFalse("不得拼本机号码（G-S04）", spoken.any { it.contains(SettingsVisualFixtures.localPhone.takeLast(4)) })
         assertEquals("本机知道号码：换号入口可点、画 ›", 1, phone.iconBoxes().size)
         assertTrue("S7 公开版有注销账号行（G-S05 注入路由）", host.has(MeTags.SETTINGS_ROW_PREFIX + SettingsRows.DELETE))
@@ -149,7 +150,7 @@ class SettingsVisualStructureTest {
         assertFalse("内测版无注销账号行（不画成置灰）", host.has(MeTags.SETTINGS_ROW_PREFIX + SettingsRows.DELETE))
     }
 
-    @Test fun s9LogoutIsFullWidthSecondaryButton20BelowLastCard() {
+    @Test fun s9LogoutIsFullWidthTonalButton20BelowLastCard() {
         host.launch()
         val logout = host.node(MeTags.SETTINGS_LOGOUT)
         val d = logout.density()
@@ -162,13 +163,16 @@ class SettingsVisualStructureTest {
         assertDp("通栏：左 16", 16f, box.left, d)
         assertDp("通栏：右 374", 374f, box.right, d)
         val text = rule.textUnder(MeTags.SETTINGS_LOGOUT, "退出登录")
-        assertEquals("17", 17f, text.textStyle().fontSize.value, 0.01f)
-        assertEquals("500", FontWeight.W500, text.textStyle().fontWeight)
-        assertTrue("次按钮白底", sameColor(px.at(box.left + 8 * d, box.center.y), host.palette.surface))
-        assertTrue(
-            "控件边 1",
-            px.countNear(Rect(box.left, box.top + 12 * d, box.left + 2 * d, box.bottom - 12 * d), host.palette.control, 24) > 0,
+        assertEquals("14", 14f, text.textStyle().fontSize.value, 0.01f)
+        assertEquals("600", FontWeight.W600, text.textStyle().fontWeight)
+        assertEquals("深橙字", host.palette.link, text.textStyle().color)
+        assertTrue("浅橙底", sameColor(px.at(box.left + 16 * d, box.center.y), host.palette.brandSubtle))
+        assertEquals(
+            "没有描边",
+            0,
+            px.countNear(Rect(box.left, box.top + 14 * d, box.left + 2 * d, box.bottom - 14 * d), host.palette.control, 4),
         )
+        assertTrue("圆角 12，不是胶囊：离左上角 6 处已经是按钮底色", sameColor(px.at(box.left + 6 * d, box.top + 6 * d), host.palette.brandSubtle))
     }
 
     @Test fun s10GuestFooterIsCenteredNoteAndTextLink() {

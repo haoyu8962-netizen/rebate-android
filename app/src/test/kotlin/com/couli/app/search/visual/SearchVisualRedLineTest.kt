@@ -167,10 +167,12 @@ class SearchVisualRedLineTest {
         assertEquals(1, host.api.calls.size)
     }
 
-    @Test fun redLine6SimilarUsesSameRawCardOnce() {
+    @Test fun redLine6CompareCauseShowsNoReasonRow() {
         host.launch("compare")
-        rule.onNodeWithText("看看相似商品").performClick()
-        assertEquals(listOf(SearchVisualFixtures.card("compare")), host.similar)
+        for (text in listOf("看看相似商品", "这次被判为比价，没有返利")) {
+            rule.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        }
+        assertEquals(0, host.similar.size)
         assertEquals(1, host.api.calls.size)
     }
 

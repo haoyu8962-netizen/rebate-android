@@ -1,19 +1,19 @@
 package com.couli.feature.login
 
+import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,57 +34,72 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.couli.core.designsystem.CouliBasicTextField
+import com.couli.core.designsystem.AgreementCheckRow
+import com.couli.core.designsystem.CodeCellRow
+import com.couli.core.designsystem.CouliAlertDialog
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliDialog
-import com.couli.core.designsystem.CouliIconButton
+import com.couli.core.designsystem.CouliComponentTokens
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliLoading
+import com.couli.core.designsystem.CouliLogo
+import com.couli.core.designsystem.CouliLogoVariant
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTextStyles
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.SendCodeButton
+import com.couli.core.designsystem.LoadingSize
+import com.couli.core.designsystem.NavBar
+import com.couli.core.designsystem.NoticeBar
+import com.couli.core.designsystem.NoticeTone
+import com.couli.core.designsystem.PhoneField
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliFocusTarget
-import com.couli.core.designsystem.sendCodeAsButton
 import kotlinx.coroutines.delay
 
 /** UI 测试与冒烟用的标记。 */
@@ -98,8 +112,6 @@ object LoginTags {
     const val REMOVE_PENDING_INVITE = "login_remove_pending_invite"
     const val PHONE_CLEAR = "login_phone_clear"
     const val AGREE = "login_agree"
-    const val LINK_AGREEMENT = "login_link_agreement"
-    const val LINK_PRIVACY = "login_link_privacy"
     const val GET_CODE = "login_get_code"
     const val CONTINUE_CODE = "login_continue_code"
     const val CODE = "login_code"
@@ -108,6 +120,13 @@ object LoginTags {
 
     /** 限流时框下（格子下）的常驻红字。 */
     const val RATE_LIMITED = "login_rate_limited"
+
+    /** 登录失效后手机号页顶部的常驻提示条。 */
+    const val SESSION_EXPIRED = "login_session_expired"
+    const val INVITE_REWARD_RULES = "login_invite_reward_rules"
+
+    /** 提交中代替求助与重发的那一行。 */
+    const val CHECKING = "login_checking"
 
     /** 注册被安全校验拦下之后格子下的「验证码需要重新获取」。 */
     const val RESEND_NEEDED = "login_resend_needed"
@@ -119,8 +138,6 @@ object LoginTags {
 
     /** 协议确认框主按钮（同意并获取验证码 / 同意并登录，按动作取键）。 */
     const val CONFIRM_PRIMARY = "login_confirm_primary"
-    const val CONFIRM_LINK_AGREEMENT = "login_confirm_link_agreement"
-    const val CONFIRM_LINK_PRIVACY = "login_confirm_link_privacy"
     const val THIRD_PARTY = "login_third_party"
 
     /** 第三方登录按钮：`login_oauth_<provider>`。 */
@@ -135,12 +152,10 @@ object LoginAgreementType {
 }
 
 /**
- * 登录页（Login / LoginCode / LoginAgreeConfirm / LoginCodeBlocked / LoginDeletionProcessing / LoginSessionExpired；APP-05a）。
- * 读屏顺序按 A11yFocusLogin：关闭 → 手机号 → 协议勾选 →《用户协议》→《隐私政策》→ 获取验证码 → 其他登录方式 → 登录遇到问题；品牌方块
- * 对读屏隐藏。命中区不小于 48dp，两个协议链接与勾选单元各自独立（共性第 6 条）。
+ * 登录页（Login / LoginCode / LoginAgreeConfirm / LoginCodeBlocked / LoginDeletionProcessing / LoginSessionExpired；design/specs/app-login.md）。
+ * 读屏顺序：关闭 → 标题 → 手机号 → 协议勾选（整句）→《用户协议》→《隐私政策》→ 获取验证码 → 其他登录方式 → 登录遇到问题；品牌图标对读屏隐藏。
  *
- * APP-17a（登录改版闸前）：只删入口（设置、邀请码入口与手填框、【粘贴】、告知句、验证码页勾选行与【登录】）、转发事件、改读屏名与文案键；
- * 协议整句、确认框按动作取键、验证码满 6 位自动提交、验证码页求助入口都来自 [LoginViewModel]。DS-02 组件与排版在视觉闸后。
+ * 协议闸、确认框按动作取键、验证码满 6 位自动提交、倒计时与限流都来自 [LoginViewModel]，这里只画。
  */
 @Composable
 fun LoginScreen(
@@ -151,9 +166,8 @@ fun LoginScreen(
     model.bind(config)
     val state by model.state.collectAsStateWithLifecycle()
     val texts = config.texts
-    BackHandler {
-        if (state.step == LoginStep.CODE) model.onBackToPhone() else model.onClose()
-    }
+    // 手机号页不拦系统返回：登录页离开回退栈时 App 自己作废请求，系统的返回预览也看得到
+    BackHandler(enabled = state.step == LoginStep.CODE, onBack = model::onBackToPhone)
     // 共性第 20 条：页面重新出现（回前台、从协议页等返回）时立即按当前时钟重算倒计时与限流
     LifecycleResumeEffect(model) {
         model.onPageVisible()
@@ -187,11 +201,17 @@ fun LoginScreen(
                         .imePadding()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = CouliSpacing.space4)
-                        .padding(top = CouliSpacing.space4, bottom = CouliSpacing.space4)
+                        .padding(vertical = CouliSpacing.space4)
                         .then(if (config.restricted) Modifier.testTag(LoginTags.RESTRICTED) else Modifier),
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space6),
             ) {
-                if (state.step == LoginStep.PHONE) PhoneStep(model, state, config) else CodeStep(model, state, config)
+                // 只在第一次进页时自动弹键盘；从协议页、验证码页回来不再弹
+                var phoneFocused by rememberSaveable { mutableStateOf(false) }
+                if (state.step == LoginStep.PHONE) {
+                    PhoneStep(model, state, config, autoFocus = !phoneFocused) { phoneFocused = true }
+                } else {
+                    CodeStep(model, state, config)
+                }
             }
         }
         state.toast?.let { message ->
@@ -200,56 +220,33 @@ fun LoginScreen(
                 delay(TOAST_MILLIS)
                 model.onToastShown(id)
             }
-            CouliToast(
-                message = message,
-                icon = null,
-                announcementId = id,
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = CouliSpacing.space12, start = CouliSpacing.space4, end = CouliSpacing.space4),
-            )
+            CouliSnackbarHost { CouliSnackbar(message = message, icon = null, announcementId = id) }
         }
     }
     LoginDialogs(model, state, texts)
     val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(state.announceId) {
-        @Suppress("DEPRECATION") // 与 CouliToast 同：需要立即读出
+        @Suppress("DEPRECATION") // 与 CouliSnackbar 同：需要立即读出
         state.announce?.let(view::announceForAccessibility)
     }
 }
 
+/** 顶栏只有一个按钮：手机号页【关闭】、验证码页【返回】；标题写在内容区。系统返回由页面自己处理。 */
 @Composable
 private fun TopBar(
     model: LoginViewModel,
     state: LoginUiState,
     texts: LoginTexts,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = CouliSizes.touchTarget)
-                .padding(horizontal = CouliSpacing.space1),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (state.step == LoginStep.CODE) {
-            CouliIconButton(
-                icon = CouliIcons.back,
-                label = texts.text("login.back"),
-                onClick = model::onBackToPhone,
-                modifier = Modifier.testTag(LoginTags.BACK),
-            )
-        } else {
-            CouliIconButton(
-                icon = CouliIcons.close,
-                label = texts.text("login.close"),
-                onClick = model::onClose,
-                modifier = Modifier.testTag(LoginTags.CLOSE),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-    }
+    val onCode = state.step == LoginStep.CODE
+    NavBar(
+        title = "",
+        backLabel = texts.text(if (onCode) "login.back" else "login.close"),
+        onBack = if (onCode) model::onBackToPhone else model::onClose,
+        handleSystemBack = false,
+        navigationIcon = if (onCode) CouliIcons.systemBack else CouliIcons.close,
+        navigationModifier = Modifier.testTag(if (onCode) LoginTags.BACK else LoginTags.CLOSE),
+    )
 }
 
 @Composable
@@ -257,26 +254,21 @@ private fun PhoneStep(
     model: LoginViewModel,
     state: LoginUiState,
     config: LoginPageConfig,
+    autoFocus: Boolean,
+    onAutoFocused: () -> Unit,
 ) {
     val texts = config.texts
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        BrandMark(texts.text("login.brand"))
-        Text(
-            text = texts.text("login.title"),
-            style = CouliTypography.title,
-            color = CouliColors.textPrimary,
-            modifier = Modifier.semantics { heading() },
-        )
-    }
     val pendingCode by model.pendingInviteChanges.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val phoneFocus = remember { FocusRequester() }
     var focusAfterRemoval by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (!autoFocus) return@LaunchedEffect
+        onAutoFocused()
+        // 号码已经填好就不挡着按钮；读屏开着时输入焦点会把朗读位置带离标题，留给用户自己点
+        if (!PhoneNumber.isFilled(state.phone) && !context.touchExploration()) runCatching { phoneFocus.requestFocus() }
+    }
     LaunchedEffect(pendingCode, focusAfterRemoval) {
         // 码的变化可能晚一帧到：没清掉之前保留标记，等清掉再移焦。
         if (!focusAfterRemoval || pendingCode != null) return@LaunchedEffect
@@ -284,19 +276,50 @@ private fun PhoneStep(
         // 跟随消失的按钮移焦，同一帧收住输入框自动唤起的键盘。
         if (runCatching { phoneFocus.requestFocus() }.getOrDefault(false)) keyboard?.hide()
     }
+    if (state.sessionExpired) {
+        NoticeBar(
+            text = texts.text(LoginService.SESSION_EXPIRED_KEY),
+            tone = NoticeTone.WARNING,
+            modifier = Modifier.testTag(LoginTags.SESSION_EXPIRED),
+        )
+    }
     if (pendingCode != null) {
         model.pendingInviteRow?.let { row ->
-            PendingInviteNotice(row, texts) {
-                focusAfterRemoval = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+            PendingInviteCard(row, currentReward(config), texts) {
+                focusAfterRemoval = context.touchExploration()
                 model.removePendingInvite()
             }
         }
     }
-    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-        PhoneField(model, state, texts, phoneFocus)
+    BrandHeader(texts, config.restricted)
+    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+        PhoneInput(model, state, texts, phoneFocus)
         AgreementRow(model, state, texts)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+    GetCodeActions(model, state, texts)
+    // 共性第 28 条：受限登录保留第三方入口（只隐藏帮助等业务入口）
+    if (model.thirdParty.isNotEmpty()) ThirdPartySlot(model, state, texts)
+    if (!config.restricted) {
+        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CouliButton(
+                text = texts.text("login.help_entry"),
+                onClick = model::help,
+                variant = CouliButtonVariant.TEXT,
+                size = CouliButtonSize.COMPACT,
+                modifier = Modifier.testTag(LoginTags.HELP),
+            )
+        }
+    }
+}
+
+/** 【获取验证码】；已经发过码的，下面多一个【继续输入】入口。 */
+@Composable
+private fun GetCodeActions(
+    model: LoginViewModel,
+    state: LoginUiState,
+    texts: LoginTexts,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
         // 发码限流只禁用「获取验证码」（重新发码）；继续输入已收到的码是独立入口，不受限流与倒计时影响（共性第 11、12、16 条）
         val limited = state.sendLimitedSec > 0
         CouliButton(
@@ -310,44 +333,145 @@ private fun PhoneStep(
                     .testTag(LoginTags.GET_CODE),
         )
         if (state.issuedCodeSec > 0) {
-            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                TextLink(
-                    text = texts.text("login.code.continue"),
-                    onClick = model::onContinueCode,
-                    modifier = Modifier.testTag(LoginTags.CONTINUE_CODE),
-                )
-            }
+            CouliButton(
+                text = texts.text("login.code.continue"),
+                onClick = model::onContinueCode,
+                variant = CouliButtonVariant.TEXT,
+                size = CouliButtonSize.COMPACT,
+                modifier = Modifier.testTag(LoginTags.CONTINUE_CODE),
+            )
         }
     }
-    // 共性第 28 条：受限登录保留第三方入口（只隐藏帮助等业务入口）
-    if (model.thirdParty.isNotEmpty()) ThirdPartySlot(model, state, texts)
-    if (!config.restricted) HelpEntry(model, texts.text("login.help_entry"))
 }
 
-/** 待绑定码提示，受限登录由 ViewModel 隐藏。 */
+private fun Context.touchExploration(): Boolean = getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+
+/** App 图标、标题和一句用途。图标不随字号放大，键盘弹起时缩小让出位置；受限登录没有用途句（从强更页进来只为处理账号）。 */
 @Composable
-private fun PendingInviteNotice(
+private fun BrandHeader(
+    texts: LoginTexts,
+    restricted: Boolean,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        val size by animateDpAsState(if (imeOpen()) CouliSpacing.space10 else CouliSpacing.space16, label = "brand")
+        Box(
+            modifier = Modifier.size(size).background(CouliColors.brandPrimary, RoundedCornerShape(CouliRadius.card)),
+            contentAlignment = Alignment.Center,
+        ) {
+            CouliLogo(
+                CouliLogoVariant.MARK,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(BRAND_MARK_FRACTION),
+                inverse = true,
+            )
+        }
+        Text(
+            text = texts.text(if (restricted) "login.title.restricted" else "login.title"),
+            // 大字号下按词换行，不把「注册」拆开
+            style = CouliTypography.title.copy(lineBreak = LineBreak.Heading),
+            color = CouliColors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = CouliSpacing.space2).semantics { heading() },
+        )
+        if (!restricted) {
+            Text(
+                text = texts.text("login.subtitle"),
+                style = CouliTypography.footnote,
+                color = CouliColors.textSecondary,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** 待绑定码卡片，受限登录由 ViewModel 隐藏。[reward] 为 null（活动没开）时没有任何奖励文字。 */
+@Composable
+private fun PendingInviteCard(
     row: PendingInviteRow,
+    reward: InviteReward?,
     texts: LoginTexts,
     onRemove: () -> Unit,
 ) {
     val message = texts.format(row.textKey, mapOf("code" to row.code))
     val remove = texts.text(row.removeKey)
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().testTag(LoginTags.PENDING_INVITE),
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        itemVerticalAlignment = Alignment.CenterVertically,
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
+                .testTag(LoginTags.PENDING_INVITE)
+                .padding(start = CouliSpacing.space3),
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        WholeNumberText(text = message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        CouliButton(
-            text = remove,
-            onClick = onRemove,
-            variant = CouliButtonVariant.TEXT,
-            size = CouliButtonSize.COMPACT,
-            modifier = Modifier.testTag(LoginTags.REMOVE_PENDING_INVITE),
-            accessibilityLabel = "$remove $message",
+        Icon(
+            CouliIcons.info,
+            contentDescription = null,
+            tint = CouliColors.textSecondary,
+            modifier = Modifier.padding(top = CouliSpacing.space3).size(CouliSizes.iconMedium),
         )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.weight(1f).padding(vertical = CouliSpacing.space2)) {
+                    WholeNumberText(text = message, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+                }
+                CouliButton(
+                    text = remove,
+                    onClick = onRemove,
+                    variant = CouliButtonVariant.TEXT,
+                    size = CouliButtonSize.COMPACT,
+                    modifier = Modifier.testTag(LoginTags.REMOVE_PENDING_INVITE),
+                    accessibilityLabel = "$remove $message",
+                )
+            }
+            if (reward != null) InviteRewardLine(reward, texts)
+        }
     }
+}
+
+@Composable
+private fun currentReward(config: LoginPageConfig): InviteReward? {
+    val seen by config.inviteRewardChanges.collectAsStateWithLifecycle(initialValue = null)
+    return remember(config, seen) { config.inviteReward() }
+}
+
+@Composable
+private fun InviteRewardLine(
+    reward: InviteReward,
+    texts: LoginTexts,
+) = FlowRow(
+    modifier = Modifier.fillMaxWidth().padding(end = CouliSpacing.space3),
+    horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    itemVerticalAlignment = Alignment.CenterVertically,
+) {
+    WholeNumberText(
+        text = texts.format("invite.reward.tip", mapOf("amount" to reward.amount)),
+        style = CouliTypography.footnote,
+        color = CouliColors.textSecondary,
+    )
+    reward.onRules?.let { open ->
+        InlineAction(texts.text("invite.share.reward_rules"), onClick = open, modifier = Modifier.testTag(LoginTags.INVITE_REWARD_RULES))
+    }
+}
+
+/** 与旁边文字对齐的文字操作：左右没有内边距，命中区高 48。 */
+@Composable
+private fun InlineAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) = Box(
+    modifier =
+        Modifier
+            .heightIn(min = CouliSizes.touchTarget)
+            .clickable(role = Role.Button, onClick = onClick)
+            .then(modifier),
+    contentAlignment = Alignment.CenterStart,
+) {
+    Text(text = text, style = CouliTypography.footnote, color = CouliColors.textLink)
 }
 
 @Composable
@@ -374,239 +498,161 @@ private fun CodeStep(
     val pendingCode by model.pendingInviteChanges.collectAsStateWithLifecycle()
     val known = rememberSaveable { pendingCode.orEmpty() }
     if (pendingCode != null && pendingCode != known) {
-        model.pendingInviteRow?.let { row -> PendingInviteNotice(row, texts, model::removePendingInvite) }
+        model.pendingInviteRow?.let { row -> PendingInviteCard(row, currentReward(config), texts, model::removePendingInvite) }
     }
     // 满 6 位自动提交（没有【登录】按钮、没有勾选行）；失败清格时输入框不卸载，焦点与键盘留在格子上（坑 23）
-    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+    Column(modifier = Modifier.padding(top = CouliSpacing.space2)) {
         CodeCells(model, state, texts)
-        state.codeError?.let { message ->
-            Text(text = message, style = CouliTypography.footnote, color = CouliColors.statusErrorText)
+        val limited = state.sendLimitedSec > 0 || state.loginLimitedSec > 0
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            val hint = Modifier.padding(top = CouliSpacing.space2)
+            state.codeError?.let { message -> CodeHint(message, isError = !state.codeExpired, modifier = hint) }
+            if (state.resendNeeded && state.codeError == null) {
+                CodeHint(texts.text("login.code.resend_needed"), isError = false, modifier = hint.testTag(LoginTags.RESEND_NEEDED))
+            }
+            if (limited) Box(hint) { RateLimitedText(texts) }
         }
-        if (state.resendNeeded && state.codeError == null) ResendNeededHint(texts)
-        if (state.sendLimitedSec > 0 || state.loginLimitedSec > 0) RateLimitedText(texts)
-        ResendRow(model, state, texts)
+        CodeActions(model, state, config)
     }
-    // 验证码页唯一的求助入口「收不到验证码？」（坑 18、25）；受限登录不显示业务入口
-    if (!config.restricted) HelpEntry(model, texts.text("login.code.help_entry"))
 }
 
-/** 品牌方块 72 × 72（设计稿固定尺寸，不随字号放大；对读屏隐藏，标题已说明页面）。 */
+/** 格子下的一句说明：输错了用红字加警示图标；失效、需要重新获取不是输错，用次要色加说明图标。 */
 @Composable
-private fun BrandMark(text: String) {
-    val density = LocalDensity.current
-    val fixed = with(density) { BRAND_FONT_DP.dp.toSp() }
-    Box(
-        modifier =
-            Modifier
-                .size(BRAND_SIZE.dp)
-                .background(CouliColors.brandPrimary, RoundedCornerShape(BRAND_RADIUS.dp))
-                .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = CouliColors.textInverse,
-            style = TextStyle(fontSize = fixed, lineHeight = fixed * BRAND_LINE, fontWeight = FontWeight.Bold),
-            maxLines = 1,
+private fun CodeHint(
+    text: String,
+    isError: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val color = if (isError) CouliColors.statusErrorText else CouliColors.textSecondary
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+        Icon(
+            imageVector = if (isError) CouliIcons.alert else CouliIcons.info,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.padding(top = CouliSpacing.space1 / 2).size(CouliSizes.iconSmall),
         )
+        Text(text = text, style = CouliTypography.footnote, color = color)
+    }
+}
+
+/**
+ * 格子下面一行：求助在左，倒计时或【重新获取】在右，放不下时上下排。提交中换成「正在登录…」，高度不变，下面的内容不跳。
+ * 求助是验证码页唯一的业务入口（坑 18、25），受限登录不显示。
+ */
+@Composable
+private fun CodeActions(
+    model: LoginViewModel,
+    state: LoginUiState,
+    config: LoginPageConfig,
+) {
+    val texts = config.texts
+    var height by remember { mutableIntStateOf(0) }
+    if (state.loggingIn) {
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = maxOf(CouliSizes.touchTarget, with(LocalDensity.current) { height.toDp() }))
+                    .testTag(LoginTags.CHECKING)
+                    .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CouliLoading(description = "", size = LoadingSize.SMALL)
+            Text(text = texts.text("login.code.checking"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        }
+        return
+    }
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().onSizeChanged { height = it.height },
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (!config.restricted) {
+            InlineAction(texts.text("login.code.help_entry"), onClick = model::help, modifier = Modifier.testTag(LoginTags.HELP))
+        }
+        // 发码后的倒计时与限流共用一处等待文字；从手机号步【继续输入验证码】进来时，限流的剩余秒数先到
+        val waitSec = maxOf(state.resendSec, state.sendLimitedSec)
+        Box(modifier = Modifier.weight(1f)) {
+            BindCodeSendRow(
+                text = if (waitSec > 0) WaitLabel.of(WaitLabel.RESEND, waitSec).text(texts) else texts.text("login.code.resend"),
+                enabled = waitSec == 0 && !state.sending,
+                tag = LoginTags.RESEND,
+                onClick = model::onResend,
+            )
+        }
     }
 }
 
 @Composable
-private fun PhoneField(
+private fun PhoneInput(
     model: LoginViewModel,
     state: LoginUiState,
     texts: LoginTexts,
     focus: FocusRequester,
 ) {
     val label = texts.text("login.phone.label")
-    val prefix = texts.text("login.phone.prefix")
     Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         Text(text = label, style = CouliTypography.footnote, color = CouliColors.textSecondary, modifier = Modifier.clearAndSetSemantics {})
-        InputBox(error = state.phoneError != null) {
-            Text(
-                text = prefix,
-                style = CouliTypography.body,
-                color = CouliColors.textPrimary,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-            Box(
-                modifier =
-                    Modifier
-                        .padding(horizontal = CouliSpacing.space3)
-                        .width(CouliSizes.hairline)
-                        .height(CouliSpacing.space6)
-                        .background(CouliColors.borderSubtle),
-            )
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (state.phone.isEmpty()) {
-                    Text(
-                        text = texts.text("login.phone.placeholder"),
-                        style = CouliTypography.body,
-                        color = CouliColors.textSecondary,
-                        modifier = Modifier.clearAndSetSemantics {},
-                    )
-                }
-                CouliBasicTextField(
-                    value = state.phone,
-                    onValueChange = model::onPhoneChange,
-                    singleLine = true,
-                    textStyle = CouliTypography.body.copy(color = CouliColors.textPrimary),
-                    cursorBrush = SolidColor(CouliColors.textPrimary),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .couliFocusTarget(focus)
-                            .testTag(LoginTags.PHONE)
-                            .semantics {
-                                contentDescription = "$label $prefix"
-                                state.phoneError?.let { error(it) }
-                            },
-                )
-            }
-            if (state.phone.isNotEmpty()) {
-                CouliIconButton(
-                    icon = CouliIcons.close,
-                    label = texts.text("login.phone.clear"),
-                    onClick = model::onClearPhone,
-                    tint = CouliColors.textSecondary,
-                    iconSize = CouliSizes.iconSmall,
-                    modifier = Modifier.testTag(LoginTags.PHONE_CLEAR),
-                )
-            }
-        }
-        state.phoneError?.let { message ->
-            Text(text = message, style = CouliTypography.footnote, color = CouliColors.statusErrorText)
-        }
+        PhoneField(
+            value = state.phone,
+            onValueChange = model::onPhoneChange,
+            placeholder = texts.text("login.phone.placeholder"),
+            clearLabel = texts.text("login.phone.clear"),
+            prefix = null,
+            error = state.phoneError,
+            accessibilityLabel = label,
+            imeAction = ImeAction.Done,
+            clearButtonModifier = Modifier.testTag(LoginTags.PHONE_CLEAR),
+            inputModifier = Modifier.couliFocusTarget(focus).testTag(LoginTags.PHONE),
+        )
         if (state.sendLimitedSec > 0) RateLimitedText(texts)
     }
 }
 
-/** 白底描边输入框：最小高 52，圆角 12。 */
-@Composable
-private fun InputBox(
-    error: Boolean,
-    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = INPUT_MIN_HEIGHT.dp)
-                .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.button))
-                .border(
-                    CouliSizes.hairline,
-                    if (error) CouliColors.statusErrorText else CouliColors.borderControl,
-                    RoundedCornerShape(CouliRadius.button),
-                ).padding(start = CouliSpacing.space3),
-        verticalAlignment = Alignment.CenterVertically,
-        content = content,
-    )
-}
-
-/**
- * 协议行（共性第 6 条）：勾选单元（复选框 + 整句开头到第一个链接）、《用户协议》、《隐私政策》三个命中区各自独立、各不小于 48dp；窄屏或大字号时
- * 按节换行。文字来自整句 login.agree.text（[AgreementSentence]，G16），勾选单元的读屏名是整句。
- */
+/** 协议行：一段话，两个协议链接在句子里；整行读成一个复选框，协议另可单独打开（03 §10.2）。文字来自整句 login.agree.text。 */
 @Composable
 private fun AgreementRow(
     model: LoginViewModel,
     state: LoginUiState,
     texts: LoginTexts,
 ) {
-    val sentence = agreementSentence(texts, AGREE_TEXT_KEY)
     val checkedText = texts.text(if (state.agreed) "login.agree.checked" else "login.agree.unchecked")
-    val style = CouliTypography.caption
-    val lead = sentence.spans.firstOrNull()?.let { sentence.text.substring(0, it.start) } ?: sentence.text
-    FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-        Row(
-            modifier =
-                Modifier
-                    .heightIn(min = CouliSizes.touchTarget)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Checkbox,
-                        onClick = model::onToggleAgreement,
-                    ).semantics(mergeDescendants = true) {
-                        contentDescription = sentence.accessibilityText
-                        toggleableState = ToggleableState(state.agreed)
-                        stateDescription = checkedText
-                    }.testTag(LoginTags.AGREE),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        ) {
-            CheckMark(state.agreed)
-            Text(text = lead, style = style, color = CouliColors.textSecondary, modifier = Modifier.clearAndSetSemantics {})
-        }
-        Spacer(Modifier.width(CouliSpacing.space1))
-        AgreementLinks(sentence, texts, style, CouliColors.textSecondary, AGREEMENT_LINK_TAGS, model::openAgreement)
-    }
+    AgreementCheckRow(
+        checked = state.agreed,
+        onCheckedChange = { model.onToggleAgreement() },
+        text = agreementText(texts, AGREE_TEXT_KEY, model::openAgreement),
+        systemCheckbox = true,
+        modifier =
+            Modifier.testTag(LoginTags.AGREE).semantics {
+                contentDescription = texts.text(AGREE_TEXT_KEY)
+                stateDescription = checkedText
+            },
+    )
 }
 
-/** 协议整句：链接按《…》原文在整句里定位（[AgreementSentence.of]）。 */
-private fun agreementSentence(
+/** 协议整句（[key]），链接按《…》原文在句中定位（[AgreementSentence.of]）；没能定位到的协议接在句尾，不让入口因文案调整而消失。 */
+@Composable
+private fun agreementText(
     texts: LoginTexts,
     key: String,
-): AgreementSentence =
-    AgreementSentence.of(
-        texts.text(key),
-        linkedMapOf(
-            LoginAgreementType.AGREEMENT to texts.text("login.agree.agreement"),
-            LoginAgreementType.PRIVACY to texts.text("login.agree.privacy"),
-        ),
-    )
-
-/**
- * 整句里第一个链接起的部分：链接（独立命中区）与链接之间、之后的普通文字依次排开；字典里没能定位到的协议仍补一个独立链接（不让协议入口
- * 因文案调整而消失）。[tags] 协议类型 → 测试标记。
- */
-@Composable
-@Suppress("LongParameterList") // 整句、文案、样式与出口逐项给（登录页协议行与确认框正文共用）
-private fun AgreementLinks(
-    sentence: AgreementSentence,
-    texts: LoginTexts,
-    style: TextStyle,
-    color: Color,
-    tags: Map<String, String>,
     onOpen: (type: String) -> Unit,
-) {
-    sentence.spans.forEachIndexed { index, span ->
-        val tail = sentence.text.substring(span.end, sentence.spans.getOrNull(index + 1)?.start ?: sentence.text.length)
-        TextLink(
-            text = sentence.text.substring(span.start, span.end),
-            onClick = { onOpen(span.type) },
-            style = style,
-            padding = 0.dp,
-            modifier = Modifier.testTag(tags.getValue(span.type)),
-        )
-        if (tail.isNotEmpty()) Text(text = tail, style = style, color = color)
-    }
-    tags.keys.filter { type -> sentence.spans.none { it.type == type } }.forEach { type ->
-        TextLink(
-            text = texts.text("login.agree.$type"),
-            onClick = { onOpen(type) },
-            style = style,
-            padding = 0.dp,
-            modifier = Modifier.testTag(tags.getValue(type)),
-        )
-    }
-}
-
-@Composable
-private fun CheckMark(checked: Boolean) {
-    val shape = RoundedCornerShape(CouliRadius.small)
-    Box(
-        modifier =
-            Modifier
-                .size(CouliSizes.iconMedium)
-                .background(if (checked) CouliColors.brandPrimary else CouliColors.backgroundSurface, shape)
-                .then(if (checked) Modifier else Modifier.border(CouliSizes.hairline, CouliColors.borderControl, shape)),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (checked) {
-            Icon(CouliIcons.check, contentDescription = null, tint = CouliColors.textInverse, modifier = Modifier.size(CouliSizes.iconTiny))
+): AnnotatedString {
+    val open by rememberUpdatedState(onOpen)
+    val color = CouliColors.textLink
+    val sentence = texts.text(key)
+    val links = AGREEMENT_TYPES.associateWith { texts.text("login.agree.$it") }
+    return remember(sentence, links, color) {
+        val missing = links.filterValues { it !in sentence }.values
+        val spans = AgreementSentence.of(sentence + missing.joinToString(""), links)
+        buildAnnotatedString {
+            append(spans.text)
+            spans.spans.forEach { span ->
+                addLink(
+                    LinkAnnotation.Clickable(span.type, TextLinkStyles(SpanStyle(color = color))) { open(span.type) },
+                    span.start,
+                    span.end,
+                )
+            }
         }
     }
 }
@@ -621,54 +667,9 @@ internal fun RateLimitedText(texts: LoginTexts) =
         modifier = Modifier.testTag(LoginTags.RATE_LIMITED),
     )
 
-/** 「验证码需要重新获取」：是说明不是输错，用次要色加说明图标。 */
-@Composable
-private fun ResendNeededHint(texts: LoginTexts) =
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.testTag(LoginTags.RESEND_NEEDED),
-    ) {
-        Icon(
-            imageVector = CouliIcons.info,
-            contentDescription = null,
-            tint = CouliColors.textSecondary,
-            modifier = Modifier.size(CouliSizes.iconSmall),
-        )
-        Text(text = texts.text("login.code.resend_needed"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-    }
-
-/** 文字链接：命中区高不小于 48dp。 */
-@Composable
-private fun TextLink(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    style: TextStyle = CouliTypography.footnote,
-    color: Color = CouliColors.textLink,
-    padding: Dp = CouliSpacing.space2,
-    enabled: Boolean = true,
-) {
-    Box(
-        modifier =
-            modifier
-                .defaultMinSize(minHeight = CouliSizes.touchTarget)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).padding(horizontal = padding),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = text, style = style, color = color)
-    }
-}
-
 /**
- * 6 个验证码格（共性第 7 条）：格宽按可用宽度均分（格间 8dp），格高随字号缩放（数字行高 + 上下留白，不小于 56dp）；320dp 宽与 200% 字号下
- * 六位都完整可见。透明输入框盖在格子上接收输入（数字键盘），读屏把整组当作一个「验证码」输入框。
+ * 6 个验证码格：格子用组件库的，透明输入框盖在上面接收输入（[CodeTextField]），读屏把整组当作一个「验证码」输入框。格高随字号增高；
+ * 提交中内容改不动，样子和键盘都不变。
  */
 @Composable
 private fun CodeCells(
@@ -678,52 +679,23 @@ private fun CodeCells(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val gap = CouliSpacing.space2
-        val cellWidth = (maxWidth - gap * (CodeInput.LENGTH - 1)) / CodeInput.LENGTH
-        val style =
-            CouliTextStyles.amountTitle.copy(
-                fontSize = CouliTypography.heading.fontSize,
-                lineHeight = CouliTypography.heading.lineHeight,
-            )
-        val lineHeight = with(LocalDensity.current) { style.lineHeight.toDp() }
-        val cellHeight = maxOf(CODE_CELL_MIN_HEIGHT.dp, lineHeight + CouliSpacing.space5)
-        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.clearAndSetSemantics {}) {
-            repeat(CodeInput.LENGTH) { index ->
-                val digit =
-                    state.code
-                        .getOrNull(index)
-                        ?.toString()
-                        .orEmpty()
-                val current = index == state.code.length.coerceAtMost(CodeInput.LENGTH - 1) && state.code.length < CodeInput.LENGTH
-                val borderColor =
-                    when {
-                        state.codeError != null -> CouliColors.statusErrorText
-                        current -> CouliColors.focusRing
-                        else -> CouliColors.borderControl
-                    }
-                Box(
-                    modifier =
-                        Modifier
-                            .width(cellWidth)
-                            .height(cellHeight)
-                            .background(CouliColors.backgroundSurface, RoundedCornerShape(CouliRadius.button))
-                            .border(
-                                if (current) CouliSizes.hairline * 2 else CouliSizes.hairline,
-                                borderColor,
-                                RoundedCornerShape(CouliRadius.button),
-                            ).testTag(LoginTags.CODE_CELL + index),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(text = digit, style = style, color = CouliColors.textPrimary, textAlign = TextAlign.Center, maxLines = 1)
-                }
-            }
-        }
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val digitLine = with(LocalDensity.current) { CouliTypography.heading.lineHeight.toDp() }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        CodeCellRow(
+            value = state.code,
+            focused = focused,
+            error = state.codeError != null && !state.codeExpired,
+            cellMinHeight = maxOf(CouliComponentTokens.codeCellHeight, digitLine + CouliSpacing.space5),
+            cellModifier = { Modifier.testTag(LoginTags.CODE_CELL + it) },
+            modifier = Modifier.clearAndSetSemantics {},
+        )
         CodeTextField(
             source = model.state,
             code = LoginUiState::code,
             onEdit = model::onCodeChange,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             modifier =
                 Modifier
                     .matchParentSize()
@@ -731,44 +703,12 @@ private fun CodeCells(
                     .testTag(LoginTags.CODE)
                     .semantics {
                         contentDescription = texts.text("login.code.label")
+                        contentType = ContentType.SmsOtpCode
                         state.codeError?.let { error(it) }
                     },
+            interactionSource = interaction,
+            locked = LoginUiState::loggingIn,
         )
-    }
-}
-
-@Composable
-private fun ResendRow(
-    model: LoginViewModel,
-    state: LoginUiState,
-    texts: LoginTexts,
-) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        // 发码后的倒计时与限流共用一处等待文字；从手机号步【继续输入验证码】进来时，限流的剩余秒数先到
-        val waitSec = maxOf(state.resendSec, state.sendLimitedSec)
-        val waiting = waitSec > 0
-        val label = if (waiting) WaitLabel.of(WaitLabel.RESEND, waitSec).text(texts) else texts.text("login.code.resend")
-        val enabled = !waiting && !state.sending
-        val style = CouliTypography.footnote.copy(fontFeatureSettings = "tnum")
-        if (sendCodeAsButton()) {
-            // FU-AND-ADAPT-CHECK ①：200% 下倒计时 / 重新获取改描边按钮（与绑号、换号同款），仍靠右、不缩字
-            SendCodeButton(
-                text = label,
-                onClick = model::onResend,
-                textStyle = style,
-                enabled = enabled,
-                modifier = Modifier.testTag(LoginTags.RESEND),
-            )
-        } else {
-            TextLink(
-                text = label,
-                onClick = model::onResend,
-                enabled = enabled,
-                color = if (waiting) CouliColors.textSecondary else CouliColors.textLink,
-                style = style,
-                modifier = Modifier.testTag(LoginTags.RESEND),
-            )
-        }
     }
 }
 
@@ -820,9 +760,8 @@ private fun ThirdPartySlot(
                     modifier =
                         Modifier
                             .widthIn(min = OAUTH_MIN_WIDTH.dp)
+                            .clip(RoundedCornerShape(CouliRadius.button))
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
                                 enabled = enabled,
                                 role = Role.Button,
                                 onClick = { model.onThirdParty(provider) },
@@ -861,17 +800,6 @@ private fun ThirdPartySlot(
     }
 }
 
-/** 求助入口（一页一个）：[label] 是可见文字，也是读屏名；点击由 App 按 help_links.login_help 打开（坑 18）。 */
-@Composable
-private fun HelpEntry(
-    model: LoginViewModel,
-    label: String,
-) {
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        TextLink(text = label, onClick = { model.help() }, modifier = Modifier.testTag(LoginTags.HELP))
-    }
-}
-
 @Composable
 private fun LoginDialogs(
     model: LoginViewModel,
@@ -882,14 +810,20 @@ private fun LoginDialogs(
         // G10：四个键按动作取（获取验证码 / 第三方 / 其余）；次按钮【不同意】、点遮罩、返回都只关弹窗、留在本页
         LoginDialog.AGREE_CONFIRM -> {
             val keys = state.confirmation ?: AgreementConfirmKeys.of(LoginAgreementAction.LOGIN)
-            CouliDialog(
+            CouliAlertDialog(
                 title = texts.text(keys.titleKey),
                 confirmText = texts.text(keys.primaryKey),
                 onConfirm = model::onConfirmAgree,
                 onDismissRequest = model::onCancelConfirm,
                 dismissText = texts.text(keys.secondaryKey),
-                body = { ConfirmBody(model, texts, keys.bodyKey) },
                 confirmTag = LoginTags.CONFIRM_PRIMARY,
+                body = {
+                    Text(
+                        text = agreementText(texts, keys.bodyKey, model::onConfirmLink),
+                        style = CouliTypography.footnote,
+                        color = CouliColors.textPrimary,
+                    )
+                },
             )
         }
 
@@ -907,7 +841,7 @@ private fun LoginDialogs(
         }
 
         LoginDialog.DELETION_PROCESSING -> {
-            CouliDialog(
+            CouliAlertDialog(
                 title = texts.text("error.10007"),
                 message = texts.text("login.deletion.body"),
                 confirmText = texts.text("login.deletion.ok"),
@@ -915,6 +849,7 @@ private fun LoginDialogs(
                 onDismissRequest = model::onDismissDialog,
                 dismissText = texts.text("login.deletion.cs"),
                 onDismiss = model::customerService,
+                ownWidth = true,
             )
         }
 
@@ -931,7 +866,7 @@ private fun RiskDialog(
     state: LoginUiState,
     texts: LoginTexts,
     message: String?,
-) = CouliDialog(
+) = CouliAlertDialog(
     title = texts.text(state.riskTitleKey ?: RISK_TITLE_KEY),
     message = message,
     confirmText = texts.text("login.risk_blocked.ok"),
@@ -939,31 +874,13 @@ private fun RiskDialog(
     onDismissRequest = model::onDismissDialog,
     dismissText = texts.text("cs.appeal_entry"),
     onDismiss = model::customerService,
+    ownWidth = true,
 )
 
-/** 确认框正文（整句 [bodyKey]）：《用户协议》《隐私政策》是两个可点的链接，读屏单独聚焦（共性第 8 条），各自命中区 48dp；点了只关框、打开协议页。 */
-@Composable
-private fun ConfirmBody(
-    model: LoginViewModel,
-    texts: LoginTexts,
-    bodyKey: String,
-) {
-    val sentence = agreementSentence(texts, bodyKey)
-    val style = CouliTypography.footnote
-    val lead = sentence.spans.firstOrNull()?.let { sentence.text.substring(0, it.start) } ?: sentence.text
-    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-        if (lead.isNotEmpty()) Text(text = lead, style = style, color = CouliColors.textPrimary)
-        AgreementLinks(sentence, texts, style, CouliColors.textPrimary, CONFIRM_LINK_TAGS, model::onConfirmLink)
-    }
-}
-
 private const val TOAST_MILLIS = 2_000L
-private const val BRAND_SIZE = 72
-private const val BRAND_RADIUS = 20
-private const val BRAND_FONT_DP = 20
-private const val BRAND_LINE = 1.43f
-private const val INPUT_MIN_HEIGHT = 52
-private const val CODE_CELL_MIN_HEIGHT = 56
+
+/** 图标里标志占的比例（标志图四周自带留白）。 */
+private const val BRAND_MARK_FRACTION = 0.9f
 
 /** 第三方按钮：两个按钮间距 40、每个至少 64 宽（设计稿 Login）。 */
 private const val OAUTH_GAP = 40
@@ -978,10 +895,4 @@ private const val RISK_TITLE_KEY = "error.44001"
 /** 协议整句（BR-TEXT-14 表 C）。 */
 private const val AGREE_TEXT_KEY = "login.agree.text"
 
-private val AGREEMENT_LINK_TAGS =
-    linkedMapOf(LoginAgreementType.AGREEMENT to LoginTags.LINK_AGREEMENT, LoginAgreementType.PRIVACY to LoginTags.LINK_PRIVACY)
-private val CONFIRM_LINK_TAGS =
-    linkedMapOf(
-        LoginAgreementType.AGREEMENT to LoginTags.CONFIRM_LINK_AGREEMENT,
-        LoginAgreementType.PRIVACY to LoginTags.CONFIRM_LINK_PRIVACY,
-    )
+private val AGREEMENT_TYPES = listOf(LoginAgreementType.AGREEMENT, LoginAgreementType.PRIVACY)

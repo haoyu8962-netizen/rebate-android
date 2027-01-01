@@ -11,6 +11,8 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,6 +81,8 @@ import com.couli.feature.trade.UnavailableWebCodeAuthorizer
 import java.io.File
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.inject.Provider
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonNull
@@ -1066,6 +1070,77 @@ class AppAgentIntegrationTest {
         )
     }
 
+    /** 京东这个商品暂不支持返利（30121）：原因留在弹框里，能去【搜相似商品】；对话里的卡不改。 */
+    @Test
+    fun anUnsupportedProductKeepsItsReasonAndItsCard() {
+        launch(withTrade = true)
+        openReply = { json("""{"code":30121,"msg":"","data":{},"trace_id":"trace-000128"}""") }
+
+        fun products() =
+            agent.controller.value!!
+                .snapshot.value.turns
+                .single()
+                .cards
+                .flatMap { card -> card.products.map { it.json } }
+        send()
+        push(fixtureLines("normal"))
+        val before = products()
+        clickBuy()
+        idleUntil {
+            openRequests.isNotEmpty() && agent
+                .purchaseController()
+                ?.state
+                ?.value
+                ?.phase != PurchasePhase.LOADING
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
+        settle()
+        composeRule.onNode(hasText("京东这个商品暂不支持返利") and hasAnyAncestor(isDialog())).assertExists()
+        composeRule.onNode(hasText("仍去购买", substring = true)).assertDoesNotExist()
+        assertEquals("历史卡不改", before, products())
+        composeRule.onNode(hasText("搜相似商品") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        settle()
+        assertEquals("Search", topRoute())
+        assertEquals(1, openRequests.size)
+    }
+
+    /** 用户已经取消，30121 晚到：不弹框，对话里的卡不改。 */
+    @Test
+    fun anUnsupportedProductAnsweredAfterCancellingSaysNothing() {
+        launch(withTrade = true)
+        val held = CountDownLatch(1)
+        val answered = CountDownLatch(1)
+        openReply = {
+            held.await(HELD_SECONDS, TimeUnit.SECONDS)
+            json("""{"code":30121,"msg":"","data":{},"trace_id":"trace-000129"}""").also { answered.countDown() }
+        }
+
+        fun cards() =
+            agent.controller.value!!
+                .snapshot.value.turns
+                .single()
+                .cards
+                .flatMap { card -> card.products.map { it.json } }
+        send()
+        push(fixtureLines("normal"))
+        val before = cards()
+        clickBuy()
+        idleUntil { openRequests.isNotEmpty() }
+        val purchase = agent.purchaseController()!!
+        assertEquals("前提：请求在途", PurchasePhase.LOADING, purchase.state.value.phase)
+        composeRule.runOnUiThread { purchase.cancelLoading() }
+        held.countDown()
+        // 答复真正写回来之后再看
+        assertTrue("晚到的答复已写出", answered.await(HELD_SECONDS, TimeUnit.SECONDS))
+        repeat(SETTLES) {
+            Thread.sleep(SETTLE_MILLIS)
+            settle()
+        }
+        composeRule.onNode(hasText("京东这个商品暂不支持返利", substring = true)).assertDoesNotExist()
+        assertNull(purchase.state.value.dialog)
+        assertEquals("历史卡不改", before, cards())
+    }
+
     private fun availabilityOf(product: JsonObject): String? = (product["availability"] as? JsonPrimitive)?.content
 
     private fun timeoutNow() {
@@ -1128,6 +1203,9 @@ class AppAgentIntegrationTest {
 
     private companion object {
         const val ROUNDS = 4
+        const val HELD_SECONDS = 20L
+        const val SETTLES = 5
+        const val SETTLE_MILLIS = 50L
         const val POLL_MS = 20L
         const val SWIPES = 30
 

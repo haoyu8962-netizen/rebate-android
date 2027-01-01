@@ -30,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * S17–S19 / G-S09 / G-S10：修改昵称子页——卡内 17/600 可见标签 → 组件库外框输入（控件边 1、圆角 12）→ 错误行（14 错误色、带图标、assertive、移焦、
- * 只出现一次）→ 说明句（12 次文字，卡内最后）；【保存】在底部固定白底操作栏（12/16），840 同样限宽。行为原样：字素计数（不截断输入）、保存判定、
+ * 只出现一次）；卡片下面是说明句（12 次文字），再下面紧跟【保存】（UI-r4 `account.nickname`），840 同样限宽。行为原样：字素计数（不截断输入）、保存判定、
  * 30415 后不置灰（G-S10）、保存恰一次。
  */
 @RunWith(AndroidJUnit4::class)
@@ -148,7 +148,7 @@ class SettingsVisualNicknameTest {
         assertEquals("保存恰一次", 1, host.nickname.saves.size)
     }
 
-    @Test fun s18HintIsInsideCardAsLastItemWith16Padding() {
+    @Test fun s18HintSitsBelowTheCard() {
         open()
         val label = label().textBox()
         val note = rule.textNode(hint)
@@ -157,29 +157,53 @@ class SettingsVisualNicknameTest {
         val px = rule.pixels()
         val cx = px.width / 2f
         val cardTop = px.edgeUp(cx, label.top - 1, host.palette.surface)
-        val cardBottom = px.edgeDown(cx, box.bottom, host.palette.surface)
+        val counterBottom =
+            rule
+                .textNode("4/16")
+                .textBox()
+                .bottom
+        val cardBottom = px.edgeDown(cx, counterBottom, host.palette.surface)
         assertDp("卡内上 16", 16f, label.top - cardTop, d)
-        assertDp("卡内下 16（说明句移进卡内、在最后）", 16f, cardBottom - box.bottom, d)
-        assertTrue("说明在输入框下", box.top > host.editable().box().bottom)
-        assertDp("说明与标签左齐", 0f, box.left - label.left, d)
+        assertDp("卡内下 16（计数是卡里最后一行）", 16f, cardBottom - counterBottom, d)
+        assertDp("说明在卡片下面 12", 12f, box.top - cardBottom, d)
+        assertDp("说明左缩进 4（相对卡片）", 20f, box.left, d)
         assertEquals("说明 12", 12f, note.textStyle().fontSize.value, 0.01f)
         assertEquals("说明次文字色", host.palette.secondary, note.textStyle().color)
     }
 
-    @Test fun s19SaveLivesInFixedWhiteBottomBar() {
+    @Test fun limitsComeFromTheConfig() {
+        host.env.config = SettingsVisualFixtures.nicknameConfig(min = 2, max = 10, monthly = 5)
+        open()
+        assertEquals("说明的数字取配置", 1, host.count("2–10 个字，保存前会做内容检查；每月最多修改 5 次。头像暂不支持修改"))
+        host.type("一二三四五六七八九十")
+        assertEquals("10/10", counter())
+        host.node(MeTags.NICKNAME_SAVE).assertIsEnabled()
+        host.type("一二三四五六七八九十一")
+        assertEquals("11/10", counter())
+        assertEquals(1, host.count("昵称最多 10 个字"))
+        host.node(MeTags.NICKNAME_SAVE).assertIsNotEnabled()
+        host.type("一")
+        host.node(MeTags.NICKNAME_SAVE).assertIsNotEnabled()
+    }
+
+    @Test fun withoutConfigTheNoteHasNoNumbersAndTheCounterUses16() {
+        host.env.config = null
+        open()
+        assertEquals("不写数字的说明", 1, host.count("保存前会做内容检查，每月修改次数有限。头像暂不支持修改"))
+        assertEquals("4/16", counter())
+        host.type(SettingsVisualFixtures.tooLong)
+        host.node(MeTags.NICKNAME_SAVE).assertIsNotEnabled()
+    }
+
+    @Test fun s19SaveFollowsTheNoteInsideTheScrollingContent() {
         open()
         val save = host.node(MeTags.NICKNAME_SAVE)
         val d = save.density()
         val box = save.box()
-        val scroll = rule.scrollUnder(MeTags.NICKNAME_PAGE).box()
-        assertTrue("【保存】不在滚动内容里：$box / $scroll", box.top >= scroll.bottom - 1)
-        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
-        assertDp("操作栏下内边距 12（无系统导航条）", 12f, root.bottom - box.bottom, d)
+        assertTrue("【保存】在滚动内容里（大字、键盘弹起时能滚到）", save.insideScroll())
+        assertDp("紧跟在说明后面 12", 12f, box.top - rule.textNode(hint).textBox().bottom, d)
         assertDp("左 16", 16f, box.left, d)
         assertDp("右 374", 374f, box.right, d)
-        val px = rule.pixels()
-        assertTrue("操作栏白底（background.surface）", sameColor(px.at(8 * d, box.top - 6 * d), host.palette.surface))
-        assertTrue("操作栏上沿 = 按钮上 12（再往上是页面底）", !sameColor(px.at(8 * d, box.top - 14 * d), host.palette.surface))
         save.assertIsNotEnabled()
         host.type(SettingsVisualFixtures.savedName)
         save.assertIsEnabled()
@@ -187,7 +211,7 @@ class SettingsVisualNicknameTest {
 
     @Test
     @Config(qualifiers = "w840dp-h1000dp-xhdpi")
-    fun s19s26BottomBarIsWidthLimitedAt840() {
+    fun s19s26ContentAndSaveAreWidthLimitedAt840() {
         open()
         val save = host.node(MeTags.NICKNAME_SAVE)
         val d = save.density()

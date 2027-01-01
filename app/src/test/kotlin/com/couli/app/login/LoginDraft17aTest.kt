@@ -40,6 +40,14 @@ class LoginDraft17aTest {
                 "login.agree_confirm.cancel",
                 "login.agree_confirm.before",
                 "login.agree_confirm.after",
+                "login.brand",
+                "login.invite_bound",
+                "login.invite_failed.title",
+                "login.invite_failed.body",
+                "login.invite_failed.rate_limited",
+                "login.invite_failed.ok",
+                "login.invite_failed.backfill",
+                "bind_phone.code.placeholder",
             )
         LoginDraftTexts.DRAFTS.keys.forEach { key ->
             assertFalse("废弃键 $key", key in retired || key.startsWith("login.invite."))

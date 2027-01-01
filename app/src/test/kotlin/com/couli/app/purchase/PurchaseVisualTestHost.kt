@@ -66,6 +66,7 @@ internal class PurchaseVisualTestHost(
     val routes = mutableListOf<Pair<String, JsonObject>>()
     val reports = mutableListOf<JsonObject>()
     val refetches = mutableListOf<JsonObject>()
+    val unbuyable = mutableListOf<Int>()
     var fillQuote: JsonObject? = null
     var contacts = 0
     var buyClicks = 0
@@ -73,7 +74,6 @@ internal class PurchaseVisualTestHost(
     var extraBanner: @Composable () -> Unit = {}
     private val toastAnchor = SnackbarAnchor()
     var showTip = false
-    var explanation = false
     var card = ProductVisualFixtures.card()
     var status = "on"
     var primaryColor = Color.Unspecified
@@ -129,8 +129,15 @@ internal class PurchaseVisualTestHost(
                 }
             }
 
-            override fun helpLink(key: String): Pair<String, JsonObject>? =
-                if (explanation) "HelpArticle" to JsonObject(mapOf("article_id" to JsonPrimitive("compare-fixture"))) else null
+            /** 详情页收到「买不了」：下架的把这张卡标成下架（详情按它换成只剩标题的样子）。 */
+            override fun cannotBuy(
+                card: JsonObject,
+                code: Int,
+                silent: Boolean,
+            ) {
+                unbuyable += code
+                if (code == 30141) updateCard(card) { JsonObject(it + ("availability" to JsonPrimitive("off_shelf"))) }
+            }
         }
     val controller =
         OpenPurchaseController(

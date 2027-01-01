@@ -63,6 +63,8 @@ class ProductDetailController(
     /** 详情判定的上下文：{ loggedIn, privacy: consented | basic }（取这一刻的值）。 */
     private val context: () -> JsonObject,
     private val scope: CoroutineScope,
+    /** 这次运行里已经知道本页商品买不了时的错误码（BR-PRICE-14、BR-PRICE-08）；没有为 null。 */
+    private val unbuyable: () -> Int? = { null },
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private var counter = 0L
@@ -130,6 +132,17 @@ class ProductDetailController(
         mutableState.value = current.copy(product = next, view = ProductDetailState.map(next, context()))
     }
 
+    /**
+     * 点购买或别的页面得知这件商品买不了（BR-PRICE-14、BR-PRICE-08）：页面只留标题与 [code] 对应的一句原因；没有返利的换成它那一屏，已经按下架
+     * 显示的不改。
+     */
+    fun cannotBuy(code: Int) {
+        if (code != UnbuyableProduct.NO_REBATE) return updateProduct { UnbuyableProduct.mark(it, code) }
+        val shown = mutableState.value
+        if (left || shown.phase != ProductPhase.CONTENT || shown.product?.let(UnbuyableProduct::code) != null) return
+        mutableState.value = shown.copy(phase = ProductPhase.NO_REBATE)
+    }
+
     /** 配置变了（features.platform_status 等）：按此刻的上下文重新判定详情模型（APP-06a 共性第 27 条：订阅配置变化）。 */
     fun refreshView() {
         val current = mutableState.value
@@ -173,7 +186,7 @@ class ProductDetailController(
             val valid = !left && current == shown && refreshSeq == seq && now.phase == ProductPhase.CONTENT
             val product = (result as? ApiResult.Success)?.data as? JsonObject
             if (valid && shownProduct != null && product != null) {
-                val next = merge(shownProduct, product).withoutOldCouponEnd(shownProduct, product)
+                val next = merge(shownProduct, product).withoutOldCouponEnd(shownProduct, product).known()
                 mutableState.value = now.copy(product = next, view = ProductDetailState.map(next, context()))
                 finished(result)
             } else {
@@ -211,21 +224,28 @@ class ProductDetailController(
     }
 
     /**
-     * 进页取到的商品（首次加载、【重试】、重新加载、卡片种子）：没有返利的只给提示。[updateProduct] 与 [refreshCard] 不走这里——点购买后才变成
-     * 无返利的，保留原卡与「去购买（无返利）」（BR-PRICE-08）。
+     * 进页取到的商品（首次加载、【重试】、重新加载、卡片种子）：已知买不了的先标上；没有返利的只给提示。[updateProduct] 与 [refreshCard]
+     * 不走这里。
      */
     private fun entered(
         product: JsonObject,
         seq: Long,
         traceId: String? = null,
-    ): ProductSnapshot =
-        ProductSnapshot(
-            phase = if (withoutRebate(product)) ProductPhase.NO_REBATE else ProductPhase.CONTENT,
-            product = product,
-            view = ProductDetailState.map(product, context()),
+    ): ProductSnapshot {
+        val shown = product.known()
+        val noRebate = withoutRebate(shown) || (unbuyable() == UnbuyableProduct.NO_REBATE && UnbuyableProduct.code(shown) == null)
+        return ProductSnapshot(
+            phase = if (noRebate) ProductPhase.NO_REBATE else ProductPhase.CONTENT,
+            product = shown,
+            view = ProductDetailState.map(shown, context()),
             traceId = traceId,
             shownSeq = seq,
         )
+    }
+
+    /** 已知买不了的商品，新取到的内容也照买不了显示（没有返利的由 [entered] 定，不按下架标）。 */
+    private fun JsonObject.known(): JsonObject =
+        unbuyable()?.takeIf { it != UnbuyableProduct.NO_REBATE }?.let { UnbuyableProduct.mark(this, it) } ?: this
 
     private fun settle(
         seq: Long,
@@ -292,7 +312,7 @@ class ProductDetailController(
         /** 没有拿到带错误码的响应（断网、超时、网关错误页）。 */
         const val NO_CODE = -1
 
-        /** 30141 商品已下架（置灰、不给购买，BR-PRICE-21）。 */
+        /** 30141 商品已下架（BR-PRICE-14）。 */
         const val OFF_SHELF = 30141
 
         /** 30143 商品信息已失效：引导重新搜索（error-codes：跳搜索）。 */

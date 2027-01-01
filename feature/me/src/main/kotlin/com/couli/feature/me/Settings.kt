@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialog
 import com.couli.core.designsystem.CouliSheet
@@ -23,6 +22,7 @@ import com.couli.core.designsystem.CouliTypography
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLevel
 import com.couli.core.me.MePlatform
+import com.couli.core.me.PhoneChangeSwitch
 import com.couli.core.me.SettingsItems
 import com.couli.core.me.SettingsModel
 import com.couli.core.me.SettingsRow
@@ -223,6 +223,11 @@ class SettingsController(
                 val accountDeps = account ?: return
                 val owner = accountIdentity ?: return
                 if (!row.clickable || !identity.member) return
+                // 点的时候再读一次开关：关着就只提示，不进换号页、不发请求（BR-ID-06 细则）
+                if (!PhoneChangeSwitch.isOn(deps.env.configData())) {
+                    toast(MeNotice(PHONE_CHANGE_OFF_KEY, ++ids))
+                    return
+                }
                 // 进入子页即作废设置页的导航许可（版本加 1，APP-10 第 24 条、F-HM-27）
                 phoneChange = PhoneChangeController(accountDeps, owner) { sub -> closePhone(sub) }
                 update { it.copy(sub = SettingsState.PHONE, version = it.version + 1) }
@@ -456,6 +461,7 @@ class SettingsController(
         const val RESET_TIP = "resetTip"
         const val JUMP_TIP = "jump_tip"
         const val RATE_KEY = "error.42901"
+        const val PHONE_CHANGE_OFF_KEY = "error.30414"
         const val SAVED_KEY = "nickname.saved"
         const val CLEARED_KEY = "settings.clear_cache.done"
         const val RESET_DONE_KEY = "settings.reset_tip.done"
@@ -585,15 +591,12 @@ fun SettingsScreen(config: SettingsConfig) {
         when (model.footer) {
             SettingsItems.FOOTER_LOGOUT -> {
                 // 距上一张卡 20 = 列间距 12 + 8（S9）
-                CouliButton(
+                SettingsTonalButton(
                     text = texts.text("settings.logout"),
                     onClick = { controller.askLogout(version) },
                     enabled = !state.busy,
-                    variant = CouliButtonVariant.SECONDARY,
                     loading = state.busy && state.dialog == null && state.sub == SettingsState.NONE,
-                    modifier = Modifier.fillMaxWidth().padding(top = CouliSpacing.space2).testTag(MeTags.SETTINGS_LOGOUT),
-                    size = SETTINGS_LOGOUT_SIZE,
-                    textStyle = SETTINGS_LOGOUT_TEXT,
+                    modifier = Modifier.padding(top = CouliSpacing.space2).testTag(MeTags.SETTINGS_LOGOUT),
                 )
             }
 
@@ -709,7 +712,8 @@ private fun SettingsRowView(
             }
 
             SettingsItems.ID_PHONE -> {
-                me?.let { texts.text(if (it.phoneBound) "settings.phone.bound" else "settings.phone.unbound") }
+                // 号码只用服务端给的脱敏串（BR-ID-33），本机不拼；绑了但没给号码（旧服务端、格式不对）时仍写「已绑定」
+                me?.let { it.maskedPhone ?: texts.text(if (it.phoneBound) "settings.phone.bound" else "settings.phone.unbound") }
             }
 
             SettingsItems.ID_CLEAR_CACHE -> {

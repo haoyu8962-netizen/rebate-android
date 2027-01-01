@@ -74,6 +74,7 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.NavBar
+import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusRing
 import com.couli.core.designsystem.focusRingVisible
@@ -175,15 +176,16 @@ internal fun MeSubPage(
     }
 }
 
-/** 分组小标题（灰 12，读屏为标题）。[top] 上边距（默认 8；设置页第一组传 0，APP-12w-a S1 / S2）。 */
+/** 分组小标题（灰，读屏为标题）。[top] 上边距（默认 8；设置页第一组传 0，APP-12w-a S1 / S2）；[style] 默认 12，设置页传 14/600。 */
 @Composable
 internal fun GroupLabel(
     text: String,
     top: Dp = CouliSpacing.space2,
+    style: TextStyle = CouliTypography.caption,
 ) {
     Text(
         text = text,
-        style = CouliTypography.caption,
+        style = style,
         color = CouliColors.textSecondary,
         modifier = Modifier.padding(start = CouliSpacing.space1, top = top).semantics { heading() },
     )
@@ -271,7 +273,7 @@ internal fun NavRow(
 
 /**
  * 标题 + 右侧值（[NavRow] 的设置一族路径）：放得下时标题占满剩余、值取本身宽度（与旧排法一致）；放不下且 [wrapValue] 时标题先取完整宽度（不超过一半），
- * 剩下给值折行右对齐，标题不被挤成一字一行（S26）。
+ * 剩下给值折行右对齐，标题不被挤成一字一行（S26）；值里有不能断开的一段（脱敏手机号）而右侧放不下时，值整段换到标题下面、靠右。
  */
 @Composable
 private fun TitleValue(
@@ -286,7 +288,12 @@ private fun TitleValue(
         content = {
             Text(text = title, style = CouliTypography.body, color = CouliColors.textPrimary)
             if (value != null) {
-                Text(text = value, style = CouliTypography.footnote, color = CouliColors.textSecondary, textAlign = TextAlign.End)
+                WholeNumberText(
+                    text = value,
+                    style = CouliTypography.footnote,
+                    color = CouliColors.textSecondary,
+                    textAlign = TextAlign.End,
+                )
             }
         },
     ) { measurables, constraints ->
@@ -307,6 +314,14 @@ private fun TitleValue(
                 else -> minOf(titleWanted, maxOf(available / 2, available - valueWanted))
             }
         val valueWidth = (available - titleWidth).coerceAtLeast(0)
+        if (wrapValue && valueMeasurable.minIntrinsicWidth(Constraints.Infinity) > valueWidth) {
+            val titleLine = titleMeasurable.measure(Constraints.fixedWidth(width))
+            val valueLine = valueMeasurable.measure(Constraints(maxWidth = width))
+            return@Layout layout(width, maxOf(titleLine.height + valueLine.height, constraints.minHeight)) {
+                titleLine.place(0, 0)
+                valueLine.place(width - valueLine.width, titleLine.height)
+            }
+        }
         val titlePlaceable = titleMeasurable.measure(Constraints.fixedWidth(titleWidth))
         val valuePlaceable = valueMeasurable.measure(Constraints(maxWidth = valueWidth))
         val height = maxOf(titlePlaceable.height, valuePlaceable.height, constraints.minHeight)
@@ -348,7 +363,6 @@ internal fun ValueRow(
 
 /**
  * 开关行（A11yFocusStyles）：整行一个节点、角色为开关，读作「{名称}，开关，已打开 / 已关闭」（名称 + 状态由系统按 Switch 角色读出）。[enabled] 为 false 时不可切换。
- * descBelow 为 true 时（NotifySettings，APP-12w-a S21）：标题与开关一行，说明通栏放在整行下方；仍是同一个开关节点。默认 false 外观不变。
  * verticalPadding：行上下内边距（默认 12 = 旧外观；隐私中心个性化卡传 16，APP-12w-b P3）。
  */
 @Suppress("LongParameterList")
@@ -360,15 +374,10 @@ internal fun SwitchRow(
     texts: MeTexts,
     tag: String,
     enabled: Boolean = true,
-    descBelow: Boolean = false,
     verticalPadding: Dp = CouliSpacing.space3,
     onChange: (Boolean) -> Unit,
 ) {
     val state = texts.text(if (checked) "me.switch.on" else "me.switch.off")
-    if (descBelow) {
-        SwitchRowDescBelow(title, desc, checked, state, tag, enabled, verticalPadding, onChange)
-        return
-    }
     Row(
         modifier =
             Modifier
@@ -592,64 +601,6 @@ internal fun ErrorLineIcon(icon: ImageVector) {
         contentDescription = null,
         tint = CouliColors.statusErrorText,
         modifier = Modifier.padding(top = CouliSpacing.space1 / 2).size(CouliSizes.iconSmall),
-    )
-}
-
-/** [SwitchRow] 的说明下置写法：标题 + 开关一行（min 48），说明通栏在下；整块一个开关节点（名称 + 状态 + 说明）。 */
-@Suppress("LongParameterList")
-@Composable
-private fun SwitchRowDescBelow(
-    title: String,
-    desc: String?,
-    checked: Boolean,
-    state: String,
-    tag: String,
-    enabled: Boolean,
-    verticalPadding: Dp,
-    onChange: (Boolean) -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-                .semantics(mergeDescendants = true) {
-                    toggleableState = if (checked) ToggleableState.On else ToggleableState.Off
-                    contentDescription = title
-                    stateDescription = state
-                }.padding(horizontal = CouliSpacing.space4, vertical = verticalPadding)
-                .testTag(tag),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = CouliSizes.visualTarget),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-        ) {
-            Text(text = title, style = CouliTypography.body, color = CouliColors.textPrimary, modifier = Modifier.weight(1f))
-            MeSwitch(checked = checked, enabled = enabled)
-        }
-        if (desc != null) Text(text = desc, style = CouliTypography.caption, color = CouliColors.textSecondary)
-    }
-}
-
-@Composable
-private fun MeSwitch(
-    checked: Boolean,
-    enabled: Boolean,
-) {
-    Switch(
-        checked = checked,
-        onCheckedChange = null,
-        enabled = enabled,
-        colors =
-            SwitchDefaults.colors(
-                checkedTrackColor = CouliColors.brandPrimary,
-                checkedThumbColor = CouliColors.backgroundSurface,
-                uncheckedTrackColor = CouliColors.backgroundMuted,
-                uncheckedThumbColor = CouliColors.backgroundSurface,
-                uncheckedBorderColor = CouliColors.borderControl,
-            ),
     )
 }
 

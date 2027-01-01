@@ -15,6 +15,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -172,7 +174,8 @@ fun CouliCheckboxRow(
 }
 
 /**
- * 协议勾选行（组件清单 §3.7，03 §10.2 `AgreementCheckRow`）：圆形勾选 + 一段系统富文本，协议链接嵌在句子里
+ * 协议勾选行（组件清单 §3.7，03 §10.2 `AgreementCheckRow`）：勾选（默认圆形，[systemCheckbox] 为 true 时是 M3 方形 `Checkbox`，
+ * android.md §1「勾选」）+ 一段系统富文本，协议链接嵌在句子里
  * （`LinkAnnotation.Clickable`，点链接只打开协议、不勾选）。整行是一个读屏项「整句，复选框，未选中」，协议链接另作自定义操作可达。
  * 行高跟文字走（不撑成 48）；圆形的 48 命中区由系统最小触控区扩展补足（不与上下相邻目标重叠时生效）。
  * 未勾选是默认（BR-ID-04）；确认框同意后由调用方把 [checked] 置真。
@@ -189,6 +192,7 @@ fun AgreementCheckRow(
     textStyle: TextStyle = CouliTypography.caption,
     /** 句子颜色；默认次文字色不变。 */
     textColor: Color = CouliColors.textSecondary,
+    systemCheckbox: Boolean = false,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val linkColor = CouliColors.textLink
@@ -206,7 +210,12 @@ fun AgreementCheckRow(
             listOf(
                 {
                     Box(modifier = Modifier.indication(interaction, ripple(bounded = false, radius = CouliSizes.touchTarget / 2))) {
-                        CheckboxGlyph(checked = checked, enabled = enabled, modifier = Modifier.testTag(AGREEMENT_CIRCLE_TAG))
+                        val glyph = Modifier.testTag(AGREEMENT_CIRCLE_TAG)
+                        if (systemCheckbox) {
+                            Checkbox(checked, onCheckedChange = null, modifier = glyph, enabled = enabled, colors = couliCheckboxColors())
+                        } else {
+                            CheckboxGlyph(checked = checked, enabled = enabled, modifier = glyph)
+                        }
                     }
                 },
                 { Text(text = styled, style = style, color = textColor) },
@@ -246,6 +255,16 @@ fun AgreementCheckRow(
         }
     }
 }
+
+@Composable
+private fun couliCheckboxColors() =
+    CheckboxDefaults.colors(
+        checkedColor = CouliColors.controlChecked,
+        uncheckedColor = CouliColors.borderControl,
+        checkmarkColor = CouliColors.textInverse,
+        disabledCheckedColor = CouliColors.buttonPrimaryDisabledBackground,
+        disabledUncheckedColor = CouliColors.borderSubtle,
+    )
 
 /** 协议行圆形的测试标记（命中区测试量可见圆）。 */
 const val AGREEMENT_CIRCLE_TAG = "agreement-circle"

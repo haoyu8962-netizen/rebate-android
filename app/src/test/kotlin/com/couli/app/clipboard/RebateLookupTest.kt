@@ -211,7 +211,7 @@ class RebateLookupTest {
             )
             ask(LINK)
             assertTrue(desk.searchSimilar(onlyCard()))
-            assertEquals(SearchExclusion("jd:1", onlyKeyword = null), f.routing.similarOrigins.claim("page", "无返利的商品", "jd"))
+            assertEquals(SearchExclusion("jd:1"), f.routing.similarOrigins.claim("page", "无返利的商品", "jd"))
         }
 
     @Test fun mixedResultsKeepTheirOwnOutcome() =

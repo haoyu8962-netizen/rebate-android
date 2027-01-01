@@ -2,17 +2,24 @@ package com.couli.feature.login
 
 import android.app.Application
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.AGREEMENT_CIRCLE_TAG
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.DeviceCredentials
@@ -36,10 +43,10 @@ import org.robolectric.annotation.Config
 
 /**
  * 登录页的版式与读屏（Robolectric + 真实 LoginScreen；APP-05a 共性第 6、7、8 条，A11yFocusLogin、A11yHitLogin）：
- * - 勾选单元、《用户协议》、《隐私政策》三个命中区各自独立、各不小于 48dp，互不重叠（默认宽度与 320dp × 200% 字号）；
+ * - 协议行是一段话：勾选的可点高不小于 48dp 但不撑高行；句中两个链接各自可点，只打开协议、不改勾选（默认宽度与 320dp × 200% 字号）；
  * - 320dp × 200% 字号下六个验证码格都在屏幕内完整可见，格高不小于数字行高；
  * - 确认框里的两个协议是两个可单独聚焦、可点的链接：点了关确认框（不算同意）并打开协议页；
- * - 读屏顺序（从上到下、从左到右）：关闭 → 手机号 → 协议勾选 →《用户协议》→《隐私政策》→ 获取验证码 → 登录遇到问题。
+ * - 读屏顺序（从上到下、从左到右）：关闭 → 手机号 → 协议勾选（两个协议在句中）→ 获取验证码 → 登录遇到问题。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xxhdpi")
@@ -91,27 +98,33 @@ class LoginScreenLayoutTest {
 
     private fun dp(px: Float): Float = px / composeRule.density.density
 
-    private fun assertTargets() {
-        val cells = listOf(LoginTags.AGREE, LoginTags.LINK_AGREEMENT, LoginTags.LINK_PRIVACY).map(::bounds)
-        cells.forEach { rect -> assertTrue("命中区高不小于 48dp：${dp(rect.height)}", dp(rect.height) >= MIN_TARGET_DP) }
-        for (i in cells.indices) {
-            for (j in i + 1 until cells.size) {
-                assertFalse("命中区互不重叠：$i / $j", cells[i].overlaps(cells[j]))
-            }
+    private fun assertAgreementRow() {
+        val row = composeRule.onNodeWithTag(LoginTags.AGREE)
+        row.performScrollTo()
+        val node = row.fetchSemanticsNode()
+        assertTrue("可点高不小于 48dp：${dp(node.touchBoundsInRoot.height)}", dp(node.touchBoundsInRoot.height) >= MIN_TARGET_DP)
+        val sentence = composeRule.onNode(hasText(AGREE_TEXT, substring = true), useUnmergedTree = true)
+        val textHeight = sentence.fetchSemanticsNode().boundsInRoot.height
+        assertEquals("行高只跟文字走", textHeight, node.boundsInRoot.height, 1f)
+        listOf(LoginAgreementType.AGREEMENT, LoginAgreementType.PRIVACY).forEach { type ->
+            sentence.performFirstLinkClick { (it.item as LinkAnnotation.Clickable).tag == type }
         }
+        assertEquals(listOf(LoginAgreementType.AGREEMENT, LoginAgreementType.PRIVACY), agreements)
+        row.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
+        row.assertIsOn()
     }
 
     @Test
-    fun agreementTargetsAreSeparateAndAtLeast48dp() {
+    fun agreementIsOneSentenceWithLinksThatDoNotToggle() {
         show()
-        assertTargets()
+        assertAgreementRow()
     }
 
     @Test
     @Config(qualifiers = "w320dp-h2400dp-xxhdpi", fontScale = 2f)
-    fun agreementTargetsStaySeparateAtNarrowWidthAndDoubleFontScale() {
+    fun agreementStaysOneSentenceAtNarrowWidthAndDoubleFontScale() {
         show()
-        assertTargets()
+        assertAgreementRow()
     }
 
     @Test
@@ -119,7 +132,7 @@ class LoginScreenLayoutTest {
     fun sixCodeCellsAreFullyVisibleAtNarrowWidthAndDoubleFontScale() {
         show()
         composeRule.onNodeWithTag(LoginTags.PHONE).performTextInput("13800138000")
-        composeRule.onNodeWithTag(LoginTags.AGREE).performClick()
+        composeRule.onNodeWithTag(AGREEMENT_CIRCLE_TAG, useUnmergedTree = true).performClick()
         composeRule.onNodeWithTag(LoginTags.GET_CODE).performClick()
         composeRule.waitUntil(WAIT_MS) { runCatching { bounds(LoginTags.CODE_CELL + 0) }.isSuccess }
         val root = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
@@ -143,11 +156,12 @@ class LoginScreenLayoutTest {
         show()
         composeRule.onNodeWithTag(LoginTags.PHONE).performTextInput("13800138000")
         composeRule.onNodeWithTag(LoginTags.GET_CODE).performClick()
-        val agreement = composeRule.onNodeWithTag(LoginTags.CONFIRM_LINK_AGREEMENT)
-        val privacy = composeRule.onNodeWithTag(LoginTags.CONFIRM_LINK_PRIVACY)
-        listOf(agreement, privacy).forEach(::assertFocusableLink)
-        assertFalse(agreement.fetchSemanticsNode().boundsInRoot.overlaps(privacy.fetchSemanticsNode().boundsInRoot))
-        privacy.performClick()
+        val body = composeRule.onNode(hasText("login.agree_confirm.body", substring = true), useUnmergedTree = true)
+        val links = body.fetchSemanticsNode().children
+        assertEquals("两个协议各是一个可单独聚焦的链接", 2, links.size)
+        links.forEach { assertTrue("可点", it.config.getOrNull(SemanticsActions.OnClick) != null) }
+        assertFalse(links[0].boundsInRoot.overlaps(links[1].boundsInRoot))
+        body.performFirstLinkClick { (it.item as LinkAnnotation.Clickable).tag == LoginAgreementType.PRIVACY }
         assertEquals(listOf(LoginAgreementType.PRIVACY), agreements)
         composeRule.onNodeWithText("login.agree_confirm.title").assertDoesNotExist()
     }
@@ -161,8 +175,6 @@ class LoginScreenLayoutTest {
                 LoginTags.CLOSE,
                 LoginTags.PHONE,
                 LoginTags.AGREE,
-                LoginTags.LINK_AGREEMENT,
-                LoginTags.LINK_PRIVACY,
                 LoginTags.GET_CODE,
                 LoginTags.HELP,
             ).map { tag -> tag to bounds(tag) }
@@ -181,12 +193,6 @@ class LoginScreenLayoutTest {
         listOf("login_settings", "login_invite_entry", LoginTags.HELP, LoginTags.THIRD_PARTY).forEach { tag ->
             assertTrue("$tag 不显示", composeRule.onAllNodesWithTagCompat(tag) == 0)
         }
-    }
-
-    private fun assertFocusableLink(node: SemanticsNodeInteraction) {
-        val config = node.fetchSemanticsNode().config
-        assertTrue("可点", config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick) != null)
-        assertEquals(androidx.compose.ui.semantics.Role.Button, config.getOrNull(SemanticsProperties.Role))
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCompat(tag: String): Int =
@@ -233,6 +239,7 @@ class LoginScreenLayoutTest {
 
     private companion object {
         const val MIN_TARGET_DP = 47.5f
+        const val AGREE_TEXT = "login.agree.text"
         const val SERVER_REPLIES = 4
         const val WAIT_MS = 5_000L
         const val ROW_SLACK_DP = 24

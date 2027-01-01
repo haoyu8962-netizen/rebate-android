@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.couli.core.network.ResultSignals
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -48,7 +50,7 @@ class LoginPageActions(
 /**
  * 登录页的配置。[restricted]：从强更页进入的受限登录（APP-02c 已有的来源标记）——不显示帮助等业务入口、不显示待绑定码小字行
  * （BR-ID-01 细则；APP-17a 起普通登录也没有设置与邀请码入口）；第三方登录入口保留（共性第 28 条：仅第三方身份的已有账号要能登进 deletion_only 去注销），协议校验与 deletion_only
- * 分流照常。[sessionExpired]：刷新失败清会话后跳来的登录（LoginSessionExpired，进页提示一次）。[oauth]：第三方登录执行器
+ * 分流照常。[sessionExpired]：刷新失败清会话后跳来的登录（LoginSessionExpired，手机号页顶部一直提示）。[oauth]：第三方登录执行器
  * （APP-05b）；[thirdParty] 要显示的第三方按钮（provider 名，[OAuthLoginService.visibleProviders]：适配器可用且本机已装 / 未知；
  * Android 正式包的微信适配器恒为不可用 → 空，整块不显示）。
  */
@@ -64,6 +66,16 @@ class LoginPageConfig(
     val actions: LoginPageActions = LoginPageActions(),
     /** 当前的协议版本；页面只取第一次给的那一份（[LoginViewModel]）。 */
     val legal: LegalVersions = service.legal,
+    /** 邀请奖励活动此刻的样子；没开、金额不对或没有接配置时为 null，页面不出现任何奖励文字（BR-INV-24 ⑨，默认关）。 */
+    val inviteReward: () -> InviteReward? = { null },
+    /** 配置变了就发一次：开着的登录页按 [inviteReward] 重取，活动关掉、金额改了立刻跟着变。 */
+    val inviteRewardChanges: Flow<Any> = emptyFlow(),
+)
+
+/** 待绑定码卡片里的奖励一句：[amount] 已按 BR-TEXT-10 格式化；[onRules] 打开活动规则，没有配置文章时为 null（不出按钮）。 */
+class InviteReward(
+    val amount: String,
+    val onRules: (() -> Unit)?,
 )
 
 /** 登录页两步。 */
@@ -96,6 +108,8 @@ data class LoginUiState(
     val phone: String = "",
     val code: String = "",
     val agreed: Boolean = false,
+    /** 登录失效后被带到这里：手机号页顶部常驻提示条。 */
+    val sessionExpired: Boolean = false,
     val dialog: LoginDialog? = null,
     /** 协议确认框按动作取的文案键（G10）：[dialog] 是 [LoginDialog.AGREE_CONFIRM] 时有值，关框后为 null。 */
     val confirmation: AgreementConfirmKeys? = null,
@@ -103,6 +117,8 @@ data class LoginUiState(
     val riskTitleKey: String? = null,
     val phoneError: String? = null,
     val codeError: String? = null,
+    /** [codeError] 说的是验证码失效：不是输错，格子不标红，要重新获取。 */
+    val codeExpired: Boolean = false,
     /** 注册被 44001 拦下之后，格子下常驻「验证码需要重新获取」；新验证码发出或换号后消失。 */
     val resendNeeded: Boolean = false,
     val maskedPhone: String = "",
@@ -177,11 +193,11 @@ class LoginViewModel(
      */
     private var codePhone: String? = null
 
-    private val mutableState = MutableStateFlow(LoginUiState())
+    private val mutableState = MutableStateFlow(LoginUiState(sessionExpired = initial.sessionExpired))
     val state: StateFlow<LoginUiState> = mutableState.asStateFlow()
 
     init {
-        if (initial.sessionExpired) toast(texts.text(LoginService.SESSION_EXPIRED_KEY))
+        if (initial.sessionExpired) announce(texts.text(LoginService.SESSION_EXPIRED_KEY))
         viewModelScope.launch {
             while (isActive) {
                 tick()
@@ -198,14 +214,14 @@ class LoginViewModel(
     val restricted: Boolean get() = config.restricted
 
     /**
-     * 手机号输入（共性第 15 条，BR-ID-05）：原样保存，不先删字符、不截断——是否合法统一由 [PhoneNumber.normalize] 判定（NFKC 后只去
-     * 规则允许去掉的空白与连字符、国家码前缀）；含字母等非法字符时保留原样，点获取验证码本地报 phone_invalid、不发短信。
+     * 手机号输入（共性第 15 条，BR-ID-05）：能认成完整有效的号码就只留 11 位本地号码（粘贴、自动填充带的区号和空格不留在框里）；没填完或
+     * 无效的原样保存，不先删字符、不截断。是否合法统一由 [PhoneNumber.normalize] 判定；含字母等非法字符时点获取验证码本地报 phone_invalid、不发短信。
      */
     fun onPhoneChange(raw: String) {
-        val text = raw
+        val normalized = PhoneNumber.normalize(raw).normalized
+        val text = normalized ?: raw
         // 换了号码：待继续的协议确认作废（同意后不对新号码继续旧动作）
         if (text != mutableState.value.phone) dropConfirmation()
-        val normalized = PhoneNumber.normalize(text).normalized
         // S1-2：规范化号码变了，验证码格里属于旧号码的内容作废（清格、推进修订号，迟到的旧结果不再落到格子上）
         if (normalized != codePhone) dropCode()
         if (normalized != attemptPhone && (service.busy || attemptPhone != null)) {
@@ -471,7 +487,7 @@ class LoginViewModel(
             }
 
             service.issuedCodeRemainingSec(current.phone) <= 0 -> {
-                clearCode(text(CODE_EXPIRED_KEY))
+                clearCode(text(CODE_EXPIRED_KEY), expired = true)
             }
 
             else -> {
@@ -481,9 +497,14 @@ class LoginViewModel(
     }
 
     /** 程序清空验证码格（提交失败）：算一次换码（之后重新输入同一个码也是新修订，可以再提交），错误提示保留。 */
-    private fun clearCode(error: String?) {
+    private fun clearCode(
+        error: String?,
+        expired: Boolean = false,
+    ) {
         if (mutableState.value.code.isNotEmpty()) codeRevision += 1
-        mutableState.update { it.copy(code = "", codeError = error ?: it.codeError) }
+        mutableState.update {
+            if (error == null) it.copy(code = "") else it.copy(code = "", codeError = error, codeExpired = expired)
+        }
     }
 
     private fun onSent(
@@ -622,7 +643,7 @@ class LoginViewModel(
             // 共性第 29 条：验证码字段的结果只落到提交时的那个验证码上（[sameCode]）；换码后的迟到结果不显示、不清空。
             // APP-17a 坑 23：20002 / 20003 清空格子并留着错误（输入框不卸载，焦点与键盘不动）；过期的码要先重新获取（[submitCode]）
             "code_error", LoginErrorMapper.STATE_CODE_EXPIRED -> {
-                if (sameCode) clearCode(text(outcome.textKey))
+                if (sameCode) clearCode(text(outcome.textKey), expired = outcome.stateRaw == LoginErrorMapper.STATE_CODE_EXPIRED)
             }
 
             LoginErrorMapper.STATE_REGISTRATION_BLOCKED -> {

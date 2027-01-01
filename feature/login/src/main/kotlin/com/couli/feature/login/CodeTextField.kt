@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.StateFlow
  * 盖在验证码格上的透明输入框（登录页、绑手机页共用），格子由页面画。系统剪贴板粘贴和拖放先经过 [CodeDropIn]，不是完整的码就到不了页面；
  * 其余（输入法、自动填充）都按键入处理，把选区算进去，告诉页面这次放进来的是哪一段（[CodeEdit]）。放进去之后框里留的就是 [source]
  * 此刻的验证码，不等组合回写。页面自己清空验证码时框跟着变。
+ *
+ * [locked] 为真时改不动内容，但输入框还是启用的、键盘不收（登录页提交中）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -40,17 +42,23 @@ internal fun <S> CodeTextField(
     keyboardOptions: KeyboardOptions,
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource? = null,
+    locked: (S) -> Boolean = { false },
 ) {
     // 不用 rememberTextFieldState：它会把验证码写进系统保存状态
     val field = remember(source) { TextFieldState(code(source.value)) }
     val currentCode by rememberUpdatedState(code)
     val currentOnEdit by rememberUpdatedState(onEdit)
+    val currentLocked by rememberUpdatedState(locked)
     val rule =
         remember(source) {
             InputTransformation {
                 val before = originalText.toString()
                 val raw = asCharSequence().toString()
                 if (raw == before) return@InputTransformation
+                if (currentLocked(source.value)) {
+                    revertAllChanges()
+                    return@InputTransformation
+                }
                 currentOnEdit(CodeEdit(raw, inserted(before, raw)))
                 keep(currentCode(source.value), before, raw)
             }
@@ -58,6 +66,7 @@ internal fun <S> CodeTextField(
     val dropIn =
         remember(source, field) {
             CodeDropIn(field) { digits ->
+                if (currentLocked(source.value)) return@CodeDropIn
                 currentOnEdit(CodeEdit(raw = digits, inserted = digits))
                 field.setTextAndPlaceCursorAtEnd(currentCode(source.value))
             }

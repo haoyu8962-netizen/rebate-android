@@ -55,10 +55,12 @@ import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -112,6 +114,9 @@ class AppTrade(
     val executor = TradeJumpExecutor(ports, baichuan, sink)
     val tips = JumpTipService(api) { sessionKey() }
     val pending: PurchasePending = RouterPurchasePending()
+
+    /** 这次运行里已经知道买不了的商品（搜索、详情共用一份）。 */
+    val unbuyable: UnbuyableProducts = SessionUnbuyableProducts(::identity)
 
     /** 统一客服出口（APP-12 brief §2.9；AppModule 接 AppMe）。没接时打开帮助中心。 */
     var customerService: (fromRoute: String) -> Unit = { open(HELP_ROUTE, JsonObject(emptyMap())) }
@@ -189,6 +194,7 @@ class AppTrade(
         webCodeAttempts?.clear()
         webCodeInbox?.clear()
         coldResume.clear()
+        unbuyable.clear()
         baichuan.onSessionReset()
     }
 
@@ -199,6 +205,7 @@ class AppTrade(
     fun clearForEnvironmentSwitch() {
         webCodeInbox?.clear()
         coldResume.clear()
+        unbuyable.clear()
     }
 
     /** 把 [clearForEnvironmentSwitch] 登记进切换环境的清理表（AppModule 与测试共用；同 AppOrders.connectCleanup）。 */
@@ -360,6 +367,17 @@ class AppTrade(
         val route = (entry["route"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         return route to (entry["params"] as? JsonObject ?: JsonObject(emptyMap()))
     }
+
+    /** 生效配置每变一次发一次。 */
+    val configChanges: Flow<Any> get() = store?.snapshots ?: emptyFlow()
+
+    /** /v1/config.invite：邀请奖励活动的开关与金额（没有配置为 null）。 */
+    fun inviteConfig(): JsonObject? =
+        store
+            ?.snapshots
+            ?.value
+            ?.data
+            ?.get("invite") as? JsonObject
 
     /** 经 Router 以 App 内来源打开（路由名都在 routes.json：Login、Search、Help、AuthManage）。 */
     fun open(

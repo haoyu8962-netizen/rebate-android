@@ -4,7 +4,6 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.couli.core.designsystem.CouliFormat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * FU-AND-0607：确认框「现在」一行与返利归零正文经真实购买浮层（[PurchaseOverlay]）渲染（APP-06b 共性第 30、37、45 条）。文案用键原样
+ * FU-AND-0607：确认框「现在」一行与返利为 0 时不弹框经真实购买浮层（[PurchaseOverlay]）渲染（APP-06b 共性第 30、37、45 条）。文案用键原样
  * 返回的替身，断言看用了哪个键与变量。撤掉修复时断言失败（NATIVE/FU-AND-0607/revert-checks.txt）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -30,7 +29,7 @@ class FollowUp0607UiTest {
     val rule = createComposeRule()
 
     private val api = FakeTradeApi()
-    private val ports = FakePorts()
+    private val ports = FakePorts(appLaunches = true)
     private val baichuan = FakeBaichuan()
     private val env = FakeEnv(loggedIn = false)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -113,15 +112,17 @@ class FollowUp0607UiTest {
         assertEquals(0, count("售价"))
     }
 
-    /** 第 45 条：价格变动未达阈值（price_changed=false）但新价不同：返利归零弹窗不写「价格没有变化」，新价口径未补齐用「现在」。 */
+    /** 第 45 条：价格变动未达阈值（price_changed=false）、返利为 0：不弹框，直接外跳。 */
     @Test
-    fun c45_rebateGoneWithADifferentPriceDoesNotSayThePriceIsUnchanged() {
+    fun c45_rebateGoneWithADifferentPriceJumpsWithoutADialog() {
         open(TradeFixtures.openResult(newFinal = 4768, newMin = 0, newMax = 0))
-        assertEquals("不写「价格没有变化」", 0, count("${TradeKeys.REBATE_GONE_BODY}|"))
-        rule
-            .onNodeWithText(
-                "${TradeKeys.REBATE_GONE_BODY_CHANGED}|price_now=${TradeKeys.PRICE_NOW_PLAIN}|price=${CouliFormat.money(4768)}",
-            ).assertExists()
+        assertJumpedSilently()
+    }
+
+    private fun assertJumpedSilently() {
+        assertEquals("没有确认按钮", 0, count(TradeKeys.CONTINUE))
+        assertEquals("没有取消按钮", 0, count(TradeKeys.CANCEL))
+        assertEquals("外跳一次", 1, ports.launched.size)
     }
 
     /** 原卡价格构成未知（券额、券前价缺失）。 */
@@ -143,18 +144,17 @@ class FollowUp0607UiTest {
         assertEquals("不默认「券后」", 0, count("券后"))
     }
 
-    /** 第 47 条：价格没有变化但口径未知：「价格没有变化」一行不带口径词。 */
+    /** 第 47 条：价格没有变化、口径未知、返利为 0：不弹框，直接外跳。 */
     @Test
-    fun c47_rebateGoneUnchangedWithAnUnknownBasisHasNoBasisWord() {
+    fun c47_rebateGoneUnchangedWithAnUnknownBasisJumpsWithoutADialog() {
         open(TradeFixtures.openResult(newFinal = 4678, newMin = 0, newMax = 0), unknownBasisCard())
-        rule.onNodeWithText("${TradeKeys.REBATE_GONE_BODY_PLAIN}|price=${CouliFormat.money(4678)}").assertExists()
-        assertEquals(0, count("券后"))
+        assertJumpedSilently()
     }
 
-    /** 第 45 条：新旧金额相同才写「价格没有变化」（原卡口径）。 */
+    /** 第 45 条：新旧金额相同、返利为 0：不弹框，直接外跳。 */
     @Test
-    fun c45_rebateGoneWithTheSamePriceSaysUnchanged() {
+    fun c45_rebateGoneWithTheSamePriceJumpsWithoutADialog() {
         open(TradeFixtures.openResult(newFinal = 4678, newMin = 0, newMax = 0))
-        rule.onNodeWithText("${TradeKeys.REBATE_GONE_BODY}|price_label=券后|price=${CouliFormat.money(4678)}").assertExists()
+        assertJumpedSilently()
     }
 }

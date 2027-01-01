@@ -636,7 +636,7 @@ class AppMeIntegrationTest {
         val kf = kfUrl?.let { """{"url":"$it"}""" } ?: "null"
         return """{"kf":$kf,"legal":{"privacy":{"version":3,"min_version":3},"agreement":{"version":2}},""" +
             """"agent":{"filing_text":"测试模型名称\n测试登记编号：TEST-001"},"dict_version":"CONFIG_123","h5_release":{"version":"HOME_456"},""" +
-            """"features":{"flags":{"earnings.dashboard.visible":false}}}"""
+            """"nickname":{"min_len":1,"max_len":16,"monthly_limit":3},"features":{"flags":{"earnings.dashboard.visible":false}}}"""
     }
 
     // ---------------------------------------------------------------- 假服务
@@ -1382,7 +1382,11 @@ class AppMeIntegrationTest {
         visualQueue(errorFirst = true)
         val old = me.deps.tab.bound
         visualReadFailure = false
-        visualTransition().check(t("invite.copy_code.done"), finished = { privacy.conclusion == PrivacyState.BASIC_MODE }) {
+        visualTransition().check(
+            t("invite.copy_code.done"),
+            finished = { privacy.conclusion == PrivacyState.BASIC_MODE },
+            ownAnnouncements = listOf(t("privacy.basic_mode.notice")),
+        ) {
             me.withdrawConsent(me.identity.value)
         }
         assertFalse(old!!.alive())
@@ -1713,7 +1717,8 @@ class AppMeIntegrationTest {
         input(MeTags.NICKNAME_INPUT, "👨‍👩‍👧abcdefghijklmno")
         composeRule.onNodeWithTag(MeTags.NICKNAME_SAVE, useUnmergedTree = true).assertIsEnabled()
         assertEquals("字素计数：ZWJ 一家人算 1", 1, text("16/16"))
-        assertEquals("没有头像上传入口", 0, text("头像") - text(t("nickname.hint")).coerceAtMost(text("头像")))
+        assertEquals("说明的数字取 /v1/config", 1, text("1–16 个字，保存前会做内容检查；每月最多修改 3 次。头像暂不支持修改"))
+        assertEquals("只有说明句提到头像，没有上传入口", 1, text("头像"))
     }
 
     @Test

@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
@@ -69,7 +70,7 @@ class OpenPurchaseReviewR1Test {
     // ---------------------------------------------------------------- R1-01
 
     @Test
-    fun r1_01_aLateRebateGoneResponseCannotEraseTheConfirmationOfTheRetry() =
+    fun r1_01_aLateRebateGoneResponseKeepsTheRebateAndTheRetryJumps() =
         runTest {
             val c = controller()
             env.card = TradeFixtures.card()
@@ -82,16 +83,18 @@ class OpenPurchaseReviewR1Test {
             val gone = TradeFixtures.openResult(attempt = "attempt-k", newMin = 0, newMax = 0)
             api.succeed(opens().single(), gone)
             runCurrent()
-            assertEquals("迟到响应把卡片返利改成 0", 0L, env.card!!.fenOf("rebate_max_fen"))
+            assertEquals("迟到响应不改返利一格", 234L, env.card!!.fenOf("rebate_max_fen"))
             assertNull("迟到响应不弹确认", c.state.value.dialog)
-            // 用户点超时条【重试】：同键重放拿到同一结果，仍须按原卡（返利 > 0）判断先问
+            assertTrue("迟到响应不外跳", ports.launched.isEmpty())
+            // 用户点超时条【重试】：同键重放拿到同一结果，直接外跳
             c.retryAfterTimeout()
             runCurrent()
             api.succeed(opens().last(), gone)
             answerTips()
-            assertTrue("返利归零仍先确认（BR-PRICE-13）", c.state.value.dialog is PurchaseDialog.ConfirmRebateGone)
-            assertTrue("确认之前不外跳", ports.launched.isEmpty())
-            assertTrue(events.isEmpty())
+            assertNull("返利为 0 不弹框（BR-PRICE-13）", c.state.value.dialog)
+            assertEquals("外跳一次", 1, ports.launched.size)
+            assertEquals(1, events.size)
+            assertEquals("返利一格仍不改", 234L, env.card!!.fenOf("rebate_max_fen"))
         }
 
     // ---------------------------------------------------------------- R1-02
@@ -218,7 +221,15 @@ class OpenPurchaseReviewR1Test {
             runCurrent()
             api.fail(opens().single(), 30141)
             runCurrent()
-            assertEquals("下架写进 A 这张卡", "off_shelf", env.card!!["availability"]!!.jsonPrimitive.content)
+            assertEquals(
+                "结论只说 A",
+                listOf("tb:a" to 30141),
+                env.cannotBuy.map { (card, code) ->
+                    card["product_key"]!!.jsonPrimitive.content to
+                        code
+                },
+            )
+            assertEquals("B、D 不受影响", listOf(b, d), env.others)
             c.buy(env.others[0], null)
             runCurrent()
             assertEquals("同页的 B 照常购买", 2, opens().size)
@@ -231,9 +242,9 @@ class OpenPurchaseReviewR1Test {
             assertEquals("拼多多停用不挡淘宝的 D", 3, opens().size)
             api.fail(opens().last(), 10405)
             runCurrent()
-            c.buy(env.card!!, null)
+            c.buy(JsonObject(a + ("availability" to JsonPrimitive("off_shelf"))), null)
             runCurrent()
-            assertEquals("A 仍是下架，不发", 3, opens().size)
+            assertEquals("已下架的卡不发", 3, opens().size)
             // 新配置覆盖：拼多多状态恢复后 B 可以再买
             env.marked.clear()
             c.buy(env.others[0], null)
@@ -302,25 +313,24 @@ class OpenPurchaseReviewR1Test {
         }
 
     @Test
-    fun r1_08_rebateComingBackClearsTheNoRebateStateReasonAndButton() {
+    fun r1_08_rebateComingBackClearsTheNoRebateStateAndButton() {
         val card =
             Json
                 .parseToJsonElement(
                     """{"card_id":"c1","product_key":"tb:1","platform":"taobao",""" +
                         """"price_fen":5678,"coupon_fen":1000,"final_price_fen":4678,""" +
-                        """"rebate_min_fen":0,"rebate_max_fen":0,"rebate_basis":"no_rebate","no_rebate_cause":"price_compare",""" +
+                        """"rebate_min_fen":0,"rebate_max_fen":0,"rebate_basis":"no_rebate",""" +
                         """"cta":{"text_key":"btn.buy.no_rebate"},"link_id":"l1"}""",
                 ).jsonObject
         val data =
             Json
                 .parseToJsonElement(
                     """{"price_changed":false,"old_final_price_fen":4678,"new_final_price_fen":4678,"new_rebate_min_fen":100,""" +
-                        """"new_rebate_max_fen":200,"availability":"ok","no_rebate_cause":null}""",
+                        """"new_rebate_max_fen":200,"availability":"ok"}""",
                 ).jsonObject
         val patched = CardPatch.apply(card, data)
         assertEquals(200L, patched.fenOf("rebate_max_fen"))
         assertEquals("不留「暂无返利」口径", JsonNull, patched["rebate_basis"])
-        assertEquals("不留比价原因", JsonNull, patched["no_rebate_cause"])
         assertEquals(
             "不留「去购买（无返利）」",
             "btn.buy.coupon",

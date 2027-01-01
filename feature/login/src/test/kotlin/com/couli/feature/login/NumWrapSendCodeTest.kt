@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.AGREEMENT_CIRCLE_TAG
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.CouliTypography
@@ -311,7 +312,7 @@ class NumWrapSendCodeTest {
     private fun toCodeStep(dark: Boolean) {
         show(dark)
         rule.onNodeWithTag(LoginTags.PHONE).performTextInput(PHONE)
-        rule.onNodeWithTag(LoginTags.AGREE).performClick()
+        rule.onNodeWithTag(AGREEMENT_CIRCLE_TAG, useUnmergedTree = true).performClick()
         rule.onNodeWithTag(LoginTags.GET_CODE).performClick()
         rule.waitUntil(WAIT_MS) { rule.onAllNodes(hasTestTag(LoginTags.RESEND), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()

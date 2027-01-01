@@ -6,7 +6,7 @@ import com.couli.generated.DefaultTexts
 
 /**
  * 登录页与退出登录里契约 texts.default.json 还没有的文案键（APP-05a rule-gaps TEXT-01，对应 N-26）。照设计稿 Login、LoginAgreeConfirm、
- * LoginCode、LoginCodeBlocked、LoginCodeInvite、LoginInviteBound、LoginInviteFailed、LoginDeletionProcessing、SettingsLogoutConfirm
+ * LoginCode、LoginCodeBlocked、LoginCodeInvite、LoginDeletionProcessing、SettingsLogoutConfirm
  * 逐字集中放在这一处。三端同名（iOS / Android / 鸿蒙 LoginDraftTexts）。契约已有的键（error.*、login.agree_confirm.*、settings.logout.* 等）
  * 一律读 DefaultTexts，不放这里。
  * APP-17a（登录改版）：设置、邀请码手填、【登录】按钮、拆段协议句与旧确认框键随入口删除。
@@ -18,10 +18,12 @@ internal object LoginDraftTexts : LoginTexts {
     val DRAFTS: Map<String, String> =
         mapOf(
             // ---- Login
-            "login.brand" to "凑狸",
             "login.close" to "关闭",
             "login.back" to "返回",
-            "login.title" to "手机号登录",
+            "login.title" to "手机号登录 / 注册",
+            // 从强更页进来的受限登录：只登录，不说注册
+            "login.title.restricted" to "手机号登录",
+            "login.subtitle" to "登录后领券下单、查返利",
             "login.phone.label" to "手机号",
             "login.phone.prefix" to "+86",
             "login.phone.placeholder" to "请输入手机号",
@@ -40,6 +42,7 @@ internal object LoginDraftTexts : LoginTexts {
             "login.code.sent_to" to "验证码已发送至 {phone}",
             "login.code.label" to "验证码",
             "login.code.resend" to "重新获取",
+            "login.code.checking" to "正在登录…",
             // ---- LoginCodeBlocked（标题用 error.44001，说明句用契约 login.risk_blocked.desc）
             "login.risk_blocked.ok" to "知道了",
             // ---- APP-05b：第三方登录按钮（Login 画板「微信」，读屏名称「微信登录」）、{provider_name} 的取值（三端同名）
@@ -54,7 +57,6 @@ internal object LoginDraftTexts : LoginTexts {
             "invite.bind_phone_guide.skip" to "暂不",
             "invite.bind_phone_guide.go" to "去绑定",
             // ---- APP-05b：BindPhone / BindPhoneMerge（并号正文用契约 error.30411.mergeable）
-            "bind_phone.code.placeholder" to "6 位验证码",
             "bind_phone.countdown" to "{sec} 秒后重新获取",
             "bind_phone.submit" to "绑定",
             "bind_phone.done" to "手机号已绑定",
@@ -71,13 +73,6 @@ internal object LoginDraftTexts : LoginTexts {
                 "这个账号正在注销，注销完成前不能登录。注销自提交起 15 个工作日内完成，完成后可以用同一手机号重新注册。如有疑问，可以联系客服。",
             "login.deletion.cs" to "联系客服",
             "login.deletion.ok" to "知道了",
-            // ---- LoginInviteBound / LoginInviteFailed（BR-INV-06 细则：42901 另有一句）
-            "login.invite_bound" to "登录成功，已绑定邀请人",
-            "login.invite_failed.title" to "邀请码未生效",
-            "login.invite_failed.body" to "邀请码无效，注册 7 天内可在“我的”补填",
-            "login.invite_failed.rate_limited" to "尝试次数过多，请明天再试",
-            "login.invite_failed.ok" to "知道了",
-            "login.invite_failed.backfill" to "去补填",
         )
 
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")

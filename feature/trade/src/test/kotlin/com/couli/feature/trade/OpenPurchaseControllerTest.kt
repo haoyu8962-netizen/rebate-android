@@ -222,10 +222,10 @@ class OpenPurchaseControllerTest {
                 TradeFixtures.openResult(priceChanged = true, newFinal = 4990, newLink = "link-2", newMin = 0, newMax = 0),
             )
             runCurrent()
-            val dialog = c.state.value.dialog as PurchaseDialog.ConfirmPrice
-            assertTrue("改价且返利归零合并确认", dialog.rebateGone)
+            assertTrue("返利同时为 0 也只问价格", c.state.value.dialog is PurchaseDialog.ConfirmPrice)
             assertEquals("确认之前就替换卡片", "link-2", env.card!!["link_id"]!!.jsonPrimitive.content)
-            assertEquals("no_rebate", env.card!!["rebate_basis"]!!.jsonPrimitive.content)
+            assertEquals("返利一格不改", "normal", env.card!!["rebate_basis"]!!.jsonPrimitive.content)
+            assertEquals("返利一格不改", "234", env.card!!["rebate_max_fen"]!!.jsonPrimitive.content)
             // 券前价、券额响应没有：置未知、不用旧券额反推，重取权威卡片（A-R1-07）
             assertEquals(JsonNull, env.card!!["price_fen"])
             assertEquals(
@@ -238,7 +238,7 @@ class OpenPurchaseControllerTest {
             assertTrue(ports.launched.isEmpty())
             c.dismissDialog()
             assertEquals(
-                OpenPurchaseController.CANCELLED_PRICE_REBATE_KEY,
+                "buy.cancelled.price_updated",
                 c.state.value.toast
                     ?.key,
             )
@@ -246,22 +246,23 @@ class OpenPurchaseControllerTest {
         }
 
     @Test
-    fun rebateGoneConfirmJumpsAfterTheUserContinues() =
+    fun rebateGoneJumpsWithoutAsking() =
         runTest {
+            ports.appLaunches = true
             val c = controller()
             env.card = TradeFixtures.card()
             c.buy(env.card!!, null)
             runCurrent()
             api.succeed(opens().single(), TradeFixtures.openResult(newMin = 0, newMax = 0))
             runCurrent()
-            assertTrue(c.state.value.dialog is PurchaseDialog.ConfirmRebateGone)
-            c.confirm()
             answerTips()
+            assertNull("不弹框", c.state.value.dialog)
+            assertNull("不出提示", c.state.value.toast)
             assertEquals(1, ports.launched.size)
         }
 
     @Test
-    fun priceCompareOffersSimilarItemsOnTheSamePlatform() =
+    fun aCompareCauseJumpsWithoutAskingAndSimilarKeepsThePlatform() =
         runTest {
             val c = controller()
             env.card = TradeFixtures.card(platform = "pdd")
@@ -269,8 +270,10 @@ class OpenPurchaseControllerTest {
             runCurrent()
             api.succeed(opens().single(), TradeFixtures.openResult(newMin = 0, newMax = 0, cause = "price_compare"))
             runCurrent()
-            assertEquals(PurchaseDialog.CompareNoRebate, c.state.value.dialog)
-            c.similar()
+            answerTips()
+            assertNull("不弹框", c.state.value.dialog)
+            assertEquals(1, ports.launched.size)
+            c.similar(env.card!!)
             val (route, params) = env.opened.single()
             assertEquals("Search", route)
             assertEquals("pdd", params["platform"]!!.jsonPrimitive.content)

@@ -155,7 +155,7 @@ internal class ProductVisualTestHost(
             jdPlusNote = { plusNote },
         )
 
-    /** 比价无返利只会在点购买复核之后出现：先进有返利的卡，再换成它。 */
+    /** 卡上还带着比价原因的暂无返利商品：先进有返利的卡，再换成它。 */
     fun launchCompare(
         dark: Boolean = false,
         fontScale: Float = 1f,

@@ -5,9 +5,15 @@ import android.os.Looper
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.ProductVisualFixtures
@@ -44,13 +50,52 @@ class PurchaseVisualFlowTest {
 
     @Test fun couponCancel() = confirmation("coupon", false)
 
-    @Test fun rebateContinue() = confirmation("rebate", true)
+    @Test fun rebateGoneJumpsAtOnce() = straightOut("tb_coupon_range", "rebate")
 
-    @Test fun rebateCancel() = confirmation("rebate", false)
+    @Test fun aCompareCauseJumpsAtOnce() = straightOut("pdd_coupon", "compare")
 
     @Test fun priceRebateContinue() = confirmation("price_rebate", true)
 
     @Test fun priceRebateCancel() = confirmation("price_rebate", false)
+
+    /** 返利变为 0、价格没变（BR-PRICE-13）：不弹框、不出提示，页面上的字一个不改。 */
+    private fun straightOut(
+        card: String,
+        response: String,
+    ) {
+        host.launch(card)
+        val before = rule.pageTexts()
+        host.buy()
+        host.answer(response)
+        host.counts(open = 1, jumps = 1)
+        assertEquals(1, host.reports.size)
+        assertNull(host.controller.state.value.dialog)
+        assertNull(host.controller.state.value.toast)
+        rule.onAllNodes(isDialog()).assertCountEquals(0)
+        PurchaseVisualCallbacks.assertCalls(host.controller)
+        assertEquals("页面不变", before, rule.pageTexts())
+    }
+
+    @Test fun priceQuestionNamesBothPrices() = question("price", "价格已变动：¥46.78 → ¥49.9，继续购买？")
+
+    @Test fun priceQuestionWithZeroRebateNamesBothPrices() = question("price_rebate", "价格已变动：¥46.78 → ¥49.9，继续购买？")
+
+    @Test fun couponQuestionNamesBothPrices() = question("coupon", "券已失效：¥46.78 → ¥56.78，继续购买？")
+
+    /** 标题一句话说清两个价格（BR-PRICE-13）；取消后只说价格已更新。 */
+    private fun question(
+        response: String,
+        title: String,
+    ) {
+        host.launch()
+        host.buy()
+        host.answer(response)
+        rule.onNode(hasText(title) and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        rule.button("取消").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("已取消购买，价格已更新为最新").assertIsDisplayed()
+        host.counts(open = 1)
+    }
 
     private fun confirmation(
         response: String,
@@ -60,6 +105,7 @@ class PurchaseVisualFlowTest {
         host.buy()
         host.answer(response)
         host.counts(open = 1)
+        rule.onAllNodes(hasText("返利", substring = true) and hasAnyAncestor(isDialog()), true).assertCountEquals(0)
         val updated = host.card
         rule.button(if (confirm) "继续购买" else "取消").performClick()
         rule.waitForIdle()
@@ -69,14 +115,8 @@ class PurchaseVisualFlowTest {
         assertEquals("取消/继续都保留已复核卡", updated, host.card)
         assertNull(host.controller.state.value.dialog)
         if (!confirm) {
-            val key =
-                when (response) {
-                    "rebate" -> "trade.cancelled.rebate"
-                    "price_rebate" -> "trade.cancelled.price_rebate"
-                    else -> "trade.cancelled.price"
-                }
             assertEquals(
-                key,
+                "buy.cancelled.price_updated",
                 host.controller.state.value.toast
                     ?.key,
             )

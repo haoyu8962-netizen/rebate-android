@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.Dp
  * M3 `IconButton` 命中区 48），标题 17/600 居中，右侧操作或同宽占位。系统返回 / 预测性返回经 `BackHandler` 走同一个 [onBack]
  * （[handleSystemBack] 为 false 时只管图标）。大字号时栏高随标题行高增长，标题不截断（03 §10.4）。
  * [scrolled] 为 true 时（内容滚到栏下）铺 surface 底；默认透明，露出页面画布或头图。[backLabel] 是返回按钮的读屏名称（字典给）。
+ * [navigationIcon] 换左侧图标（登录页是关闭），[navigationModifier] 挂到这个按钮上（如测试标记）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +64,8 @@ fun NavBar(
     modifier: Modifier = Modifier,
     scrolled: Boolean = false,
     handleSystemBack: Boolean = true,
+    navigationIcon: ImageVector = CouliIcons.systemBack,
+    navigationModifier: Modifier = Modifier,
     trailing: @Composable () -> Unit = { Box(Modifier.size(CouliSizes.touchTarget)) },
 ) {
     BackHandler(enabled = handleSystemBack, onBack = onBack)
@@ -70,18 +73,21 @@ fun NavBar(
     TopBarFrame(title = title, style = style, sideSlots = 2, modifier = modifier) { height ->
         CenterAlignedTopAppBar(
             title = {
-                Text(
-                    text = title,
-                    style = style,
-                    color = CouliColors.textPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { heading() },
-                )
+                // 标题写在内容区的页面传空串，不留一个空标题给读屏
+                if (title.isNotEmpty()) {
+                    Text(
+                        text = title,
+                        style = style,
+                        color = CouliColors.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
             },
             navigationIcon = {
                 // M3 1.4 的 IconButton 视觉 40、只扩触控区；读屏框也给足 48
-                IconButton(onClick = onBack, modifier = Modifier.size(CouliSizes.touchTarget)) {
-                    Icon(CouliIcons.systemBack, contentDescription = backLabel, tint = CouliColors.textPrimary)
+                IconButton(onClick = onBack, modifier = navigationModifier.size(CouliSizes.touchTarget)) {
+                    Icon(navigationIcon, contentDescription = backLabel, tint = CouliColors.textPrimary)
                 }
             },
             actions = { trailing() },

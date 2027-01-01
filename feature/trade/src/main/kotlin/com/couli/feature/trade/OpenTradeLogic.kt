@@ -77,8 +77,6 @@ data class OpenResponseOutcome(
     val replaceLinkId: String?,
     /** requote_failed=true：照常外跳，同时提示价格以下单页为准（BR-PRICE-13）。 */
     val requoteNotice: Boolean,
-    /** 返利由 > 0 变为 0（new_rebate_max_fen = 0，BR-PRICE-13）：改价 / 券失效的确认框里追加无返利说明。 */
-    val rebateGone: Boolean = false,
     val oldFinalFen: Long? = null,
     val newFinalFen: Long? = null,
 )
@@ -87,29 +85,23 @@ data class OpenResponseOutcome(
 object OpenActions {
     const val JUMP = "jump"
     const val CONFIRM_PRICE = "confirm_price"
-    const val CONFIRM_REBATE_GONE = "confirm_rebate_gone"
     const val CONFIRM_COUPON = "confirm_coupon"
-    const val COMPARE_NO_REBATE = "compare_no_rebate"
 
-    /** availability=off_shelf：不外跳、卡片置灰（30141 同义；向量未覆盖，G07）。 */
+    /** availability=off_shelf：不外跳，结论交给发起页（30141 同义；向量未覆盖，G07）。 */
     const val OFF_SHELF = "off_shelf"
 }
 
 /**
- * open 成功响应 → 动作（03 §7.4、BR-PRICE-08 / 12 / 13 / 14）。多种同时成立时 off_shelf > coupon_gone > price_changed（03 §7.4），
- * 返利归零与改价、券失效合并在同一个确认框里（[OpenResponseOutcome.rebateGone]）；没有改价只有返利归零时：
- * no_rebate_cause=price_compare 弹比价无返利（BR-PRICE-08，替代通用无返利确认），其余（含未知原因，按 null）弹无返利确认。
+ * open 成功响应 → 动作（03 §7.4、BR-PRICE-08 / 12 / 13 / 14）。多种同时成立时 off_shelf > coupon_gone > price_changed（03 §7.4）。
+ * 返利变为 0 不单独处理：价格没变照常外跳，价格变了只问价格（BR-PRICE-13）；no_rebate_cause 不读（BR-PRICE-07）。
  * amount_unknown（context.amountUnknown=true）不做价格复核提示（BR-PRICE-08）。金额读成 Long，null 保持未知、不补 0。
  *
- * context：{ currentPriceFen, currentRebateMaxFen, amountUnknown, noRebateConfirmed }（这次点击时卡片的值；noRebateConfirmed = 这次是
- * 用户已确认的无返利购买）。
+ * context：{ amountUnknown }（这次点击时卡片的值）。
  */
 object OpenResponseAction {
     private const val OFF_SHELF = "off_shelf"
     private const val COUPON_GONE = "coupon_gone"
-    private const val PRICE_COMPARE = "price_compare"
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount") // 03 §7.4 表逐行；off_shelf、金额未知两个提前出口
     fun map(
         response: JsonObject,
         context: JsonObject,
@@ -119,22 +111,12 @@ object OpenResponseAction {
         val requote = data.flag("requote_failed")
         val oldFinal = data.fen("old_final_price_fen")
         val newFinal = data.fen("new_final_price_fen")
-        val amountUnknown = context.flag("amountUnknown")
         val base = OpenResponseOutcome(OpenActions.JUMP, replace, requote, oldFinalFen = oldFinal, newFinalFen = newFinal)
-        if (data.text("availability") == OFF_SHELF) return base.copy(actionRaw = OpenActions.OFF_SHELF)
-        if (amountUnknown) return base
-        val before = context.fen("currentRebateMaxFen")
-        val after = data.fen("new_rebate_max_fen")
-        val rebateGone = before != null && before > 0 && after == 0L
-        // 比价无返利（BR-PRICE-08，无豁免）按本次响应判定，不依赖原返利（APP-06b 共性第 43 条修订）：本次零返利 + price_compare，只要这次
-        // 不是用户已确认的无返利购买（context.noRebateConfirmed，即请求 no_rebate=false），原返利为正、0 或未知都要确认
-        val compare = after == 0L && data.text("no_rebate_cause") == PRICE_COMPARE && !context.flag("noRebateConfirmed")
-        val lost = rebateGone || compare
         return when {
-            data.text("availability") == COUPON_GONE -> base.copy(actionRaw = OpenActions.CONFIRM_COUPON, rebateGone = lost)
-            data.flag("price_changed") -> base.copy(actionRaw = OpenActions.CONFIRM_PRICE, rebateGone = lost)
-            compare -> base.copy(actionRaw = OpenActions.COMPARE_NO_REBATE, rebateGone = true)
-            rebateGone -> base.copy(actionRaw = OpenActions.CONFIRM_REBATE_GONE, rebateGone = true)
+            data.text("availability") == OFF_SHELF -> base.copy(actionRaw = OpenActions.OFF_SHELF)
+            context.flag("amountUnknown") -> base
+            data.text("availability") == COUPON_GONE -> base.copy(actionRaw = OpenActions.CONFIRM_COUPON)
+            data.flag("price_changed") -> base.copy(actionRaw = OpenActions.CONFIRM_PRICE)
             else -> base
         }
     }
@@ -147,7 +129,7 @@ data class OpenErrorOutcome(
     val showTrace6: Boolean,
     /** 50301 not_launched：购买按钮置灰、不弹 Toast（error-codes 50301）。 */
     val silent: Boolean = false,
-    /** 给【仍去购买（无返利）】（30103、30121、30151、30153、50303，BR-ID-18、BR-PRICE-08）。 */
+    /** 给【仍去购买（无返利）】（30103、30151、30153、50303，BR-ID-18、BR-PRICE-08；30121 不给）。 */
     val offerNoRebate: Boolean = false,
     /** 给【联系客服】（30103、30151、30153）。 */
     val offerContact: Boolean = false,
@@ -215,7 +197,7 @@ object OpenErrorAction {
             }
 
             30121 -> {
-                OpenErrorOutcome(OpenErrorActions.NOTICE, key, false, offerNoRebate = true)
+                OpenErrorOutcome(OpenErrorActions.NOTICE, key, false)
             }
 
             30141 -> {

@@ -43,6 +43,12 @@ interface SecretCipher {
 
     /** 删除密钥（切换环境、撤回同意）。之后旧密文都解不开。 */
     fun destroyKey() = Unit
+
+    /**
+     * 现在是第几把密钥，[destroyKey] 一次就换一个数。给了它，[EncryptedPreferences] 对同一段密文只真解一次（Keystore 每次要几十到几百毫秒，
+     * 主线程上一次点按会读几十遍会话）；null = 每次都真解。
+     */
+    val keySerial: Long? get() = null
 }
 
 /**
@@ -53,6 +59,11 @@ class AndroidKeystoreCipher(
     private val alias: String = DEFAULT_ALIAS,
 ) : SecretCipher {
     private val keyStore: KeyStore by lazy { KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) } }
+
+    @Volatile
+    private var destroyed = 0L
+
+    override val keySerial: Long get() = destroyed
 
     @Synchronized
     private fun key(): SecretKey {
@@ -110,6 +121,8 @@ class AndroidKeystoreCipher(
     @Synchronized
     override fun destroyKey() {
         if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
+        // 删完才换号：删之前开始解的拿的是旧号，记下也不会再用
+        destroyed += 1
     }
 
     companion object {
@@ -165,6 +178,15 @@ class EncryptedPreferences(
      */
     private val committed = mutableMapOf<String, Any?>()
 
+    /** 解开过的值：密文与密钥都没变时直接用，不再找 Keystore（[SecretCipher.keySerial]）。只在内存里；值改了、删了、密钥换了就丢掉。 */
+    private class Opened(
+        val sealed: String,
+        val keySerial: Long,
+        val value: StoredValue.Present,
+    )
+
+    private val opened = mutableMapOf<String, Opened>()
+
     private fun raw(key: String): String? = if (key in committed) committed[key] as String? else preferences.getString(key, null)
 
     /** 宽松读取：内容损坏的删除后按不存在；读取失败（[StoredValue.Failed]）按不存在返回但不删除。需要区分时用 [read]。 */
@@ -194,10 +216,16 @@ class EncryptedPreferences(
                 raw(key)
             } catch (error: ClassCastException) {
                 return StoredValue.Corrupt
-            } ?: return StoredValue.Absent
+            }
+        // 号要在解密之前取：解的中途密钥被删，记下的就是旧号，下次不会用
+        val serial = cipher.keySerial
+        opened[key]?.let { if (it.sealed == stored && it.keySerial == serial) return it.value else opened.remove(key) }
+        if (stored == null) return StoredValue.Absent
         val bytes = runCatching { Base64.decode(stored, Base64.NO_WRAP) }.getOrNull() ?: return StoredValue.Corrupt
         return try {
-            StoredValue.Present(cipher.decrypt(bytes).toString(Charsets.UTF_8))
+            StoredValue.Present(cipher.decrypt(bytes).toString(Charsets.UTF_8)).also {
+                if (serial != null) opened[key] = Opened(stored, serial, it)
+            }
         } catch (error: SecureStorageReadException) {
             StoredValue.Failed
         } catch (error: Exception) {
@@ -246,6 +274,7 @@ class EncryptedPreferences(
     @SuppressLint("ApplySharedPref") // 凭据与未决记录必须同步落盘
     private fun write(changes: Map<String, String?>) {
         // 旧值按底层原始类型记下（第 1 轮评审 R1-01）：类型不对的值（如整数的撤销标记）回滚时原样写回，不当成「不存在」删掉
+        opened.keys.removeAll(changes.keys)
         val stored = preferences.all
         val previous = changes.keys.associateWith { if (it in committed) committed[it] else stored[it] }
         if (preferences.edit().put(changes).commit()) {

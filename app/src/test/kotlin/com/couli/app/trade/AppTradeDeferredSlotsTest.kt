@@ -144,8 +144,6 @@ class AppTradeDeferredSlotsTest {
                 target: JsonObject,
                 merge: (JsonObject, JsonObject) -> JsonObject,
             ) = Unit
-
-            override fun helpLink(key: String): Pair<String, JsonObject>? = null
         }
 
     @Test

@@ -613,7 +613,14 @@ class AppAgent(
             merge: (current: JsonObject, fresh: JsonObject) -> JsonObject,
         ) = Unit
 
-        override fun helpLink(key: String): Pair<String, JsonObject>? = owner.helpLink(key)
+        /** 对话里的历史卡不移走：下架的由卡片自己置灰并标出，平台不支持返利的弹框说明。 */
+        override fun cannotBuy(
+            card: JsonObject,
+            code: Int,
+            silent: Boolean,
+        ) {
+            if (!silent && code != OFF_SHELF_CODE) controller.sayCannotBuy(code)
+        }
 
         fun release() {
             forget()
@@ -1012,6 +1019,9 @@ class AppAgent(
         const val CHANNEL_PRIVACY_CENTER = "privacy_center"
         private const val BUY_SPM = "AgentChat.card.buy"
         private const val CARD_ID = "card_id"
+
+        /** 30141 商品已下架。 */
+        private const val OFF_SHELF_CODE = 30141
 
         /** 逻辑卡片编号前缀（只在本机执行器内部使用，不进请求，Android R2-01）。 */
         private const val LOGICAL_PREFIX = "agent-card-"

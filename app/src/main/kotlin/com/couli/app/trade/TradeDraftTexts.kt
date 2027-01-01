@@ -6,10 +6,10 @@ import com.couli.generated.DefaultTexts
 
 /**
  * 购买流程、AuthSheet、JumpTip、AuthManage 里契约 texts.default.json 还没有的文案键（APP-06b rule-gaps【Android 实现发现】，TODO(N-28)）。
- * 照设计稿 ProductBuyOpening、ProductBuyTimeout、ProductPriceChanged(+RebateGone、Cancelled)、ProductRebateGone(+Cancelled)、
- * ProductPriceCompareNoRebate(+Cancelled)、ProductAuthSheet、ProductAuthDeclined、ProductAuthFailed、ProductAuthUnavailable、ProductJumpTip、
- * ProductJumpNotInstalled、ProductJumpBrowser、ProductJumpSdkFailed、AuthManageBlocked 逐字集中放在这一处；三端同名。契约有的键（buy.*、
- * error.*、auth_manage.*、jump.taobao_sdk_unavailable、no_rebate.price_compare.*、share_page.copy_tpwd.done）一律读 DefaultTexts。
+ * 照设计稿 ProductBuyOpening、ProductBuyTimeout、ProductPriceChanged(+Cancelled)、ProductAuthSheet、ProductAuthDeclined、
+ * ProductAuthFailed、ProductAuthUnavailable、ProductJumpTip、ProductJumpNotInstalled、ProductJumpBrowser、ProductJumpSdkFailed、
+ * AuthManageBlocked 逐字集中放在这一处；三端同名。契约有的键（buy.*、error.*、
+ * auth_manage.*、jump.taobao_sdk_unavailable、share_page.copy_tpwd.done）一律读 DefaultTexts。
  * 平台名、返回、加载中等沿用 [SearchDraftTexts]。
  *
  * TODO(N-28) 整张表都是「待定稿，不得提审」：契约补键后删除本文件、改读 DefaultTexts。
@@ -20,35 +20,25 @@ internal object TradeDraftTexts : TradeTexts {
         mapOf(
             // ---- 浏览器打开（ProductJumpBrowser，BR-ATTR-27 京东行「将通过浏览器打开京东」）
             "trade.browser_notice" to "将通过浏览器打开{platform_name}",
-            // ---- 价格变动 / 券失效 / 返利归零（BR-PRICE-13 / 14）
-            "trade.price_changed.title" to "价格已变动",
+            // ---- 价格变动 / 券失效（BR-PRICE-13 / 14）
+            "trade.price_changed.title" to "价格已变动：{old_price} → {new_price}，继续购买？",
+            // 有一个价格不知道：不写数字
+            "trade.price_changed.title_plain" to "价格已变动，继续购买？",
             "trade.price_changed.before" to "之前（{price_label}）",
             "trade.price_changed.now" to "现在（{price_label}）",
             // 新价口径未补齐（券失效、普通改价后券额未知）：不标口径词（共性第 30、37 条，三端同名）
             "trade.price_changed.now_plain" to "现在",
             // 原价口径未知（共性第 47 条）：「之前」不带口径词
             "trade.price_changed.before_plain" to "之前",
-            "trade.price_changed.ask" to "继续购买？最终价格以下单页为准",
-            // 券失效没有单独的画板（BR-PRICE-14「弹券失效确认」）：标题按规则原意
-            "trade.coupon_gone.title" to "优惠券已失效，价格已变动",
-            "trade.rebate_gone.line" to "该商品当前暂无返利",
-            "trade.rebate_gone.note" to "继续购买不会获得返利",
-            "trade.rebate_gone.title" to "该商品当前暂无返利，继续购买？",
-            // 只在新旧价格相同时用（共性第 45 条）；新价不同（变动未达阈值）用 body_changed，{price_now} 是「现在（券后）」或券额未补齐时的「现在」
-            "trade.rebate_gone.body" to "价格没有变化，{price_label} {price}。继续购买不会获得返利",
-            "trade.rebate_gone.body_changed" to "{price_now} {price}。继续购买不会获得返利",
-            // 价格没有变化但口径未知（共性第 47 条）：不默认「券后」
-            "trade.rebate_gone.body_plain" to "价格没有变化，{price}。继续购买不会获得返利",
+            "trade.price_changed.ask" to "最终价格以下单页为准",
+            "trade.coupon_gone.title" to "券已失效：{old_price} → {new_price}，继续购买？",
+            "trade.coupon_gone.title_plain" to "券已失效，继续购买？",
             "trade.cancel" to "取消",
             "trade.continue" to "继续购买",
-            "trade.cancelled.price" to "已取消购买，价格已更新为最新",
-            "trade.cancelled.price_rebate" to "已取消购买，价格和返利信息已更新",
-            "trade.cancelled.rebate" to "已取消购买，返利信息已更新",
+            // 取消确认框（改价、券失效都用这一句）
+            "buy.cancelled.price_updated" to "已取消购买，价格已更新为最新",
             // requote_failed（BR-PRICE-13「用返回链接外跳，同时提示价格以下单页为准」；没有画板）
             "trade.requote_notice" to "暂时无法确认最新价格，以下单页为准",
-            // ---- 比价无返利（BR-PRICE-08）
-            "trade.compare.body" to "继续购买不会获得返利，最终价格以下单页为准。",
-            "trade.compare.explain" to "查看说明",
             "trade.buy_no_rebate" to "仍去购买（无返利）",
             // ---- AuthSheet / 关闭 / 失败 / 不可用（BR-ID-17 / 18 / 24）
             "trade.close" to "关闭",

@@ -79,6 +79,9 @@ object TradeKeys {
     const val RETRY = "external_page.retry"
     const val BROWSER_NOTICE = "trade.browser_notice"
     const val PRICE_TITLE = "trade.price_changed.title"
+
+    /** 有一个价格不知道，或者价格没变（只是券没了）时，标题不写数字。 */
+    const val PRICE_TITLE_PLAIN = "trade.price_changed.title_plain"
     const val PRICE_BEFORE = "trade.price_changed.before"
     const val PRICE_NOW = "trade.price_changed.now"
 
@@ -89,23 +92,11 @@ object TradeKeys {
     const val PRICE_BEFORE_PLAIN = "trade.price_changed.before_plain"
     const val PRICE_ASK = "trade.price_changed.ask"
     const val COUPON_TITLE = "trade.coupon_gone.title"
-    const val REBATE_GONE_LINE = "trade.rebate_gone.line"
-    const val REBATE_GONE_NOTE = "trade.rebate_gone.note"
-    const val REBATE_GONE_TITLE = "trade.rebate_gone.title"
-    const val REBATE_GONE_BODY = "trade.rebate_gone.body"
-
-    /** 返利归零弹窗、新价与原价不同（变动未达阈值）：「{price_now} {price}。继续购买不会获得返利」（三端同名，共性第 45 条）。 */
-    const val REBATE_GONE_BODY_CHANGED = "trade.rebate_gone.body_changed"
-
-    /** 返利归零、价格没有变化但口径未知：「价格没有变化，{price}。继续购买不会获得返利」（不默认「券后」，共性第 47 条）。 */
-    const val REBATE_GONE_BODY_PLAIN = "trade.rebate_gone.body_plain"
+    const val COUPON_TITLE_PLAIN = "trade.coupon_gone.title_plain"
     const val CANCEL = "trade.cancel"
     const val CONTINUE = "trade.continue"
-    const val COMPARE_TITLE = "no_rebate.price_compare.confirm"
-    const val COMPARE_BODY = "trade.compare.body"
-    const val COMPARE_EXPLAIN = "trade.compare.explain"
-    const val COMPARE_SIMILAR = "no_rebate.price_compare.similar"
     const val BUY_NO_REBATE = "trade.buy_no_rebate"
+    const val SIMILAR = "btn.search_similar"
     const val CLOSE = "trade.close"
     const val AUTH_REASON = "trade.auth.reason"
     const val AUTH_PRIVACY = "trade.auth.privacy"
@@ -154,7 +145,6 @@ object TradeTags {
     const val CONFIRMING = "trade_webcode_confirming"
     const val JUMP_TIP = "trade_jump_tip"
     const val TOAST = "trade_toast"
-    const val COMPARE = "trade_compare"
     const val NOT_INSTALLED = "trade_not_installed"
 }
 
@@ -398,7 +388,7 @@ private fun PurchaseDialogs(
     when (dialog) {
         is PurchaseDialog.ConfirmPrice -> {
             CouliDialog(
-                title = texts.text(if (dialog.coupon) TradeKeys.COUPON_TITLE else TradeKeys.PRICE_TITLE),
+                title = priceTitle(dialog, texts),
                 confirmText = texts.text(TradeKeys.CONTINUE),
                 onConfirm = controller::confirm,
                 onDismissRequest = controller::dismissDialog,
@@ -413,50 +403,9 @@ private fun PurchaseDialogs(
                             beforeLine(controller.cardBeforeResponse, texts),
                             nowLine(state.latest ?: controller.currentCard, dialog.newFen, texts),
                         )
-                        if (dialog.rebateGone) {
-                            // 改价且返利归零（ProductPriceChangedRebateGone-v2）：警告底 + 警告图标 + 警告色两行
-                            RebateGoneWarning(texts.text(TradeKeys.REBATE_GONE_LINE), texts.text(TradeKeys.REBATE_GONE_NOTE))
-                        }
                         Text(text = texts.text(TradeKeys.PRICE_ASK), style = CouliTypography.footnote, color = CouliColors.textPrimary)
                     }
                 },
-            )
-        }
-
-        is PurchaseDialog.ConfirmRebateGone -> {
-            CouliDialog(
-                title = texts.text(TradeKeys.REBATE_GONE_TITLE),
-                message = rebateGoneBody(dialog, controller.cardBeforeResponse, state.latest ?: controller.currentCard, texts),
-                confirmText = texts.text(TradeKeys.CONTINUE),
-                onConfirm = controller::confirm,
-                onDismissRequest = controller::dismissDialog,
-                dismissText = texts.text(TradeKeys.CANCEL),
-                restoreFocusTo = buyFocus,
-                scrim = CouliColors.overlayScrim,
-            )
-        }
-
-        PurchaseDialog.CompareNoRebate -> {
-            // 比价无返利确认（ProductPriceCompareNoRebate-v2，BR-PRICE-08，G-D10）：居中弹窗 + 右上关闭；主【看看相似商品】、次【仍去购买（无返利）】；
-            // 「查看说明」是正文里的链接（没有配置文章时不显示）。回调不变：主 → similar、次 → confirm、关闭 / 遮罩 / 返回 → dismissDialog
-            CouliDialog(
-                title = texts.text(TradeKeys.COMPARE_TITLE),
-                confirmText = texts.text(TradeKeys.COMPARE_SIMILAR),
-                onConfirm = { controller.similar() },
-                onDismissRequest = controller::dismissDialog,
-                modifier = Modifier.testTag(TradeTags.COMPARE),
-                dismissText = texts.text(TradeKeys.BUY_NO_REBATE),
-                onDismiss = controller::confirm,
-                restoreFocusTo = buyFocus,
-                body = {
-                    CompareBody(
-                        body = texts.text(TradeKeys.COMPARE_BODY),
-                        link = texts.text(TradeKeys.COMPARE_EXPLAIN).takeIf { controller.explanationAvailable },
-                        onLink = controller::viewExplanation,
-                    )
-                },
-                closeLabel = texts.text(TradeKeys.CLOSE),
-                scrim = CouliColors.overlayScrim,
             )
         }
 
@@ -575,7 +524,7 @@ private fun NoticeDialog(
     val title = ResultSignals.withTrace6(texts.format(dialog.textKey ?: OpenPurchaseController.GENERIC_KEY, vars), dialog.traceId)
     // 50303（ProductPriceUnconfirmed，G-D09）：主【稍后再试】只关弹窗、留在本页（用户再点购买才发新一次 open），次【仍去购买（无返利）】；
     // 30103 / 30151 / 30153（ProductAuthBlocked，G-D08）：主【联系客服】、次【仍去购买（无返利）】（只换位置与样式，回调不变）、标题前警告图标；
-    // 30121：只有无返利购买
+    // 30121（对话里）：主【搜相似商品】、次【知道了】
     val primary = noticePrimary(dialog)
     val secondary = noticeSecondary(dialog)
     CouliDialog(
@@ -758,26 +707,20 @@ internal fun nowLine(
     nowPriceLabel(latest, newFen)?.let { texts.format(TradeKeys.PRICE_NOW, mapOf("price_label" to it)) }
         ?: texts.text(TradeKeys.PRICE_NOW_PLAIN)
 
-/**
- * 返利归零弹窗正文（BR-PRICE-13，共性第 45 条）：只有新旧金额相同才写「价格没有变化，<原卡口径> ¥x」；新价不同（变动未达阈值）写
- * 「现在（<新价口径>）¥新」，券额未补齐时用不带口径词的「现在」；新价未知只说明继续购买不会获得返利。
- */
-internal fun rebateGoneBody(
-    dialog: PurchaseDialog.ConfirmRebateGone,
-    before: JsonObject,
-    latest: JsonObject?,
+/** 确认框标题一句话说清两个价格（BR-PRICE-13 / 14）；有一个价格不知道（不补 0）、或者两个一样，就不写数字。 */
+internal fun priceTitle(
+    dialog: PurchaseDialog.ConfirmPrice,
     texts: TradeTexts,
 ): String {
-    val newFen = dialog.newFen ?: return texts.text(TradeKeys.REBATE_GONE_NOTE)
-    val price = CouliFormat.money(newFen)
-    return if (dialog.oldFen == newFen) {
-        // 口径取原卡；原卡口径未知时用补齐后的新卡（金额相同）；都未知就不带口径词（共性第 47 条）
-        val label = priceLabel(before) ?: nowPriceLabel(latest, newFen)
-        label?.let { texts.format(TradeKeys.REBATE_GONE_BODY, mapOf("price_label" to it, "price" to price)) }
-            ?: texts.format(TradeKeys.REBATE_GONE_BODY_PLAIN, mapOf("price" to price))
-    } else {
-        texts.format(TradeKeys.REBATE_GONE_BODY_CHANGED, mapOf("price_now" to nowLine(latest, newFen, texts), "price" to price))
+    val old = dialog.oldFen
+    val new = dialog.newFen
+    if (old == null || new == null || old == new) {
+        return texts.text(if (dialog.coupon) TradeKeys.COUPON_TITLE_PLAIN else TradeKeys.PRICE_TITLE_PLAIN)
     }
+    return texts.format(
+        if (dialog.coupon) TradeKeys.COUPON_TITLE else TradeKeys.PRICE_TITLE,
+        mapOf("old_price" to CouliFormat.money(old), "new_price" to CouliFormat.money(new)),
+    )
 }
 
 /** 「之前（券后）」或原价口径未知时的「之前」（共性第 47 条）。 */

@@ -104,7 +104,7 @@ class SettingsVisualNotifyTest {
         assertEquals("不改开关", 0, host.notify.puts.size)
     }
 
-    @Test fun s21ServiceCardHasTitleAndSwitchInOneRowAndDescriptionBelowFullWidth() {
+    @Test fun s21ServiceCardHasTitleAndDescriptionOnTheLeftAndCenteredSwitchOnTheRight() {
         open(SettingsVisualFixtures.notify("granted"))
         val row = host.node(MeTags.NOTIFY_SWITCH)
         val d = row.density()
@@ -118,10 +118,11 @@ class SettingsVisualNotifyTest {
                 .map { it.rootBounds() }
                 .filter { it.width / d in 48f..56f && it.height / d in 28f..36f }
                 .minBy { it.width * it.height }
-        assertTrue("标题与开关同一行", kotlin.math.abs(title.center.y - switch.center.y) <= 2 * d)
-        assertTrue("说明在开关行下方（不在标题下与开关并排）", note.top >= switch.bottom - 1)
+        val frame = Fu0729Rows.frame(row)
+        assertDp("开关在整行里上下居中", 0f, switch.center.y - frame.center.y, d)
+        assertTrue("说明在标题下面", note.top >= title.bottom)
         assertDp("说明与标题左齐", 0f, note.left - title.left, d)
-        assertTrue("说明通栏：右缘越过开关左缘", note.right > switch.left)
+        assertTrue("说明不压到开关", note.right <= switch.left)
         val px = rule.pixels()
         val cardLeft = px.firstFromLeft(title.center.y, host.palette.surface)
         assertDp("卡片左右内边距 16", 16f, title.left - cardLeft, d)

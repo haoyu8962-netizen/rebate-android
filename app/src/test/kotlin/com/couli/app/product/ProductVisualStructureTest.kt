@@ -68,21 +68,19 @@ class ProductVisualStructureTest {
         assertEquals(1, host.backs)
     }
 
-    @Test fun compareReasonReplacesRebateInsidePriceCardAndPassesOriginalProduct() {
+    /** 比价原因不读（BR-PRICE-07）：和普通的暂无返利一个样。 */
+    @Test fun aCompareCauseLooksLikeAnyOtherProductWithoutRebate() {
         host.launchCompare()
-        val reason = rule.onNodeWithTag(ProductTags.COMPARE_REASON).fetchSemanticsNode()
-        val title = rule.onNodeWithTag(DETAIL_TITLE_TAG).fetchSemanticsNode()
-        val price = rule.onNodeWithText("¥12.34", useUnmergedTree = true).fetchSemanticsNode()
-        val priceCard = outerBounds(commonLayout(title.layoutInfo, price.layoutInfo))
-        assertContainsRect(priceCard, reason.boundsInRoot)
-        assertTrue(
-            "原因行在价格之下、标题之上",
-            reason.boundsInRoot.top >= price.boundsInRoot.bottom &&
-                reason.boundsInRoot.bottom <= title.boundsInRoot.top,
-        )
-        rule.onNodeWithText("暂无返利", useUnmergedTree = true).assertDoesNotExist()
-        rule.onNodeWithText("看看相似商品").performClick()
-        assertEquals(listOf(ProductVisualFixtures.card("pdd_price_compare")), host.similar)
+
+        fun noRebate() = rule.onAllNodesWithText("暂无返利", useUnmergedTree = true).fetchSemanticsNodes().size
+        val compare = noRebate()
+        for (text in listOf("这次被判为比价，没有返利", "看看相似商品")) {
+            rule.onNodeWithText(text, useUnmergedTree = true).assertDoesNotExist()
+        }
+        rule.runOnIdle { host.controller.updateProduct { JsonObject(it - "no_rebate_cause") } }
+        rule.waitForIdle()
+        assertEquals(noRebate(), compare)
+        assertEquals(0, host.similar.size)
         assertEquals(0, host.buys.size)
     }
 
