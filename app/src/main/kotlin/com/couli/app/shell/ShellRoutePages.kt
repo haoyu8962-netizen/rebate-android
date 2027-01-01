@@ -186,8 +186,9 @@ internal fun shellRoutePages(
                     clipboard?.let { board ->
                         { ClipboardSettingsSlot(board, privacy) }
                     },
+                    clipboardRowShown = { clipboard != null && clipboardSettingsShown(clipboard, privacy) },
                     // 【撤回 AI 服务同意】（APP-10 G18）：只在 Agent 可用的构建与环境、已同意时显示
-                    agent?.let { a -> { AgentWithdrawSettingsRow(a) } },
+                    agentRow = agent?.let { a -> { AgentWithdrawSettingsRow(a) } },
                 )
             } else {
                 emptyMap()

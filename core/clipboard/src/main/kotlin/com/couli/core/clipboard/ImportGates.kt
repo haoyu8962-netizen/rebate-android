@@ -1,5 +1,6 @@
 package com.couli.core.clipboard
 
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -27,7 +28,7 @@ enum class ImportGateDecision {
  * 纯函数，不读剪贴板。判定顺序（先命中先返回）：
  * 1. 敏感路由或敏感浮层 → [ImportGateDecision.SKIP_SENSITIVE]（优先于未就绪，R13）；
  * 2. 已就绪的非目标页（0724 只有首页根页是目标，G27；AgentChat 0725 恢复）→ [ImportGateDecision.DROP_NON_TARGET]；
- * 3. 隐私、服务端 auto_read.android 明确为 false（G05）、H5 暂停 → BLOCKED（配置只能关不能开，C5）；
+ * 3. 隐私、服务端停用本端自动读取（[autoReadEnabled]）、H5 暂停 → BLOCKED（配置只能关不能开，C5）；
  * 4. 普通互斥模态、未就绪 / 不可交互 / 未获焦 → WAIT；
  * 5. 本机开关不是关（未选择 = 开，C1）且没有还没落盘的升级迁移（C6）→ READ，否则 BLOCKED。
  * 本轮未消费由协调器判；Android 没有跨轮节流，恒通过。
@@ -58,6 +59,9 @@ object ImportGates {
     /** 本端在 features.clipboard.auto_read 里的键。 */
     const val CLIENT_ANDROID = "android"
 
+    /** features.flags 里按端停用自动读取的开关（契约 ConfigFeatures.flags，BR-ID-16 细则「服务端开关」②）。 */
+    const val FLAG_AUTO_READ = "clipboard.auto_read.$CLIENT_ANDROID"
+
     fun sensitive(env: ImportEnvironment): Boolean = env.page.route in sensitiveRoutes || env.modal in sensitiveModals
 
     /**
@@ -66,15 +70,15 @@ object ImportGates {
      */
     fun target(page: ImportPageScope): Boolean = page.route == ROUTE_HOME && page.homeRoot
 
-    /** features.clipboard.auto_read.android：缺键（含整节缺失、非布尔）按开启，只有明确的 false 才停自动读取（G05、R09）。 */
+    /**
+     * 服务端没有停用本端自动读取：看 features.flags 的 [FLAG_AUTO_READ] 与 features.clipboard.auto_read.android 两处，任一处明确为 false 就停；
+     * 缺键（含整节缺失、非布尔）按开启（G05、R09）。只管自动任务与设置项显示，手动粘贴不看它。
+     */
     fun autoReadEnabled(configData: JsonObject): Boolean {
-        val value =
-            configData
-                .child("features")
-                ?.child("clipboard")
-                ?.child("auto_read")
-                ?.get(CLIENT_ANDROID) as? JsonPrimitive
-        return value?.takeUnless { it.isString }?.booleanOrNull != false
+        val features = configData.child("features")
+        val flag = features?.child("flags")?.get(FLAG_AUTO_READ)
+        val nested = features?.child("clipboard")?.child("auto_read")?.get(CLIENT_ANDROID)
+        return !flag.isExplicitFalse() && !nested.isExplicitFalse()
     }
 
     @Suppress("ReturnCount") // 门槛逐项短路
@@ -97,4 +101,7 @@ object ImportGates {
     private fun pageUsable(page: ImportPageScope): Boolean = page.ready && page.interactive && page.focused
 
     private fun JsonObject.child(key: String): JsonObject? = get(key) as? JsonObject
+
+    /** 布尔 false；字符串 "false"、null、数字都不算。 */
+    private fun JsonElement?.isExplicitFalse(): Boolean = this is JsonPrimitive && !isString && booleanOrNull == false
 }

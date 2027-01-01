@@ -37,12 +37,13 @@ val ME_ROUTES: Set<String> = setOf("Settings", "PrivacyCenter", "About", "RiskNo
 
 /**
  * 「我的」类路由的页面（AppShell 注册）：设置、隐私中心、关于、封禁说明、申诉。每页登记出栈的同步出口（[AppMe.followBackStack]）。没有接线（只测外壳的单测）时是占位页。
- * [clipboardRow]：Android 设置页「通用」组的剪贴板开关一行（APP-07 原样挪进来）。
+ * [clipboardRow]：Android 设置页「通用」组的剪贴板开关一行（APP-07 原样挪进来）；[clipboardRowShown] 为 false 时整行不进分组，不留分隔线。
  */
 fun meRoutePages(
     me: AppMe?,
     onBack: () -> Unit,
     clipboardRow: (@Composable () -> Unit)?,
+    clipboardRowShown: @Composable () -> Boolean = { true },
     agentRow: (@Composable () -> Unit)? = null,
 ): Map<String, @Composable (RouteDestination) -> Unit> =
     ME_ROUTES.associateWith { _ ->
@@ -57,7 +58,8 @@ fun meRoutePages(
                 CompositionLocalProvider(LocalAccountDeps provides account) {
                     when (page.name) {
                         "Settings" -> {
-                            SettingsScreen(SettingsConfig(me.deps, entryId, onBack, clipboardRow, bind, agentRow, account))
+                            val row = if (clipboardRowShown()) clipboardRow else null
+                            SettingsScreen(SettingsConfig(me.deps, entryId, onBack, row, bind, agentRow, account))
                         }
 
                         "PrivacyCenter" -> {

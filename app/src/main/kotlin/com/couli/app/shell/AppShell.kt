@@ -366,6 +366,7 @@ fun AppShell(
                     },
                     onOpenAgreement = { link -> openAgreement(routing, link) { privacy.fixShownVersions() } },
                 ),
+            deletionAvailable = DELETE_ACCOUNT_ROUTE in routing.availableRoutes(),
         )
     }
 }
@@ -526,16 +527,30 @@ internal const val AGREEMENT_ROUTE = "Agreement"
 internal const val PRIVACY_CENTER_ROUTE = "PrivacyCenter"
 internal const val SEARCH_ROUTE = "Search"
 internal const val SETTINGS_ROUTE = "Settings"
+private const val DELETE_ACCOUNT_ROUTE = "DeleteAccount"
 private const val EMPTY_PARAMS = "{}"
 
-/** 设置页的剪贴板开关一行（APP-07）：只在已同意隐私政策时显示（游客也显示）；基本模式、撤回同意后不显示。 */
+/** 设置页的剪贴板开关一行（APP-07）：显示条件见 [clipboardSettingsShown]。 */
 @Composable
 internal fun ClipboardSettingsSlot(
     clipboard: AppClipboard,
     privacy: AppPrivacy,
 ) {
+    if (clipboardSettingsShown(clipboard, privacy)) ClipboardSettingsRow(clipboard)
+}
+
+/**
+ * 剪贴板开关一行此刻显不显示（BR-ID-16「设置项」）：已同意隐私政策（游客也显示；基本模式、撤回同意后不显示），且后台没有停用本端自动读取。
+ * 不显示时用户原来的选择不变。
+ */
+@Composable
+internal fun clipboardSettingsShown(
+    clipboard: AppClipboard,
+    privacy: AppPrivacy,
+): Boolean {
     val state by privacy.state.collectAsStateWithLifecycle()
-    if (state.toRouterPrivacy() == PrivacyState.CONSENTED) ClipboardSettingsRow(clipboard)
+    val autoReadAllowed by clipboard.autoReadAllowed.collectAsStateWithLifecycle()
+    return state.toRouterPrivacy() == PrivacyState.CONSENTED && autoReadAllowed
 }
 
 /** 回退栈 → 剪贴板的「当前前台界面」：栈顶路由名（起点为 null）、栈顶条目与全部条目（主线程、同一条消息）。 */

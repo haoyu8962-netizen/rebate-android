@@ -8,6 +8,13 @@ internal object ShellDraftTexts {
     // TODO(N-16) 待法务定稿，不得提审
     const val LINK_USER_AGREEMENT = "《用户协议》"
 
+    // TODO(N-16) 待法务定稿，不得提审：privacy.first_launch.summary_beta，没有注销入口的安装包用的首启说明（BR-TEXT-14 表 D 占位原文）；契约有键后以契约为准
+    const val FIRST_LAUNCH_SUMMARY_BETA =
+        "欢迎使用凑狸。使用前请阅读以下说明：同意后，我们会收集设备信息，并在你登录时收集手机号等，用于登录、查找商品、记录订单和发放返利；" +
+            "不同用途收集哪些信息，见《个人信息收集清单》。" +
+            "App 接入了推送、联盟、崩溃统计、微信、号码认证等第三方 SDK，它们只在你同意后才会启动，详见《第三方共享清单》。" +
+            "你可以随时在「设置 → 隐私中心」查看清单、撤回同意。"
+
     // TODO(N-16) 待法务定稿，不得提审：底部 Tab 名称（HomeGuest / BasicMode）
     const val TAB_HOME = "首页"
 
