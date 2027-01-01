@@ -11,6 +11,7 @@ import org.robolectric.annotation.Implements
 /** 沿用 ClipboardReviewLogin0724Wire 的传输替身方式；绝不调用 chain.proceed，不访问外网。 */
 @Implements(className = "com.couli.app.DebugFakeLoginServer", isInAndroidSdk = false)
 class SingleSettle10405Wire {
+    @Suppress("CyclomaticComplexMethod") // 一个接口一条假数据
     @Implementation
     fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
@@ -47,6 +48,14 @@ class SingleSettle10405Wire {
                         "/v1/messages/unread-count" -> {
                             // 「我的」铃铛的未读数（F-MSG-03）
                             """{"unread_count":0}"""
+                        }
+
+                        "/v1/wallet/summary" -> {
+                            // 「我的」余额卡的钱包摘要
+                            """{"available_fen":1234,"withdrawable_fen":1234,"negative_fen":0,"frozen_fen":0,""" +
+                                """"estimated_total_fen":5678,"estimated_fen":2222,"pending_credit_fen":3456,""" +
+                                """"pending_credit_paused_fen":456,"next_credit_period":"2026-10",""" +
+                                """"credit_overdue":false,"withdrawn_fen":500,"risk_paused_reason":null,"withdraw_enabled":true}"""
                         }
 
                         "/v1/articles" -> {

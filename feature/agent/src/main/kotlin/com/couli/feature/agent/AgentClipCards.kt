@@ -32,6 +32,7 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.DisclaimerFooter
 import com.couli.core.designsystem.DisclaimerLine
+import com.couli.core.designsystem.ProductCardVariant
 import com.couli.core.designsystem.SkeletonProductCard
 import com.couli.core.designsystem.couliCard
 
@@ -57,7 +58,15 @@ internal fun ClipBlock(
             if (product == null) {
                 ClipNotice(item, controller, ui, canRetry, modifier = Modifier.testTag(AgentTags.clipNotice(clip.key, i)))
             } else {
-                ProductItem(clip.key, product, s, controller, ui, onOpen = item.open?.let { tap -> { controller.openClip(tap) } })
+                ProductItem(
+                    clip.key,
+                    product,
+                    s,
+                    controller,
+                    ui,
+                    onOpen = item.open?.let { tap -> { controller.openClip(tap) } },
+                    variant = ProductCardVariant.SEARCH,
+                )
             }
         }
         if (clip.footerKeys.isNotEmpty()) {

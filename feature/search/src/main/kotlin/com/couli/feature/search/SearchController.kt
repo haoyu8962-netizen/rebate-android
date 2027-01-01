@@ -443,7 +443,7 @@ class SearchController(
         if (gate.active || left) return false
         val normalized = SearchQuery.normalizeKeyword(keyword)
         val previous = s
-        refreshTabs(s.platform)
+        refreshTabs(preferred ?: s.platform)
         // 换词沿用平台，但不把上一轮的排序或价格条件带到新商品上。无效提交仍恢复原状态。
         update {
             val base =
@@ -458,13 +458,22 @@ class SearchController(
             mutableState.value = previous
             return false
         }
+        preferred = null
         update { it.copy(notice = null) }
         return true
+    }
+
+    /** 下一次关键词搜索用的平台（从买不了的商品去搜，BR-PRICE-08）；它的搜索关着时用默认 Tab。没有搜之前用户自己换了 Tab 就不算。 */
+    private var preferred: String? = null
+
+    internal fun preferPlatform(platform: String?) {
+        preferred = platform
     }
 
     /** 换 Tab；42901 禁用中、Tab 不可用、已选中时返回 false。 */
     fun selectTab(platform: String): Boolean {
         if (gate.active || platform !in s.tabs || platform == s.platform) return false
+        preferred = null
         update { it.copy(platform = platform, notice = null) }
         userRerun()
         return true

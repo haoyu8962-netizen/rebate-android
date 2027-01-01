@@ -53,6 +53,8 @@ class AgentDeps(
     val forceUpdate: () -> Unit = {},
     /** 购买执行器的在途尝试作废（【停止】、【新对话】：只挡外跳，之后的响应不再更新卡片，鸿蒙 R1-03）。 */
     val cancelPurchase: () -> Unit = {},
+    /** 本机查返利的一块（[AgentProductRef.run]）要换内容：只作废从它里面发起、还没走完的购买。 */
+    val cancelClipPurchase: (run: String) -> Unit = {},
     /** 当前会员是否已绑手机（额度用完时已绑手机不再引导绑定，鸿蒙 H10；未知为 null，按未验证处理）。 */
     val phoneBound: () -> Boolean? = { null },
     /** 只写事件名与结果，不写 data、金额。 */
@@ -2612,8 +2614,13 @@ class AgentController(
         return clips.begin(turns.lastOrNull()).also { publish() }
     }
 
-    /** 重试第 [id] 块：原地换成加载。块已不在或还在加载时返回 false。 */
-    fun resumeClip(id: Long): Boolean = acceptsClip() && clips.resume(id).also { if (it) publish() }
+    /** 重试第 [id] 块：原地换成加载，里面还没走完的购买作废。块已不在或还在加载时返回 false。 */
+    fun resumeClip(id: Long): Boolean {
+        if (!acceptsClip() || !clips.resume(id)) return false
+        deps.cancelClipPurchase(AgentClips.runOf(id))
+        publish()
+        return true
+    }
 
     /** [beginClip] 占下的那一块出结果。[count]：复制内容里有几件商品；[manual]：是用户自己点的粘贴或重试。 */
     fun showClip(
@@ -2654,14 +2661,18 @@ class AgentController(
 
     /** 购买票据指的那张卡；块已换了内容、对话或卡片动作世代变了时为 null。 */
     private fun clipCard(ref: AgentProductRef): Pair<AgentClip, JsonObject>? {
-        val clip = AgentClips.idOf(ref.run)?.let(clips::find)?.takeIf { clipCardUsable(ref) && !it.loading }
+        val clip = AgentClips.idOf(ref.run)?.let(clips::find)?.takeIf { clipCardUsable(it, ref) }
         val item = ref.itemCardId.toIntOrNull()?.let { clip?.items?.getOrNull(it) }
         return item?.product?.let { clip?.to(it) }
     }
 
-    private fun clipCardUsable(ref: AgentProductRef): Boolean {
+    private fun clipCardUsable(
+        clip: AgentClip,
+        ref: AgentProductRef,
+    ): Boolean {
         val here = ref.controller == serial && ref.conversation == conversation
-        return here && alive() && ref.epoch == cardEpoch
+        val sameContent = clip.version == ref.clipVersion && !clip.loading
+        return here && sameContent && alive() && ref.epoch == cardEpoch
     }
 
     private fun updateClipProduct(

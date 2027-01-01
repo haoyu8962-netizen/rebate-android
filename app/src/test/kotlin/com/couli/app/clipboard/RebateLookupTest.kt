@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.json
+import com.couli.core.clipboard.ClipRead
+import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.clipboard.ParseNoticeAction
 import com.couli.core.network.ApiResult
 import com.couli.core.router.PrivacyState
@@ -27,6 +29,7 @@ import org.robolectric.annotation.Config
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36])
+@Suppress("LargeClass") // 查返利页一页的用例放在一起，共用同一套装配
 class RebateLookupTest {
     private fun lookup(
         autoImport: Boolean = false,
@@ -457,6 +460,148 @@ class RebateLookupTest {
             assertEquals(THREE, desk.input)
             assertEquals(1, f.parseBodies().size)
         }
+
+    /** 买不了的商品和别处共用一份记录（BR-PRICE-14、BR-PRICE-08）：这里查出来的别处知道，别处知道的这里也不出卡。 */
+    @Test fun whatIsKnownAboutAProductIsSharedWithTheOtherPages() =
+        lookup {
+            f.unbuyable.record("taobao", "tb:0724", 30141)
+            ask(LINK)
+            assertEquals("error.30141" to ParseNoticeAction.SEARCH_SIMILAR, said())
+            assertFalse(desk.viewCard(onlyCard()))
+            reply(
+                """{"results":[{"card":{"product_key":"jd:1","platform":"jd","title":"无返利的商品","final_price_fen":2990,
+                "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}}]}""",
+            )
+            ask(LINK)
+            assertEquals(30148, f.unbuyable.code("jd", "jd:1"))
+        }
+
+    /** 去搜了相似（中途还去了购物 App）再返回：查返利页、输入和结果都还在，不重新识别（BR-PRICE-08 细则「不动原卡」）。 */
+    @Test fun theResultIsStillThereAfterSearchingForSimilarOnes() =
+        lookup {
+            noRebate("无返利的商品")
+            assertTrue(desk.searchSimilar(only()))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            f.background()
+            f.foreground()
+            f.clipboard.onSensitiveOverlay()
+            f.clipboard.onBackStack(null, null, emptySet())
+            assertEquals(RebatePage.LOOKUP, desk.page)
+            assertEquals(LINK, desk.input)
+            assertEquals("no_rebate.notice" to ParseNoticeAction.SEARCH_SIMILAR, said())
+            assertEquals(1, f.parseBodies().size)
+            assertTrue("还能再点", desk.searchSimilar(only()))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            f.clipboard.onBackStack(null, null, emptySet())
+            f.clipboard.onBackStack("Settings", "x", setOf("x"))
+            assertNull("之后去别的页面照常关掉", desk.page)
+        }
+
+    /** 查返利页留的是它自己的查询：去搜相似的路上在别处又识别了一件，回来仍是原来那条提示（BR-PRICE-08 细则「不动原卡」）。 */
+    @Test fun aLinkRecognizedOnTheWayDoesNotChangeTheLookupPage() =
+        lookup {
+            noRebate("无返利的商品")
+            assertTrue(desk.searchSimilar(only()))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            answerNoRebate("另一件商品")
+            f.system.content = ClipRead.Text(LINK)
+            f.clipboard.paste(ManualPasteAction.ENTRY_HOME)
+            f.settle()
+            f.clipboard.consumeResult(checkNotNull(f.clipboard.result.value) { "搜索页上识别出了另一件" })
+            f.clipboard.onBackStack(null, null, emptySet())
+            assertEquals(RebatePage.LOOKUP, desk.page)
+            assertEquals(LINK, desk.input)
+            assertEquals("无返利的商品", only().title)
+        }
+
+    /** 去搜相似的路上又识别到一件买不了的，再去搜它的相似：逐层返回，每一页都还是自己那条提示（BR-PRICE-08 细则「不动原卡」）。 */
+    @Test fun searchingForSimilarOnesTwiceKeepsBothPages() =
+        lookup {
+            noRebate("无返利的商品")
+            assertTrue(desk.searchSimilar(only()))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            answerNoRebate("另一件商品")
+            f.system.content = ClipRead.Text(LINK)
+            f.clipboard.paste(ManualPasteAction.ENTRY_HOME)
+            f.settle()
+            f.clipboard.followRefused(f.clipboard.result.value as ClipboardResult.CardList, 0)
+            f.clipboard.onBackStack("Search", "s2", setOf("s", "s2"))
+            f.clipboard.onBackStack("Search", "s", setOf("s"))
+            assertEquals("另一件商品", (f.clipboard.result.value as ClipboardResult.CardList).refused.getValue(0).title)
+            f.clipboard.onBackStack(null, null, emptySet())
+            assertNull("搜索页上的那一份不带到别的页面", f.clipboard.result.value)
+            assertEquals(RebatePage.LOOKUP, desk.page)
+            assertEquals(LINK, desk.input)
+            assertEquals("无返利的商品", only().title)
+            assertEquals(2, f.parseBodies().size)
+        }
+
+    /** 卡上没给平台：搜相似用链接里认出来的平台。 */
+    @Test fun aCardWithoutAPlatformIsSearchedOnTheOneItsLinkBelongsTo() =
+        lookup {
+            for (platform in listOf("null", "\"\"")) {
+                reply(
+                    """{"results":[{"card":{"product_key":"jd:1","platform":$platform,"title":"保温杯","final_price_fen":2990,
+                    "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}}]}""",
+                )
+                ask("https://item.jd.com/100012043978.html")
+                f.navigations.clear()
+                assertTrue(desk.searchSimilar(only()))
+                val params = f.navigations.single().second
+                assertEquals(mapOf("q" to "保温杯", "platform" to "jd"), params.mapValues { (it.value as JsonPrimitive).content })
+            }
+        }
+
+    @Test fun anotherSessionOrWithdrawnConsentClearsTheResultBehindTheSearch() {
+        val changes =
+            listOf<Clipboard0724Fixture.() -> Unit>(
+                {
+                    sessionEpoch += 1
+                    clipboard.onSessionStored()
+                },
+                { clipboard.onPrivacyChanged(PrivacyState.BASIC_MODE, withdrawn = true) },
+            )
+        for (change in changes) {
+            lookup {
+                noRebate("无返利的商品")
+                assertTrue(desk.searchSimilar(only()))
+                f.clipboard.onBackStack("Search", "s", setOf("s"))
+                f.change()
+                assertNull("当时就清掉", desk.page)
+                assertEquals("", desk.input)
+                assertTrue(desk.rows().isEmpty())
+            }
+        }
+    }
+
+    private fun Scene.noRebate(title: String) {
+        answerNoRebate(title)
+        ask(LINK)
+    }
+
+    private fun Scene.answerNoRebate(title: String) =
+        reply(
+            """{"results":[{"card":{"product_key":"tb:9","platform":"taobao","title":"$title","final_price_fen":2990,
+            "rebate_basis":"no_rebate","rebate_min_fen":0,"rebate_max_fen":0,"availability":"ok"}}]}""",
+        )
+
+    /** 等结果的时候换了登录：这个结果不显示，也不记到新登录名下。 */
+    @Test fun anAnswerForThePreviousLoginIsNotRememberedForTheNext() {
+        for (told in listOf(true, false)) {
+            lookup {
+                val late = CompletableDeferred<ApiResult>()
+                f.held += late
+                ask(LINK)
+                f.sessionEpoch += 1
+                if (told) f.clipboard.onSessionStored()
+                val card = """{"product_key":"tb:9","platform":"taobao","title":"甲","rebate_basis":"no_rebate","availability":"ok"}"""
+                late.complete(ApiResult.Success(json("""{"results":[{"card":$card}]}"""), null, null))
+                f.settle()
+                assertTrue(desk.rows().isEmpty())
+                assertNull(f.unbuyable.code("taobao", "tb:9"))
+            }
+        }
+    }
 
     @Test fun rateLimitStopsFurtherQueries() =
         lookup {

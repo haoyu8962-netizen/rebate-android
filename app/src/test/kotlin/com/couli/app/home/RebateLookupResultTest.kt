@@ -280,6 +280,17 @@ class RebateLookupResultTest {
             typed = "$LINK 「儿童保温杯」",
         )
 
+    /** 买不了又没有标题：搜索框留空，平台仍是原商品的（BR-PRICE-08 细则「搜相似商品」）；没认出来的那一句不带平台。 */
+    @Test fun anUntitledRefusedProductKeepsItsPlatform() {
+        searchAfter("""{"error_code":30148}""", "用商品名搜索", null, typed = JD)
+        assertEquals("jd", openedParam("platform"))
+    }
+
+    @Test fun anUnrecognizedLinkDoesNotChooseAPlatform() {
+        searchAfter("""{"error_code":30132}""", "用商品名搜索", "乙商品", typed = "$LINK 「乙商品」")
+        assertEquals(null, openedParam("platform"))
+    }
+
     private fun searchAfter(
         row: String,
         button: String,
@@ -366,10 +377,12 @@ class RebateLookupResultTest {
         assertEquals(query, openedQuery())
     }
 
-    private fun openedQuery() =
+    private fun openedQuery() = openedParam("q")
+
+    private fun openedParam(name: String) =
         checkNotNull(host.routing.router.lastOutcome.value)
             .request.params
-            ?.get("q")
+            ?.get(name)
             ?.let { (it as JsonPrimitive).content }
 
     private fun card(

@@ -544,7 +544,7 @@ class AppSearch(
     /**
      * 剪贴板发号的一次识别提交 [id]（D10-768）：持有判定、名下请求的归属、作废都交剪贴板（[AppClipboard.stillOwned]、
      * [AppClipboard.searchSubmitOwnership]、[AppClipboard.dropSearchSubmit]）；识别 1 次，结果交剪贴板现有的出口（发起页 = 本页条目：详情、
-     * 卡片列表、30132 / 30131 / 30141 提示，D10-651、D10-656），只有识别失败（5xxxx、网络异常）才回落关键词搜。
+     * 卡片列表、30132 / 30131 / 买不了的提示，D10-651、D10-656），只有识别失败（5xxxx、网络异常）才回落关键词搜。
      */
     private inner class ClipboardSearchSubmit(
         private val board: AppClipboard,
@@ -574,12 +574,13 @@ class AppSearch(
         /** 识别 1 次并按剪贴板出口呈现；发送前（写出前守卫）与呈现前都只问 [owned]（失效即丢弃，[SearchLinkOutcome.Handled] 不回落、不预填）。 */
         override suspend fun recognize(): SearchLinkOutcome {
             if (!owned()) return SearchLinkOutcome.Handled
+            val session = board.unbuyable?.session()
             val outcome = parser.parse(candidate.upload, board.searchSubmitOwnership(id), candidate.title, expectedAccount = account)
             val action = outcome.action
             return when {
                 outcome.dropped || !owned() -> SearchLinkOutcome.Handled
                 action == null -> SearchLinkOutcome.Fallback
-                else -> board.presentSearchSubmit(origin, action, candidate.title).toLinkOutcome()
+                else -> board.presentSearchSubmit(origin, action, candidate.title, candidate.sources, session).toLinkOutcome()
             }
         }
     }

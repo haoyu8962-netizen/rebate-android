@@ -3,6 +3,7 @@ package com.couli.app.agent
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -105,7 +106,7 @@ fun agentWithdrawRowShown(agent: AppAgent): Boolean {
     return shown
 }
 
-/** 粘贴到的是好友邀请（游客）：输入区上方出确认条，与首页、搜索页同一个。 */
+/** 粘贴或自动识别到的是好友邀请（游客）：输入区上方出确认条，与首页、搜索页同一个。 */
 @Composable
 private fun InviteBanner(agent: AppAgent) {
     val clipboard = agent.clipboard ?: return

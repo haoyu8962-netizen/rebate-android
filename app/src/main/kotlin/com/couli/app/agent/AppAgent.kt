@@ -110,7 +110,7 @@ class MainAgentTimer : AgentTimer {
  *   按不含页面实例的归属汇入，R3-01）。
  * 只在主线程使用。
  */
-@Suppress("TooManyFunctions", "LongParameterList")
+@Suppress("TooManyFunctions", "LongParameterList", "LargeClass") // 会话、购买、粘贴识别与各身份出口集中在一处；依赖逐项给
 class AppAgent(
     private val client: ApiClient,
     private val tokens: SessionTokens,
@@ -264,12 +264,12 @@ class AppAgent(
                 .distinctUntilChanged()
                 .collect { clipboard.onConversationChanged() }
         }
-        // 对话加载完、换了账号重建之后能显示结果了：回前台那一轮还没用掉就再试一次
+        // 对话加载完、换了账号重建之后能显示结果了：回前台那一轮还没用掉就再试一次；变得不能显示了（AI 同意失效、只读）：在途的识别取消
         scope.launch {
             mutableController
                 .flatMapLatest { c -> c?.snapshot?.map { c.acceptsClip() } ?: flowOf(false) }
                 .distinctUntilChanged()
-                .collect { if (it) clipboard.onConversationReady() }
+                .collect { if (it) clipboard.onConversationReady() else clipboard.onConversationChanged() }
         }
     }
 
@@ -442,6 +442,7 @@ class AppAgent(
                 // 共性第 3 条：【停止】、【新对话】作废本页购买执行器的在途尝试（只挡外跳；之后的响应带旧卡片世代，控制器不再更新卡片）
                 // Android R1-02：同步释放绑定这个控制器的购买执行器（加载、确认框、授权、续执行、待办一并作废），下次点购买按新世代重建
                 cancelPurchase = { built?.let { b -> if (purchase?.serial == b.serial) releasePurchase() } },
+                cancelClipPurchase = ::cancelClipPurchase,
                 // 额度用完时已绑手机的会员不再引导绑定（鸿蒙 H10）
                 phoneBound = { if (routing.session.value == SessionState.PHONE_BOUND) true else null },
                 log = log,
@@ -623,7 +624,8 @@ class AppAgent(
 
     /**
      * 本页的购买执行器（场景 agent）。Android R1-02（共性第 26 条）：一份执行器**绑定一个 Agent 控制器（固定身份 + 页面实例）与它的卡片动作世代**；
-     * 控制器作废（会话失效、换号、撤回、切环境、页面销毁）或卡片动作世代推进（【停止】、【新对话】、流内 10004）时同步 [release]：在途请求取消、确认框 /
+     * 控制器作废（会话失效、换号、撤回、切环境、页面销毁）、卡片动作世代推进（【停止】、【新对话】、流内 10004）或发起这次购买的粘贴结果块重试
+     * （[cancelClipPurchase]；42901 等待期内只收弹层、不释放）时同步 [release]：在途请求取消、确认框 /
      * AuthSheet / 加载层 / 超时条随实例消失、续执行与授权许可作废、本页登记的购买待办删除。下一次点购买按新控制器、新世代新建一份。
      */
     private inner class PurchasePage(
@@ -763,6 +765,24 @@ class AppAgent(
         val old = purchase ?: return
         purchase = null
         old.release()
+    }
+
+    /**
+     * 结果块 [run] 重试：从这一块发起的那次购买到此为止，在途请求、弹层、超时条与待办一并作废，新卡马上能买；别的块与 AI 推荐卡上的不动。
+     * 已经交给平台 App 的那一步已执行并上报，不受影响。
+     */
+    private fun cancelClipPurchase(run: String) {
+        val page = purchase ?: return
+        val controller = page.controller
+        if (controller.currentAttempt
+                ?.card
+                ?.let(page::refOf)
+                ?.run != run
+        ) {
+            return
+        }
+        // 42901 的等待期对每一张卡都算数：执行器留着，只收掉还开着的弹层
+        if (controller.state.value.rateLimited) controller.dismissDialog() else releasePurchase()
     }
 
     /**

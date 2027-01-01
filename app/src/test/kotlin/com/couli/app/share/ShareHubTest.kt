@@ -1,6 +1,9 @@
 package com.couli.app.share
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,12 +23,15 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
+import com.couli.app.clipboard.ClipboardResult
 import com.couli.app.me.MeVisualFixtures
 import com.couli.app.routing.RouteDestination
 import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
+import com.couli.core.clipboard.ClipRead
+import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.network.ApiResult
 import com.couli.core.router.PrivacyState
@@ -319,6 +325,96 @@ class ShareHubTest {
         assertEquals("Search" to json("""{"q":"保温杯","platform":"jd"}"""), host.clipboard.navigations.single())
         shareRow("甲")
         assertEquals("jd:2", lastShared())
+    }
+
+    /** 别的页面先知道买不了的商品：识别到它不出卡，收藏里没有它；换一次登录后照常出现。 */
+    @Test fun whatAnotherPageLearnedCountsHereToo() {
+        launch { MeVisualFixtures.ok(favorites(favorite("jd:1", "甲"), favorite("jd:2", "乙"))) }
+        rule.runOnUiThread { host.clipboard.unbuyable.record("jd", "jd:1", 30141) }
+        host.clipboard.response = results("""{"card":${card("jd:1", "甲")}}""")
+        recognise(JD)
+        rule.onNodeWithText("商品已下架").assertExists()
+        rule.onAllNodesWithTag("hub.product").assertCountEquals(1)
+        shareRow("乙")
+        assertEquals("jd:2", lastShared())
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        assertEquals("Search" to json("""{"q":"甲","platform":"jd"}"""), host.clipboard.navigations.last())
+        assertTrue(host.sent("createShare").isEmpty())
+    }
+
+    /** 去搜了相似再返回：输入和结果都还在，不重新识别（BR-PRICE-08 细则「不动原卡」）；换了登录就没有了。 */
+    @Test fun theResultIsStillThereAfterSearchingForSimilarOnes() {
+        var covered by mutableStateOf(false)
+        host.start(HUB)
+        host.api.reply = { MeVisualFixtures.ok(favorites()) }
+        host.show { if (!covered) ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
+
+        fun searchAndReturn(away: () -> Unit = {}) {
+            rule.runOnUiThread {
+                host.clipboard.clipboard.onBackStack("Search", "search", setOf("entry", "search"))
+                covered = true
+            }
+            rule.waitForIdle()
+            rule.runOnUiThread(away)
+            rule.runOnUiThread {
+                host.clipboard.clipboard.onBackStack(HUB, "entry", setOf("entry"))
+                covered = false
+            }
+            rule.waitForIdle()
+        }
+        host.clipboard.response =
+            results("""{"card":${card("jd:1", "保温杯", "no_rebate")}}""", """{"card":${card("jd:2", "", "no_rebate")}}""")
+        recognise("$JD\n$JD2")
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        searchAndReturn()
+        rule.onAllNodesWithText("这件商品暂无返利").assertCountEquals(2)
+        rule.onNodeWithText("$JD\n$JD2").assertExists()
+        rule.onNodeWithText("用商品名搜索").performScrollTo().performClick()
+        assertEquals("没有标题也带平台", "Search" to json("""{"platform":"jd"}"""), host.clipboard.navigations.last())
+        searchAndReturn()
+        rule.onAllNodesWithText("这件商品暂无返利").assertCountEquals(2)
+        assertEquals(1, host.clipboard.parseBodies().size)
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        searchAndReturn {
+            host.clipboard.sessionEpoch += 1
+            host.clipboard.clipboard.onSessionStored()
+        }
+        rule.onAllNodesWithText("这件商品暂无返利").assertCountEquals(0)
+        rule.onNodeWithText("$JD\n$JD2").assertDoesNotExist()
+    }
+
+    /** 去搜相似的路上又识别到一件买不了的，再去搜它的相似：逐层返回，这一页仍是自己那次结果。 */
+    @Test fun searchingForSimilarOnesTwiceKeepsTheFirstResult() {
+        var covered by mutableStateOf(false)
+        host.start(HUB)
+        host.api.reply = { MeVisualFixtures.ok(favorites()) }
+        host.show { if (!covered) ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
+        host.clipboard.response = results("""{"card":${card("jd:1", "保温杯", "no_rebate")}}""")
+        recognise(JD)
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        rule.runOnUiThread {
+            val board = host.clipboard.clipboard
+            board.onBackStack("Search", "search", setOf("entry", "search"))
+            covered = true
+            host.clipboard.response = results("""{"card":${card("jd:2", "雨伞", "no_rebate")}}""")
+            host.clipboard.system.content = ClipRead.Text(JD2)
+            board.paste(ManualPasteAction.ENTRY_HOME)
+            host.clipboard.settle()
+            board.followRefused(board.result.value as ClipboardResult.CardList, 0)
+            board.onBackStack("Search", "search2", setOf("entry", "search", "search2"))
+            board.onBackStack("Search", "search", setOf("entry", "search"))
+        }
+        rule.waitForIdle()
+        rule.runOnUiThread {
+            host.clipboard.clipboard.onBackStack(HUB, "entry", setOf("entry"))
+            covered = false
+        }
+        rule.waitForIdle()
+        rule.onAllNodesWithText("这件商品暂无返利").assertCountEquals(1)
+        rule.onNodeWithText(JD).assertExists()
+        rule.onNodeWithText("搜相似商品").performScrollTo().performClick()
+        assertEquals("Search" to json("""{"q":"保温杯","platform":"jd"}"""), host.clipboard.navigations.last())
+        assertEquals(2, host.clipboard.parseBodies().size)
     }
 
     /** 还是先前那一句，按钮看这一次有没有标题：有标题就按它搜相似，没有就用商品名搜。 */

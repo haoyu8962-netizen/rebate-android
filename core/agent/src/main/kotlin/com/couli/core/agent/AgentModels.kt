@@ -104,9 +104,10 @@ class AgentBuyTap(
     val linkId: String,
     val product: JsonObject,
     val epoch: Long,
+    val clipVersion: Long = 0,
 ) {
     /** 这一次点击所属逻辑卡片的不可变引用（Android R2-01）。 */
-    val ref: AgentProductRef get() = AgentProductRef(controller, conversation, run, cardId, itemCardId, linkId, epoch)
+    val ref: AgentProductRef get() = AgentProductRef(controller, conversation, run, cardId, itemCardId, linkId, epoch, clipVersion)
 
     override fun toString(): String = "AgentBuyTap(card=$cardId#$itemCardId)"
 }
@@ -167,6 +168,8 @@ data class AgentProductRef(
     val itemCardId: String,
     val linkId: String,
     val epoch: Long,
+    /** 本机查返利结果块的内容版本（重试换掉整块后，旧引用对不上新卡）；Agent 消息里的卡恒为 0。 */
+    val clipVersion: Long = 0,
 )
 
 /**

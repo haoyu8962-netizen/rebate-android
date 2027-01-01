@@ -539,7 +539,7 @@ private fun RebateLookup.follow(
     onSearch: (String?) -> Unit,
 ) {
     when (notice.action) {
-        ParseNoticeAction.SEARCH_BY_NAME -> onSearch(item.prefill)
+        ParseNoticeAction.SEARCH_BY_NAME -> if (item.unbuyable) searchByName(item) else onSearch(item.prefill)
         ParseNoticeAction.SEARCH_SIMILAR -> searchSimilar(item)
         ParseNoticeAction.RETRY -> submit()
         null -> Unit

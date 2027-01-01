@@ -17,6 +17,7 @@ import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.search.AppSearch
+import com.couli.app.trade.SessionUnbuyableProducts
 import com.couli.core.clientcore.ConfigReply
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clipboard.ClipRead
@@ -35,6 +36,7 @@ import com.couli.core.network.NetworkContext
 import com.couli.core.network.PageApi
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
+import com.couli.core.network.SessionIdentity
 import com.couli.core.network.UnregisteredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyGate
@@ -178,7 +180,10 @@ internal class SearchSubmitFixture(
             sessionEpoch = { loginEpoch },
             clock = clock,
             workScope = scope,
-        )
+        ).apply {
+            unbuyable =
+                SessionUnbuyableProducts { SessionIdentity(known = true, account = null, loginEpoch = loginEpoch, partition = null) }
+        }
     private val app =
         AppSearch(
             client = client(),

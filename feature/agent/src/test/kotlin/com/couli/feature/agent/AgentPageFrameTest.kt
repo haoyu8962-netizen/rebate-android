@@ -2,11 +2,15 @@ package com.couli.feature.agent
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.assertTouchHeightIsEqualTo
 import androidx.compose.ui.test.assertTouchWidthIsEqualTo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,7 +42,10 @@ import com.couli.core.agent.AgentClipItem
 import com.couli.core.agent.AgentConsentGate
 import com.couli.core.agent.AgentController
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.ProductCardList
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -284,7 +292,39 @@ class AgentPageFrameTest {
         retry.assertIsEnabled()
     }
 
+    /** 页面规格 app-agent-chat §2「剪贴板查返利卡」：共用商品卡的普通列表形态，不是 AI 推荐卡那种小一号的价格。 */
+    @Test
+    fun aPastedProductUsesTheOrdinaryListCard() {
+        val c = kit.controller()
+        composeRule.runOnIdle { c.showClip(checkNotNull(c.beginClip()), listOf(AgentClipItem(product = CARD)), count = 1, manual = true) }
+        val s = c.snapshot.value
+        val ui = kit.ui()
+        composeRule.setContent {
+            CouliTheme {
+                Column {
+                    ClipBlock(s.clips.single(), s, c, ui)
+                    Box(Modifier.testTag(ORDINARY)) { ProductCardList(data = ui.mapCard(CARD).data, onBuy = {}) }
+                }
+            }
+        }
+        idle()
+
+        fun price(tag: String) =
+            composeRule
+                .onNode(hasContentDescription("29.9", substring = true) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .size
+        assertEquals(price(ORDINARY), price(AgentTags.CLIP))
+    }
+
     private companion object {
+        const val ORDINARY = "ordinary"
+        val CARD =
+            Json.parseToJsonElement(
+                """{"product_key":"tb:1","platform":"taobao","title":"儿童保温杯","price_fen":2990,"coupon_fen":0,"final_price_fen":2990,""" +
+                    """"rebate_min_fen":269,"rebate_max_fen":269,"rebate_basis":"normal","link_id":"link-1","availability":"ok",""" +
+                    """"cta":{"text_key":"btn.buy.rebate"}}""",
+            ) as JsonObject
         const val ROUNDS = 4
         const val SCREENS = 4
         const val WRAPPED_HEIGHT = 60

@@ -144,10 +144,10 @@ internal class AgentClips {
         return true
     }
 
-    /** 查询作废：第一次就没有结果的拿掉，重试中的恢复原样。 */
+    /** 查询作废：第一次就没有结果的拿掉，重试中的恢复原样（内容没换过，版本也退回 [resume] 之前的）。 */
     fun cancel(id: Long): Boolean {
         val clip = find(id)?.takeIf { it.loading } ?: return false
-        if (clip.items.isEmpty()) clips -= clip
+        if (clip.items.isEmpty()) clips -= clip else clip.version -= 1
         clip.loading = false
         return true
     }
@@ -224,7 +224,7 @@ internal object AgentClipViews {
                 items.mapIndexed { i, item ->
                     val tap = AgentClipTap(page.controller, page.conversation, clip.id, clip.version, i)
                     AgentClipItemView(
-                        product = item.product?.let { product(it, run, i, page, epoch) },
+                        product = item.product?.let { product(it, run, clip.version, i, page, epoch) },
                         // 只有几件一起查时才要说是哪一件
                         title = item.title?.takeIf { items.size > 1 },
                         text = item.text,
@@ -243,6 +243,7 @@ internal object AgentClipViews {
     private fun product(
         card: JsonObject,
         run: String,
+        version: Long,
         index: Int,
         page: AgentPageTicket,
         epoch: Long,
@@ -254,7 +255,7 @@ internal object AgentClipViews {
             detail = null,
             buy =
                 AgentJson.stringOf(card["link_id"])?.let {
-                    AgentBuyTap(page.controller, page.conversation, run, run, item, it, json, epoch)
+                    AgentBuyTap(page.controller, page.conversation, run, run, item, it, json, epoch, version)
                 },
             refresh = null,
             couponGone = AgentJson.stringOf(card["availability"]) == COUPON_GONE,

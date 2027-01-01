@@ -326,11 +326,9 @@ private fun MessageList(
     LaunchedEffect(s.revision, reader, lastSize) {
         // 用户自己点出来的一块要看得见：上滑着也滚到底
         if (newest != null && ui.memory.clipArrived(newest.id) && newest.manual) follow = true
+        val finished = ui.memory.newlyFinished(s.clips)
         if (reader) {
-            if (newest != null && !newest.loading && ui.memory.clipUnspoken(newest.id, newest.version)) {
-                val spoken = clipAnnouncement(newest)
-                announcer?.announce(spoken) ?: view.announceForAccessibility(spoken)
-            }
+            finished.map(::clipAnnouncement).forEach { announcer?.announce(it) ?: view.announceForAccessibility(it) }
             if (s.announcement.isNotEmpty() && s.announcement != announcedText) {
                 announcedText = s.announcement
                 announcer?.announce(s.announcement) ?: view.announceForAccessibility(s.announcement)

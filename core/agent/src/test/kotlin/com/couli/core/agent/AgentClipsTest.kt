@@ -214,6 +214,63 @@ class AgentClipsTest {
         assertEquals("旧对话的购买按钮失效", 1, kit.buys.size)
     }
 
+    private fun AgentController.only(index: Int = 0): AgentProductView =
+        checkNotNull(
+            snapshot.value.clips
+                .single()
+                .items[index]
+                .product,
+        )
+
+    /** 重试换掉整块之后，之前那次购买的结果（改价、下架）不写进来；同一个 link_id 重新查出来的也算换过。 */
+    @Test
+    fun aPurchaseFromBeforeTheRetryDoesNotTouchTheNewCards() {
+        for (link in listOf(LINK, OTHER_LINK)) {
+            val c = kit.controller()
+            val id = c.show(AgentClipItem(product = card()), AgentClipItem(text = "网络不可用", action = AgentClipAction.RETRY))
+            val old = checkNotNull(c.only().buy)
+            assertTrue(c.resumeClip(id))
+            c.updateProduct(old.ref) { it + ("price_fen" to JsonPrimitive(1)) }
+            c.showClip(id, listOf(AgentClipItem(product = card(link, price = 3190))), count = 2, manual = true)
+            val shown = c.only().json
+            c.updateProduct(old.ref) { it + ("price_fen" to JsonPrimitive(1990)) }
+            c.updateProduct(old.ref) { it + ("availability" to JsonPrimitive("off_shelf")) }
+            assertEquals(link, shown, c.only().json)
+            val before = kit.buys.size
+            c.buy(old)
+            assertEquals("换掉之前的购买按钮失效", before, kit.buys.size)
+            c.buy(checkNotNull(c.only().buy))
+            assertEquals(before + 1, kit.buys.size)
+        }
+    }
+
+    /** 同一次购买会写几次：第一次换了 link_id，后面的照常写到这张卡上。 */
+    @Test
+    fun aPurchaseKeepsWritingToItsOwnCardAfterTheLinkWasReplaced() {
+        val c = kit.controller()
+        c.show(AgentClipItem(product = card()))
+        val ref = checkNotNull(c.only().buy).ref
+        c.updateProduct(ref) { it + ("link_id" to JsonPrimitive(OTHER_LINK)) }
+        c.updateProduct(ref) { it + ("price_fen" to JsonPrimitive(1990)) }
+        assertEquals(JsonPrimitive(1990), c.only().json["price_fen"])
+        assertEquals(OTHER_LINK, c.only().buy?.linkId)
+    }
+
+    /** 重试没有结果就取消：还是原来那张卡，在途的购买结果照常写上去。 */
+    @Test
+    fun aCancelledRetryBringsBackTheSameCard() {
+        val c = kit.controller()
+        val id = c.show(AgentClipItem(product = card()))
+        val buy = checkNotNull(c.only().buy)
+        c.resumeClip(id)
+        c.cancelClip(id)
+        assertEquals(buy.ref, c.only().buy?.ref)
+        c.updateProduct(buy.ref) { it + ("price_fen" to JsonPrimitive(1990)) }
+        assertEquals(JsonPrimitive(1990), c.only().json["price_fen"])
+    }
+
+    private operator fun JsonObject.plus(field: Pair<String, JsonPrimitive>) = JsonObject(toMap() + field)
+
     @Test
     fun theCardsCarryNoCommissionNotice() {
         val c = kit.controller()
@@ -270,6 +327,7 @@ class AgentClipsTest {
     private companion object {
         const val TITLE = "儿童保温杯"
         const val LINK = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a70"
+        const val OTHER_LINK = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a71"
         const val FIRST = "帮我找纯牛奶"
     }
 }

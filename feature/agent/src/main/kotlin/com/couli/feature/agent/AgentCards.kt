@@ -829,6 +829,7 @@ private fun ProductsCard(
 /**
  * 一件商品：共用列表卡的内容 + 卡内的推广标识、「这个券已领完」与【换一批】（G25）。条件标记放进共用卡的标签行，取价时间写在价格下面；
  * 点 ⓘ 打开共用说明弹窗，关闭后焦点回到 ⓘ（只存开没开，不存任何商品内容）。[onOpen]：点卡看详情，为 null 时卡片不可点。
+ * [variant]：AI 推荐卡，或与搜索列表相同的普通列表卡。
  */
 @Suppress("LongParameterList") // 一件商品的内容与动作逐项
 @Composable
@@ -839,6 +840,7 @@ internal fun ProductItem(
     controller: AgentController,
     ui: AgentPageUi,
     onOpen: (() -> Unit)?,
+    variant: ProductCardVariant = ProductCardVariant.AI,
 ) {
     val texts = ui.texts
     val mapped: MappedProductCard = ui.mapCard(p.json)
@@ -871,7 +873,7 @@ internal fun ProductItem(
                     disclaimer = notes,
                 ),
             onBuy = { p.buy?.let(controller::buy) },
-            variant = ProductCardVariant.AI,
+            variant = variant,
             buyState = state,
             retryLaterText = override?.text ?: mapped.retryLaterText,
             modifier = Modifier.testTag(AgentTags.buy(cardId, itemId)),

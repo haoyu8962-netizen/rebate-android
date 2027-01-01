@@ -53,6 +53,16 @@ class ParseNoticeTest {
         assertEquals("no_rebate.notice" to SEARCH_SIMILAR, said(ParseSubject(card = card, noRebate = true, title = "甲")))
     }
 
+    /** 说的是这件商品买不了，才有可记的错误码（BR-PRICE-14）；平台、没认出来、没查成都不算在商品头上。 */
+    @Test fun onlyAProductRefusalHasAProductCode() {
+        fun code(subject: ParseSubject) = ParseNotices.productCode(checkNotNull(ParseNotices.of(subject)))
+        assertEquals(30148, code(ParseSubject(card = card, noRebate = true)))
+        assertEquals(30141, code(ParseSubject(card = gone)))
+        for (known in listOf(30121, 30141, 30148)) assertEquals(known, code(ParseSubject(errorCode = known)))
+        for (other in listOf(30131, 30132, 42901, 50001)) assertNull("$other", code(ParseSubject(errorCode = other)))
+        assertNull(code(ParseSubject(card = card, noRebate = true, platform = "pdd", platformUnsupported = true)))
+    }
+
     @Test fun aPlatformWithoutRebateHasNoButton() {
         val notice = checkNotNull(ParseNotices.of(ParseSubject(card = card, platform = "pdd", platformUnsupported = true, title = "甲")))
         assertEquals("拼多多暂不支持返利", notice.text)

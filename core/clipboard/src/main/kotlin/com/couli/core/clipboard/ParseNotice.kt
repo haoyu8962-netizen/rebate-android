@@ -65,9 +65,6 @@ object ParseNotices {
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
     private val PDD_GOODS_ID = Regex("[?&]goods_id=[0-9]+")
 
-    /** 按钮随标题有没有而变的两句：已下架、暂无返利。 */
-    private val TITLED_KEYS = setOf("error.${ParseResultAction.OFF_SHELF}", NO_REBATE_KEY)
-
     /** null = 照常出卡。 */
     @Suppress("ReturnCount") // 传输失败、限流、平台、下架、无返利、错误码逐级短路
     fun of(subject: ParseSubject): ParseNotice? {
@@ -114,11 +111,9 @@ object ParseNotices {
         return said.copy(unrecognized = action == ParseNoticeAction.SEARCH_BY_NAME)
     }
 
-    /** 同一件商品再次识别到，仍按先前那一句 [said] 说；按钮看这一次拿没拿到标题。 */
-    fun again(
-        said: ParseNotice,
-        title: String?,
-    ): ParseNotice = if (said.textKey in TITLED_KEYS) said.copy(action = similar(title)) else said
+    /** [notice] 说的是这件商品买不了（[PRODUCT_CODES]）时的错误码；平台的事、没认出来、没查成都为 null。 */
+    fun productCode(notice: ParseNotice): Int? =
+        if (notice.textKey == NO_REBATE_KEY) NOT_PROMOTED else PRODUCT_CODES.find { notice.textKey == "error.$it" }
 
     /** 链接里带着商品编号仍识别不了，不是「抽不出编号」，照 30132 说。 */
     private fun pddWithoutId(subject: ParseSubject): Boolean {

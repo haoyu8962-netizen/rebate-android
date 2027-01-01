@@ -58,7 +58,7 @@ internal class GuideProgress(
 }
 
 /** 查到的一条：[notice] 为 null 时照 [card] 出卡，否则不出卡、只说这一句。 */
-internal data class LookupItem(
+data class LookupItem(
     /** 是用户提交的第几条，从 1 数；对不上原文时为 null。 */
     val number: Int?,
     val card: JsonObject?,
@@ -67,7 +67,10 @@ internal data class LookupItem(
     val platform: String?,
     /** 【用商品名搜索】带过去的词；原文里没有商品名时为 null。 */
     val prefill: String?,
-)
+) {
+    /** 说的是这件商品买不了（已下架、暂无返利、转不了链），不是没认出来或没查成。 */
+    internal val unbuyable: Boolean get() = notice?.let(ParseNotices::productCode) != null
+}
 
 /** 原文不进路由、磁盘、日志或 SavedState。详情覆盖首页时只留本次已完成的查询。 */
 @Suppress("LongParameterList", "TooManyFunctions") // 位置检查、限流与两种下一步动作由剪贴板模块注入；页面的每个动作一个入口。
@@ -289,6 +292,39 @@ internal class RebateLookup(
         currentIdentity = null
     }
 
+    /** 一次查询的输入、结果与它属于谁。页面会被搜索页盖掉重建的（分享中心），离开前留一份，回来摆上。 */
+    @Suppress("LongParameterList") // 一次查询的状态逐项
+    class Answer internal constructor(
+        internal val input: String,
+        internal val response: ParseAction?,
+        internal val localCode: Int?,
+        internal val failure: ParseFailure?,
+        internal val entries: List<ClipboardCandidates.Entry>,
+        internal val counts: Pair<Int, Int>,
+        internal val truncated: Boolean,
+        internal val accepted: List<ClipboardCandidate>,
+        internal val identity: (() -> Boolean)?,
+    )
+
+    fun answer() =
+        Answer(input, response, localCode, failure, entries, duplicateCount to submittedCount, truncated, accepted, currentIdentity)
+
+    /** 摆回 [saved]，不重新识别。期间平台的识别被关掉的不摆。 */
+    fun resume(saved: Answer) {
+        edit(saved.input)
+        page = RebatePage.LOOKUP
+        if (saved.accepted.any { !it.stillAllowed(board.rules()) }) return
+        response = saved.response
+        localCode = saved.localCode
+        failure = saved.failure
+        entries = saved.entries
+        duplicateCount = saved.counts.first
+        submittedCount = saved.counts.second
+        truncated = saved.truncated
+        accepted = saved.accepted
+        currentIdentity = saved.identity
+    }
+
     /** 进后台：在途查询与结果作废，页面和输入留着（用户多半是去购物 App 复制链接，回来接着查）。 */
     fun pause() = edit(input)
 
@@ -321,6 +357,7 @@ internal class RebateLookup(
         currentIdentity = board.searchSubmitIdentity()
         val owner = board.searchSubmitOwnership(id)
         val account = board.searchSubmitAccount()
+        val session = board.unbuyable?.session()
         loading = true
         work =
             scope.launch {
@@ -329,6 +366,7 @@ internal class RebateLookup(
                     val owned = !result.dropped && ticket == id && board.stillOwned(id)
                     if (owned && accepted.all { it.stillAllowed(board.rules()) }) {
                         publish(result.action, result.failure)
+                        board.rememberUnbuyable(items(), session)
                     }
                 } finally {
                     if (ticket == id) {
@@ -445,18 +483,21 @@ internal class RebateLookup(
     fun viewCard(card: JsonObject): Boolean =
         current(card) && items().any { it.card === card && it.notice == null } && board.canViewProduct(card) && open(card)
 
-    /** 无返利的商品不出卡，只给【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」）：同平台、原样标题；卡上没有标题时用 [title]。 */
-    fun searchSimilar(
-        card: JsonObject,
-        title: String? = null,
-    ): Boolean = current(card) && similar(if (title == null) card else JsonObject(card + ("title" to JsonPrimitive(title))))
+    /** 无返利的商品不出卡，只给【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」）：同平台、原样标题。 */
+    fun searchSimilar(card: JsonObject): Boolean = current(card) && leave { similar(card) }
 
-    /** 没有卡、只从分享文案里知道标题的那一条（如 30141）：同平台、按标题搜。 */
+    /** 买不了的那一条：同平台、按标题搜；卡上没有（或没有卡，如 30141）的标题和平台，用分享文案与链接里的。 */
     fun searchSimilar(item: LookupItem): Boolean {
-        item.card?.let { return searchSimilar(it, item.title) }
         val fields = listOfNotNull(item.title?.let { "title" to it }, item.platform?.let { "platform" to it })
-        return live() && item in items() && similar(JsonObject(fields.associate { (name, value) -> name to JsonPrimitive(value) }))
+        val product = JsonObject(item.card.orEmpty() + fields.associate { (name, value) -> name to JsonPrimitive(value) })
+        return live() && item in items() && leave { similar(product) }
     }
+
+    /** 买不了、又取不到标题的那一条：【用商品名搜索】也带原商品的平台。 */
+    fun searchByName(item: LookupItem): Boolean = live() && item in items() && leave { board.openByName(item) }
+
+    /** 从买不了的那一句去搜索页：回来仍是这次的结果（BR-PRICE-08 细则「不动原卡」）。 */
+    fun leave(go: () -> Boolean): Boolean = board.leaveLookup(this, go)
 
     /** [card] 是本次查询的结果，账号、规则与所在页面都没变。看详情、搜相似不发识别请求，不受限流影响。 */
     private fun current(card: JsonObject): Boolean = live() && rows().any { it.card === card && it.errorCode == null }
@@ -486,3 +527,7 @@ internal fun AppClipboard.canBuyProduct(card: JsonObject): Boolean {
     val paused = status == ProductCardMapper.PURCHASE_NOT_LAUNCHED || status == ProductCardMapper.PURCHASE_MAINTENANCE
     return canViewProduct(card) && !paused
 }
+
+/** [name] 的文字；缺字段、null、不是字符串、空白都算没有。 */
+internal fun JsonObject.words(name: String): String? =
+    (get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf(String::isNotBlank)

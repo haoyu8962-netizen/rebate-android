@@ -204,7 +204,7 @@ internal fun DiscoveryItems(
             if (state.channel != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) { RankNotice() }
             }
-            if (favorites && state.unavailable.isNotEmpty()) {
+            if (favorites && state.unseen > 0) {
                 item(key = "summary", span = { GridItemSpan(maxLineSpan) }) {
                     UnavailableSummary(state, actions, edit)
                 }
@@ -241,13 +241,13 @@ private fun UnavailableSummary(
     edit: FavoriteEdit,
 ) {
     val clear =
-        actions.manager?.takeUnless { edit.managing }?.let { manager ->
+        actions.manager?.takeUnless { edit.managing || state.unavailable.isEmpty() }?.let { manager ->
             StateAction(
                 text("favorites.no_rebate.clear"),
                 enabled = !edit.locked && !actions.blocked && state.phase != DiscoveryPhase.LOADING,
             ) { manager.ask(clearUnavailable = true) }
         }
-    NoticeBar(DiscoveryDraftTexts.count("favorites.unavailable.notice", state.unavailable.size), action = clear)
+    NoticeBar(DiscoveryDraftTexts.count("favorites.unavailable.notice", state.unseen), action = clear)
 }
 
 private val NO_TAG = RebateTagModel.make("no_rebate", 0L, 0L, loginRequired = false)

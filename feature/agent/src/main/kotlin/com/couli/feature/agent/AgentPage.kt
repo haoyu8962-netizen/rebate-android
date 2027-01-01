@@ -1,6 +1,7 @@
 package com.couli.feature.agent
 
 import androidx.compose.runtime.Composable
+import com.couli.core.agent.AgentClipView
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.AgentPageTicket
 import com.couli.core.agent.AgentProductView
@@ -194,16 +195,16 @@ class AgentPageMemory {
     }
 
     private var seenClip: Long = 0
-    private var spokenClip: Pair<Long, Long>? = null
+    private val finishedClips = mutableMapOf<Long, Long>()
 
     /** 第一次见到 [clip] 这一块（用户自己点出来的要滚到它，只滚一次）。 */
     fun clipArrived(clip: Long): Boolean = (clip > seenClip).also { if (it) seenClip = clip }
 
-    /** [clip] 的这一版结果还没播报过；记下，离开再回来不重复。 */
-    fun clipUnspoken(
-        clip: Long,
-        version: Long,
-    ): Boolean = (spokenClip != clip to version).also { spokenClip = clip to version }
+    /** [clips] 里刚出结果的那些（块编号加版本没见过的，不限最后一块）；记下，离开再回来不重复。 */
+    fun newlyFinished(clips: List<AgentClipView>): List<AgentClipView> {
+        finishedClips.keys.retainAll(clips.mapTo(mutableSetOf()) { it.id })
+        return clips.filter { !it.loading && finishedClips.put(it.id, it.version) != it.version }
+    }
 
     /** 作废（归属变化、撤回、页面销毁）：草稿与滚动位置一并清空。 */
     fun clear() {

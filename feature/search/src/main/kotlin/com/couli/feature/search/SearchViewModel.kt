@@ -129,9 +129,9 @@ class SearchPageConfig(
     val pasteEntry: (@Composable () -> Unit)? = null,
     /**
      * 粘贴结果（APP-07：30132 的提示与【用商品名搜索】）：挂在搜索栏下面、不依赖搜索阶段（粘贴后已开始关键词搜索也看得见，A-R2-02）；
-     * 是否属于本页由 App 按发起页核对。参数是本页搜索框的「填入并搜索」。
+     * 是否属于本页由 App 按发起页核对。参数是本页搜索框的「填入并搜索」；platform 是原商品的平台，没有要选的为 null。
      */
-    val pasteResult: (@Composable (fill: (String) -> Unit) -> Unit)? = null,
+    val pasteResult: (@Composable (fill: (query: String, platform: String?) -> Unit) -> Unit)? = null,
     /** 输入框提交先识别链接 / 口令（FU-AND-SEARCH-LINK-SUBMIT，App 给）；没有给时一律关键词搜。 */
     val linkSubmit: SearchLinkPort? = null,
     val showSuggestions: Boolean = false,

@@ -9,6 +9,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ApplicationProvider
 import com.couli.app.routing.AppRouting
+import com.couli.app.trade.SessionUnbuyableProducts
 import com.couli.core.clipboard.ClipRead
 import com.couli.core.clipboard.SystemClipboard
 import com.couli.core.config.EnvironmentGate
@@ -19,6 +20,7 @@ import com.couli.core.network.CallEpochs
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.PageApi
 import com.couli.core.network.SecretCipher
+import com.couli.core.network.SessionIdentity
 import com.couli.core.router.GuardDecision
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.RouteNavigator
@@ -100,6 +102,10 @@ internal class Clipboard0724Fixture(
             clock = { now },
         )
     val clipboard: AppClipboard
+
+    /** 买不了的商品的记录：生产里是 AppTrade 那一份（connectPurchaseStatus 接上），这里用同一个实现；登录世代与账号跟夹具走。 */
+    val unbuyable =
+        SessionUnbuyableProducts { SessionIdentity(known = true, account = account, loginEpoch = sessionEpoch, partition = null) }
     val process = TestProcessOwner()
 
     class TestProcessOwner : LifecycleOwner {
@@ -149,6 +155,7 @@ internal class Clipboard0724Fixture(
                 workScope = clipboardScope,
                 pendingInvite = PendingInviteCode(),
             )
+        clipboard.unbuyable = unbuyable
         // 生产绑定函数必须同时供 AppModule 使用；测试不得在这里翻译 ON_START/ON_STOP。
         clipboard.bindProcessLifecycle(lifecycle ?: process.lifecycle)
         process.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)

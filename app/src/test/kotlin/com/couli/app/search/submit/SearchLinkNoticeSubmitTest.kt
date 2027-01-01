@@ -2,6 +2,7 @@ package com.couli.app.search.submit
 
 import android.app.Application
 import android.net.Uri
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardScreens
+import com.couli.app.clipboard.unbuyableCode
 import com.couli.core.designsystem.CouliTheme
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.network.ApiResult
@@ -34,6 +36,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -69,6 +72,117 @@ class SearchLinkNoticeSubmitTest {
         rule.waitForIdle()
         assertTitleSearchedOnce()
     }
+
+    /** 买不了的单件不进详情，说一句、给一个按钮；这次刚说的，和之前别处知道的一样（BR-PRICE-14、BR-PRICE-08）。 */
+    @Test fun aProductWithoutRebateIsOneSentenceInsteadOfItsDetail() {
+        launch()
+        submit(TITLED_LINK)
+        reply(cardRow("no_rebate", 0))
+        assertSimilarInsteadOfDetail("no_rebate.notice")
+        assertEquals(30148, fixture.clipboard.unbuyableCode("taobao", KEY))
+    }
+
+    @Test fun aProductAlreadyKnownToBeGoneDoesNotOpenItsDetail() {
+        launch()
+        rule.runOnUiThread { fixture.clipboard.unbuyable?.record("taobao", KEY, 30141) }
+        submit(TITLED_LINK)
+        reply(cardRow("normal", 269))
+        assertSimilarInsteadOfDetail("error.30141")
+    }
+
+    /** 去搜了相似再返回：那一句还在原来的搜索页上，不重新识别（BR-PRICE-08 细则「不动原卡」）。 */
+    @Test fun theSentenceIsStillThereAfterComingBackFromTheSimilarSearch() {
+        launch()
+        submit(TITLED_LINK)
+        reply(cardRow("no_rebate", 0))
+        assertSimilarInsteadOfDetail("no_rebate.notice")
+        rule.runOnUiThread { fixture.stack("Search", "similar", setOf(SearchSubmitFixture.HOME, SearchSubmitFixture.ENTRY, "similar")) }
+        rule.onNodeWithTag(ClipboardScreens.REFUSED).assertDoesNotExist()
+        rule.runOnUiThread { fixture.onSearchPage() }
+        rule.onNodeWithTag(ClipboardScreens.REFUSED).assertIsDisplayed()
+        assertEquals(listOf("parseInput"), operations())
+    }
+
+    /** 搜索页选着淘宝、提交的是京东链接：在本页搜相似也换到京东；京东搜索关着才用默认平台。 */
+    @Test fun aRefusedJdProductIsSearchedOnJd() = searchedOn("jd", jd = "on", TITLED_JD, 30148)
+
+    @Test fun aClosedPlatformFallsBackToTheDefaultOne() = searchedOn("taobao", jd = "off", TITLED_JD, 30141)
+
+    private fun searchedOn(
+        platform: String,
+        jd: String,
+        input: String,
+        code: Int,
+    ) {
+        launch()
+        openPlatforms(jd)
+        submit(input)
+        reply(codedRow(code, JD, "jd"))
+        rule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION).performClick()
+        rule.waitForIdle()
+        assertTitleSearchedOnce()
+        assertEquals(platform, searchedPlatform())
+    }
+
+    /** 取不到标题：输入框留空，接着搜的第一个词用原商品的平台，之后照用户自己选的来。 */
+    @Test fun withoutATitleTheNextWordIsSearchedOnThatPlatform() {
+        launch()
+        openPlatforms("on")
+        submit(JD)
+        reply(codedRow(30148, JD, "jd"))
+        rule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION).performClick()
+        assertEquals("没有词不搜", listOf("parseInput"), operations())
+        rule.onNodeWithTag(SearchTags.INPUT).performTextInput("保温杯")
+        rule.onNodeWithTag(SearchTags.SUBMIT).performClick()
+        rule.waitForIdle()
+        assertEquals("jd", searchedPlatform())
+    }
+
+    private fun openPlatforms(jd: String) {
+        rule.runOnUiThread { fixture.pushSearchStatus("on", jd) }
+        shadowOf(Looper.getMainLooper()).idle()
+        rule.waitForIdle()
+    }
+
+    private fun searchedPlatform(): String? =
+        Uri
+            .parse(
+                "https://fixture.invalid/?${fixture.api.calls.last { it.operationId == "searchProducts" }.query}",
+            ).getQueryParameter("platform")
+
+    /** 等识别结果的时候换了登录：不显示，也不记到新登录名下。 */
+    @Test fun anAnswerForThePreviousLoginIsNotRememberedForTheNext() {
+        launch()
+        submit(TITLED_LINK)
+        rule.runOnUiThread { fixture.bumpLoginEpoch() }
+        reply(cardRow("no_rebate", 0))
+        rule.onNodeWithTag(ClipboardScreens.REFUSED).assertDoesNotExist()
+        assertEquals(null, fixture.clipboard.unbuyableCode("taobao", KEY))
+    }
+
+    private fun assertSimilarInsteadOfDetail(sentence: String) {
+        assertConcludedWithoutSearch()
+        rule.onNode(hasText(DefaultTexts.text(sentence).orEmpty(), substring = true), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION).performClick()
+        rule.runOnIdle {
+            val expected = SearchSubmitFixture.json("""{"q":"$CARD_TITLE","platform":"taobao"}""")
+            assertEquals("同平台、按商品标题搜相似", "Search" to expected, fixture.navigations.single())
+        }
+    }
+
+    private fun cardRow(
+        basis: String,
+        rebate: Int,
+    ): ApiResult =
+        ApiResult.Success(
+            SearchSubmitFixture.json(
+                """{"results":[{"hit":{"platform":"taobao","kind":"url","raw":"$LINK"},"card":{"platform":"taobao","product_key":"$KEY",
+                "title":"$CARD_TITLE","price_fen":2990,"final_price_fen":2990,"rebate_basis":"$basis","rebate_min_fen":$rebate,
+                "rebate_max_fen":$rebate,"availability":"ok"}}]}""",
+            ),
+            null,
+            null,
+        )
 
     @Test fun unrecognizedTokenSearchByNameFillsTitleAndSearchesOnceLikePaste() {
         launch()
@@ -130,9 +244,15 @@ class SearchLinkNoticeSubmitTest {
 
     private fun operations(): List<String> = fixture.api.calls.map { it.operationId }
 
-    private fun offShelfRow(): ApiResult =
+    private fun offShelfRow(): ApiResult = codedRow(30141, LINK, "taobao")
+
+    private fun codedRow(
+        code: Int,
+        raw: String,
+        platform: String,
+    ): ApiResult =
         ApiResult.Success(
-            SearchSubmitFixture.json("""{"results":[{"hit":{"platform":"taobao","kind":"url","raw":"$LINK"},"error_code":30141}]}"""),
+            SearchSubmitFixture.json("""{"results":[{"hit":{"platform":"$platform","kind":"url","raw":"$raw"},"error_code":$code}]}"""),
             null,
             null,
         )
@@ -149,9 +269,13 @@ class SearchLinkNoticeSubmitTest {
 
     private companion object {
         const val LINK = "https://item.taobao.com/item.htm?id=123456"
+        const val KEY = "tb:123456"
+        const val CARD_TITLE = "示例纯牛奶 250ml 整箱"
         const val TOKEN = "￥Zx8Cv7Bn6Mq￥"
         const val TITLE = "示例纯牛奶整箱"
         const val TITLED_LINK = "「$TITLE」$LINK"
+        const val JD = "https://u.jd.com/AbC123"
+        const val TITLED_JD = "「$TITLE」$JD"
         const val TITLED_TOKEN = "「$TITLE」$TOKEN"
     }
 }

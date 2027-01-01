@@ -2,6 +2,7 @@ package com.couli.app.agent
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsActions
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText as textMatcher
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -43,16 +45,21 @@ import com.couli.app.shell.AppShell
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppTrade
 import com.couli.core.agent.AgentCall
+import com.couli.core.agent.AgentClipView
 import com.couli.core.agent.AgentContractPort
 import com.couli.core.agent.AgentHttpResult
 import com.couli.core.agent.AgentSse
 import com.couli.core.agent.AgentStreamHandle
 import com.couli.core.agent.AgentStreamSink
 import com.couli.core.agent.AgentTimer
+import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigReply
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clientcore.PrivacyStateRaw
+import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.clipboard.ClipRead
 import com.couli.core.clipboard.SystemClipboard
+import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.designsystem.CouliAnnouncer
@@ -88,8 +95,10 @@ import com.couli.core.tradejump.UnavailableBaichuan
 import com.couli.feature.agent.AgentTags
 import com.couli.feature.login.PendingInviteCode
 import com.couli.feature.trade.TradeOperations
+import com.couli.feature.trade.TradeTags
 import com.couli.feature.trade.UnavailableWebCodeAuthorizer
 import java.io.File
+import java.time.Duration
 import java.time.OffsetDateTime
 import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
@@ -139,6 +148,8 @@ class AgentPasteFlowTest {
     private val api = Api()
     private val port = Port()
     private val announced = mutableListOf<String>()
+    private val pendingInvite = PendingInviteCode()
+    private val disk = Disk(context.getSharedPreferences(CouliPreferenceNamespaces.CLIPBOARD, Context.MODE_PRIVATE))
 
     /** 剪贴板识别此刻看到的远程 features.flags（[launch] 之后可改）。 */
     private var flagsNow = ""
@@ -229,6 +240,101 @@ class AgentPasteFlowTest {
         assertEquals(listOf(LINK_ID), opens.map { it.pathParams["link_id"] })
     }
 
+    /** 一次粘贴几件，点了其中一件的购买还没回来，又重试了整块：购买结果不写到换上来的卡上。 */
+    @Test
+    fun aPurchaseReplyFromBeforeTheRetryDoesNotChangeTheCardsShownByIt() {
+        assertRetriedCardUntouched(opened(priceChanged = false))
+    }
+
+    @Test
+    fun anOffShelfReplyFromBeforeTheRetryDoesNotChangeTheCardsShownByIt() {
+        assertRetriedCardUntouched(failure(30141))
+    }
+
+    /** 整块重试之后，里面那件还没走完的购买到此为止：改价确认、授权、去登录都不再冒出来。 */
+    @Test
+    fun aChangedPriceFromBeforeTheRetryIsNotAskedAbout() {
+        assertRetriedCardUntouched(opened())
+    }
+
+    @Test
+    fun aPurchaseFromBeforeTheRetryDoesNotAskForAuthorization() {
+        assertRetriedCardUntouched(failure(30101))
+    }
+
+    @Test
+    fun aPurchaseFromBeforeTheRetryDoesNotLeadToSigningIn() {
+        assertRetriedCardUntouched(failure(10001))
+    }
+
+    /** 已经超时的那次：超时条随整块重试收起，换上来的卡马上能买，发的是新卡自己的链接。 */
+    @Test
+    fun aTimedOutPurchaseEndsWithTheRetryAndTheNewCardCanBeBoughtAtOnce() {
+        showTwoOfWhichOneFailed()
+        val old = buyFirst()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8))
+        settle()
+        assertEquals("先有超时条", 1, tagged(TradeTags.TIMEOUT))
+        api.reply = rows(cardRow(price = "3190").replace(LINK_ID, NEW_LINK_ID))
+        clickText(RETRY)
+        assertTrue("${clipTexts()}", clipTexts().says("31.9"))
+        assertNoPurchaseLeft()
+        val fresh = buyFirst()
+        assertEquals(listOf(LINK_ID, NEW_LINK_ID), opens().map { it.pathParams["link_id"] })
+        assertEquals("不沿用上一次的购买", 2, opens().map { it.idempotencyKey }.toSet().size)
+        finish(old, opened(priceChanged = false))
+        assertEquals("上一次的应答不外跳", null, started())
+        finish(fresh, opened(priceChanged = false))
+        assertEquals("新点的照常去购买", JUMP, started())
+    }
+
+    @Test
+    fun anotherBlocksPurchaseGoesOnWhenThisOneIsRetried() {
+        launch()
+        api.reply = OFFLINE
+        paste()
+        api.reply = card()
+        paste()
+        val open = buyFirst()
+        clickText(RETRY)
+        assertEquals("重试的是另一块", 3, api.parses.size)
+        finish(open, opened(priceChanged = false))
+        assertEquals(JUMP, started())
+    }
+
+    @Test
+    fun aRecommendedProductsPurchaseGoesOnWhenThePastedBlockIsRetried() {
+        launch()
+        api.reply = OFFLINE
+        paste()
+        send(FIRST)
+        finishAnswer("normal")
+        val open = api.hold()
+        val buy = composeRule.onAllNodes(hasClickAction() and !IN_CLIP and BUY)[0]
+        runCatching { buy.performScrollTo() }
+        buy.performClick()
+        settle()
+        assertEquals(1, opens().size)
+        api.reply = card()
+        clickText(RETRY)
+        assertTrue("${clipTexts()}", clipTexts().says(TITLE))
+        finish(open, opened(priceChanged = false))
+        assertEquals(JUMP, started())
+    }
+
+    /** 购买被限流的那段时间里重试：换上来的卡同样要等。 */
+    @Test
+    fun aRetryDoesNotLiftThePurchaseRateLimit() {
+        showTwoOfWhichOneFailed()
+        finish(buyFirst(), failure(42901, disableMillis = 60_000))
+        api.reply = card()
+        clickText(RETRY)
+        assertTrue("${clipTexts()}", clipTexts().says(TITLE))
+        composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY)[0].assertIsNotEnabled().performClick()
+        settle()
+        assertEquals("等待期内不再发购买", 1, opens().size)
+    }
+
     // ---------------------------------------------------------------- 手动粘贴：没有可识别的内容
 
     @Test
@@ -289,8 +395,7 @@ class AgentPasteFlowTest {
         paste()
         assertEquals(1, invites())
         assertTrue("${allTexts()}", allTexts().says("K7M2QX"))
-        composeRule.onNode(hasContentDescription("关闭") and hasAnyAncestor(hasTestTag(ClipboardScreens.INVITE_CONFIRM))).performClick()
-        settle()
+        closeInvite()
         assertEquals(0, invites())
         for (wait in listOf(HOUR_MS, DAY_MS - HOUR_MS - 1)) {
             now += wait
@@ -303,6 +408,103 @@ class AgentPasteFlowTest {
         assertEquals("满 24 小时再出", 1, invites())
         assertEquals("每次点都读了剪贴板", 4, system.reads)
         assertEquals("邀请内容不上传", 0, api.calls.size)
+    }
+
+    /** BR-INV-04：回到本页识别到好友邀请，游客看到的确认条与自己点粘贴时是同一个；确认前只在本机。 */
+    @Test
+    fun aGuestReturningWithAnInviteIsAskedOnThisPage() {
+        launch(auto = true, guest = true)
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(1, system.reads)
+        assertEquals("识别到好友邀请就在本页问一声", 1, invites())
+        assertTrue("${allTexts()}", allTexts().says("K7M2QX"))
+        assertEquals("不当成认不出的商品", 0, clips())
+        assertEquals("确认前不记", null, pendingInvite.peek())
+        inviteButton("绑定").performClick()
+        settle()
+        assertEquals(0, invites())
+        assertEquals("K7M2QX", pendingInvite.peek())
+        assertEquals("邀请内容不上传", 0, api.calls.size)
+    }
+
+    @Test
+    fun anInviteAskedAboutOnReturnIsNotAskedAgainByPastingOrOnHome() {
+        launch(auto = true, guest = true)
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(1, invites())
+        closeInvite()
+        paste()
+        assertEquals("自己点粘贴也不再问", 0, invites())
+        assertEquals("也不说识别不了", 0, clips())
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(0, invites())
+        open("Home")
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals("首页也不再问", 0, homeInvites())
+        now += DAY_MS
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals("满 24 小时再问", 1, homeInvites())
+        assertEquals(0, api.calls.size)
+    }
+
+    @Test
+    fun anInviteAskedAboutOnHomeIsNotAskedAgainOnThisPage() {
+        launch(auto = true, guest = true)
+        open("Home")
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(1, homeInvites())
+        open(AGENT)
+        assertEquals("换页不把条带过来", 0, invites())
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(0, invites())
+        paste()
+        assertEquals(0, invites())
+        assertEquals(0, clips())
+    }
+
+    @Test
+    fun aSignedInUserReturningWithAnInviteSeesNothing() {
+        launch(auto = true)
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals(1, system.reads)
+        assertEquals(0, invites())
+        assertNothingShown()
+        assertEquals(0, api.calls.size)
+    }
+
+    /** BR-INV-04：自动识别先记下这一次再问；记不下来就不问，以后能记了再问。 */
+    @Test
+    fun anInviteThatCannotBeRememberedIsNotAskedAboutOnReturn() {
+        launch(auto = true, guest = true)
+        returnWith(ClipRead.Text(INVITE))
+        assertEquals("存得下时照常问", 1, invites())
+        closeInvite()
+        disk.full = true
+        returnWith(ClipRead.Text(OTHER_INVITE))
+        assertEquals("读到了", 2, system.reads)
+        assertEquals(0, invites())
+        assertEquals(0, clips())
+        disk.full = false
+        returnWith(ClipRead.Text(OTHER_INVITE))
+        assertEquals(1, invites())
+        assertEquals(0, api.calls.size)
+    }
+
+    /** 登录又退出之后，登录前那条确认条的按钮不再起作用。 */
+    @Test
+    fun anInviteAskedAboutBeforeSigningInCannotBeConfirmedAfterSigningOut() {
+        launch(auto = true, guest = true)
+        returnWith(ClipRead.Text(INVITE))
+        val confirm = checkNotNull(inviteButton("绑定").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+        signIn("user-a")
+        assertEquals("登录后条就没了", 0, invites())
+        signOut()
+        assertEquals("退出也不再出现", 0, invites())
+        composeRule.runOnUiThread { confirm() }
+        settle()
+        assertEquals(0, invites())
+        assertEquals("不记待绑定的码", null, pendingInvite.peek())
+        assertEquals("不发绑定请求", 0, api.calls.size)
     }
 
     // ---------------------------------------------------------------- 手动粘贴：不出卡的各种结果
@@ -351,6 +553,10 @@ class AgentPasteFlowTest {
         clickText(SIMILAR)
         assertEquals("Search", topRoute())
         assertEquals(TITLE to "taobao", topParams().let { it.string("q") to it.string("platform") })
+        composeRule.runOnUiThread { nav.popBackStack() }
+        settle()
+        assertNoRebate()
+        assertEquals("返回不重新识别", 1, api.parses.size)
     }
 
     @Test
@@ -378,6 +584,8 @@ class AgentPasteFlowTest {
         val texts = clipTexts()
         assertTrue("$texts", texts.says(NO_REBATE) && texts.says(BY_NAME))
         assertFalse("$texts", texts.says(SIMILAR))
+        clickText(BY_NAME)
+        assertEquals("平台仍是原商品的", null to "taobao", topParams().let { it.string("q") to it.string("platform") })
     }
 
     @Test
@@ -392,6 +600,22 @@ class AgentPasteFlowTest {
             assertFalse("$texts", texts.any { "29.9" in it || "2.69" in it })
         }
         assertEquals(2, api.parses.size)
+    }
+
+    /** 说过买不了的商品，这次使用里再粘贴还是那一句；换了账号照常出卡（BR-PRICE-14、BR-PRICE-08）。 */
+    @Test
+    fun aRefusedProductIsStillRefusedWhenPastedAgain() {
+        launch()
+        api.reply = card(basis = "no_rebate", rebate = "0")
+        paste()
+        assertNoRebate()
+        api.reply = card()
+        paste()
+        assertEquals(2, api.parses.size)
+        assertNoRebate()
+        switchAccount()
+        paste()
+        assertTrue("${clipTexts()}", clipTexts().says(TITLE) && clipTexts().says("2.69"))
     }
 
     @Test
@@ -444,6 +668,36 @@ class AgentPasteFlowTest {
         assertEquals("也不拿猜的名字去搜", "", topParams().string("q").orEmpty())
     }
 
+    /** 一次只查三条：重复的那条也占一条，没发出去的第四条不参与对名字。 */
+    @Test
+    fun aLinkThatWasNotSentNeverLendsItsNameToAnother() {
+        launch()
+        system.content = ClipRead.Text(REPEATED_LINKS)
+        val noHit = cardRow().replace(Regex(""""hit":\{[^}]*\},"""), "")
+        api.reply = rows(noHit, noHit, """{"error_code":30132}""")
+        paste()
+        assertFalse(THIRD_LINK in checkNotNull(api.parses.single().body))
+        val texts = clipTexts()
+        assertTrue("三条对三条，说得出是哪一件：$texts", texts.says(OTHER_TITLE))
+        assertFalse("没查的那件不出现：$texts", texts.says(THIRD_TITLE))
+        clickText(BY_NAME)
+        assertEquals("Search", topRoute())
+        assertEquals(OTHER_TITLE, topParams().string("q"))
+    }
+
+    @Test
+    fun withARepeatedLinkFewerRowsBackMeansNoNameIsGuessed() {
+        launch()
+        system.content = ClipRead.Text(REPEATED_LINKS.lines().dropLast(1).joinToString("\n"))
+        api.reply = rows(cardRow().replace(Regex(""""hit":\{[^}]*\},"""), ""), """{"error_code":30132}""")
+        paste()
+        val texts = clipTexts()
+        assertTrue("$texts", texts.says(UNRECOGNIZED))
+        assertFalse("可能是重复的那条，不猜：$texts", texts.says(OTHER_TITLE))
+        clickText(BY_NAME)
+        assertEquals("", topParams().string("q").orEmpty())
+    }
+
     /** 件数按复制的链接算（BR-PRICE-08 细则），服务端一条都没回也一样；回到本页识别与自己点粘贴相同。 */
     @Test
     fun threeLinksThatCouldNotBeLookedUpStillSayThree() {
@@ -476,6 +730,133 @@ class AgentPasteFlowTest {
         system.content = ClipRead.Text("$LINK\n$LINK")
         paste()
         assertTrue("${clipTexts()}", clipTexts().says("你复制的商品") && clipTexts().says(TITLE))
+    }
+
+    // ---------------------------------------------------------------- 商品名只用查的那一件自己的（BR-TEXT-14 表 A 30131、30132）
+
+    @Test
+    fun aNameWrittenOnItsOwnLineIsSearchedFor() {
+        launch()
+        assertSearches("$LINK\n「$TITLE」", TITLE)
+        assertSearches("「$TITLE」\n$LINK", TITLE)
+    }
+
+    /** 同一个链接复制了几遍还是一件：名字写在另一行，也就是它的。 */
+    @Test
+    fun theSameLinkTwiceStillSearchesForTheNameOnAnotherLine() {
+        launch()
+        assertSearches("$LINK\n$LINK\n「$TITLE」", TITLE)
+    }
+
+    @Test
+    fun theSameLinkMoreOftenThanCanBeSentIsStillOneProduct() {
+        launch()
+        assertSearches("$LINK\n$LINK\n$LINK\n$LINK\n「$TITLE」", TITLE)
+    }
+
+    /** 一次只发三条：没轮到的那件，名字不拿来说已经查的那件。 */
+    @Test
+    fun theNameOfALinkThatDidNotFitIsNotSearchedFor() {
+        launch()
+        assertSearches(ONE_LINK_AND_ONE_NOT_SENT, "")
+        val sent = checkNotNull(api.parses.single().body)
+        assertTrue(sent, LINK in sent && THIRD_LINK !in sent)
+    }
+
+    /** 已下架、暂无返利也一样：说的是查的那件，不给【搜相似商品】去搜另一件；回到本页识别与自己点粘贴相同。 */
+    @Test
+    fun theNameOfALinkThatDidNotFitIsNotUsedToFindSimilarOnes() {
+        launch(auto = true)
+        api.reply = rows("""{"error_code":30141}""")
+        returnWith(ClipRead.Text(ONE_LINK_AND_ONE_NOT_SENT))
+        assertOnlySearchByName("")
+        newChat()
+        api.reply = rows("""{"error_code":30148}""")
+        paste()
+        assertOnlySearchByName("")
+        assertEquals(2, api.parses.size)
+    }
+
+    @Test
+    fun theNameOfALinkOnAClosedPlatformIsNotSearchedFor() {
+        launch(flags = JD_OFF)
+        assertSearches("$LINK\n$JD 「$KETTLE」", "", HIT_NOT_FOUND)
+        val sent = checkNotNull(api.parses.single().body)
+        assertTrue(sent, LINK in sent && JD !in sent)
+    }
+
+    @Test
+    fun theNameOfALinkFromAnUnsupportedSiteIsNotSearchedFor() {
+        launch()
+        assertSearches("$LINK\n$UNSUPPORTED_LINK 「$KETTLE」", "")
+        val sent = checkNotNull(api.parses.single().body)
+        assertTrue(sent, LINK in sent && UNSUPPORTED_LINK !in sent)
+    }
+
+    /** 查的那件自己写了名字：旁边有没查的，照样用它自己的。 */
+    @Test
+    fun theLinkThatWasSentKeepsItsOwnName() {
+        launch(flags = JD_OFF)
+        assertSearches("$LINK 「$TITLE」\n$LINK\n$LINK\n$THIRD_LINK 「$THIRD_TITLE」", TITLE)
+        assertSearches("$JD 「$KETTLE」\n$LINK 「$TITLE」", TITLE)
+    }
+
+    @Test
+    fun retryingDoesNotSearchForTheNameOfALinkThatDidNotFit() {
+        launch()
+        api.reply = OFFLINE
+        system.content = ClipRead.Text(ONE_LINK_AND_ONE_NOT_SENT)
+        paste()
+        api.reply = rows(NOT_FOUND)
+        clickText(RETRY)
+        assertEquals(2, api.parses.size)
+        assertUnrecognized()
+        assertOnlySearchByName("")
+    }
+
+    /** 重试前平台关了，不再上传：只有一件的带上它的名字，几件或还有没轮到的就不带。 */
+    @Test
+    fun whenThePlatformClosesBeforeTheRetryOnlyASingleProductsNameIsSearchedFor() {
+        launch()
+        val two = "$LINK 「$TITLE」\n$OTHER_LINK 「$OTHER_TITLE」"
+        for ((text, word) in listOf("$LINK\n「$TITLE」" to TITLE, ONE_LINK_AND_ONE_NOT_SENT to "", two to "")) {
+            flagsNow = ""
+            api.reply = OFFLINE
+            system.content = ClipRead.Text(text)
+            paste()
+            val before = api.parses.size
+            flagsNow = """"clipboard.enabled.taobao":false"""
+            clickText(RETRY)
+            assertEquals("平台关掉后不再上传", before, api.parses.size)
+            assertTrue("${clipTexts()}", clipTexts().says(NOT_SUPPORTED))
+            assertOnlySearchByName(word)
+            newChat()
+        }
+    }
+
+    /** 一条都没上传的也一样：只有一件才带名字，几件只说一句时分不清要搜哪一件。 */
+    @Test
+    fun severalLinksOnAClosedPlatformAreNotGuessed() {
+        launch(flags = JD_OFF)
+        for ((text, word) in listOf("$JD\n「$KETTLE」" to KETTLE, "$JD\n$OTHER_JD 「$KETTLE」" to "")) {
+            system.content = ClipRead.Text(text)
+            paste()
+            assertTrue("${clipTexts()}", clipTexts().says(NOT_SUPPORTED))
+            assertOnlySearchByName(word)
+            newChat()
+        }
+        assertEquals("平台关闭时不上传", 0, api.parses.size)
+    }
+
+    /** 平台关着时，同一个链接复制了几遍也还是一件。 */
+    @Test
+    fun theSameLinkTwiceOnAClosedPlatformIsStillOneProduct() {
+        launch(flags = JD_OFF)
+        system.content = ClipRead.Text("$JD\n$JD\n「$KETTLE」")
+        paste()
+        assertTrue("${clipTexts()}", clipTexts().says(NOT_SUPPORTED))
+        assertOnlySearchByName(KETTLE)
+        assertEquals("平台关闭时不上传", 0, api.parses.size)
     }
 
     // ---------------------------------------------------------------- 手动粘贴：没查成与重试
@@ -566,6 +947,99 @@ class AgentPasteFlowTest {
         switchAccount()
         finish(reply, card())
         assertNothingShown()
+    }
+
+    /** 退出后又登录回同一个账号，也算换过登录：登录前发起的结果不出。 */
+    @Test
+    fun aResultRequestedBeforeSigningOutIsDroppedAfterTheSameAccountSignsBackIn() {
+        launch()
+        val reply = api.hold()
+        paste()
+        assertEquals(1, api.parses.size)
+        signOut()
+        assertNothingShown()
+        signIn("user-a")
+        finish(reply, card())
+        assertNothingShown()
+        paste()
+        assertEquals("重新登录后照常能查", listOf<String?>("user-a", "user-a"), api.parses.map { it.expectedAccount })
+        assertTrue("${clipTexts()}", clipTexts().says(TITLE))
+    }
+
+    @Test
+    fun aPasteInterruptedByTheBackgroundStaysDroppedAfterComingBack() {
+        launch()
+        val reply = api.hold()
+        paste()
+        assertEquals(1, api.parses.size)
+        returnWith(ClipRead.Text(LINK))
+        assertNothingShown()
+        composeRule.onNodeWithTag(AgentTags.PASTE).assertIsEnabled()
+        finish(reply, card())
+        assertNothingShown()
+    }
+
+    @Test
+    fun aRetryInterruptedByTheBackgroundKeepsTheEarlierLineAfterComingBack() {
+        launch()
+        api.reply = OFFLINE
+        paste()
+        val reply = api.hold()
+        clickText(RETRY)
+        assertEquals(2, api.parses.size)
+        returnWith(ClipRead.Text(LINK))
+        finish(reply, card())
+        assertOnlyTheOfflineLine()
+        clickable(RETRY).assertIsEnabled()
+    }
+
+    // ---------------------------------------------------------------- 查的过程中对话不能再接收结果
+
+    @Test
+    fun aPasteInProgressIsDroppedWhenTheAiConsentLapses() {
+        launch()
+        assertPasteDropped { checkNotNull(agent.controller.value).consentLapsed() }
+    }
+
+    @Test
+    fun aPasteInProgressIsDroppedWhenTheConversationTurnsOutExpired() {
+        port.history += historyPage(next = "earlier")
+        port.history += historyPage(expired = true)
+        launch()
+        assertPasteDropped(::loadEarlier)
+        assertTrue("${allTexts()}", allTexts().says(ENDED))
+    }
+
+    @Test
+    fun aRetryInProgressIsDroppedWhenTheAiConsentLapses() {
+        launch()
+        assertRetryDropped { checkNotNull(agent.controller.value).consentLapsed() }
+    }
+
+    @Test
+    fun aRetryInProgressIsDroppedWhenTheConversationTurnsOutExpired() {
+        port.history += historyPage(next = "earlier")
+        port.history += historyPage(expired = true)
+        launch()
+        assertRetryDropped(::loadEarlier)
+        clickable(RETRY).assertIsNotEnabled()
+    }
+
+    /** 轮到结果显示时对话刚变得不能接收，通知还没到剪贴板识别。 */
+    @Test
+    fun aResultArrivingInTheSameMomentAsTheConsentLapseIsDropped() {
+        launch()
+        val reply = api.hold()
+        paste()
+        composeRule.runOnUiThread {
+            CoroutineScope(Dispatchers.Main.immediate).launch {
+                reply.complete(card())
+                checkNotNull(agent.controller.value).consentLapsed()
+            }
+        }
+        settle()
+        assertNothingShown()
+        assertEquals("重新同意后也不会冒出来", 0, blocks().size)
     }
 
     @Test
@@ -905,6 +1379,35 @@ class AgentPasteFlowTest {
     }
 
     @Test
+    fun aScreenReaderHearsTheRetriedResultEvenWhenItIsNotTheLastOne() {
+        launch()
+        composeRule.runOnUiThread { agent.setScreenReader(true) }
+        settle()
+        api.reply = OFFLINE
+        paste()
+        paste()
+        assertEquals(2, clips())
+
+        fun failures() = announced.count { "网络不可用" in it }
+
+        fun cards() = announced.count { TITLE in it }
+        assertEquals("$announced", 2 to 0, failures() to cards())
+        api.reply = card()
+        clickText(RETRY)
+        assertEquals(3, api.parses.size)
+        assertEquals("先出的那一块重试出结果也要播报：$announced", 2 to 1, failures() to cards())
+        open("Home")
+        open(AGENT)
+        assertEquals("离开再回来不重复：$announced", 2 to 1, failures() to cards())
+        api.hold()
+        clickText(RETRY)
+        assertEquals(4, api.parses.size)
+        open("Home")
+        open(AGENT)
+        assertEquals("重试没有结果就取消的不算新结果：$announced", 2 to 1, failures() to cards())
+    }
+
+    @Test
     fun theNextAiMessageCarriesNothingFromTheClipboardAndKeepsTimeOrder() {
         launch()
         send(FIRST)
@@ -928,6 +1431,32 @@ class AgentPasteFlowTest {
         assertFalse("$texts", texts.says("加载中"))
     }
 
+    /** 粘贴 [text]、服务端认不出：【用商品名搜索】带过去的是 [word]。查完回到一段新对话。 */
+    private fun assertSearches(
+        text: String,
+        word: String,
+        row: String = NOT_FOUND,
+    ) {
+        api.reply = rows(row)
+        system.content = ClipRead.Text(text)
+        paste()
+        assertUnrecognized()
+        assertOnlySearchByName(word)
+        newChat()
+    }
+
+    /** 块里只给【用商品名搜索】；点了带过去的是 [word]，空的就是搜索框留空。看完回到本页。 */
+    private fun assertOnlySearchByName(word: String) {
+        val texts = clipTexts()
+        assertTrue("$texts", texts.says(BY_NAME) && !texts.says(SIMILAR))
+        if (word.isEmpty()) assertFalse("$texts", texts.says(THIRD_TITLE) || texts.says(KETTLE))
+        clickText(BY_NAME)
+        assertEquals("Search", topRoute())
+        assertEquals("搜索框里的词", word, topParams().string("q").orEmpty())
+        composeRule.runOnUiThread { nav.popBackStack() }
+        settle()
+    }
+
     private fun assertOffline(lookups: Int) {
         val texts = clipTexts()
         assertEquals(lookups, api.parses.size)
@@ -940,6 +1469,67 @@ class AgentPasteFlowTest {
         assertEquals(lookups, api.parses.size)
         assertEquals(1, clips())
         assertTrue("$texts", texts.says(THREE) && texts.says(TITLE) && texts.says("2.69"))
+    }
+
+    /** 查的过程中 [stop] 让对话不能再显示结果：加载拿掉，迟到的结果不出。 */
+    private fun assertPasteDropped(stop: () -> Unit) {
+        val reply = api.hold()
+        paste()
+        assertEquals(1, api.parses.size)
+        assertTrue("${clipTexts()}", clipTexts().says("加载中"))
+        composeRule.runOnUiThread(stop)
+        settle()
+        assertNothingShown()
+        assertFalse("取消后不再算在途", clipboard.busy.value)
+        finish(reply, card())
+        assertNothingShown()
+        assertEquals("对话恢复后也不会冒出来", 0, blocks().size)
+        assertEquals(1, api.parses.size)
+    }
+
+    private fun assertRetryDropped(stop: () -> Unit) {
+        api.reply = OFFLINE
+        paste()
+        val reply = api.hold()
+        clickText(RETRY)
+        assertEquals("重试在途", 2, api.parses.size)
+        composeRule.runOnUiThread(stop)
+        settle()
+        assertOnlyTheOfflineLine()
+        assertFalse("取消后不再算在途", clipboard.busy.value)
+        finish(reply, card())
+        assertOnlyTheOfflineLine()
+    }
+
+    /** 重试没成：还是重试前的那一句。 */
+    private fun assertOnlyTheOfflineLine() {
+        val block = blocks().single()
+        assertFalse("没有残留的加载", block.loading)
+        assertEquals("网络不可用", block.items.single().text)
+    }
+
+    /** 两件里第一件出卡、第二件没查成；点第一件购买，在 [purchase] 回来之前重试：同一位置换上新查到的卡，购买结果不改它。 */
+    private fun assertRetriedCardUntouched(purchase: ApiResult) {
+        showTwoOfWhichOneFailed()
+        val open = buyFirst()
+        assertEquals(1, opens().size)
+        api.reply = rows(cardRow(price = "3190"), cardRow(price = "4190").replace(LINK_ID, OTHER_LINK_ID).replace(TITLE, OTHER_TITLE))
+        clickText(RETRY)
+        val shown = clipTexts()
+        assertTrue("$shown", shown.says("31.9") && shown.says("41.9") && shown.says(OTHER_TITLE))
+        finish(open, purchase)
+        assertEquals(shown, clipTexts())
+        assertEquals("两张卡都还能买", 2, composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY).fetchSemanticsNodes().size)
+        assertNoPurchaseLeft()
+        assertEquals("不去登录", null, topRoute())
+        assertEquals(1, opens().size)
+    }
+
+    /** 没有外跳，也没有购买留下的加载、确认框、授权半屏、超时条或轻提示。 */
+    private fun assertNoPurchaseLeft() {
+        assertEquals("不外跳", null, started())
+        assertEquals("没有弹层", 0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        for (tag in listOf(TradeTags.TIMEOUT, TradeTags.TOAST)) assertEquals(tag, 0, tagged(tag))
     }
 
     private fun assertNoRebate() {
@@ -998,6 +1588,25 @@ class AgentPasteFlowTest {
         settle()
     }
 
+    /** 一次粘贴两件：第一件出卡，第二件没查成，带【重试】。 */
+    private fun showTwoOfWhichOneFailed() {
+        launch()
+        system.content = ClipRead.Text("$LINK\n$OTHER_LINK")
+        api.reply = rows(cardRow(), """{"hit":{"platform":"taobao","kind":"url","raw":"$OTHER_LINK"},"error_code":59999}""")
+        paste()
+        assertTrue("${clipTexts()}", clipTexts().says("29.9") && RETRY in clipTexts())
+        val buys = composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY).fetchSemanticsNodes()
+        assertEquals("只有出卡的那件能买", 1, buys.size)
+    }
+
+    /** 点结果块里第一张卡的购买；应答由测试给。 */
+    private fun buyFirst(): CompletableDeferred<ApiResult> {
+        val open = api.hold()
+        composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY)[0].performClick()
+        settle()
+        return open
+    }
+
     private fun send(text: String) {
         composeRule.runOnUiThread {
             val c = checkNotNull(agent.controller.value)
@@ -1050,6 +1659,30 @@ class AgentPasteFlowTest {
         settle()
     }
 
+    private fun signOut() {
+        composeRule.runOnUiThread {
+            tokens.clear()
+            routing.updateSession(SessionState.GUEST, resumePending = false)
+        }
+        settle()
+    }
+
+    private fun signIn(account: String) {
+        composeRule.runOnUiThread {
+            tokens.save("access-2", "refresh-2", "full", account)
+            routing.updateSession(SessionState.PHONE_BOUND, resumePending = false)
+            clipboard.onSessionStored()
+        }
+        settle()
+    }
+
+    /** 取更早的消息（[Port.history] 的下一页）。 */
+    private fun loadEarlier() {
+        val c = checkNotNull(agent.controller.value)
+        check(c.snapshot.value.hasEarlier) { "没有更早的消息可取" }
+        c.loadEarlier(c.snapshot.value.page)
+    }
+
     private fun foreground() {
         composeRule.runOnUiThread {
             agent.onForeground(true)
@@ -1086,11 +1719,37 @@ class AgentPasteFlowTest {
 
     // ---------------------------------------------------------------- 读页面
 
+    private fun opens(): List<ApiCall> = api.calls.filter { it.operationId == TradeOperations.OPEN_LINK }
+
+    /** 交给系统打开的地址；没有外跳为 null。 */
+    private fun started(): String? = shadowOf(context as Application).nextStartedActivity?.dataString
+
+    private fun tagged(tag: String): Int = composeRule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().size
+
     private fun clips(): Int = composeRule.onAllNodesWithTag(AgentTags.CLIP, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** 此刻这段对话里的结果块（对话暂时不显示时也在）。 */
+    private fun blocks(): List<AgentClipView> =
+        checkNotNull(agent.controller.value)
+            .snapshot.value.clips
 
     /** 好友邀请确认条的个数。 */
     private fun invites(): Int =
         composeRule.onAllNodesWithTag(ClipboardScreens.INVITE_CONFIRM, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** 首页的邀请提示条个数（与本页的确认条同一句话、不同位置）。 */
+    private fun homeInvites(): Int = if (clipboard.prompt.value?.inviteCode == null) 0 else 1
+
+    private fun inviteButton(label: String) =
+        composeRule.onNode(
+            hasClickAction() and hasAnyAncestor(hasTestTag(ClipboardScreens.INVITE_CONFIRM)) and
+                (textMatcher(label, substring = true) or hasContentDescription(label, substring = true)),
+        )
+
+    private fun closeInvite() {
+        inviteButton("关闭").performClick()
+        settle()
+    }
 
     private fun clipTexts(): List<String> = texts(hasTestTag(AgentTags.CLIP) or IN_CLIP)
 
@@ -1184,13 +1843,13 @@ class AgentPasteFlowTest {
                     privacy = { privacy.conclusion },
                     promptShowing = { privacy.promptShowing },
                     configData = { json(configNow()) },
-                    prefs = ClipboardPreferences(context, SampleCipher),
+                    prefs = ClipboardPreferences(disk, SampleCipher),
                     importPreferences = importPreferences,
                     sessionEpoch = { tokens.loginEpoch },
                     sessionAccount = { client.activeUserId() },
                     clock = { now },
                     randomSalt = { SAMPLE_SALT.copyOf() },
-                    pendingInvite = PendingInviteCode(),
+                    pendingInvite = pendingInvite,
                 )
             clipboard.connect(privacy, routing, cleaners = null)
             val trade = trade(store)
@@ -1247,12 +1906,28 @@ class AgentPasteFlowTest {
             api = api,
             store = store,
             routing = routing,
-            tracker = Provider { error("测试不上报") },
+            tracker = Provider { tracker },
             baichuan = UnavailableBaichuan(),
             webCode = UnavailableWebCodeAuthorizer,
             ports = AndroidJumpPorts(context, writer = clipboard.writer),
             sessionAccount = { client.activeUserId() },
         ).also { it.onSensitiveOverlay = clipboard::onSensitiveOverlay }
+
+    /** 事件只记在内存里，不上传。 */
+    private val tracker =
+        TrackerQueue(
+            readFile = { null },
+            writeFile = {},
+            sink = { _: List<String> -> false },
+            privacy = PrivacyStateRaw.CONSENTED,
+            userId = { null },
+            deviceId = Device.deviceId,
+            platform = ClientPlatformRaw.ANDROID,
+            appVersion = "1.0.0",
+            sessionId = "session-test",
+            clock = { now },
+            canUpload = { false },
+        )
 
     private fun agent(
         trade: AppTrade,
@@ -1298,6 +1973,27 @@ class AgentPasteFlowTest {
         override val installSecret: String = "install-fixture"
     }
 
+    /** 剪贴板记录的本机存储；[full] 时写不进去。 */
+    private class Disk(
+        private val real: SharedPreferences,
+    ) : SharedPreferences by real {
+        var full = false
+
+        override fun edit(): SharedPreferences.Editor {
+            val editor = real.edit()
+            return object : SharedPreferences.Editor by editor {
+                override fun putString(
+                    key: String?,
+                    value: String?,
+                ): SharedPreferences.Editor = apply { editor.putString(key, value) }
+
+                override fun remove(key: String?): SharedPreferences.Editor = apply { editor.remove(key) }
+
+                override fun commit(): Boolean = !full && editor.commit()
+            }
+        }
+    }
+
     private class Board : SystemClipboard {
         var content: ClipRead = ClipRead.Unavailable
         var reads = 0
@@ -1332,6 +2028,8 @@ class AgentPasteFlowTest {
 
         override suspend fun send(call: ApiCall): ApiResult {
             calls += call
+            // 下单须知都看过了
+            if (call.operationId == TradeOperations.GET_TIPS) return TIPS_READ
             return held.removeFirstOrNull()?.await() ?: reply
         }
 
@@ -1344,10 +2042,14 @@ class AgentPasteFlowTest {
         val streams = mutableListOf<AgentStreamSink>()
         val bodies = mutableListOf<String>()
 
+        /** 已有会话的历史，一页一页给；空的时候是还没有会话的新对话。 */
+        val history = ArrayDeque<JsonObject>()
+
         override suspend fun createSession(call: AgentCall): AgentHttpResult =
             ok("session" to JsonObject(mapOf("id" to JsonPrimitive("s-1"))))
 
-        override suspend fun currentSession(call: AgentCall): AgentHttpResult = ok("session" to JsonNull)
+        override suspend fun currentSession(call: AgentCall): AgentHttpResult =
+            ok("session" to if (history.isEmpty()) JsonNull else JsonObject(mapOf("id" to JsonPrimitive("s-1"))))
 
         override fun sendMessage(
             sessionId: String,
@@ -1375,7 +2077,7 @@ class AgentPasteFlowTest {
             limit: Int,
             call: AgentCall,
             autoRetry: Boolean,
-        ): AgentHttpResult = ok("items" to JsonArray(emptyList()), "next_cursor" to JsonNull, "expired" to JsonPrimitive(false))
+        ): AgentHttpResult = ok(*(history.removeFirstOrNull() ?: historyPage()).toList().toTypedArray())
 
         override suspend fun setFeedback(
             messageId: String,
@@ -1407,28 +2109,52 @@ class AgentPasteFlowTest {
         const val OTHER_LINK = "https://e.tb.cn/h.GhIjKl?tk=Zw34"
         const val PDD = "https://p.pinduoduo.com/AbC123"
         const val LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a70"
+        const val OTHER_LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a71"
+        const val NEW_LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a72"
+        const val JUMP = "demo-app://item"
         const val TITLE = "儿童保温杯"
         const val OTHER_TITLE = "降噪耳机"
         const val THIRD_LINK = "https://e.tb.cn/h.MnOpQr?tk=Uv56"
         const val THIRD_TITLE = "折叠雨伞"
+        const val JD = "https://u.jd.com/AbC123"
+        const val OTHER_JD = "https://u.jd.com/AbC124"
+        const val JD_OFF = """"clipboard.enabled.jd":false"""
+        const val UNSUPPORTED_LINK = "https://shop.example.com/item/1"
+        const val KETTLE = "电热水壶"
+
+        /** 同一个链接占满一次能发的三条，第四条是另一件、写着名字。 */
+        const val ONE_LINK_AND_ONE_NOT_SENT = "$LINK\n$LINK\n$LINK\n$THIRD_LINK 「$THIRD_TITLE」"
+        const val NOT_FOUND = """{"error_code":30132}"""
+        const val HIT_NOT_FOUND = """{"hit":{"platform":"taobao","kind":"url","raw":"$LINK"},"error_code":30132}"""
         const val THREE_LINKS = "$LINK\n$OTHER_LINK\n$THIRD_LINK"
+        const val REPEATED_LINKS = "$LINK 「$TITLE」\n$LINK 「$TITLE」\n$OTHER_LINK 「$OTHER_TITLE」\n$THIRD_LINK 「$THIRD_TITLE」"
         const val THREE = "你复制的 3 件商品"
         const val PRIVATE = "今天下午三点在楼下见面"
+        const val READ_AT = "2026-12-01T10:00:00+08:00"
         const val INVITE = "邀请码 K7M2QX"
+        const val OTHER_INVITE = "邀请码 P8N4RW"
         const val FIRST = "帮我找纯牛奶"
         const val SECOND = "再便宜一点的"
 
         const val UNRECOGNIZED = "这个链接或口令暂时识别不了"
+        const val NOT_SUPPORTED = "暂不支持这个链接或平台"
         const val NO_REBATE = "这件商品暂无返利"
         const val BY_NAME = "用商品名搜索"
         const val SIMILAR = "搜相似商品"
         const val RETRY = "重试"
+        const val ENDED = "这个对话已结束"
 
         /** 写成 0 元的金额（¥0、¥0.00；不含 ¥0.5）。 */
         val ZERO = Regex("¥\\s*0(\\.0+)?(?![.0-9])")
         val IN_CLIP = hasAnyAncestor(hasTestTag(AgentTags.CLIP))
         val BUY = textMatcher("购买", substring = true) or hasContentDescription("购买", substring = true)
         val OFFLINE = ApiResult.TransportFailure("disconnect", null, null, false)
+        val TIPS_READ =
+            ApiResult.Success(
+                json("""{"jump_tip":{"taobao":"$READ_AT","jd":"$READ_AT","pdd":"$READ_AT"}}"""),
+                "trace-tips",
+                null,
+            )
 
         fun json(text: String) = Json.parseToJsonElement(text) as JsonObject
 
@@ -1438,6 +2164,32 @@ class AgentPasteFlowTest {
 
         fun rows(vararg rows: String): ApiResult =
             ApiResult.Success(json("""{"results":[${rows.joinToString(",")}]}"""), "trace-paste", null)
+
+        /** 一页没有消息的历史；[next]：还有更早的；[expired]：会话已过期，只能看。 */
+        fun historyPage(
+            next: String? = null,
+            expired: Boolean = false,
+        ): JsonObject =
+            JsonObject(
+                mapOf(
+                    "items" to JsonArray(emptyList()),
+                    "next_cursor" to (next?.let(::JsonPrimitive) ?: JsonNull),
+                    "expired" to JsonPrimitive(expired),
+                ),
+            )
+
+        /** 购买接口的回答：价格和返利都变了，换了新链接，可以去平台 App 了。[priceChanged]：变得多，要用户先确认。 */
+        fun opened(priceChanged: Boolean = true): ApiResult =
+            ApiResult.Success(
+                json(
+                    """{"attempt_id":"0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b01","price_changed":$priceChanged,"new_final_price_fen":1990,""" +
+                        """"jump":{"primary":{"type":"scheme","value":"$JUMP"},"fallbacks":[],"expire_at":"2099-01-01T00:00:00+08:00"},""" +
+                        """"new_link_id":"0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5b02","requote_failed":false,"new_rebate_min_fen":123,""" +
+                        """"new_rebate_max_fen":123,"no_rebate_cause":null,"quoted_at":"2026-12-31T10:00:30+08:00"}""",
+                ),
+                "trace-open",
+                null,
+            )
 
         fun failure(
             code: Int,

@@ -7,6 +7,7 @@ import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.LookupItem
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.clipboard.canViewProduct
+import com.couli.app.clipboard.unbuyableCode
 import com.couli.app.discovery.DiscoveryPhase
 import com.couli.app.discovery.DiscoveryReader
 import com.couli.app.discovery.DiscoverySource
@@ -16,9 +17,7 @@ import com.couli.app.discovery.value
 import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardCandidates
 import com.couli.core.clipboard.ClipboardRules
-import com.couli.core.clipboard.ParseNotice
 import com.couli.core.clipboard.ParseNoticeAction
-import com.couli.core.clipboard.ParseNotices
 import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.network.CallOwnership
@@ -49,38 +48,26 @@ internal class ShareHub(
     /** 正在改第几条，从 0 数。 */
     var fixing by mutableStateOf<Int?>(null)
 
-    /**
-     * 在这个页面里识别出来没有返利或已下架的商品（平台 + product_key）和当时说的那一句：收藏里不再出现，也打不开分享页；再识别到同一件还是这一句
-     * （BR-PRICE-08、BR-PRICE-14）。
-     */
-    private val retired = mutableMapOf<Pair<String?, String?>, ParseNotice>()
+    init {
+        // 去搜相似时这一页被盖掉重建：刚才的识别结果照原样摆回来
+        board.takeAnswer()?.let(lookup::resume)
+    }
 
-    private fun known(): Map<Pair<String?, String?>, ParseNotice> =
-        buildMap {
-            lookup.items().forEach { item ->
-                val notice = item.notice?.takeIf { it.action != null } ?: return@forEach
-                item.card?.let { put(it.goods(), notice) }
-            }
-            putAll(retired)
-        }
+    /** 识别结果；已经知道买不了的商品不再出卡，还是那一句（[AppClipboard.unbuyable]）。 */
+    fun items(): List<LookupItem> = lookup.items()
 
-    /** 识别结果；已经知道分享不了的商品不再出卡。 */
-    fun items(): List<LookupItem> {
-        val known = known()
-        return lookup.items().map { item ->
-            if (item.notice != null) return@map item
-            val said = item.card?.let { known[it.goods()] } ?: return@map item
-            item.copy(notice = ParseNotices.again(said, item.title))
-        }
+    /** 分享不了的商品：没有返利、已下架、转不了链的，不管是这一批刚说的还是之前记下的。收藏里不再出现，也打不开分享页（BR-PRICE-08、BR-PRICE-14）。 */
+    private fun unshareable(): (JsonObject) -> Boolean {
+        val said = items().filter { it.notice?.action != null }.mapNotNull { it.card?.goods() }
+        return { card -> card.goods() in said || board.unbuyableCode(card) != null }
     }
 
     private fun JsonObject.goods() = value("platform") to value("product_key")
 
     private fun live() = board.currentOrigin() == origin && access.allows(HUB)
 
-    /** 眼前这批结果要撤下了：先记住里面分享不了的商品。 */
-    private fun forget() {
-        retired.putAll(known())
+    /** 换一批或另点了一行：上一次点击的说明撤下。 */
+    private fun clearHints() {
         rejected = null
         emptyClip = false
     }
@@ -92,12 +79,12 @@ internal class ShareHub(
     }
 
     fun edit(value: String) {
-        forget()
+        clearHints()
         lookup.edit(value)
     }
 
     fun submit() {
-        forget()
+        clearHints()
         lookup.show(RebatePage.LOOKUP)
         lookup.submit()
     }
@@ -107,7 +94,7 @@ internal class ShareHub(
         entry: ClipboardCandidates.Entry,
         value: String,
     ) {
-        forget()
+        clearHints()
         lookup.replace(entry, value)
     }
 
@@ -115,10 +102,22 @@ internal class ShareHub(
     fun follow(item: LookupItem) {
         if (!live() || lookup.loading || item !in items()) return
         when (item.notice?.action) {
-            ParseNoticeAction.SEARCH_SIMILAR -> share.openSearch(JsonObject(item.card.orEmpty() + words(item.title, item.platform)))
-            ParseNoticeAction.SEARCH_BY_NAME -> search(item.prefill, item.platform ?: entryOf(item)?.let(::platformOf))
-            ParseNoticeAction.RETRY -> submit()
-            null -> Unit
+            ParseNoticeAction.SEARCH_SIMILAR -> {
+                lookup.searchSimilar(item)
+            }
+
+            ParseNoticeAction.SEARCH_BY_NAME -> {
+                val go = { search(item.prefill, item.platform ?: entryOf(item)?.let(::platformOf)) }
+                if (item.unbuyable) lookup.leave(go) else go()
+            }
+
+            ParseNoticeAction.RETRY -> {
+                submit()
+            }
+
+            null -> {
+                Unit
+            }
         }
     }
 
@@ -129,9 +128,7 @@ internal class ShareHub(
     private fun search(
         name: String?,
         platform: String?,
-    ) {
-        share.openSearch(JsonObject(words(name, platform)))
-    }
+    ): Boolean = share.openSearch(JsonObject(words(name, platform)))
 
     private fun words(
         name: String?,
@@ -154,7 +151,7 @@ internal class ShareHub(
     }
 
     fun allowed(card: JsonObject): Boolean =
-        card.shareCandidate() && card.goods() !in known() && board.canViewProduct(card) &&
+        card.shareCandidate() && !unshareable()(card) && board.canViewProduct(card) &&
             board.purchaseStatusOf(card) == ProductCardMapper.PURCHASE_ON &&
             card.value("platform") in board.rules().platforms
 
@@ -166,7 +163,7 @@ internal class ShareHub(
 
     /** 某一行的【去分享】：打开的就是这一行的这张卡。 */
     fun share(card: JsonObject) {
-        forget()
+        clearHints()
         val opened = if (picker.contains(card)) open(card) else lookup.viewCard(card)
         if (!opened) rejected = card
     }
@@ -186,7 +183,10 @@ internal class ShareHub(
     /** 选品与进详情都不生成分享物料。只有当前页实际加载的可见卡可用于下一步。 */
     inner class FavoritePicker {
         private val api = access.deps.api
-        private val reader = DiscoveryReader(api, emptySet(), access.user.account, access.deps.gates.discovery)
+        private val reader =
+            DiscoveryReader(api, emptySet(), access.user.account, access.deps.gates.discovery) {
+                board.unbuyableCode(it.platform, it.productKey) != null
+            }
         private var owner: CallOwnership? = null
         var page by mutableStateOf<DiscoveryState?>(null)
             private set
@@ -199,16 +199,16 @@ internal class ShareHub(
 
         /** 已加载、还能列出来的收藏。 */
         fun loaded(): List<JsonObject> {
-            val known = known()
+            val gone = unshareable()
             return page
                 ?.products
                 .orEmpty()
                 .map { it.card }
-                .filter { it.goods() !in known }
+                .filterNot(gone)
         }
 
         /** 一件都列不出来时，有几件是暂时看不到的。 */
-        fun hidden(): Int = page?.takeIf { loaded().isEmpty() }?.let { it.unavailable.size + it.products.size } ?: 0
+        fun hidden(): Int = page?.takeIf { loaded().isEmpty() }?.let { it.unavailable.size + it.collapsed.size + it.products.size } ?: 0
 
         /** 进页读第一页；已经读过就不再读。 */
         fun start() {
