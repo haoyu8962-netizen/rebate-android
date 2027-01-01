@@ -1183,7 +1183,7 @@
  "privacyScreenHead": "59f05ab70f82d0c3a8162d361ebf202224513a23860bab4b3ace4ce5a4029215",
  "privacyDialog": "f03ab48b1a6a5b984d0aeae60487966e9611f9036b7d9def05f3c26d231e5f68",
  "aboutHead": "48b0d9c04cdf7c8ddb00b22e52395356ebc9127e9034997ae1587afbbed12afd",
- "mePortsPrefix": "0f23f8653fe638623801b9f65ac7d9069fe645a5c044e3cfff29b0ae269db39a",
+ "mePortsPrefix": "5d6dc773867a789d610cc940db84a17eaf49f829cf2b91ca6ddcdc275dee63a8",
  "meTags": [
   "object MeTags {",
   "    const val ME_PAGE = \"me_page\"",
