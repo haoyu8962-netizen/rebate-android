@@ -19,8 +19,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * brief-b §4 第 2 条读屏（合并树遍历，不代替实机 TalkBack）：隐私中心 返回 → 标题 → 清单四行 → 个性化 → 系统权限（标题）→ 说明 → 撤回同意（标题）→ 说明 →
- * 【撤回同意】；基本模式 提示句 → … → 开启完整功能（标题）→ 按钮；确认框打开焦点进标题；关于 标题 → 凑狸（标题）→ 版本 → 公示（标题）→ 正文 →【复制诊断信息】→
- * 说明；客服半屏 标题 → 关闭 → 说明 → 安全提示 → 按钮 → 链接。
+ * 【撤回同意】；基本模式 提示句 → … → 开启完整功能（标题）→ 按钮；确认框打开焦点进标题；关于 标题 → 凑狸（标题）→ 版本 → 用户协议 → 隐私政策 → 公示（标题）→ 正文 →
+ * 【复制诊断信息】→ 说明；客服半屏 标题 → 关闭 → 说明 → 安全提示 → 按钮 → 链接。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1400dp-xhdpi")
@@ -91,6 +91,8 @@ class PrivacyVisualA11yTest {
             t("about.title"),
             t("about.app_name"),
             AppMeTexts.format("about.version", mapOf("version" to PrivacyVisualFixtures.version, "build" to PrivacyVisualFixtures.build)),
+            t("settings.agreement.user"),
+            t("app_update.privacy_policy"),
             t("about.filing_title"),
             PrivacyVisualFixtures.filed,
             t("about.copy_diagnostics"),

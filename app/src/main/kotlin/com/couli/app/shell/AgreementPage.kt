@@ -23,6 +23,7 @@ import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.NavBar
+import com.couli.core.designsystem.couliCard
 import com.couli.generated.DefaultTexts
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -42,7 +43,18 @@ internal fun AgreementPage(
         NavBar(title = copy.title, backLabel = DefaultTexts.text("web_page.back").orEmpty(), onBack = onBack)
         key(copy.type, copy.version) {
             LazyColumn(
-                modifier = Modifier.weight(1f).widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth(),
+                // 白卡贴着正文：短文只有正文那么高，长文占满余下高度、在卡里滚动（仍逐段加载）
+                modifier =
+                    Modifier
+                        .weight(1f, fill = false)
+                        .widthIn(max = CONTENT_MAX_WIDTH.dp)
+                        .fillMaxWidth()
+                        .padding(
+                            start = CouliSpacing.space4,
+                            end = CouliSpacing.space4,
+                            top = CouliSpacing.space2,
+                            bottom = CouliSpacing.space4,
+                        ).couliCard(),
                 contentPadding = PaddingValues(CouliSpacing.space4),
             ) {
                 item("version") {

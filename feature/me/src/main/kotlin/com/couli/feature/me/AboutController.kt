@@ -20,6 +20,7 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.me.AboutView
 import com.couli.core.me.Diagnostics
+import com.couli.core.me.SettingsItems
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +52,11 @@ class AboutController(
         if (left) return
         val ok = deps.env.copy(diagnosticsText())
         mutable.value = MeNotice(if (ok) DONE_KEY else FAILED_KEY, ++ids, assertive = !ok)
+    }
+
+    /** 协议入口：打开对应的正文页（参数与设置、隐私中心的协议入口相同）。 */
+    fun openAgreement(type: String) {
+        if (!left) deps.env.open(SettingsItems.AGREEMENT, JsonObject(mapOf("type" to JsonPrimitive(type))))
     }
 
     fun consumeToast(id: Long) {
@@ -100,6 +106,7 @@ fun AboutScreen(
                 name = texts.text("about.app_name"),
                 version = texts.format("about.version", mapOf("version" to deps.env.appVersion(), "build" to deps.env.appBuild())),
             )
+            AboutAgreements(texts = texts, onOpen = controller::openAgreement)
             controller.filing()?.let { filing -> AboutFiling(label = texts.text("about.filing_title"), text = filing) }
             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 CouliButton(

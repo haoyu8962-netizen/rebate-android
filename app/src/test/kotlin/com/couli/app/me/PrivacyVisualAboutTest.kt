@@ -12,6 +12,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.me.Diagnostics
 import com.couli.feature.me.MeTags
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +49,8 @@ class PrivacyVisualAboutTest {
                 ),
             ),
         )
+    private val agreement get() = host.pageText(AppMeTexts.text("settings.agreement.user"))
+    private val policy get() = host.pageText(AppMeTexts.text("app_update.privacy_policy"))
     private val label get() = host.pageHeading(AppMeTexts.text("about.filing_title"))
     private val filing get() = host.pageText(PrivacyVisualFixtures.filed)
 
@@ -77,7 +81,32 @@ class PrivacyVisualAboutTest {
         val top = rule.scrollUnder(MeTags.ABOUT_PAGE).box().top
         assertDp("P12 内容上 8 + P15 头部上 24", 32f, icon.top - top, d, 1f)
         assertDp("名字到版本 8", 8f, version.textBox().top - name.textBox().bottom, d, 1f)
-        assertDp("P15 头部下 8 + P12 块间 16", 24f, label.textBox().top - version.textBox().bottom, d, 1.5f)
+        assertDp("P15 头部下 8 + P12 块间 16", 24f, card(px, agreement.textBox()).top - version.textBox().bottom, d, 1.5f)
+        assertDp("协议卡到公示分组名 16（块间）", 16f, label.textBox().top - card(px, policy.textBox()).bottom, d, 1.5f)
+    }
+
+    // ---------------------------------------------------------------- 协议入口
+
+    @Test fun agreementRowsOpenTheirOwnDocuments() {
+        host.launchAbout()
+        host.tap(MeTags.ABOUT_AGREEMENT)
+        host.tap(MeTags.ABOUT_PRIVACY)
+        assertEquals(
+            listOf("agreement", "privacy").map { "Agreement" to JsonObject(mapOf("type" to JsonPrimitive(it))) },
+            host.env.opened.toList(),
+        )
+        assertTrue("打开协议不发请求", host.api.calls.isEmpty())
+    }
+
+    @Test fun agreementRowsShareOneCardAndAreAtLeast48High() {
+        host.launchAbout(filed = false)
+        val d = agreement.density()
+        val rows = listOf(MeTags.ABOUT_AGREEMENT, MeTags.ABOUT_PRIVACY).map { host.node(it).touch() }
+        rows.forEach { assertTrue("命中 ≥ 48：$it", it.height / d >= 47.5f) }
+        assertTrue("用户协议在隐私政策上面", rows[0].bottom <= rows[1].top + 1f)
+        val px = host.pixels(agreement)
+        assertDp("卡左 16", 16f, card(px, agreement.textBox()).left, d, 1f)
+        assertDp("没有公示时，协议卡到复制按钮 16", 16f, host.node(MeTags.ABOUT_COPY).box().top - card(px, policy.textBox()).bottom, d, 1.5f)
     }
 
     @Test fun p14NameIs17SemiboldHeadingAndVersionIs14SecondaryTabularDigits() {

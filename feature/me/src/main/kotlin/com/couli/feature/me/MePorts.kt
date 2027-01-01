@@ -513,6 +513,8 @@ object MeTags {
     const val WITHDRAW_DIALOG = "privacy_withdraw_dialog"
 
     const val ABOUT_PAGE = "about_page"
+    const val ABOUT_AGREEMENT = "about_agreement"
+    const val ABOUT_PRIVACY = "about_privacy"
     const val ABOUT_FILING = "about_filing"
     const val ABOUT_COPY = "about_copy"
 
