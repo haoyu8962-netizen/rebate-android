@@ -29,10 +29,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardDraftTexts
 import com.couli.app.clipboard.LookupItem
 import com.couli.app.clipboard.RebateLookup
+import com.couli.app.clipboard.canBuyProduct
 import com.couli.app.clipboard.canViewProduct
 import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardCandidates
@@ -114,7 +116,9 @@ private fun LookupQuote(
     board: AppClipboard,
     card: JsonObject,
 ) {
-    val mapped = board.mapped(card)
+    // 商品没变、只是平台购买状态变了，也要按新状态重画
+    val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
+    val mapped = version.let { board.mapped(card) }
     val data = mapped.data
     if (!mapped.priceUnavailable) RebateHeadline(data)
     val open = { board.rebateLookup.viewCard(card) }
@@ -253,6 +257,7 @@ internal fun LookupList(
     blocked: Boolean,
     onSearch: (String?) -> Unit,
 ) {
+    val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     val cards = items.filter { it.notice == null }.mapNotNull { it.card }
     Column(
         Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
@@ -275,10 +280,10 @@ internal fun LookupList(
                 if (notice != null) {
                     NoticeRow(item, notice, blocked) { board.rebateLookup.follow(notice, item, onSearch) }
                 } else if (card != null) {
-                    val mapped = board.mapped(card)
+                    val mapped = version.let { board.mapped(card) }
                     val live = board.canViewProduct(card)
                     LookupProduct(mapped.data, "rebate.product.$index", live, showRebate = true) { board.rebateLookup.viewCard(card) }
-                    if (!live) RetryLater(mapped.retryLaterText)
+                    if (!board.canBuyProduct(card)) RetryLater(mapped.retryLaterText)
                 }
             }
         }
@@ -286,7 +291,7 @@ internal fun LookupList(
     }
 }
 
-/** 现在看不了的那一件：按钮点不了，只说稍后再试（BR-PRICE-01）。 */
+/** 现在买不了的那一件（查不到价格，或平台维护中）：按钮点不了，只说稍后再试（BR-PRICE-01）。 */
 @Composable
 private fun RetryLater(text: String) =
     CouliButton(text, {}, variant = CouliButtonVariant.SECONDARY, size = CouliButtonSize.COMPACT, enabled = false)

@@ -476,7 +476,9 @@ internal class RebateLookup(
         return result.card?.let { listOf(ParseRow(it, null, result.hitRaw)) } ?: result.rows
     }
 
-    fun viewCard(card: JsonObject): Boolean = current(card) && board.canViewProduct(card) && open(card)
+    /** 只打开页面上出了卡的那一件；改成一句话的（无返利、平台暂不支持返利等）不打开。 */
+    fun viewCard(card: JsonObject): Boolean =
+        current(card) && items().any { it.card === card && it.notice == null } && board.canViewProduct(card) && open(card)
 
     /** 无返利的商品不出卡，只给【搜相似商品】（BR-PRICE-08 细则「无返利不出卡」）：同平台、原样标题；卡上没有标题时用 [title]。 */
     fun searchSimilar(
@@ -509,11 +511,16 @@ internal class RebateLookup(
     }
 }
 
-// 详情浏览与购买分开校验。浏览无须购买按钮，过期或下架的卡不可继续。
+/** 能不能看详情：认得出商品、没有过期或下架就能看。平台暂停转链不影响，进去后由详情页降级（BR-PROD-10）。 */
 internal fun AppClipboard.canViewProduct(card: JsonObject): Boolean {
-    val status = purchaseStatusOf(card)
     val available = (card["availability"] as? JsonPrimitive)?.content == "ok"
     val hasIdentity = listOf("product_key", "platform").all { !(card[it] as? JsonPrimitive)?.content.isNullOrBlank() }
-    val live = status != ProductCardMapper.PURCHASE_NOT_LAUNCHED && status != ProductCardMapper.PURCHASE_MAINTENANCE
-    return live && available && hasIdentity
+    return available && hasIdentity
+}
+
+/** 能不能买：除了能看，平台还不能是未开放或维护中。 */
+internal fun AppClipboard.canBuyProduct(card: JsonObject): Boolean {
+    val status = purchaseStatusOf(card)
+    val paused = status == ProductCardMapper.PURCHASE_NOT_LAUNCHED || status == ProductCardMapper.PURCHASE_MAINTENANCE
+    return canViewProduct(card) && !paused
 }

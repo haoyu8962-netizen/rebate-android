@@ -7,6 +7,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,10 +18,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TriStateCheckbox
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,12 +53,16 @@ import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSnackbar
 import com.couli.core.designsystem.CouliSpacing
+import com.couli.core.designsystem.CouliTag
+import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EndWrapRow
 import com.couli.core.designsystem.LoadingSize
 import com.couli.core.designsystem.NavBar
-import com.couli.core.designsystem.PriceTag
+import com.couli.core.designsystem.PriceTagContent
+import com.couli.core.designsystem.PriceTagMain
+import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.ProductThumbnail
 import com.couli.core.designsystem.couliCard
@@ -67,7 +70,6 @@ import com.couli.core.designsystem.couliFocusTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun FavoritesPage(
     state: DiscoveryState,
@@ -81,15 +83,7 @@ internal fun FavoritesPage(
         FavoriteHeader(actions, edit, state.products.isNotEmpty())
         val canRefresh = !actions.blocked && !edit.managing && !edit.locked
         Box(Modifier.weight(1f)) {
-            PullToRefreshBox(
-                isRefreshing = state.phase == DiscoveryPhase.LOADING && state.items.isEmpty(),
-                onRefresh = {
-                    if (canRefresh && state.phase != DiscoveryPhase.LOADING) {
-                        actions.onLoad(DiscoveryState(state.source))
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            ) {
+            DiscoveryRefreshBox(state, canRefresh, { actions.onLoad(DiscoveryState(state.source)) }) {
                 DiscoveryItems(state, actions, Modifier.couliFocusTarget(focus).focusable(), edit)
             }
             if (manager != null) FavoriteFeedback(manager, focus, Modifier.align(Alignment.BottomCenter))
@@ -210,10 +204,27 @@ internal fun FavoriteSelectionRow(
         if (card.priceUnavailableText != null) {
             Text(card.priceUnavailableText.orEmpty(), style = CouliTypography.footnote, color = CouliColors.textSecondary)
         } else {
-            card.price?.let { PriceTag(it, specNote = card.specNote) }
+            card.price?.let { SelectionPrice(it) }
             card.staleNote?.let { Text(it, style = CouliTypography.caption, color = CouliColors.textSecondary) }
         }
     }
+}
+
+/** 只有主价和券标签，不带副行（D-10）；预售的标签与说明要跟着价格走（BR-PRICE-22），照常显示。放不下时券标签换到下一行。 */
+@Composable
+private fun SelectionPrice(price: PriceTagContent) {
+    price.presaleLabel?.let { CouliTag(it) }
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        PriceTagMain(price)
+        price.couponAmount?.let {
+            CouliTag(SearchDraftTexts.format("coupon.tag", mapOf("amount" to it)), tone = CouliTagTone.SELECTED, wholeNumber = true)
+        }
+    }
+    if (price.presaleLabel != null) Text(PriceTerms.PRESALE_NOTE, style = CouliTypography.caption, color = CouliColors.textSecondary)
 }
 
 @Composable

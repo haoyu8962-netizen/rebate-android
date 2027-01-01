@@ -14,7 +14,6 @@ import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.canViewProduct
 import com.couli.app.me.AppMe
 import com.couli.app.routing.RouteDestination
-import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.network.CallOwnership
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeIdentity
@@ -26,18 +25,15 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val HOT_RANK = "HotRankList"
 internal const val FAVORITES = "Favorites"
 
-/** 榜源完全由服务端给出，空榜不借用搜索或首页商品。 */
-internal fun availableRanks(
-    data: JsonObject?,
-    status: (String) -> String?,
-): List<String> {
+/** 榜源完全由服务端给出，空榜不借用搜索或首页商品。平台暂停转链时榜单照常看，只有卡上的按钮降级（BR-PROD-10）。 */
+internal fun availableRanks(data: JsonObject?): List<String> {
     val features = data?.get("features") as? JsonObject
     val sources = features?.get("rank_platforms") as? JsonArray
     return sources
         .orEmpty()
         .mapNotNull { (it as? JsonPrimitive)?.takeIf { code -> code.isString }?.content }
         .distinct()
-        .filter { it in setOf("taobao", "jd", "pdd") && status(it) == ProductCardMapper.PURCHASE_ON }
+        .filter { it in setOf("taobao", "jd", "pdd") }
 }
 
 internal class DiscoverySession(
@@ -196,11 +192,11 @@ internal fun DiscoveryContent(
         .collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     val status = remember(board, version) { { platform: String -> board.purchaseStatus(platform) } }
-    val platforms = if (page.name == HOT_RANK) currentRankPlatforms(deps.env.configData(), status) else emptyList()
+    val platforms = if (page.name == HOT_RANK) currentRankPlatforms(deps.env.configData()) else emptyList()
     val history = viewModel { DiscoveryReturn() }
     // 从详情返回时，只有收藏记录实际变动才放弃旧列表。浏览、登录取消和请求失败不跳回页首。
     val revision = details?.revision?.collectAsStateWithLifecycle()?.value ?: 0L
-    val session = rememberDiscoverySession(page, deps, identity, platforms, version, history, details, revision)
+    val session = rememberDiscoverySession(page, deps, identity, platforms, history, details, revision)
     val edit =
         session.favorites
             ?.edit
@@ -230,19 +226,18 @@ internal fun DiscoveryContent(
     }
 }
 
-/** 榜源变化时重读榜单。收藏只更新卡片，不因配置刷新而丢失勾选、删除锁和待重试的批次。 */
+/** 榜源变化时重读榜单；平台购买状态变化只更新卡片，留在原来的平台和位置。收藏也只更新卡片，不因配置刷新而丢失勾选、删除锁和待重试的批次。 */
 @Composable
 internal fun rememberDiscoverySession(
     page: RouteDestination,
     deps: MeDeps,
     identity: MeIdentity,
     platforms: List<String>,
-    version: Long,
     history: DiscoveryReturn? = null,
     details: AppProductFavorites? = null,
     revision: Long = 0L,
 ): DiscoverySession {
-    val rank = if (page.name == HOT_RANK) version to platforms else null
+    val rank = platforms.takeIf { page.name == HOT_RANK }
     val allowed = page.name in deps.env.availableRoutes() && deps.env.sessionScope() != "deletion_only"
     val session =
         remember(page, deps, identity, rank, allowed, history, details) {

@@ -67,7 +67,10 @@ class FavoriteControlsTest {
         scope.cancel()
     }
 
-    private fun show(deleteReply: CompletableDeferred<Unit>? = null) {
+    private fun show(
+        deleteReply: CompletableDeferred<Unit>? = null,
+        vararg extra: String,
+    ) {
         val service =
             object : PageApi by api {
                 override suspend fun send(call: ApiCall): ApiResult {
@@ -83,18 +86,19 @@ class FavoriteControlsTest {
                 favorite("jd:2", "茶杯"),
                 favorite("jd:3", "失效商品", invalid = true),
                 favorite("jd:4", "无返利商品", basis = "no_rebate"),
+                *extra,
             )
         api.reply = { MeVisualFixtures.ok(if (it.operationId == "listFavorites") items else json("{}")) }
         val route = RouteDestination(FAVORITES, "{}", false)
         rule.setContent {
             systemBack = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-            val session = rememberDiscoverySession(route, deps, env.identity(), emptyList(), version.longValue)
+            val session = rememberDiscoverySession(route, deps, env.identity(), emptyList())
             val actions =
                 DiscoveryActions(
                     { backs++ },
                     session::load,
                     { error("管理时不应打开详情") },
-                    { "on" },
+                    { "on".also { version.longValue } },
                     amountHidden = true,
                     manager = session.favorites,
                 )
@@ -124,6 +128,25 @@ class FavoriteControlsTest {
         all.assertIsOff()
         rule.onNodeWithText("删除").assertIsNotEnabled()
         assertEquals(1, api.calls.size)
+    }
+
+    /** 管理态只留主价和券标签：没有券前副行、说明按钮和返利（D-10）。 */
+    @Test fun aManagedRowKeepsOnlyThePriceAndTheCoupon() {
+        show()
+        rule.onNodeWithText("管理").performClick()
+        rule.onAllNodesWithText("¥10 券", substring = true).assertCountEquals(2)
+        rule.onAllNodesWithText("券前", substring = true).assertCountEquals(0)
+        rule.onAllNodesWithText("¥89", substring = true).assertCountEquals(0)
+        rule.onNodeWithContentDescription("价格与返利说明").assertDoesNotExist()
+    }
+
+    /** 预售的标签与说明跟着价格走（BR-PRICE-22），管理态也要有；不是预售的没有。 */
+    @Test fun aManagedPresaleRowStillSaysItIsAPresale() {
+        show(extra = arrayOf(favorite("jd:5", "预订的灯").replace(""""price_fen":8900""", """"is_presale":true,"price_fen":8900""")))
+        rule.onNodeWithText("管理").performClick()
+        rule.onNodeWithText("预订的灯", substring = true).assertExists()
+        rule.onAllNodesWithText("预售", substring = true).assertCountEquals(1)
+        rule.onAllNodesWithText("定金与尾款以下单页为准", substring = true).assertCountEquals(1)
     }
 
     @Test fun cancelKeepsTheCheckmarksAndBackFirstLeavesManagement() {

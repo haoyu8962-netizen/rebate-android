@@ -1,24 +1,32 @@
 package com.couli.app.discovery
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.json
 import com.couli.core.designsystem.CouliTheme
 import com.couli.generated.DefaultTexts
+import java.time.Duration
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** 收藏夹与热销榜（design/specs/app-favorites.md、app-hot-rank-list.md）：浏览时点卡进详情，不在列表里下单。 */
@@ -75,14 +83,80 @@ class FavoritesPageTest {
         rule.onNodeWithText("管理").assertDoesNotExist()
         rule.onNodeWithText(DefaultTexts.text("favorites.empty").orEmpty()).assertDoesNotExist()
         rule.onAllNodesWithText("¥", substring = true).assertCountEquals(0)
-        rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertDoesNotExist()
+        listOf("price_basis", "price_basis.general").forEach {
+            rule.onNodeWithText(DefaultTexts.text(it).orEmpty()).assertDoesNotExist()
+        }
     }
 
-    @Test fun aPlatformUnderMaintenanceDoesNotOpen() {
-        show(favorites(product("jd:7", "复古蓝牙音箱")), actions(status = "maintenance"))
+    /** 平台暂停转链（BR-PROD-10）：价格照常，按钮是点不了的降级写法，不显示返利；点卡仍然进详情。 */
+    @Test fun aPlatformUnderMaintenanceStillOpensDetails() = assertDegraded("maintenance", "稍后再试")
+
+    @Test fun aPlatformNotLaunchedStillOpensDetails() = assertDegraded("not_launched", "京东返利即将开放")
+
+    private fun assertDegraded(
+        status: String,
+        label: String,
+    ) {
+        val item = product("jd:7", "复古蓝牙音箱")
+        show(favorites(item), actions(status = status))
+        rule.onAllNodesWithText(label).assertCountEquals(1)
+        rule.onNodeWithText(label).assertIsNotEnabled()
+        rule.onNodeWithText("预估返 ", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("2.34", substring = true).assertDoesNotExist()
         rule.onNodeWithText("复古蓝牙音箱", substring = true).performClick()
-        assertTrue(details.isEmpty())
+        assertEquals(listOf(item.card), details)
     }
+
+    private fun priced(
+        key: String,
+        vararg keys: String,
+    ) = DiscoveryItem.Product(
+        json(card(key, "商品 $key").replace("\"price_basis\",\"rebate_estimate\"", keys.joinToString(",") { "\"$it\"" })),
+    )
+
+    /** ⓘ 弹出说明半屏，有券、无券各说各的；关闭后焦点回到点的那一个。 */
+    @Test fun theInfoButtonExplainsThisCardAndGetsTheFocusBack() {
+        show(favorites(priced("jd:1", "price_basis", "rebate_estimate"), priced("jd:2", "price_basis.general", "rebate_estimate")))
+        listOf("price_basis", "price_basis.general").forEachIndexed { index, key ->
+            val line = DefaultTexts.text(key).orEmpty()
+            val before = rule.onAllNodesWithText(line).fetchSemanticsNodes().size
+            val info = rule.onAllNodesWithContentDescription("价格与返利说明")[index]
+            info.performClick()
+            rule.onAllNodesWithText(line).assertCountEquals(before + 1)
+            rule.onNodeWithText("知道了").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText("知道了").assertDoesNotExist()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            rule.waitForIdle()
+            info.assertIsFocused()
+        }
+        assertTrue("看说明不打开详情", details.isEmpty())
+    }
+
+    private fun assertBasis(
+        expected: String?,
+        vararg items: DiscoveryItem,
+    ) {
+        show(favorites(*items))
+        listOf("price_basis", "price_basis.general").forEach {
+            rule.onAllNodesWithText(DefaultTexts.text(it).orEmpty()).assertCountEquals(if (it == expected) 1 else 0)
+        }
+        rule.onAllNodesWithText(DefaultTexts.text("rebate_estimate").orEmpty()).assertCountEquals(1)
+    }
+
+    @Test fun couponOnlyListsUseTheCouponSentence() =
+        assertBasis(
+            "price_basis",
+            priced("jd:1", "price_basis"),
+            priced("jd:2", "price_basis"),
+        )
+
+    @Test fun listsWithoutCouponsUseTheGeneralSentence() = assertBasis("price_basis.general", priced("jd:1", "price_basis.general"))
+
+    @Test fun mixedListsUseTheGeneralSentence() =
+        assertBasis("price_basis.general", priced("jd:1", "price_basis"), priced("jd:2", "price_basis.general"))
+
+    @Test fun listsWithoutPricesHaveNoPriceSentence() = assertBasis(null, priced("jd:1", "rebate_estimate"))
 
     /** 无返利不出卡，汇总成一条；全是无返利时也不说「到底了」。口径句每屏一次（BR-PRICE-03、BR-PRICE-08）。 */
     @Test fun productsWithoutARebateBecomeOneNotice() {
@@ -90,7 +164,7 @@ class FavoritesPageTest {
         rule.onNodeWithText("没有返利的杯子", substring = true).assertDoesNotExist()
         rule.onNodeWithText("有 1 件收藏的商品暂时看不到").assertExists()
         rule.onAllNodesWithText(DefaultTexts.text("rebate_estimate").orEmpty()).assertCountEquals(1)
-        rule.onAllNodesWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertCountEquals(1)
+        rule.onAllNodesWithText(DefaultTexts.text("price_basis").orEmpty()).assertCountEquals(1)
     }
 
     @Test fun shortPageAutomaticallyContinuesWithTheServerCursor() {
@@ -114,7 +188,7 @@ class FavoritesPageTest {
         val page = favorites(product("jd:7", "书桌"), cursor = "next").failed(DiscoveryProblem.OFFLINE)
         show(page)
         rule.onNodeWithText("书桌", substring = true).assertExists()
-        rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertExists()
+        rule.onNodeWithText(DefaultTexts.text("price_basis").orEmpty()).assertExists()
         rule.onNodeWithText("网络不可用").assertDoesNotExist()
         assertTrue(loads.isEmpty())
         rule.onNodeWithText("重试").performClick()
@@ -143,9 +217,8 @@ class FavoritesPageTest {
 
     /** 没有榜源就说暂无，不拿搜索或首页商品凑数；换类目从第一页重读。 */
     @Test fun rankingNeverInventsProducts() {
-        assertTrue(availableRanks(json("""{"features":{}}""")) { "on" }.isEmpty())
-        assertEquals(listOf("jd"), availableRanks(json("""{"features":{"rank_platforms":["jd","vip","jd"]}}""")) { "on" })
-        assertTrue(availableRanks(json("""{"features":{"rank_platforms":["jd"]}}""")) { "maintenance" }.isEmpty())
+        assertTrue(availableRanks(json("""{"features":{}}""")).isEmpty())
+        assertEquals(listOf("jd"), availableRanks(json("""{"features":{"rank_platforms":["jd","vip","jd"]}}""")))
         rule.setContent { CouliTheme { HotRankPage(DiscoveryState(DiscoverySource.Hot("jd")), emptyList(), actions()) } }
         rule.onNodeWithText(DiscoveryDraftTexts.text("discovery.unavailable")).assertExists()
         assertTrue(details.isEmpty() && loads.isEmpty())
@@ -159,6 +232,28 @@ class FavoritesPageTest {
         rule.onNodeWithText("京东热销榜暂不可用").assertExists()
         rule.onNodeWithText("重试").performClick()
         assertEquals(failed, loads.single())
+    }
+
+    private fun pullRank(actions: DiscoveryActions): DiscoveryState {
+        val filters = listOf(RankCategory("books", "图书"))
+        val source = DiscoverySource.Hot("jd", "books")
+        val page = DiscoveryState(source, DiscoveryPhase.READY, filters, listOf(product("jd:1", "图鉴").copy(rank = 1)), channel = "sales")
+        rule.setContent { CouliTheme { HotRankPage(page, listOf("taobao", "jd"), actions) } }
+        rule.onNodeWithText("重新加载").assertDoesNotExist()
+        rule.onNode(hasScrollToIndexAction()).performTouchInput { swipeDown() }
+        rule.waitForIdle()
+        return DiscoveryState(source, categories = filters)
+    }
+
+    /** 下拉重读第一页，平台和类目都不变。 */
+    @Test fun pullingTheRankRereadsTheSamePlatformAndCategory() {
+        val expected = pullRank(actions())
+        assertEquals(expected, loads.single())
+    }
+
+    @Test fun pullingWhileRateLimitedSendsNothing() {
+        pullRank(actions().copy(blocked = true))
+        assertTrue(loads.isEmpty())
     }
 
     @Test fun changingTheCategoryStartsFromTheFirstPage() {

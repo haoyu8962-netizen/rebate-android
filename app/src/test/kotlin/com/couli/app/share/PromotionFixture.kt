@@ -106,7 +106,8 @@ internal class PromotionFixture(
             title: String = "复古蓝牙音箱",
             basis: String = "normal",
         ) = """{"platform":"jd","product_key":"$key","title":"$title","price_fen":8900,"final_price_fen":7900,"coupon_fen":1000,
-            "rebate_basis":"$basis","rebate_min_fen":234,"rebate_max_fen":234,"availability":"ok","cta":{"text_key":"btn.buy.rebate"}}"""
+            "rebate_basis":"$basis","rebate_min_fen":234,"rebate_max_fen":234,"availability":"ok",
+            "disclaimer_keys":["price_basis","rebate_estimate"],"cta":{"text_key":"btn.buy.rebate"}}"""
 
         fun favorite(
             key: String = "jd:7",

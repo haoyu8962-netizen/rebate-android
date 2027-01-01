@@ -2,8 +2,15 @@ package com.couli.app.discovery
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -20,8 +27,12 @@ import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.network.PageApi
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeEnv
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -46,14 +57,17 @@ class DiscoveryReturnTest {
 
     @After fun dispose() = host.close()
 
-    private fun show(name: String) {
+    private fun show(
+        name: String,
+        api: PageApi? = null,
+    ) {
         host.env.routes += setOf(name, "ProductDetail")
         host.start(name)
         val env =
             object : MeEnv by host.env {
                 override fun configData() = json("""{"features":{"rank_platforms":["taobao","jd"]}}""")
             }
-        val deps = MeDeps(host.api, env, host.deps.gates, service = host.deps.service)
+        val deps = MeDeps(api ?: host.api, env, host.deps.gates, service = host.deps.service)
         host.api.reply = { call ->
             val data =
                 if (call.operationId == "listFavorites") {
@@ -118,6 +132,65 @@ class DiscoveryReturnTest {
         assertEquals(
             listOf("platform=taobao", "platform=jd", "platform=jd&category=books"),
             host.sent("getHotRank").map { it.query },
+        )
+    }
+
+    /** 平台状态真的变了：收藏页不重读，勾选、删除在途的锁和重试用的键都还在。 */
+    @Test fun pausingAPlatformKeepsTheFavoriteDeletionAndItsRetry() {
+        val answered = CompletableDeferred<Unit>()
+        val slow =
+            object : PageApi by host.api {
+                override suspend fun send(call: ApiCall): ApiResult =
+                    if (call.operationId == "batchDeleteFavorites") {
+                        host.api.send(call)
+                        answered.await()
+                        ApiResult.TransportFailure("timeout", null, call.idempotencyKey, false)
+                    } else {
+                        host.api.send(call)
+                    }
+            }
+        show(FAVORITES, slow)
+        rule.onNodeWithText("管理").performClick()
+        rule.onNodeWithText("收藏商品 3", substring = true).performClick()
+        delete()
+        pauseJd()
+        rule.onNodeWithText("完成").assertIsNotEnabled()
+        assertEquals("不重读", 1, host.sent("listFavorites").size)
+        rule.runOnIdle { answered.complete(Unit) }
+        rule.onNodeWithText("收藏商品 3", substring = true).assertIsOn()
+        delete()
+        rule.waitForIdle()
+        val (first, again) = host.sent("batchDeleteFavorites")
+        assertEquals("重试用原来的键", first.idempotencyKey, again.idempotencyKey)
+        assertEquals(first.body, again.body)
+        assertEquals("不重读", 1, host.sent("listFavorites").size)
+    }
+
+    private fun delete() {
+        rule.onNodeWithText("删除（1）").performClick()
+        rule.onNode(hasText("删除") and hasAnyAncestor(isDialog())).performClick()
+    }
+
+    private fun pauseJd() =
+        rule.runOnIdle {
+            host.clipboard.clipboard.purchaseStatus = { if (it == "jd") "maintenance" else "on" }
+            host.clipboard.clipboard.onPurchaseStatusChanged()
+        }
+
+    /** 平台暂停转链时榜单还在原来的平台和位置，不重读；点卡仍然打开详情。 */
+    @Test fun pausingAPlatformKeepsItsRankInPlace() {
+        show(HOT_RANK)
+        rule.onNodeWithText("京东").performClick()
+        pauseJd()
+        rule.onAllNodesWithText("京东")[0].assertIsSelected()
+        rule.onAllNodesWithText("稍后再试")[0].assertIsNotEnabled()
+        assertEquals(listOf("platform=taobao", "platform=jd"), host.sent("getHotRank").map { it.query })
+        rule.onNodeWithText("全部商品 1", substring = true).performClick()
+        assertEquals(
+            "ProductDetail",
+            host.clipboard.navigations
+                .single()
+                .first,
         )
     }
 

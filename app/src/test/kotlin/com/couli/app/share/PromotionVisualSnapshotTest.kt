@@ -79,6 +79,21 @@ class PromotionVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h2600dp-xhdpi")
     fun favoritesFont200() = favoritesPage("Favorites-font200-w390", fontScale = 2f)
 
+    @Test fun favoritesManage() = favoritesPage("Favorites-manage-light", manage = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun favoritesManageFont200() = favoritesPage("Favorites-manage-font200-w320", dark = true, fontScale = 2f, manage = true)
+
+    @Test fun favoritesPaused() = favoritesPage("Favorites-paused-light", status = "not_launched")
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun favoritesLoading() {
+        host.show { FavoritesPage(DiscoveryState(DiscoverySource.Favorites), DiscoveryActions({}, {}, {}, { "on" }, false)) }
+        capture("Favorites-loading-light")
+    }
+
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
     fun backfillLight() = backfill("InviteBackfill-light")
@@ -187,6 +202,8 @@ class PromotionVisualSnapshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        manage: Boolean = false,
+        status: String = "on",
     ) {
         val state =
             DiscoveryState(
@@ -200,7 +217,11 @@ class PromotionVisualSnapshotTest {
                     ),
             )
         val manager = FavoriteManager(host.deps, host.env.identity(), { state }, {}, {})
-        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { "on" }, false, manager = manager)) }
+        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { status }, false, manager = manager)) }
+        if (manage) {
+            rule.onNodeWithText("管理").performClick()
+            rule.onNodeWithText("复古蓝牙音箱", substring = true).performClick()
+        }
         capture(name)
     }
 

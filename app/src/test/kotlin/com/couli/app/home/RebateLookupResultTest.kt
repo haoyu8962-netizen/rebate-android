@@ -156,6 +156,40 @@ class RebateLookupResultTest {
             .assertIsNotEnabled()
     }
 
+    /** 平台维护中（BR-PROD-10）：只是暂时买不了，【查看商品】照常打开详情。 */
+    @Test fun aProductOnAPausedPlatformCanStillBeViewed() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"))), "t", null) }
+        ask(LINK)
+        pausePlatforms()
+        rule.onNodeWithTag("rebate.product.0").assertIsEnabled()
+        rule
+            .onNodeWithTag("rebate.open")
+            .assertTextEquals(RebateCopy.DETAIL)
+            .assertIsEnabled()
+            .performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    @Test fun aBatchOnAPausedPlatformSaysTryLaterButOpensDetails() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"), card("tb:2", "乙"))), "t", null) }
+        ask("$LINK\n$OTHER")
+        pausePlatforms()
+        rule.onAllNodesWithText("稍后再试").assertCountEquals(2)
+        rule.onAllNodesWithText("稍后再试")[1].assertIsNotEnabled()
+        rule.onNodeWithTag("rebate.product.1").assertIsEnabled().performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    private fun pausePlatforms() {
+        rule.runOnUiThread {
+            host.clipboard.purchaseStatus = { "maintenance" }
+            host.clipboard.onPurchaseStatusChanged()
+        }
+        host.idle()
+    }
+
     private fun assertNoAmount(row: String) {
         assertTrue(row, row.contains("暂时查不到该商品价格"))
         listOf("¥", "2.69", "预估返").forEach { assertFalse("$it：$row", row.contains(it)) }
