@@ -40,14 +40,19 @@ import com.couli.core.me.AppealCopy
 import com.couli.core.me.AppealForm
 import com.couli.core.me.AppealOutcome
 import com.couli.core.me.AppealView
+import com.couli.core.me.Me
 import com.couli.core.me.MeJson
 import com.couli.core.me.MeTexts
+import com.couli.core.me.OrderAppeal
+import com.couli.core.me.RiskPenalty
 import com.couli.core.me.RiskReasonText
+import com.couli.core.me.RiskStanding
 import com.couli.core.me.WriteOutcome
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.LocalRejectReason
+import com.couli.core.network.percentEncode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,8 +66,14 @@ data class AppealState(
     val risk: JsonObject? = null,
     val appeals: List<JsonObject> = emptyList(),
     val override: String? = null,
+    /** 本次 getMe 里淘宝绑定已失效（解封结果页要不要提重新授权）。 */
+    val taobaoInvalid: Boolean = false,
+    /** 处理中的那条申诉针对哪种处罚（处理中时读到的）：解除后服务端不再返回原处罚，结果页按它写。 */
+    val handled: RiskPenalty? = null,
     val input: String = "",
     val submitting: Boolean = false,
+    /** 正在重读账号状态与申诉记录：读完核对够格之前不能提交，写好的说明留着。 */
+    val checking: Boolean = false,
     val fieldError: Boolean = false,
     val error: MeNotice? = null,
     val loadError: MeNotice? = null,
@@ -104,15 +115,32 @@ class AppealController(
     /** 本次 risk.state（取不到为 null）。 */
     fun riskState(): String? = (mutable.value.risk?.get("state") as? JsonPrimitive)?.content
 
-    /** G10 的版式组：frozen → 冻结组；banned → 封禁组；appealing / normal 按本次运行是否因 10006 进入。 */
-    fun frozenLayout(): Boolean =
-        when (riskState()) {
-            "frozen" -> true
-            "banned" -> false
-            else -> !enteredBy10006
-        }
+    /** G10 的文案组：现在受限的按 [RiskStanding]；已恢复正常的看本页处理中时读到的原处罚，没有再看本次运行是否因 10006 进入，都没有就是不明。 */
+    fun penalty(): RiskPenalty {
+        val now = mutable.value.risk?.let { RiskStanding.penalty(it, enteredBy10006) } ?: RiskPenalty.NONE
+        if (now != RiskPenalty.NONE) return now
+        return mutable.value.handled ?: if (enteredBy10006) RiskPenalty.BANNED else RiskPenalty.UNKNOWN
+    }
 
-    fun layout(): String = mutable.value.override ?: AppealView.layout(mutable.value.appeals)
+    /** 现在能不能提交（表单、再次提交的入口与提交共用；BR-ID-36）。 */
+    fun canSubmit(): Boolean =
+        mutable.value.phase == AppealState.CONTENT &&
+            deps.gates.appealUsedUp.of(identity) == null &&
+            AppealView.canSubmit(latest(), riskState())
+
+    /** 提交版式不等于能提交（[canSubmit]）；账号已在申诉处理中而列表还没带上那一条，也按处理中。 */
+    fun layout(): String {
+        val override = mutable.value.override
+        val base = AppealView.layout(mutable.value.appeals)
+        return when {
+            override == AppealView.PROGRESS || (override == AppealView.SUBMIT && canSubmit()) -> override
+            base == AppealView.SUBMIT && riskState() == APPEALING -> AppealView.PROGRESS
+            else -> base
+        }
+    }
+
+    /** 结果页给不给再次提交的入口。 */
+    fun canAgain(): Boolean = layout() in RESULTS && canSubmit()
 
     fun latest(): JsonObject? = AppealView.latestAccount(mutable.value.appeals)
 
@@ -125,6 +153,7 @@ class AppealController(
                     phase = AppealState.ERROR,
                     loadError = MeNotice(RATE_KEY, ++ids),
                     appeals = emptyList(),
+                    checking = false,
                     version =
                         it.version + 1,
                 )
@@ -133,8 +162,10 @@ class AppealController(
         }
         val request = ++seq
         cancelAll()
+        update { it.copy(checking = true) }
         if (mutable.value.phase != AppealState.CONTENT) update { it.copy(phase = AppealState.LOADING, loadError = null) }
         val gate = deps.gates.read
+        val mark = deps.gates.appealUsedUp.mark()
         deps.service.launch {
             // 每个响应到达即先处理它自己的限流与统一副作用，再决定是否续发（R1-05，共性第 22 条）：getMe 失败就不再发 listAppeals；
             // 续发的 listAppeals 另取发送前闸门，getMe 刚启动的禁用期在执行层同样拦住它
@@ -145,36 +176,63 @@ class AppealController(
             if (!current(request)) return@launch
             val me = (meResult as? ApiResult.Success)?.let { MeJson.me(it.data) }
             if (me == null) {
-                failed(MeReadFailure.handle(meResult, meProbe, gate, deps.env) { ++ids })
+                failed(MeReadFailure.handle(meResult, meProbe, gate, deps.env) { ++ids } ?: MeNotice(MeNotice.UNFINISHED_KEY, ++ids))
                 return@launch
             }
-            val listProbe = gate.probe()
-            val listOwner = owner(request, listProbe::allowed)
-            val listResult = deps.api.send(ApiCall(LIST_APPEALS, ownership = listOwner, expectedAccount = identity.account))
-            owners -= listOwner
-            if (!current(request)) return@launch
-            val list = (listResult as? ApiResult.Success)?.let { MeJson.appealList(it.data) }
-            if (list == null) {
-                failed(MeReadFailure.handle(listResult, listProbe, gate, deps.env) { ++ids })
+            closeIfIneligible(me)
+            val found =
+                findAccountAppeal(deps, identity, { owner(request, it) }, { owners -= it }, { current(request) }) { ++ids } ?: return@launch
+            if (found.failure != null) {
+                failed(found.failure)
                 return@launch
             }
-            update {
-                it.copy(
-                    phase = AppealState.CONTENT,
-                    risk = me.risk,
-                    appeals = list.items,
-                    loadError = null,
-                    version = it.version + 1,
-                )
-            }
+            loaded(me, found.latest, mark)
         }
     }
 
-    /** 读取失败（[notice] 为 null = 被作废的静默结果，不改页面）：申诉摘要清空并重新发布（鸿蒙 R1-12），不把上一轮结论继续当最近一次结果。 */
-    private fun failed(notice: MeNotice?) {
-        if (notice == null) return
-        update { it.copy(phase = AppealState.ERROR, appeals = emptyList(), risk = null, loadError = notice, version = it.version + 1) }
+    /** 账号状态先到：正给着提交入口而现在已不够格的，当场收起表单，不等申诉记录；仍够格的等都读完再定（[loaded]）。 */
+    private fun closeIfIneligible(me: Me) {
+        if (!canSubmit() || AppealView.canSubmit(null, me.riskState)) return
+        update { it.withAccount(me).withoutForm() }
     }
+
+    private fun AppealState.withAccount(me: Me) =
+        copy(
+            risk = me.risk,
+            taobaoInvalid = AppealCopy.taobaoInvalid(me.raw["union_bindings"]),
+            handled = if (me.riskState == APPEALING) RiskStanding.penalty(me.risk, enteredBy10006) else handled,
+            version = version + 1,
+        )
+
+    /** 读完：按最新状态重新核对能不能提交，不能就收起表单并清掉写了一半的说明。 */
+    private fun loaded(
+        me: Me,
+        latest: JsonObject?,
+        mark: Long,
+    ) {
+        deps.gates.appealUsedUp.observe(mark, identity, RiskStanding.penalty(me.risk, enteredBy10006), latest)
+        update {
+            it.withAccount(me).copy(phase = AppealState.CONTENT, appeals = listOfNotNull(latest), checking = false, loadError = null)
+        }
+        if (!canSubmit()) update { it.withoutForm() }
+    }
+
+    private fun AppealState.withoutForm() = copy(override = override.takeIf { it == AppealView.PROGRESS }).withoutDraft()
+
+    private fun AppealState.withoutDraft() = copy(input = "", fieldError = false, error = null)
+
+    /** 读取失败：申诉摘要清空并重新发布（鸿蒙 R1-12），不把上一轮结论继续当最近一次结果；写好的说明留着，重试读完仍够格就回到表单。 */
+    private fun failed(notice: MeNotice) =
+        update {
+            it.copy(
+                phase = AppealState.ERROR,
+                appeals = emptyList(),
+                risk = null,
+                checking = false,
+                loadError = notice,
+                version = it.version + 1,
+            )
+        }
 
     private fun owner(
         request: Long,
@@ -195,7 +253,7 @@ class AppealController(
     @Suppress("ReturnCount")
     fun submit(version: Long): Boolean {
         val s = mutable.value
-        if (!alive() || s.submitting || s.version != version || layout() != AppealView.SUBMIT) return false
+        if (!alive() || s.submitting || s.checking || s.version != version || layout() != AppealView.SUBMIT || !canSubmit()) return false
         val gate = deps.gates.appeal
         if (gate.active) {
             update { it.copy(error = MeNotice(RATE_KEY, ++ids)) }
@@ -206,6 +264,7 @@ class AppealController(
         val key = deps.newKey()
         val probe = gate.probe()
         val owner = CallOwnership(deps.api.epochs(), sendAllowed = probe::allowed) { identity.current(deps.env) }
+        val penalty = penalty()
         update { it.copy(submitting = true, error = null, fieldError = false) }
         deps.service.launch {
             val result =
@@ -222,9 +281,16 @@ class AppealController(
                 }
             if (outcome?.actionRaw == WriteOutcome.RETRY_AFTER && !rejected) gate.start(outcome.disableMs ?: DEFAULT_DISABLE)
             if (outcome?.actionRaw == WriteOutcome.FORCE_UPDATE) deps.env.forceUpdate()
+            val failure = result as? ApiResult.Failure
+            val usedUp = outcome != null && AppealView.usedUp(failure?.code)
+            if (usedUp) {
+                // 离开页面后才到也要记：账号状态页同样不再给提交入口
+                val notice = MeNotice(outcome?.textKey.orEmpty(), ++ids, serverMsg = failure?.msg)
+                deps.gates.appealUsedUp.record(AppealUsedUp.Entry(identity, penalty, notice))
+            }
             // 写请求离开页面不取消，但响应回来不得改动已出栈的页面
             if (left) return@launch
-            settle(outcome, result)
+            if (usedUp) close() else settle(outcome, result, penalty)
         }
         return true
     }
@@ -232,6 +298,7 @@ class AppealController(
     private fun settle(
         outcome: WriteOutcome?,
         result: ApiResult,
+        penalty: RiskPenalty,
     ) {
         update { it.copy(submitting = false) }
         when (outcome?.actionRaw) {
@@ -258,8 +325,10 @@ class AppealController(
                     // 当前风险状态不从申诉单推算，仍只取新的 getMe（risk 保持原值）
                     it.copy(
                         phase = AppealState.CONTENT,
+                        checking = false,
                         loadError = null,
                         appeals = list,
+                        handled = penalty,
                         override =
                             if (appeal !=
                                 null
@@ -292,10 +361,13 @@ class AppealController(
         }
     }
 
-    /** 【再次申诉】（维持结果页）：回到提交页（客户端不计次数、不预判第 4 次，G13）。 */
+    /** 次数已用完：收起表单，有结果的回到结果页，只留记录里的那句提示。 */
+    private fun close() = update { it.copy(submitting = false, override = null, version = it.version + 1).withoutDraft() }
+
+    /** 结果页的【再次申诉】/【提交申诉】：回到提交页（能不能再提交只看服务端给的值，客户端不计次数，G13）。 */
     fun again(version: Long) {
-        if (alive() && mutable.value.version == version && layout() == AppealView.RESULT_UPHELD) {
-            update { it.copy(override = AppealView.SUBMIT, input = "", version = it.version + 1) }
+        if (alive() && mutable.value.version == version && canAgain()) {
+            update { it.copy(override = AppealView.SUBMIT, version = it.version + 1).withoutDraft() }
         }
     }
 
@@ -366,8 +438,52 @@ class AppealController(
         const val HOME = "Home"
         const val MESSAGES = "Messages"
         const val RATE_KEY = "error.42901"
+        private const val APPEALING = "appealing"
         private const val DEFAULT_DISABLE = 5_000L
+        private val RESULTS = setOf(AppealView.RESULT_UPHELD, AppealView.RESULT_LIFTED)
     }
+}
+
+/** 找最近一条账户申诉的结果：都为空 = 读完了、确实没有；[capped] = 翻到页数上限仍没找到（同时给 [failure]）。 */
+internal class AccountAppealLookup(
+    val latest: JsonObject? = null,
+    val failure: MeNotice? = null,
+    val capped: Boolean = false,
+)
+
+/**
+ * 最近一条账户申诉（账号状态页与申诉页共用）：listAppeals 里账户与订单混排、新的在前，按游标往后读，找到就停。每一页各取发送前闸门，响应到达先处理它自己的限流与强更；
+ * 页面已作废（[current]）时为 null，什么都不改；页面还在、结果却被静默作废的，按没读完处理，能重试。
+ */
+@Suppress("LongParameterList", "ReturnCount") // 归属与编号由各页面的执行器给；失败、找到、没有下一页、作废各一个出口
+internal suspend fun findAccountAppeal(
+    deps: MeDeps,
+    identity: MeIdentity,
+    own: (() -> Boolean) -> CallOwnership,
+    release: (CallOwnership) -> Unit,
+    current: () -> Boolean,
+    nextId: () -> Long,
+): AccountAppealLookup? {
+    val gate = deps.gates.read
+    var cursor: String? = null
+    repeat(AppealView.MAX_PAGES) {
+        val probe = gate.probe()
+        val owner = own(probe::allowed)
+        val query = cursor?.let { "cursor=${percentEncode(it)}" }
+        val call = ApiCall(AppealController.LIST_APPEALS, query = query, ownership = owner, expectedAccount = identity.account)
+        val result = deps.api.send(call)
+        release(owner)
+        if (!current()) return null
+        val page =
+            (result as? ApiResult.Success)?.let { OrderAppeal.page(it.data) }
+                ?: return AccountAppealLookup(
+                    failure =
+                        MeReadFailure.handle(result, probe, gate, deps.env, nextId) ?: MeNotice(MeNotice.UNFINISHED_KEY, nextId()),
+                )
+        AppealView.latestAccount(page.items)?.let { return AccountAppealLookup(latest = it) }
+        cursor = page.nextCursor ?: return AccountAppealLookup()
+    }
+    return AccountAppealLookup(failure = MeNotice(MeNotice.UNFINISHED_KEY, nextId()), capped = true)
 }
 
 class AppealConfig(
@@ -405,7 +521,12 @@ fun AppealScreen(config: AppealConfig) {
         .collectAsStateWithLifecycle()
     val submitBlocked by deps.gates.appeal.blocked
         .collectAsStateWithLifecycle()
+    val usedUp by deps.gates.appealUsedUp.entry
+        .collectAsStateWithLifecycle()
     val texts = deps.texts
+    // 次数已用完的提示；另一页或晚到的答复也会改它，本页跟着收起入口
+    val closed = usedUp?.takeIf { it.identity == identity }?.notice
+    val canSubmit = controller.canSubmit()
     val layout = controller.layout()
     val content = state.phase == AppealState.CONTENT
     MeSubPage(
@@ -419,26 +540,29 @@ fun AppealScreen(config: AppealConfig) {
         // R15 / R27：【提交申诉】与维持结果的【再次申诉】+ 出口行在白底固定栏（键盘弹起贴在键盘上，G-R22）
         bottomSurface = true,
         bottom =
-            if (content && layout == AppealView.SUBMIT) {
+            if (layout == AppealView.SUBMIT && canSubmit) {
                 {
                     val version = state.version
                     CouliButton(
                         text = texts.text("appeal.submit"),
                         onClick = { controller.submit(version) },
-                        enabled = AppealForm.body(state.input) != null && !submitBlocked,
+                        enabled = AppealForm.body(state.input) != null && !submitBlocked && !state.checking,
                         loading = state.submitting,
                         modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_SUBMIT),
                     )
                 }
             } else if (content && layout == AppealView.RESULT_UPHELD) {
-                { AppealUpheldBar(texts, controller, state) }
+                { AppealUpheldBar(texts, controller, state, canSubmit) }
+            } else if (content && layout == AppealView.RESULT_LIFTED && canSubmit) {
+                // 上一次处罚的申诉已通过，现在是新的处罚：可以重新提交
+                { AgainButton(texts.text("appeal.submit_entry"), controller, state) }
             } else {
                 null
             },
     ) {
         when {
             content && layout == AppealView.SUBMIT -> {
-                AppealSubmitBody(deps, controller, state)
+                AppealSubmitBody(deps, controller, state, canSubmit, closed)
             }
 
             content && layout == AppealView.PROGRESS -> {
@@ -446,7 +570,7 @@ fun AppealScreen(config: AppealConfig) {
             }
 
             content -> {
-                AppealResultBody(deps, controller, state, layout)
+                AppealResultBody(deps, controller, state, layout, canSubmit, closed)
             }
 
             state.phase == AppealState.ERROR -> {
@@ -481,8 +605,24 @@ fun AppealScreen(config: AppealConfig) {
     }
 }
 
+/** 结果页再次提交的次按钮（白底固定栏里）。 */
+@Composable
+private fun AgainButton(
+    text: String,
+    controller: AppealController,
+    state: AppealState,
+) {
+    val version = state.version
+    CouliButton(
+        text = text,
+        onClick = { controller.again(version) },
+        variant = CouliButtonVariant.SECONDARY,
+        modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_AGAIN),
+    )
+}
+
 /**
- * 维持结果的白底固定栏（R27）：次按钮【再次申诉】+ 出口行（客服 | 注销 | 退出，冻结组只有客服——条件与改前相同）。
+ * 维持结果的白底固定栏（R27）：次按钮【再次申诉】（不能再申诉时没有）+ 出口行（客服 | 注销 | 退出；冻结组与已恢复正常的只有客服，原处罚不明的没有注销）。
  * 回调与去向不变：again(version) / contactCs / askLogout / DeleteAccountLink。
  */
 @Composable
@@ -490,20 +630,15 @@ private fun AppealUpheldBar(
     texts: MeTexts,
     controller: AppealController,
     state: AppealState,
+    canSubmit: Boolean,
 ) {
-    val version = state.version
-    val frozen = controller.frozenLayout()
+    val penalty = controller.penalty()
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        CouliButton(
-            text = texts.text("appeal.again"),
-            onClick = { controller.again(version) },
-            variant = CouliButtonVariant.SECONDARY,
-            modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_AGAIN),
-        )
+        if (canSubmit) AgainButton(texts.text("appeal.again"), controller, state)
         RiskExitRow {
             LinkText(
                 texts.text("appeal.contact_cs"),
@@ -512,9 +647,9 @@ private fun AppealUpheldBar(
                 CouliColors.textLink,
                 controller::contactCs,
             )
-            if (!frozen) {
+            if (offersExits(controller)) {
                 // 「| 注销账号」「| 退出登录」各自成组（折行时分隔符随链接换行，F-AND-75 ②）
-                if (deletionAvailable()) {
+                if (penalty == RiskPenalty.BANNED && deletionAvailable()) {
                     ExitLinkGroup {
                         DeleteAccountLink(
                             AccountTags.APPEAL_DELETE,
@@ -539,6 +674,10 @@ private fun AppealUpheldBar(
         }
     }
 }
+
+/** 注销、退出登录与提到它们的那一句：只给现在仍受限、又不是冻结的人。 */
+private fun offersExits(controller: AppealController): Boolean =
+    controller.penalty() != RiskPenalty.FROZEN && AppealCopy.restricted(controller.riskState())
 
 /** 本次 getMe 的原因键（表外类别与 null 为 null，不显示原始编码）。 */
 private fun riskReasonKey(state: AppealState): String? =
@@ -583,14 +722,21 @@ private fun TargetCard(
     AppealInfoCard(texts.text("appeal.target")) { rows.forEach { it() } }
 }
 
+/** 提交版式。不能提交时没有表单，只留申诉对象（含当前状态）与次数已用完的提示。 */
 @Composable
 private fun AppealSubmitBody(
     deps: MeDeps,
     controller: AppealController,
     state: AppealState,
+    canSubmit: Boolean,
+    closed: MeNotice?,
 ) {
     val texts = deps.texts
     TargetCard(deps, controller, state)
+    if (!canSubmit) {
+        ClosedNotice(texts, closed)
+        return
+    }
     val error = state.error?.message(texts)
     val errorFocus = remember { FocusRequester() }
     AppealInfoCard(texts.text("appeal.content_label")) {
@@ -612,7 +758,19 @@ private fun AppealSubmitBody(
             ErrorFocusText(error, state.error?.id, errorFocus, MeTags.APPEAL_ERROR)
         }
     }
-    NoteStrip(text = texts.text(AppealCopy.submitNote(controller.frozenLayout(), controller.riskState())))
+    NoteStrip(text = texts.text(AppealCopy.submitNote(controller.penalty())))
+}
+
+/** 次数已用完的提示（播报一次并移焦）。 */
+@Composable
+private fun ClosedNotice(
+    texts: MeTexts,
+    closed: MeNotice?,
+) {
+    val focus = remember { FocusRequester() }
+    closed?.let { error ->
+        AppealInfoCard(title = null) { ErrorFocusText(error.message(texts), error.id, focus, MeTags.APPEAL_ERROR) }
+    }
 }
 
 /** 申诉内容卡（R18 / R26）：类型 + 说明原文；「原因」行不加（申诉记录不带原因，G-R11）。 */
@@ -633,7 +791,9 @@ private fun AppealProgressBody(
     controller: AppealController,
 ) {
     val texts = deps.texts
-    val frozen = controller.frozenLayout()
+    val penalty = controller.penalty()
+    // 原处罚不明时用封禁组的两句：只说在本页和「账号状态」页看结果，两种处罚都成立，不承诺站内信
+    val frozen = penalty == RiskPenalty.FROZEN
     val latest = controller.latest()
     // R16：状态卡（胶囊 pending + 时钟 → 标题 22/600 → 说明 14）
     Column(
@@ -665,7 +825,7 @@ private fun AppealProgressBody(
             TimelineStep(texts.text("appeal.timeline.submitted"), created?.let(CouliFormat::timeMinute), StepState.DONE),
             TimelineStep(
                 texts.text("appeal.timeline.processing"),
-                AppealCopy.processingDesc(frozen, controller.riskState())?.let(texts::text),
+                AppealCopy.processingDesc(penalty, controller.riskState())?.let(texts::text),
                 StepState.CURRENT,
             ),
             TimelineStep(
@@ -701,22 +861,25 @@ private fun AppealResultBody(
     controller: AppealController,
     state: AppealState,
     layout: String,
+    canSubmit: Boolean,
+    closed: MeNotice?,
 ) {
     val texts = deps.texts
-    val frozen = controller.frozenLayout()
+    val penalty = controller.penalty()
     val risk = controller.riskState()
     val latest = controller.latest()
-    val closed = (latest?.get("closed_at") as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(MeJson::instant)
+    val closedAt = (latest?.get("closed_at") as? JsonPrimitive)?.takeIf { it.isString }?.content?.let(MeJson::instant)
     val version = state.version
     Column(
         modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_RESULT),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
+        ClosedNotice(texts, closed)
         if (layout == AppealView.RESULT_LIFTED) {
             // R20：头部图标块（success + 圆勾）；卡（结论胶囊 / 处理时间 / 账号状态，行键与条件原样）；提示条原样（G-R10）
             RiskHeader(
                 icon = CouliIcons.check,
-                title = texts.text(AppealCopy.liftedTitle(frozen, risk)),
+                title = texts.text(AppealCopy.liftedTitle(penalty, risk)),
                 desc = texts.text(AppealCopy.liftedDesc(risk)),
                 blockColor = CouliColors.statusSuccessBackground,
                 iconTint = CouliColors.statusSuccessText,
@@ -724,12 +887,13 @@ private fun AppealResultBody(
             val rows = mutableListOf<@Composable () -> Unit>()
             val passed = texts.text("appeal.passed")
             rows += { RiskInfoRow(texts.text("appeal.conclusion"), passed) { StatusPill(passed, PillTone.SUCCESS, CouliIcons.check) } }
-            closed?.let { at -> rows += { RiskInfoRow(texts.text("appeal.closed_at"), CouliFormat.timeMinute(at)) } }
+            closedAt?.let { at -> rows += { RiskInfoRow(texts.text("appeal.closed_at"), CouliFormat.timeMinute(at)) } }
             AppealCopy.currentStateKey(risk)?.let { key -> rows += { RiskInfoRow(texts.text("appeal.account_state"), texts.text(key)) } }
             RiskInfoCard(rows)
-            AppealCopy.liftedNote(frozen, risk)?.let { NoteStrip(text = texts.text(it)) }
+            val notes = AppealCopy.liftedNotes(penalty, risk, state.taobaoInvalid)
+            if (notes.isNotEmpty()) NoteStrip(text = notes.joinToString("", transform = texts::text))
             // G-R13：第一个动作是主按钮，其余是居中文字链接；去向与回调不变（同一个 action(raw, version)）
-            AppealCopy.liftedActions(frozen, risk).forEachIndexed { index, raw ->
+            AppealCopy.liftedActions(penalty, risk).forEachIndexed { index, raw ->
                 val key =
                     when (raw) {
                         "go_wallet" -> "appeal.go_wallet"
@@ -771,7 +935,7 @@ private fun AppealResultBody(
                     modifier = Modifier.semantics { heading() },
                 )
                 Text(text = texts.text("appeal.upheld.desc"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-                closed?.let { at -> InlineRow(texts.text("appeal.closed_at"), CouliFormat.timeMinute(at)) }
+                closedAt?.let { at -> InlineRow(texts.text("appeal.closed_at"), CouliFormat.timeMinute(at)) }
             }
             // R23：已提交 ✓（created_at，与处理中版式同取法）→ 处理中 ✓ → 处理结果 ⚠（600，说明「维持原处理结果 · 时间」）
             val created = (latest?.get("created_at") as? JsonPrimitive)?.content?.let(MeJson::instant)
@@ -780,19 +944,19 @@ private fun AppealResultBody(
                     TimelineStep(texts.text("appeal.timeline.submitted"), created?.let(CouliFormat::timeMinute), StepState.DONE),
                     TimelineStep(
                         texts.text("appeal.timeline.processing"),
-                        AppealCopy.processingDesc(frozen, risk)?.let(texts::text),
+                        AppealCopy.processingDesc(penalty, risk)?.let(texts::text),
                         StepState.DONE,
                     ),
                     TimelineStep(
                         texts.text("appeal.timeline.result"),
-                        closed?.let { at -> texts.format("appeal.upheld.result_line", mapOf("time" to CouliFormat.timeMinute(at))) },
+                        closedAt?.let { at -> texts.format("appeal.upheld.result_line", mapOf("time" to CouliFormat.timeMinute(at))) },
                         StepState.WARNING,
                     ),
                 ),
             )
-            CurrentStateCard(deps, state, frozen, risk)
+            CurrentStateCard(deps, state, penalty == RiskPenalty.FROZEN, risk)
             // R25：接下来可以（逐条成行；条目与显隐条件原样，冻结组那句按画板放首位）
-            BulletCard(texts.text("appeal.next"), nextSteps(texts, frozen, risk, deletionAvailable()))
+            BulletCard(texts.text("appeal.next"), nextSteps(texts, controller, state, canSubmit, deletionAvailable()))
             (latest?.get("content") as? JsonPrimitive)?.content?.let { text -> AppealContentCard(texts, text) }
         }
     }
@@ -822,17 +986,20 @@ private fun CurrentStateCard(
     AppealInfoCard(texts.text(if (frozen) "appeal.current_frozen_state" else "appeal.current_account_state")) { rows.forEach { it() } }
 }
 
-/** 「接下来可以」各条（条目与条件同改前；第 3 条提到注销 ⇔ 有注销入口，与 DeleteAccountLink 同判据，G-R17）。 */
+/** 「接下来可以」各条：能再申诉才提再次提交；提到注销 ⇔ 有注销入口（与 DeleteAccountLink 同判据，G-R17）。 */
 private fun nextSteps(
     texts: MeTexts,
-    frozen: Boolean,
-    risk: String?,
+    controller: AppealController,
+    state: AppealState,
+    canSubmit: Boolean,
     withDeletion: Boolean,
 ): List<String> {
-    val lines = mutableListOf<String>()
-    if (AppealCopy.upheldFrozenNext(frozen, risk)) lines += texts.text("appeal.next.frozen")
-    lines += texts.text("appeal.next.again")
-    lines += texts.text("appeal.next.cs")
-    if (!frozen) lines += texts.text(if (withDeletion) "appeal.next.logout.with_deletion" else "appeal.next.logout")
-    return lines
+    val penalty = controller.penalty()
+    val keys = mutableListOf<String>()
+    if (AppealCopy.upheldFrozenNext(penalty, controller.riskState(), frozenUntil(state) != null)) keys += "appeal.next.frozen"
+    if (canSubmit) keys += "appeal.next.again"
+    keys += "appeal.next.cs"
+    val deletion = withDeletion && penalty == RiskPenalty.BANNED
+    if (offersExits(controller)) keys += if (deletion) "appeal.next.logout.with_deletion" else "appeal.result.next.leave_beta"
+    return keys.map(texts::text)
 }

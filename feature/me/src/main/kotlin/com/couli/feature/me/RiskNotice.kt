@@ -33,6 +33,7 @@ import com.couli.core.me.PendingWithdrawals
 import com.couli.core.me.RiskLayout
 import com.couli.core.me.RiskNoticeModel
 import com.couli.core.me.RiskNoticeView
+import com.couli.core.me.RiskStanding
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
@@ -58,9 +59,16 @@ data class PendingWithdrawalRow(
 data class RiskState(
     val phase: String = LOADING,
     val risk: JsonObject? = null,
+    /** 最近一次账户申诉；重读没到之前是上次读到的。 */
     val latestAppeal: JsonObject? = null,
-    /** 最近一次申诉摘要读取失败（统一错误文案 + trace6 + 本区重试，R1-07）；失败时摘要已清空。 */
+    /** 最近一次申诉摘要读取失败（统一错误文案 + trace6 + 本区重试，R1-07）；失败时维持结果的摘要已清空。 */
     val appealsError: MeNotice? = null,
+    /** 正在读申诉记录。 */
+    val appealsReading: Boolean = false,
+    /** 申诉记录读完过一次。 */
+    val appealsRead: Boolean = false,
+    /** 这次没读到、但不给提交入口，直到读完：上次读到的是不能再申诉，或翻到页数上限仍没找到最近一条。 */
+    val appealsClosed: Boolean = false,
     val withdrawals: List<PendingWithdrawalRow> = emptyList(),
     val withdrawalsError: MeNotice? = null,
     val error: MeNotice? = null,
@@ -73,6 +81,9 @@ data class RiskState(
     val logoutDialog: Long? = null,
     val version: Long = 0,
 ) {
+    /** 申诉记录还没有结论：第一次还没读完。 */
+    val appealsPending: Boolean get() = appealsReading && !appealsRead
+
     companion object {
         const val LOADING = "loading"
         const val CONTENT = "content"
@@ -84,6 +95,7 @@ data class RiskState(
  * 封禁 / 冻结说明执行器（RiskNotice 路由；brief §2.10，§0 第 4 条；G08、G09、G10、G16、G30；BR-ID-31、BR-TEXT-23）：
  * - 进入即取 GET /v1/me，版式只按服务端 risk.state（[RiskNoticeView]）；不缓存封禁结论、不本地推算解冻或解封、不显示处理时限；
  * - 最近一次账户申诉维持且仍受限时附「最近一次申诉：维持原处理结果」（再取 listAppeals）；读取失败清掉摘要，显示统一错误、trace6 与本区【重试】（R1-07）；
+ * - 主按钮等申诉记录读到结论才给【提交申诉】，重读时沿用上次的结论；第一次就读取失败（不是翻到上限）仍给入口（BR-ID-31），能不能提交由申诉页核对；
  * - 进行中的提现只取 GET /v1/withdrawals 第一页的 PENDING_REVIEW、APPROVED、PAYING（读取失败只影响这一节，显示错误与本区【重试】，只重取提现，G16）；
  * - 两个附加读取与主读取共用读取闸门：禁用期内不发（执行层 + 页面），各自的 42901 到达即按 Retry-After 启动禁用期（R1-04）；
  * - 读取失败：错误态 + trace6 +【重试】；banned 场景下【退出登录】与联系客服始终可用。
@@ -108,9 +120,12 @@ class RiskNoticeController(
 
     fun alive(): Boolean = !left && identity.current(deps.env)
 
-    fun model(): RiskNoticeModel? {
-        val risk = mutable.value.risk ?: return null
-        return RiskNoticeView.model(risk, enteredBy10006, mutable.value.latestAppeal, deps.clock())
+    /** [usedUp] 是与申诉页共用的次数已用完记录（页面传入正在收集的值，变了就重组）；只认本身份的。 */
+    fun model(usedUp: AppealUsedUp.Entry? = deps.gates.appealUsedUp.entry.value): RiskNoticeModel? {
+        val s = mutable.value
+        val risk = s.risk ?: return null
+        val closed = s.appealsPending || s.appealsClosed || usedUp?.identity == identity
+        return RiskNoticeView.model(risk, enteredBy10006, s.latestAppeal, deps.clock(), closed)
     }
 
     @Suppress("ReturnCount")
@@ -125,6 +140,7 @@ class RiskNoticeController(
         if (mutable.value.risk == null) update { it.copy(phase = RiskState.LOADING, error = null) }
         val probe = deps.gates.read.probe()
         val owner = owner(request, probe::allowed)
+        val mark = deps.gates.appealUsedUp.mark()
         deps.service.launch {
             val result = deps.api.send(ApiCall(GET_ME, ownership = owner, expectedAccount = identity.account))
             owners -= owner
@@ -132,20 +148,45 @@ class RiskNoticeController(
             val me = (result as? ApiResult.Success)?.let { MeJson.me(it.data) }
             if (me == null) {
                 val error = MeErrors.of(result)
-                if (error.kind == WalletError.CANCELLED && !probe.gated(error)) return@launch
                 if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
                 if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-                val notice = if (probe.gated(error)) MeNotice(RATE_KEY, ++ids) else MeErrors.notice(error, ++ids)
+                val notice =
+                    when {
+                        probe.gated(error) -> MeNotice(RATE_KEY, ++ids)
+
+                        // 页面还在而请求被静默作废：照读取失败给提示和【重试】，不停在「还在读」
+                        error.kind == WalletError.CANCELLED -> MeNotice(MeNotice.UNFINISHED_KEY, ++ids)
+
+                        else -> MeErrors.notice(error, ++ids)
+                    }
+                // 上一轮没读完的申诉记录已随这次刷新作废，不再算「还在读」
+                update { it.copy(appealsReading = false) }
                 refreshFailed(notice)
                 return@launch
             }
-            update { RiskState(RiskState.CONTENT, risk = me.risk, logoutDialog = it.logoutDialog, version = it.version + 1) }
+            deps.gates.appealUsedUp.observe(mark, identity, RiskStanding.penalty(me.risk, enteredBy10006))
+            update {
+                it.forReread(me.riskState).copy(
+                    phase = RiskState.CONTENT,
+                    risk = me.risk,
+                    logoutDialog = it.logoutDialog,
+                    version = it.version + 1,
+                )
+            }
             if (me.riskState != NORMAL) {
                 loadAppeals(request)
                 loadWithdrawals(request)
             }
         }
     }
+
+    /** 附加读取重来：仍受限的，申诉记录读到之前沿用上次的结论；已恢复正常的不留。 */
+    private fun RiskState.forReread(riskState: String): RiskState =
+        if (riskState == NORMAL) {
+            RiskState()
+        } else {
+            RiskState(latestAppeal = latestAppeal, appealsRead = appealsRead, appealsClosed = appealsClosed)
+        }
 
     private fun owner(
         request: Long,
@@ -173,31 +214,58 @@ class RiskNoticeController(
     }
 
     /**
-     * 最近一次账户申诉（G15 同一口径）：走读取闸门（禁用期内不发，执行层 + 页面，R1-04）；本响应的 42901 到达即启动禁用期；读取失败或坏数据清掉摘要，显示统一错误
-     * 与 trace6、本区重试（R1-07）。
+     * 最近一次账户申诉（G15 同一口径，按页找到为止 [findAccountAppeal]）：走读取闸门（禁用期内不发，执行层 + 页面，R1-04）；本响应的 42901 到达即启动禁用期；读取失败或坏数据清掉摘要，显示统一错误
+     * 与 trace6、本区重试（R1-07），提交入口沿用上次的结论。
      */
     private fun loadAppeals(request: Long) {
         val mine = ++appealSeq
         val gate = deps.gates.read
         if (gate.active) {
-            update { it.copy(latestAppeal = null, appealsError = MeNotice(RATE_KEY, ++ids), version = it.version + 1) }
+            appealsFailed(MeNotice(RATE_KEY, ++ids))
             return
         }
-        update { it.copy(appealsError = null) }
-        val probe = gate.probe()
-        val owner = owner(request, probe::allowed) { appealSeq == mine }
+        update { it.copy(appealsError = null, appealsReading = true) }
+        val mark = deps.gates.appealUsedUp.mark()
+        val section = { appealSeq == mine }
         deps.service.launch {
-            val result = deps.api.send(ApiCall(LIST_APPEALS, ownership = owner, expectedAccount = identity.account))
-            owners -= owner
-            if (!current(request) || appealSeq != mine) return@launch
-            val list = (result as? ApiResult.Success)?.let { MeJson.appealList(it.data) }
-            if (list != null) {
-                update { it.copy(latestAppeal = AppealView.latestAccount(list.items), appealsError = null, version = it.version + 1) }
+            val found =
+                findAccountAppeal(
+                    deps,
+                    identity,
+                    own = { allowed -> owner(request, allowed, section) },
+                    release = { owners -= it },
+                    current = { current(request) && section() },
+                ) { ++ids } ?: return@launch
+            if (found.failure != null) {
+                appealsFailed(found.failure, found.capped)
                 return@launch
             }
-            val notice = MeReadFailure.handle(result, probe, gate, deps.env) { ++ids } ?: return@launch
-            update { it.copy(latestAppeal = null, appealsError = notice, version = it.version + 1) }
+            deps.gates.appealUsedUp.observe(mark, identity, latest = found.latest)
+            update {
+                it.copy(
+                    latestAppeal = found.latest,
+                    appealsError = null,
+                    appealsReading = false,
+                    appealsRead = true,
+                    appealsClosed = false,
+                    version = it.version + 1,
+                )
+            }
         }
+    }
+
+    /** 申诉记录没读到：维持结果的摘要清掉，处理中的仍按处理中；上次读到不能再申诉的、翻到上限的不给提交入口。 */
+    private fun appealsFailed(
+        notice: MeNotice,
+        capped: Boolean = false,
+    ) = update {
+        it.copy(
+            latestAppeal = it.latestAppeal?.takeIf(AppealView::inProgress),
+            appealsError = notice,
+            appealsReading = false,
+            appealsClosed = capped || it.appealsClosed || AppealView.exhausted(it.latestAppeal),
+            version = it.version + 1,
+        )
     }
 
     /** 进行中的提现（G16）：走读取闸门（R1-04）；读取失败只影响这一节（统一错误 + trace6 + 只重取提现的【重试】，R1-07）。 */
@@ -303,7 +371,6 @@ class RiskNoticeController(
         const val APPEAL = "Appeal"
         const val HOME = "Home"
         const val GET_ME = "getMe"
-        const val LIST_APPEALS = "listAppeals"
         const val LIST_WITHDRAWALS = "listWithdrawals"
         const val RATE_KEY = "error.42901"
         const val NORMAL = "normal"
@@ -336,10 +403,12 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
     val state by controller.state.collectAsStateWithLifecycle()
     val blocked by deps.gates.read.blocked
         .collectAsStateWithLifecycle()
+    val usedUp by deps.gates.appealUsedUp.entry
+        .collectAsStateWithLifecycle()
     val texts = deps.texts
-    val model = controller.model()
+    val model = controller.model(usedUp)
     val banned = model?.layoutRaw?.let(RiskLayout::isBanned) ?: false
-    // 加载中、出错时也不给返回（可能是封禁）；frozen 与 normal 有返回
+    // 加载中、出错、原处罚不明时也不给返回（可能是封禁）；frozen 与 normal 有返回
     val onBack = if (model != null && model.showBack) config.onBack else null
     MeSubPage(
         tag = MeTags.RISK_PAGE,
@@ -355,25 +424,27 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
                 bottom = CouliSpacing.space4,
             ),
         bottom =
-            if (model != null) {
+            if (model != null && (model.primaryRaw != null || model.footer.isNotEmpty())) {
                 {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
                     ) {
-                        val version = state.version
-                        val primaryKey =
-                            when (model.primaryRaw) {
-                                RiskNoticeView.VIEW_PROGRESS -> "risk.view_progress"
-                                RiskNoticeView.BACK_HOME -> "risk.normal.back_home"
-                                else -> "risk.submit"
-                            }
-                        CouliButton(
-                            text = texts.text(primaryKey),
-                            onClick = { controller.primary(version) },
-                            modifier = Modifier.fillMaxWidth().testTag(MeTags.RISK_PRIMARY),
-                        )
-                        if (banned) RiskFooter(texts, controller)
+                        if (model.primaryRaw != null) {
+                            val version = state.version
+                            val primaryKey =
+                                when (model.primaryRaw) {
+                                    RiskNoticeView.VIEW_PROGRESS -> "risk.view_progress"
+                                    RiskNoticeView.BACK_HOME -> "risk.normal.back_home"
+                                    else -> "risk.submit"
+                                }
+                            CouliButton(
+                                text = texts.text(primaryKey),
+                                onClick = { controller.primary(version) },
+                                modifier = Modifier.fillMaxWidth().testTag(MeTags.RISK_PRIMARY),
+                            )
+                        }
+                        if (model.footer.isNotEmpty()) RiskFooter(texts, controller, withDeletion = banned)
                     }
                 }
             } else {
@@ -420,18 +491,19 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
 }
 
 /**
- * 出口行（G-R04）：联系客服 | 注销账号 | 退出登录（画板顺序），14 号 text.link、分隔符 border.subtle 且不读；放不下整块换行。
+ * 出口行（G-R04）：联系客服 | 注销账号 | 退出登录（画板顺序；原处罚不明时没有注销），14 号 text.link、分隔符 border.subtle 且不读；放不下整块换行。
  * 去向不变：客服 / 退出仍是执行器的 contactCs / askLogout，注销仍是 DeleteAccountLink（按路由可用性显示，自带前面的「|」）。
  */
 @Composable
 private fun RiskFooter(
     texts: com.couli.core.me.MeTexts,
     controller: RiskNoticeController,
+    withDeletion: Boolean = true,
 ) {
     RiskExitRow {
         LinkText(texts.text("risk.contact_cs"), MeTags.RISK_CS, CouliTypography.footnote, CouliColors.textLink, controller::contactCs)
         // 「| 注销账号」「| 退出登录」各自成组（折行时分隔符随链接换行）；注销组只在入口可用时出现（与 DeleteAccountLink 同一判据）
-        if (deletionAvailable()) {
+        if (withDeletion && deletionAvailable()) {
             ExitLinkGroup {
                 DeleteAccountLink(
                     AccountTags.RISK_DELETE,
@@ -486,68 +558,28 @@ private fun RiskBlocks(
     }
     val layout = model.layoutRaw
     val frozen = RiskLayout.isFrozen(layout)
-    val (titleKey, descKey, noteKey) =
-        when (layout) {
-            RiskLayout.BANNED -> {
-                Triple("risk.banned.title", "risk.banned.desc", "risk.banned.note")
-            }
-
-            RiskLayout.BANNED_APPEALING -> {
-                Triple("risk.banned.title", "risk.banned.desc", "risk.banned_appealing.note")
-            }
-
-            RiskLayout.BANNED_UPHELD -> {
-                Triple("risk.banned.title", "risk.banned.desc", "risk.banned_upheld.note")
-            }
-
-            RiskLayout.FROZEN -> {
-                Triple(
-                    "risk.frozen.title",
-                    "risk.frozen.desc",
-                    if (model.frozenUntilText !=
-                        null
-                    ) {
-                        "risk.frozen.note"
-                    } else {
-                        "risk.frozen.note_no_until"
-                    },
-                )
-            }
-
-            RiskLayout.FROZEN_APPEALING -> {
-                Triple("risk.frozen.title", "risk.frozen.desc", "risk.frozen_appealing.note")
-            }
-
-            RiskLayout.FROZEN_UPHELD -> {
-                Triple("risk.frozen.title", "risk.frozen.desc", "risk.frozen_upheld.note")
-            }
-
-            else -> {
-                Triple("risk.normal.title", null, null)
-            }
-        }
-    // G-R17：封禁说明句提到注销 ⇔ 页面有注销入口（与 DeleteAccountLink 同一判据 deletionAvailable()）；内测版换不含注销的句子
-    val desc = if (descKey == "risk.banned.desc" && !deletionAvailable()) "risk.banned.desc.no_deletion" else descKey
+    val copy = riskCopy(model, deletionAvailable())
     // R2 / G-R06：图标块 96、图标 32（封禁锁 / 冻结暂停圆）、标题 22/600、间距 16 / 8；normal 无稿（R10），图标维持改前的三角，只随尺寸
     val icon =
         when {
             frozen -> CouliIcons.pauseCircle
             layout == RiskLayout.NORMAL -> CouliIcons.alert
+            layout == RiskLayout.APPEALING -> CouliIcons.clock
             else -> CouliIcons.lock
         }
     RiskHeader(
         icon = icon,
-        title = texts.text(titleKey),
-        desc = desc?.let(texts::text),
+        title = texts.text(copy.titleKey),
+        desc = copy.descKey?.let(texts::text),
         titleTag = MeTags.RISK_TITLE,
     )
     if (layout == RiskLayout.NORMAL) return
     val rows = mutableListOf<@Composable () -> Unit>()
     // G08：表外 category 与 null 不显示原因行（不显示原始编码）
     model.reasonKey?.let { key -> rows += { RiskInfoRow(texts.text("risk.reason"), texts.text(key), MeTags.RISK_REASON) } }
-    if (!frozen) rows += { RiskInfoRow(texts.text("risk.limit"), texts.text("risk.limit.long"), MeTags.RISK_LIMIT) }
+    if (RiskLayout.isBanned(layout)) rows += { RiskInfoRow(texts.text("risk.limit"), texts.text("risk.limit.long"), MeTags.RISK_LIMIT) }
     model.frozenUntilText?.let { until -> rows += { RiskInfoRow(texts.text("risk.frozen_until"), until, MeTags.RISK_UNTIL) } }
-    if (layout == RiskLayout.BANNED_APPEALING || layout == RiskLayout.FROZEN_APPEALING) {
+    if (layout in APPEALING_LAYOUTS) {
         // R4 / G-R07：值画成状态胶囊（处理中 = pending + 时钟），整行仍只读、不加点击与箭头
         val processing = texts.text("risk.appeal.processing")
         rows += {
@@ -593,8 +625,76 @@ private fun RiskBlocks(
             controller.retryWithdrawals()
         }
     }
-    noteKey?.let { NoteStrip(text = texts.text(it)) }
+    if (copy.noteKeys.isNotEmpty()) NoteStrip(text = copy.noteKeys.joinToString("", transform = texts::text))
 }
+
+/** 账号状态页的标题、说明与提示条（各句依次相接）的文案键。 */
+private class RiskCopy(
+    val titleKey: String,
+    val descKey: String? = null,
+    val noteKeys: List<String> = emptyList(),
+)
+
+/**
+ * 选句（BR-TEXT-14 表 C 账号状态页）：只有现在能提交申诉时说明里才提「提交申诉」；封禁说明句提到注销 ⇔ 页面有注销入口（G-R17）。
+ * 冻结不能再申诉时，结论后面仍说明什么时候恢复。原处罚不明时只说申诉处理中，不写哪些能用、哪些不能用。
+ */
+private fun riskCopy(
+    model: RiskNoticeModel,
+    withDeletion: Boolean,
+): RiskCopy =
+    when {
+        RiskLayout.isBanned(model.layoutRaw) -> bannedCopy(model, withDeletion)
+        RiskLayout.isFrozen(model.layoutRaw) -> frozenCopy(model)
+        model.layoutRaw == RiskLayout.APPEALING -> RiskCopy("appeal.progress.heading")
+        else -> RiskCopy("risk.normal.title")
+    }
+
+private fun bannedCopy(
+    model: RiskNoticeModel,
+    withDeletion: Boolean,
+): RiskCopy {
+    val desc =
+        when {
+            withDeletion -> if (model.canSubmit) "risk.banned.desc" else "risk.banned.desc.no_appeal"
+            model.canSubmit -> "risk.banned.desc.no_deletion"
+            else -> "risk.banned.desc.no_deletion.no_appeal"
+        }
+    val note =
+        when (model.layoutRaw) {
+            RiskLayout.BANNED_APPEALING -> "risk.banned_appealing.note"
+            RiskLayout.BANNED_UPHELD -> if (model.canSubmit) "risk.banned_upheld.note" else UPHELD_FINAL
+            else -> if (model.canSubmit) "risk.banned.note" else "risk.banned.note.no_appeal"
+        }
+    return RiskCopy("risk.banned.title", desc, listOf(note))
+}
+
+private fun frozenCopy(model: RiskNoticeModel): RiskCopy {
+    val dated = model.frozenUntilText != null
+    val invite = if (dated) "risk.frozen.note" else "risk.frozen.note_no_until"
+    val notes =
+        when (model.layoutRaw) {
+            RiskLayout.FROZEN_APPEALING -> {
+                listOf("risk.frozen_appealing.note")
+            }
+
+            RiskLayout.FROZEN_UPHELD -> {
+                if (model.canSubmit) {
+                    listOf("risk.frozen_upheld.note")
+                } else {
+                    listOf(UPHELD_FINAL, "$invite.no_appeal")
+                }
+            }
+
+            else -> {
+                listOf(if (model.canSubmit) invite else "$invite.no_appeal")
+            }
+        }
+    return RiskCopy("risk.frozen.title", "risk.frozen.desc", notes)
+}
+
+private val APPEALING_LAYOUTS = setOf(RiskLayout.BANNED_APPEALING, RiskLayout.FROZEN_APPEALING, RiskLayout.APPEALING)
+private const val UPHELD_FINAL = "risk_notice.banned.upheld_final"
 
 /**
  * 在途提现的值列（画板：column / flex-end / gap 2）：值 14/500 主文字等宽数字，其下每行副文案 12 次文字色；

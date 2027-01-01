@@ -202,6 +202,14 @@ class MeVectorTest {
         check(retired == 6, "meView.retiredCount")
     }
 
+    /** 向量早于契约的必填字段 prev_risk_state：申诉处理中的两条按用例名补上原处罚（封禁申诉中、冻结申诉中）。 */
+    private fun JsonObject.contractRisk(): JsonObject {
+        val risk = getValue("risk").jsonObject
+        val before = if (text("name").startsWith("封禁")) "banned" else "frozen"
+        val prev = if (risk.text("state") == "appealing") JsonPrimitive(before) else JsonNull
+        return JsonObject(risk + ("prev_risk_state" to prev))
+    }
+
     private fun evaluate(
         group: String,
         r: JsonObject,
@@ -327,7 +335,7 @@ class MeVectorTest {
 
             "riskNotice" -> {
                 RiskNoticeView.of(
-                    r.getValue("risk").jsonObject,
+                    r.contractRisk(),
                     r.flag("enteredBy10006"),
                     r.optionalObject("latestAccountAppeal"),
                     r.now(),

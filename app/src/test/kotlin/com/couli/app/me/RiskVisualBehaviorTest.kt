@@ -139,7 +139,13 @@ class RiskVisualBehaviorTest {
     @Test fun liftedViewMessagesOpensMessagesOnce() =
         action("risk_normal", "appeals_revoked_banned", "view_messages", "Messages", entered10006 = true)
 
-    @Test fun liftedFrozenGoWalletOpensWalletOnce() = action("risk_normal", "appeals_revoked_frozen", "go_wallet", "Wallet")
+    @Test fun liftedFrozenGoWalletOpensWalletOnce() {
+        host.launchAppeal(risk = "risk_normal", appeals = "appeals_revoked_frozen", seenFreeze = true)
+        val before = host.api.ops()
+        host.tap(MeTags.APPEAL_ACTION_PREFIX + "go_wallet")
+        assertEquals("结果页「go_wallet」一次 = 导航一次", listOf("Wallet"), host.env.opened)
+        assertEquals("不新增请求", before, host.api.ops())
+    }
 
     @Test fun liftedHistoryContactCsIsOnce() {
         host.launchAppeal(risk = "risk_banned", appeals = "appeals_revoked_banned")

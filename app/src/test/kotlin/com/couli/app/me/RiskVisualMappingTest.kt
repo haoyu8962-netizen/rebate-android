@@ -43,13 +43,20 @@ class RiskVisualMappingTest {
 
     @Test fun toneFrozenIsWarning() = tone("risk_frozen", t("risk.frozen.title"), Tone.WARNING)
 
-    @Test fun toneAppealingIsPendingWithoutIcon() = tone("risk_appealing_banned", t("appeal.state_appealing"), Tone.PENDING)
+    @Test fun toneAppealingIsPendingWithoutIcon() =
+        tone("risk_appealing_banned", t("appeal.state_appealing"), Tone.PENDING, appeals = "appeals_upheld_banned")
 
-    @Test fun toneNormalIsPendingWithoutIcon() = tone("risk_normal", t("appeal.state_normal"), Tone.PENDING)
+    @Test fun toneNormalIsPendingWithoutIcon() =
+        tone(
+            "risk_normal",
+            t("appeal.state_normal"),
+            Tone.PENDING,
+            appeals = "appeals_upheld_banned",
+        )
 
     @Test fun toneFollowsGetMeNotTheEntryFlag() {
         // 进入标记（G10）只选文案组，不影响胶囊色：appealing + 进入标记 true 仍是 pending
-        tone("risk_appealing_banned", t("appeal.state_appealing"), Tone.PENDING, entered10006 = true)
+        tone("risk_appealing_banned", t("appeal.state_appealing"), Tone.PENDING, entered10006 = true, appeals = "appeals_upheld_banned")
     }
 
     // ---------------------------------------------------------------- 底部栏 / 按钮主次 ← 版式
@@ -75,7 +82,7 @@ class RiskVisualMappingTest {
     }
 
     @Test fun liftedFrozenLayoutHasOnlyGoWallet() {
-        host.launchAppeal(risk = "risk_normal", appeals = "appeals_revoked_frozen")
+        host.launchAppeal(risk = "risk_normal", appeals = "appeals_revoked_frozen", seenFreeze = true)
         bar(MeTags.APPEAL_ACTION_PREFIX + "go_wallet", surface = false, primary = true)
         assertFalse(host.has(MeTags.APPEAL_ACTION_PREFIX + "view_messages"))
     }
@@ -100,9 +107,11 @@ class RiskVisualMappingTest {
         text: String,
         tone: Tone,
         entered10006: Boolean? = null,
+        appeals: String = "appeals_empty",
     ) {
-        host.launchAppeal(risk = risk, entered10006 = entered10006)
-        assertTrue("提交版式", host.has(MeTags.APPEAL_INPUT))
+        host.launchAppeal(risk = risk, appeals = appeals, entered10006 = entered10006)
+        // 只有封禁、冻结能提交申诉（BR-ID-36）；处理中与正常的胶囊在结果页的当前状态卡上
+        assertTrue("状态胶囊所在的版式", host.has(if (appeals == "appeals_empty") MeTags.APPEAL_INPUT else MeTags.APPEAL_RESULT))
         val node = host.pageTexts(text).first()
         val px = host.pixels(page)
         val (bg, fg) =

@@ -678,6 +678,9 @@ object RiskLayout {
     const val FROZEN = "frozen"
     const val FROZEN_APPEALING = "frozen_appealing"
     const val FROZEN_UPHELD = "frozen_upheld"
+
+    /** 申诉处理中，原处罚不明（[RiskPenalty.UNKNOWN]）：不属于封禁组也不属于冻结组。 */
+    const val APPEALING = "appealing"
     const val NORMAL = "normal"
 
     fun isFrozen(layout: String): Boolean = layout == FROZEN || layout == FROZEN_APPEALING || layout == FROZEN_UPHELD
@@ -685,19 +688,64 @@ object RiskLayout {
     fun isBanned(layout: String): Boolean = layout == BANNED || layout == BANNED_APPEALING || layout == BANNED_UPHELD
 }
 
+/** 现在按哪种处罚显示。[UNKNOWN]：申诉处理中，但说不出原处罚是封禁还是冻结。 */
+enum class RiskPenalty { NONE, FROZEN, BANNED, UNKNOWN }
+
+/**
+ * 这个人现在按哪种处罚算（BR-ID-36 细则「申诉中的展示取值」）：要按封禁或冻结区别对待的页面都用这一个判断，不各写各的。
+ * 申诉处理中看原处罚 prev_risk_state；取不到时，本次运行遇到过 10006 就是封禁（只有封禁会返回它，BR-ID-31），没遇到过就是不明。
+ */
+object RiskStanding {
+    fun penalty(
+        risk: JsonObject,
+        enteredBy10006: Boolean,
+    ): RiskPenalty {
+        val appealing = risk.string("state") == "appealing"
+        return when (risk.string(if (appealing) "prev_risk_state" else "state")) {
+            "banned" -> {
+                RiskPenalty.BANNED
+            }
+
+            "frozen" -> {
+                RiskPenalty.FROZEN
+            }
+
+            else -> {
+                if (!appealing) {
+                    RiskPenalty.NONE
+                } else if (enteredBy10006) {
+                    RiskPenalty.BANNED
+                } else {
+                    RiskPenalty.UNKNOWN
+                }
+            }
+        }
+    }
+
+    fun banned(
+        risk: JsonObject,
+        enteredBy10006: Boolean,
+    ): Boolean = penalty(risk, enteredBy10006) == RiskPenalty.BANNED
+}
+
 data class RiskNoticeModel(
     val layoutRaw: String,
     val reasonKey: String?,
     val frozenUntilText: String?,
     val showBack: Boolean,
-    val primaryRaw: String,
+    /** 主按钮；null = 没有（同一次处罚不能再申诉）。 */
+    val primaryRaw: String?,
     val footer: List<String>,
     val upheldLine: Boolean,
-)
+) {
+    /** 现在能提交申诉：说明里才提「提交申诉」。 */
+    val canSubmit: Boolean get() = primaryRaw == RiskNoticeView.SUBMIT
+}
 
 /**
- * 封禁 / 冻结说明（G08、G09、G10、G30）：状态只按服务端 risk.state；appealing 时按「本次运行是否因 10006 进入」选封禁或冻结版式（只决定版式）；
- * 最近一次账户申诉 upheld 且仍受限时附「最近一次申诉：维持原处理结果」。不显示处理时限；注销按 G30 不显示。
+ * 封禁 / 冻结说明（G08、G09、G10、G30）：状态只按服务端 risk.state；appealing 时用 [RiskStanding] 选封禁、冻结或原处罚不明的版式（只决定版式）；
+ * 最近一次账户申诉还在处理中的（[AppealView.inProgress]，与申诉页同一个判断）同样按申诉处理中显示，不给提交；upheld 且仍受限时附「最近一次申诉：维持原处理结果」，
+ * 不能再申诉（[AppealView.exhausted] 或 closed）时没有主按钮。不显示处理时限；注销按 G30 不显示。
  */
 object RiskNoticeView {
     const val SUBMIT = "submit_appeal"
@@ -705,38 +753,55 @@ object RiskNoticeView {
     const val BACK_HOME = "back_home"
     const val CONTACT_CS = "contact_cs"
     const val LOGOUT = "logout"
+    private val APPEALING_LAYOUTS =
+        mapOf(RiskPenalty.BANNED to RiskLayout.BANNED_APPEALING, RiskPenalty.FROZEN to RiskLayout.FROZEN_APPEALING)
 
     fun model(
         risk: JsonObject,
         enteredBy10006: Boolean,
         latestAccountAppeal: JsonObject?,
         nowMs: Long,
+        closed: Boolean = false,
     ): RiskNoticeModel {
         val state = risk.string("state") ?: "normal"
         val upheld = latestAccountAppeal?.string("status") == "upheld"
-        val layout =
-            when (state) {
-                "banned" -> if (upheld) RiskLayout.BANNED_UPHELD else RiskLayout.BANNED
-                "frozen" -> if (upheld) RiskLayout.FROZEN_UPHELD else RiskLayout.FROZEN
-                "appealing" -> if (enteredBy10006) RiskLayout.BANNED_APPEALING else RiskLayout.FROZEN_APPEALING
-                else -> RiskLayout.NORMAL
-            }
+        val appealing = state == "appealing" || AppealView.inProgress(latestAccountAppeal)
+        val layout = layout(state, RiskStanding.penalty(risk, enteredBy10006), upheld, appealing)
         if (layout == RiskLayout.NORMAL) return RiskNoticeModel(layout, null, null, true, BACK_HOME, emptyList(), false)
         val until =
             risk.string("frozen_until")?.takeIf { RiskLayout.isFrozen(layout) }?.let(MeJson::instant)?.let {
                 CouliFormat.timeListFuture(epochMillis = it, nowEpochMillis = nowMs)
             }
-        val banned = RiskLayout.isBanned(layout)
+        // 原处罚不明时可能是封禁：同样不给返回，只留出口行
+        val exits = !RiskLayout.isFrozen(layout)
         return RiskNoticeModel(
             layoutRaw = layout,
             reasonKey = RiskReasonText.key(risk.string("reason_category")),
             frozenUntilText = until,
-            showBack = !banned,
-            primaryRaw = if (state == "appealing") VIEW_PROGRESS else SUBMIT,
-            footer = if (banned) listOf(CONTACT_CS, LOGOUT) else emptyList(),
+            showBack = !exits,
+            primaryRaw =
+                when {
+                    appealing -> VIEW_PROGRESS
+                    closed || AppealView.exhausted(latestAccountAppeal) -> null
+                    else -> SUBMIT
+                },
+            footer = if (exits) listOf(CONTACT_CS, LOGOUT) else emptyList(),
             upheldLine = upheld,
         )
     }
+
+    private fun layout(
+        state: String,
+        penalty: RiskPenalty,
+        upheld: Boolean,
+        appealing: Boolean,
+    ): String =
+        when {
+            !AppealCopy.restricted(state) -> RiskLayout.NORMAL
+            appealing -> APPEALING_LAYOUTS[penalty] ?: RiskLayout.APPEALING
+            state == "banned" -> if (upheld) RiskLayout.BANNED_UPHELD else RiskLayout.BANNED
+            else -> if (upheld) RiskLayout.FROZEN_UPHELD else RiskLayout.FROZEN
+        }
 
     fun of(
         risk: JsonObject,
@@ -782,14 +847,40 @@ object AppealView {
     const val RESULT_UPHELD = "result_upheld"
     const val RESULT_LIFTED = "result_lifted"
 
+    /** 找最近一条账户申诉最多翻几页（工程默认）：到上限仍没找到按读取失败处理，不当成没有。 */
+    const val MAX_PAGES = 10
+
     fun latestAccount(appeals: List<JsonObject>): JsonObject? = appeals.firstOrNull { it.string("target_type") == "account" }
+
+    /** 这一条还在处理中：没有结论的都算（契约外的状态也按处理中，不给提交）。 */
+    fun inProgress(latest: JsonObject?): Boolean = latest != null && latest.string("status") !in setOf("upheld", "revoked")
+
+    /** 同一次处罚不能再申诉：最近一条被维持，且服务端明确给 can_resubmit=false。缺字段按还能申诉，由服务端拦；客户端不数次数。 */
+    fun exhausted(latest: JsonObject?): Boolean = latest?.string("status") == "upheld" && latest.bool("can_resubmit") == false
+
+    /**
+     * 现在能不能提交账户申诉（BR-ID-36；展示与提交共用）：先看当前状态，只有封禁或冻结才行；再看最近一条——没有、已撤销（属于上一次处罚）都能提交，
+     * 维持的看 [exhausted]，处理中的不能重复提交。
+     */
+    fun canSubmit(
+        latest: JsonObject?,
+        state: String?,
+    ): Boolean =
+        (state == "banned" || state == "frozen") &&
+            (latest == null || latest.string("status") == "revoked" || (latest.string("status") == "upheld" && !exhausted(latest)))
+
+    /** 服务端明确说最近一条维持的申诉可以再提交。 */
+    fun resubmitAllowed(latest: JsonObject?): Boolean = latest?.string("status") == "upheld" && latest.bool("can_resubmit") == true
+
+    /** 提交被拒的这个码表示次数已用完：只提示，不再给提交入口（命名与编码对照 §13.11）。 */
+    fun usedUp(code: Int?): Boolean = code == 30418
 
     fun layout(appeals: List<JsonObject>): String {
         val latest = latestAccount(appeals) ?: return SUBMIT
-        return when (latest.string("status")) {
-            "upheld" -> RESULT_UPHELD
-            "revoked" -> RESULT_LIFTED
-            else -> PROGRESS
+        return when {
+            inProgress(latest) -> PROGRESS
+            latest.string("status") == "upheld" -> RESULT_UPHELD
+            else -> RESULT_LIFTED
         }
     }
 
@@ -805,7 +896,7 @@ object AppealView {
 
 /**
  * 申诉页里凡涉及「当前是否受限 / 已恢复」的标题、说明、提示条与按钮（鸿蒙 R2-01，共性第 12 条）：一律按本次 getMe.risk.state；申诉记录（revoked /
- * upheld）只作历史结论文字，版式（G10 的冻结 / 封禁）只决定文案组，不推断当前限制。
+ * upheld）只作历史结论文字，原处罚（[RiskPenalty]）只决定文案组，不推断当前限制；说不出是哪种处罚时用两种都成立的说法，没有就不写。
  */
 object AppealCopy {
     fun restored(state: String?): Boolean = state == "normal"
@@ -813,61 +904,76 @@ object AppealCopy {
     fun restricted(state: String?): Boolean = state == "banned" || state == "frozen" || state == "appealing"
 
     fun liftedTitle(
-        frozenLayout: Boolean,
+        penalty: RiskPenalty,
         state: String?,
     ): String =
         when {
-            !restored(state) -> "appeal.lifted.title.history"
-            frozenLayout -> "appeal.lifted.title.frozen"
-            else -> "appeal.lifted.title.banned"
+            restored(state) && penalty == RiskPenalty.FROZEN -> "appeal.lifted.title.frozen"
+            restored(state) && penalty == RiskPenalty.BANNED -> "appeal.lifted.title.banned"
+            else -> "appeal.lifted.title.history"
         }
 
     fun liftedDesc(state: String?): String = if (restored(state)) "appeal.lifted.desc" else "appeal.lifted.desc.history"
 
-    fun liftedNote(
-        frozenLayout: Boolean,
+    /** 结果页提示条的各句。不是冻结的，解除后淘宝绑定失效就先说重新授权（BR-ID-20：其他平台不用；BR-TEXT-23 need_reauth）。 */
+    fun liftedNotes(
+        penalty: RiskPenalty,
         state: String?,
-    ): String? =
+        taobaoInvalid: Boolean,
+    ): List<String> =
         when {
-            frozenLayout -> "appeal.lifted.note.frozen"
-            restored(state) -> "appeal.lifted.note.banned"
-            else -> null
+            penalty == RiskPenalty.FROZEN -> {
+                listOf("appeal.lifted.note.frozen")
+            }
+
+            restored(state) -> {
+                listOfNotNull(
+                    "appeal.lifted.reauth_taobao".takeIf { taobaoInvalid },
+                    "appeal.result.lifted.hint".takeIf { penalty == RiskPenalty.BANNED },
+                )
+            }
+
+            else -> {
+                emptyList()
+            }
+        }
+
+    /** getMe 的 union_bindings 里淘宝是不是 invalid；没有这一项、状态不认识都不算。 */
+    fun taobaoInvalid(bindings: JsonElement?): Boolean =
+        (bindings as? JsonArray).orEmpty().any {
+            it is JsonObject && it.string("platform") == "taobao" && it.string("status") == "invalid"
         }
 
     fun liftedActions(
-        frozenLayout: Boolean,
+        penalty: RiskPenalty,
         state: String?,
     ): List<String> =
         when {
-            frozenLayout -> listOf("go_wallet")
+            penalty == RiskPenalty.FROZEN -> listOf("go_wallet")
             restored(state) -> listOf("start", "view_messages")
             else -> listOf("contact_cs")
         }
 
-    fun submitNote(
-        frozenLayout: Boolean,
-        state: String?,
-    ): String =
-        when {
-            !restricted(state) -> "appeal.note.neutral"
-            frozenLayout -> "appeal.note.frozen"
-            else -> "appeal.note.banned"
-        }
+    /** 提交页的说明（只有封禁或冻结能提交）。 */
+    fun submitNote(penalty: RiskPenalty): String = if (penalty == RiskPenalty.FROZEN) "appeal.note.frozen" else "appeal.note.banned"
 
     fun processingDesc(
-        frozenLayout: Boolean,
+        penalty: RiskPenalty,
         state: String?,
     ): String? =
         when {
             !restricted(state) -> null
-            frozenLayout -> "appeal.timeline.processing_desc.frozen"
-            else -> "appeal.timeline.processing_desc.banned"
+            penalty == RiskPenalty.FROZEN -> "appeal.timeline.processing_desc.frozen"
+            penalty == RiskPenalty.BANNED -> "appeal.timeline.processing_desc.banned"
+            else -> null
         }
 
+    /** 「到期后提现会自动恢复」一条：只用于冻结且有到期时间。 */
     fun upheldFrozenNext(
-        frozenLayout: Boolean,
+        penalty: RiskPenalty,
         state: String?,
-    ): Boolean = frozenLayout && (state == "frozen" || state == "appealing")
+        hasUntil: Boolean,
+    ): Boolean = penalty == RiskPenalty.FROZEN && hasUntil && (state == "frozen" || state == "appealing")
 
     /** 「当前状态」一行（只按本次 risk.state）。 */
     fun currentStateKey(state: String?): String? =

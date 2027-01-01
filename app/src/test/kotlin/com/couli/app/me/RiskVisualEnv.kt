@@ -127,11 +127,19 @@ internal class RiskVisualApi : PageApi {
     var hold: CompletableDeferred<Unit>? = null
     var holdOp: String = SUBMIT
 
+    /** 只挂起满足条件的那几次（同一个 operationId 的某一页）；不设就是全部 [holdOp]。 */
+    var holdIf: (ApiCall) -> Boolean = { true }
+
+    /** 按请求决定答复（例如只答某个账号的某一页）；返回 null 就按 [queue]、[answers]。 */
+    var respond: (ApiCall) -> ApiResult? = { null }
+
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
-        if (call.operationId == holdOp) hold?.await()
-        queue[call.operationId]?.removeFirstOrNull()?.let { return it }
-        return answers[call.operationId] ?: RiskVisualFixtures.failure().also { unexpected += call.operationId }
+        if (call.operationId == holdOp && holdIf(call)) hold?.await()
+        return respond(call)
+            ?: queue[call.operationId]?.removeFirstOrNull()
+            ?: answers[call.operationId]
+            ?: RiskVisualFixtures.failure().also { unexpected += call.operationId }
     }
 
     override fun cancelOwned(owner: CallOwnership) = Unit
