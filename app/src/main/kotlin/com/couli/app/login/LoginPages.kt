@@ -1,7 +1,6 @@
 package com.couli.app.login
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,8 +30,9 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialog
 import com.couli.core.designsystem.CouliIconButton
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.router.SessionState
@@ -152,12 +152,9 @@ fun LoginNoticeHost(login: AppLogin) {
                 login.consumeNotice()
             }
             val message = (current as? LoginNotice.Message)?.text ?: texts.text("invite.bound_toast")
-            Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-                CouliToast(
-                    message = message,
-                    icon = if (current is LoginNotice.Message) null else CouliIcons.check,
-                    modifier = Modifier.padding(top = CouliSpacing.space12),
-                )
+            // 挂在 App 根部，不知道下面是哪一页：留出一条底栏的高度
+            CouliSnackbarHost(Modifier.padding(bottom = CouliSpacing.space16 + CouliSpacing.space4)) {
+                CouliSnackbar(message = message, icon = if (current is LoginNotice.Message) null else CouliIcons.check)
             }
         }
 

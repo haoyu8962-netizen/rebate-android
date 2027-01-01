@@ -79,7 +79,7 @@ private fun fieldBorder(
  * [placeholder] 是占位；[error] 不为空时红框 + 图标 + 文字（读屏报错误）；[clearLabel] 给了且有内容时右侧带清除（命中区 48）；
  * [maxLength] 给了时下方右侧显示字数。多行用 [singleLine] = false（申诉说明等）。[interactionSource] 供目录页展示输入中态。
  * [showErrorText] 为 false 时 [error] 仍写进错误语义并画红框，但不画下方错误提示行（调用方自己画错误句，如昵称页的可聚焦错误行，APP-12w-a）；
- * [clearButtonModifier] 挂到右侧清除按钮上（如测试标记）。两者默认值下外观与行为不变。
+ * [clearButtonModifier] 挂到右侧清除按钮上（如测试标记），[inputModifier] 挂到真正的输入框上（焦点请求、测试标记）。默认值下外观与行为不变。
  */
 @Composable
 fun CouliTextField(
@@ -104,6 +104,7 @@ fun CouliTextField(
     multilineMinLines: Int = TEXT_AREA_MIN_LINES,
     mutedSurface: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
+    inputModifier: Modifier = Modifier,
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -118,6 +119,7 @@ fun CouliTextField(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .then(inputModifier)
                     .semantics {
                         if (accessibilityLabel != null) contentDescription = accessibilityLabel
                         if (error != null) error(error)
@@ -227,7 +229,8 @@ private fun FieldFooter(
 
 /**
  * 手机号输入（组件清单 §3.2 `PhoneField`）：「+86」前缀 + 分隔线（border.subtle）+ 输入；电话键盘 + 自动填充语义（电话号码），
- * 不预过滤（BR-ID-05）；带清除。
+ * 不预过滤（BR-ID-05）；带清除。[prefix] 为 null 时不画区号和分隔线（登录页，app-login §2）；[accessibilityLabel] 是读屏名称；
+ * [inputModifier]、[clearButtonModifier] 分别挂到输入框和清除按钮上。
  */
 @Composable
 fun PhoneField(
@@ -236,10 +239,14 @@ fun PhoneField(
     placeholder: String,
     clearLabel: String,
     modifier: Modifier = Modifier,
-    prefix: String = PHONE_PREFIX,
+    prefix: String? = PHONE_PREFIX,
     error: String? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource? = null,
+    accessibilityLabel: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+    clearButtonModifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
 ) {
     CouliTextField(
         value = value,
@@ -249,22 +256,28 @@ fun PhoneField(
         enabled = enabled,
         error = error,
         clearLabel = clearLabel,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = imeAction),
+        accessibilityLabel = accessibilityLabel,
         fieldContentType = ContentType.PhoneNumber,
         interactionSource = interactionSource,
-        leading = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = prefix, style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary)
-                Box(
-                    Modifier
-                        .padding(horizontal = CouliSpacing.space3)
-                        .width(CouliSizes.hairline)
-                        .height(CouliSpacing.space5)
-                        .background(CouliColors.borderSubtle),
-                )
-            }
-        },
+        clearButtonModifier = clearButtonModifier,
+        inputModifier = inputModifier,
+        leading = prefix?.let { { PhonePrefix(it) } },
     )
+}
+
+@Composable
+private fun PhonePrefix(text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text = text, style = CouliTextStyles.bodyMedium, color = CouliColors.textPrimary)
+        Box(
+            Modifier
+                .padding(horizontal = CouliSpacing.space3)
+                .width(CouliSizes.hairline)
+                .height(CouliSpacing.space5)
+                .background(CouliColors.borderSubtle),
+        )
+    }
 }
 
 /**
@@ -312,7 +325,7 @@ fun CodeInput(
                     Box {
                         // 真正的输入框藏在格子下面（光标与文字透明），格子只负责显示
                         Box(Modifier.matchParentSize()) { inner() }
-                        CodeCells(value = editing.text, length = length, focused = focused && active, error = error, enabled = active)
+                        CodeCellRow(value = editing.text, length = length, focused = focused && active, error = error, enabled = active)
                     }
                 },
             )
@@ -338,23 +351,31 @@ fun CodeInput(
     }
 }
 
+/**
+ * 一排验证码格，只画不收输入。[CodeInput] 用它；页面自己在上面盖输入框时（登录页要分清键入与粘贴）也用它，样子就是同一份。
+ * [cellMinHeight] 是格高下限，[cellModifier] 按序号挂到每一格（如测试标记）。
+ */
 @Composable
-private fun CodeCells(
+fun CodeCellRow(
     value: String,
-    length: Int,
-    focused: Boolean,
-    error: Boolean,
-    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    length: Int = CODE_LENGTH,
+    focused: Boolean = false,
+    error: Boolean = false,
+    enabled: Boolean = true,
+    cellMinHeight: Dp = CouliComponentTokens.codeCellHeight,
+    cellModifier: (Int) -> Modifier = { Modifier },
 ) {
     val shape = RoundedCornerShape(CouliRadius.button)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+    Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         repeat(length) { index ->
             val current = focused && index == value.length.coerceAtMost(length - 1)
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .heightIn(min = CouliComponentTokens.codeCellHeight)
+                        .then(cellModifier(index))
+                        .heightIn(min = cellMinHeight)
                         .clip(shape)
                         .background(if (enabled) CouliColors.backgroundSurface else CouliColors.backgroundMuted)
                         .border(fieldBorder(current, error, enabled = true, readOnly = false), shape),

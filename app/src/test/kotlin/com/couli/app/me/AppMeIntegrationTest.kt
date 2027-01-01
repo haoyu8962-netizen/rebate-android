@@ -1382,7 +1382,11 @@ class AppMeIntegrationTest {
         visualQueue(errorFirst = true)
         val old = me.deps.tab.bound
         visualReadFailure = false
-        visualTransition().check(t("invite.copy_code.done"), finished = { privacy.conclusion == PrivacyState.BASIC_MODE }) {
+        visualTransition().check(
+            t("invite.copy_code.done"),
+            finished = { privacy.conclusion == PrivacyState.BASIC_MODE },
+            ownAnnouncements = listOf(t("privacy.basic_mode.notice")),
+        ) {
             me.withdrawConsent(me.identity.value)
         }
         assertFalse(old!!.alive())

@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -31,13 +34,18 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 
 /** 提示条的语气。 */
 enum class NoticeTone {
@@ -132,7 +140,8 @@ fun CouliPullToRefreshIndicator(
 /**
  * 系统确认框（组件清单 §3.6 `AlertDialog`，DS-02 新增）：只有标题 + 一两句 + 最多两个按钮的确认（清除缓存、退出登录）。
  * 容器是 M3 `BasicAlertDialog`（系统窗口，返回与点外部关闭），内容 [CouliAlertDialogContent] 按 M3 确认框排版、令牌配色：
- * 按钮为 M3 `TextButton`（brand.emphasis；[destructive] 时确认用 status.error.text）。
+ * 按钮为 M3 `TextButton`（brand.emphasis；[destructive] 时确认用 status.error.text）。正文有可点内容（如协议链接）时用 [body] 代替 [message]；
+ * 次按钮另有动作时给 [onDismiss]，默认与返回、点外部一样；[confirmTag]、[dismissTag] 是两个按钮的测试标记。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,9 +154,23 @@ fun CouliAlertDialog(
     message: String? = null,
     dismissText: String? = null,
     destructive: Boolean = false,
+    onDismiss: () -> Unit = onDismissRequest,
+    confirmTag: String? = null,
+    dismissTag: String? = null,
+    body: (@Composable () -> Unit)? = null,
+    /**
+     * 不用系统默认宽度，四周各留 24。有 [body] 时必须这样：默认宽度的窗口每次布局会用两种宽度试排，正文里有句中链接时链接的位置跟着变、又触发
+     * 布局，停不下来。
+     */
+    ownWidth: Boolean = body != null,
 ) {
     val fontScale = callerFontScale()
-    BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier) {
+    val frame = if (!ownWidth) Modifier else Modifier.safeDrawingPadding().padding(CouliSpacing.space6)
+    BasicAlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = frame.then(modifier),
+        properties = DialogProperties(usePlatformDefaultWidth = !ownWidth),
+    ) {
         WindowFontScale(fontScale) {
             CouliAlertDialogContent(
                 title = title,
@@ -155,14 +178,17 @@ fun CouliAlertDialog(
                 onConfirm = onConfirm,
                 message = message,
                 dismissText = dismissText,
-                onDismiss = onDismissRequest,
+                onDismiss = onDismiss,
                 destructive = destructive,
+                confirmTag = confirmTag,
+                dismissTag = dismissTag,
+                body = body,
             )
         }
     }
 }
 
-/** 系统确认框的内容（单独暴露给目录页与快照直接排版）。按钮放不下时换行（200% 字号）。 */
+/** 系统确认框的内容（单独暴露给目录页与快照直接排版）。按钮放不下时换行；整体超过窗口高度时正文滚动，按钮一直看得到（200% 字号）。 */
 @Composable
 fun CouliAlertDialogContent(
     title: String,
@@ -173,6 +199,9 @@ fun CouliAlertDialogContent(
     dismissText: String? = null,
     onDismiss: () -> Unit = {},
     destructive: Boolean = false,
+    confirmTag: String? = null,
+    dismissTag: String? = null,
+    body: (@Composable () -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier.widthIn(max = ALERT_MAX_WIDTH).semantics { paneTitle = title },
@@ -180,32 +209,81 @@ fun CouliAlertDialogContent(
         color = CouliColors.backgroundSurface,
         contentColor = CouliColors.textPrimary,
     ) {
-        Column(modifier = Modifier.padding(CouliSpacing.space6), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4)) {
-            Text(
-                text = title,
-                style = CouliTextStyles.titleSemibold,
-                color = CouliColors.textPrimary,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (message != null) Text(text = message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2, Alignment.End),
-            ) {
-                if (dismissText != null) {
-                    TextButton(onClick = onDismiss) {
-                        Text(text = dismissText, style = CouliTextStyles.footnoteSemibold, color = CouliColors.brandEmphasis)
-                    }
-                }
-                TextButton(onClick = onConfirm) {
-                    Text(
-                        text = confirmText,
-                        style = CouliTextStyles.footnoteSemibold,
-                        color = if (destructive) CouliColors.statusErrorText else CouliColors.brandEmphasis,
+        AlertLayout(
+            header = {
+                Text(
+                    text = title,
+                    style = CouliTextStyles.titleSemibold,
+                    color = CouliColors.textPrimary,
+                    modifier = Modifier.semantics { heading() },
+                )
+            },
+            body = body ?: message?.let { { Text(text = it, style = CouliTypography.footnote, color = CouliColors.textSecondary) } },
+            footer = {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2, Alignment.End),
+                ) {
+                    if (dismissText != null) AlertButton(dismissText, CouliColors.brandEmphasis, dismissTag, onDismiss)
+                    AlertButton(
+                        confirmText,
+                        if (destructive) CouliColors.statusErrorText else CouliColors.brandEmphasis,
+                        confirmTag,
+                        onConfirm,
                     )
                 }
+            },
+        )
+    }
+}
+
+/**
+ * 标题、正文、按钮从上到下排，间距 16：高度不够时正文让出高度并滚动。系统确认框的窗口按内容定大小、一次布局会用几种宽度试排，所以这里不能像
+ * [ScrollBodyLayout] 那样按约束重新组合（会反复触发布局）。
+ */
+@Composable
+private fun AlertLayout(
+    header: @Composable () -> Unit,
+    body: (@Composable () -> Unit)?,
+    footer: @Composable () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Layout(
+        contents = listOf(header, { if (body != null) Box(Modifier.verticalScroll(scroll)) { body() } }, footer),
+        modifier = Modifier.padding(CouliSpacing.space6),
+    ) { (headers, bodies, footers), constraints ->
+        val gap = CouliSpacing.space4.roundToPx()
+        val loose = Constraints(maxWidth = constraints.maxWidth)
+        val top = headers.single().measure(loose)
+        val bottom = footers.single().measure(loose)
+        val middle =
+            bodies.singleOrNull()?.let { text ->
+                val room = constraints.maxHeight - top.height - bottom.height - gap * 2
+                val height = if (constraints.hasBoundedHeight) room.coerceAtLeast(0) else text.maxIntrinsicHeight(constraints.maxWidth)
+                text.measure(loose.copy(maxHeight = height))
+            }
+        val parts = listOfNotNull(top, middle, bottom)
+        val width = parts.maxOf { it.width }.coerceIn(constraints.minWidth, constraints.maxWidth)
+        val height = parts.sumOf { it.height } + gap * (parts.size - 1)
+        layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            var y = 0
+            parts.forEach { part ->
+                part.place(0, y)
+                y += part.height + gap
             }
         }
+    }
+}
+
+@Composable
+private fun AlertButton(
+    text: String,
+    color: Color,
+    tag: String?,
+    onClick: () -> Unit,
+) {
+    TextButton(onClick = onClick, modifier = if (tag == null) Modifier else Modifier.testTag(tag)) {
+        Text(text = text, style = CouliTextStyles.footnoteSemibold, color = color)
     }
 }
 

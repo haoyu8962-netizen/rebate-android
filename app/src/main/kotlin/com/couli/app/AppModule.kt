@@ -951,10 +951,12 @@ object AppModule {
             update.onRouterUpdate { login.syncSession() }
             // 登录求助（APP-17a 坑 18）：每次点击现读 ConfigStore 的 help_links.login_help（与购买页同一个读取函数），不在这里缓存
             login.helpLink = { key -> trade.get().helpLink(key) }
+            login.inviteConfig = { trade.get().inviteConfig() }
             // 剪贴板普通互斥模态的生产来源（FU-AND-0724 G28 / G29）：登录、购买、更新三个服务都已构造完成后一次接上（不在 appClipboard
             // provider 里取 AppLogin，避免循环依赖）；在 loginBuilt 之前接，订阅的初始同步不会经浮层来源回头取 AppLogin
             val board = clipboard.get()
             val shop = trade.get()
+            login.configChanges = shop.configChanges
             board.connectModalSources(trade = shop, login = login, update = update)
             // 换号的生产通知（G07，代码复审 r1 S2-2）：网络层每次保存 / 清理会话都转给剪贴板，由它按登录世代判断是否换号、清商品摘要；
             // 每次取当前实例（不捕获构造时的对象）

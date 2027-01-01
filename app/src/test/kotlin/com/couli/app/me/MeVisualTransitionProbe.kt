@@ -26,6 +26,8 @@ internal class MeVisualTransitionProbe(
     fun check(
         copied: String,
         finished: () -> Boolean,
+        // 新页面自己该播的话：只许按这个顺序各播一次，别的都算旧页面漏出来的
+        ownAnnouncements: List<String> = emptyList(),
         action: () -> Unit,
     ) {
         assertFalse("逐帧检查不能由等待自动推进时钟", rule.mainClock.autoAdvance)
@@ -59,9 +61,9 @@ internal class MeVisualTransitionProbe(
         }
         assertTrue("真实入口必须完成身份切换", finished())
         assertTrue("边界后逐帧覆盖两条提示的总寿命", boundary != null && rule.mainClock.currentTime - boundary >= 4_500)
-        val leaks = frames.filter { it.visible.any { text -> copied in text } || it.newActive.isNotEmpty() }
+        val leaks = frames.filter { it.visible.any { text -> copied in text } || it.newActive != ownAnnouncements.take(it.newActive.size) }
         assertTrue("操作前基线=$beforeActive / $beforeVisible；违例采样=${leaks.size}（newActive 为操作后的累计回调），前六项=${leaks.take(6)}", leaks.isEmpty())
-        assertEquals("保留原有最终播报次数断言，基线在操作前", beforeActive, active)
+        assertEquals("保留原有最终播报次数断言，基线在操作前", beforeActive + ownAnnouncements, active)
         assertEquals("最终没有残留轻提示", emptyList<String>(), visible())
         println("S1 frames=${frames.size}; first=${frames.first()}; sameFrame=${frames[1]}; last=${frames.last()}")
     }

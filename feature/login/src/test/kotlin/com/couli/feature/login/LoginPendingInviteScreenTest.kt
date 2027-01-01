@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.AGREEMENT_CIRCLE_TAG
 import com.couli.core.designsystem.CouliTheme
 import com.couli.generated.DefaultTexts
 import kotlinx.serialization.json.Json
@@ -86,7 +87,7 @@ class LoginPendingInviteScreenTest {
     private fun setInvite(code: String) = rule.runOnIdle { fixture.service.pendingInvite.set(code) }
 
     private fun enterCode() {
-        rule.onNodeWithTag(LoginTags.AGREE).performClick()
+        rule.onNodeWithTag(AGREEMENT_CIRCLE_TAG, useUnmergedTree = true).performClick()
         rule.onNodeWithTag(LoginTags.GET_CODE).performClick()
         fixture.until("验证码步") { fixture.model.state.value.step == LoginStep.CODE }
         rule.waitForIdle()
@@ -160,7 +161,7 @@ class LoginPendingInviteScreenTest {
     }
 
     private fun thirdPartyLogin() {
-        rule.onNodeWithTag(LoginTags.AGREE).performScrollTo().performClick()
+        rule.onNodeWithTag(AGREEMENT_CIRCLE_TAG, useUnmergedTree = true).performScrollTo().performClick()
         rule.onNodeWithTag(LoginTags.OAUTH_PREFIX + "wechat").performScrollTo().performClick()
         fixture.until("拉起授权") { fixture.adapter.launches.get() == 1 }
         fixture.adapter.succeed()

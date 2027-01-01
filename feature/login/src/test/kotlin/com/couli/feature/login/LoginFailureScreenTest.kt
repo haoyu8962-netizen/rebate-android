@@ -20,6 +20,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.AGREEMENT_CIRCLE_TAG
 import com.couli.core.designsystem.CouliTheme
 import com.couli.generated.DefaultTexts
 import org.junit.After
@@ -70,7 +71,7 @@ class LoginFailureScreenTest {
     private fun typePhone(text: String) = rule.onNodeWithTag(LoginTags.PHONE).performTextReplacement(text)
 
     private fun tapGetCode() {
-        rule.onNodeWithTag(LoginTags.AGREE).performClick()
+        rule.onNodeWithTag(AGREEMENT_CIRCLE_TAG, useUnmergedTree = true).performClick()
         getCode().performClick()
         f.settle()
         rule.waitForIdle()

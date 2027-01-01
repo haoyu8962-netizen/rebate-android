@@ -6,6 +6,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.designsystem.CouliTheme
@@ -35,6 +37,7 @@ import com.couli.feature.login.BindPhonePageConfig
 import com.couli.feature.login.BindPhoneScreen
 import com.couli.feature.login.BindPhoneService
 import com.couli.feature.login.BindPhoneTags
+import com.couli.feature.login.InviteReward
 import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.LoginHost
 import com.couli.feature.login.LoginPageConfig
@@ -45,6 +48,8 @@ import com.couli.feature.login.PendingInviteCode
 import com.couli.feature.login.PhoneBindingState
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -60,7 +65,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 登录页、绑手机页出错时的截图（app/src/test/snapshots/login-v/）：限流、断网、安全校验没通过。真实页面、执行器与文案，只有服务端是本机假的，每张都经真实
+ * 登录页各状态、绑手机页限流的截图（app/src/test/snapshots/login-v/）。真实页面、执行器与文案，只有服务端是本机假的，每张都经真实
  * 点击和输入到达。类名以 AccountVisualSnapshotTest 结尾，落进 verify.sh 已有的一步。
  */
 @RunWith(AndroidJUnit4::class)
@@ -70,6 +75,8 @@ class LoginAccountVisualSnapshotTest {
     @get:Rule val rule = createComposeRule()
     private lateinit var server: MockWebServer
     private var now = 1_790_000_000_000L
+
+    private val release = CountDownLatch(1)
 
     @Volatile private var sendAnswer: () -> MockResponse = { envelope(0, """{"resend_after_sec":60,"expires_in_sec":300}""") }
 
@@ -86,9 +93,131 @@ class LoginAccountVisualSnapshotTest {
     }
 
     @After
-    fun stop() = server.shutdown()
+    fun stop() {
+        release.countDown()
+        server.shutdown()
+    }
 
     // ---- 手机号页
+
+    @Test
+    fun phoneStart() {
+        show()
+        shot("Login-start-light")
+    }
+
+    @Test
+    fun phoneStartDark() {
+        show(dark = true)
+        shot("Login-start-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun phoneStartNarrow() {
+        show()
+        shot("Login-start-w320-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1200dp-xhdpi", fontScale = 2f)
+    fun phoneStartLargeNarrow() {
+        show()
+        shot("Login-start-font200-w320-light")
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun phoneStartLarge() {
+        show()
+        shot("Login-start-font200-light")
+    }
+
+    @Test
+    fun phoneAgreed() {
+        show()
+        node(LoginTags.PHONE).performTextReplacement(PHONE)
+        agree()
+        shot("Login-agreed-light")
+    }
+
+    @Test
+    fun phoneAgreedDark() {
+        show(dark = true)
+        node(LoginTags.PHONE).performTextReplacement(PHONE)
+        agree()
+        shot("Login-agreed-dark")
+    }
+
+    @Test
+    fun phoneInvalid() {
+        show()
+        node(LoginTags.PHONE).performTextReplacement("12000000000")
+        node(LoginTags.GET_CODE).performClick()
+        shot("Login-invalid-light")
+    }
+
+    @Test
+    fun phoneRestricted() {
+        show(restricted = true)
+        shot("Login-restricted-light")
+    }
+
+    @Test
+    fun sessionExpired() {
+        show(sessionExpired = true)
+        shot("Login-session-expired-light")
+    }
+
+    @Test
+    fun sessionExpiredDark() {
+        show(dark = true, sessionExpired = true)
+        shot("Login-session-expired-dark")
+    }
+
+    @Test
+    fun pendingInvite() {
+        show(invite = "K7M2QX")
+        shot("Login-invite-light")
+    }
+
+    @Test
+    fun pendingInviteReward() {
+        show(invite = "K7M2QX", reward = InviteReward("¥10") {})
+        shot("Login-invite-reward-light")
+    }
+
+    @Test
+    fun pendingInviteRewardDark() {
+        show(dark = true, invite = "K7M2QX", reward = InviteReward("¥10") {})
+        shot("Login-invite-reward-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1200dp-xhdpi", fontScale = 2f)
+    fun pendingInviteRewardLargeNarrow() {
+        show(invite = "K7M2QX", reward = InviteReward("¥10") {})
+        shot("Login-invite-reward-font200-w320-light")
+    }
+
+    @Test
+    fun confirm() {
+        confirmOnPhonePage()
+        shot("Login-confirm-light")
+    }
+
+    @Test
+    fun confirmDark() {
+        confirmOnPhonePage(dark = true)
+        shot("Login-confirm-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi", fontScale = 2f)
+    fun confirmLargeNarrow() {
+        confirmOnPhonePage()
+        shot("Login-confirm-font200-w320-light")
+    }
 
     @Test
     fun phoneIncomplete() {
@@ -126,6 +255,78 @@ class LoginAccountVisualSnapshotTest {
     }
 
     // ---- 验证码页
+
+    @Test
+    fun codeEmpty() {
+        toCodePage()
+        shot("LoginCode-empty-light")
+    }
+
+    @Test
+    fun codeEmptyDark() {
+        toCodePage(dark = true)
+        shot("LoginCode-empty-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun codeEmptyNarrow() {
+        toCodePage()
+        shot("LoginCode-empty-w320-light")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1200dp-xhdpi", fontScale = 2f)
+    fun codeEmptyLargeNarrow() {
+        toCodePage()
+        shot("LoginCode-empty-font200-w320-light")
+    }
+
+    @Test
+    fun codeSubmitting() {
+        submitting()
+        shot("LoginCode-submitting-light")
+        release.countDown()
+    }
+
+    @Test
+    fun codeSubmittingDark() {
+        submitting(dark = true)
+        shot("LoginCode-submitting-dark")
+        release.countDown()
+    }
+
+    @Test
+    fun codeWrong() {
+        answered(20002, "验证码错误，请重新输入")
+        shot("LoginCode-wrong-light")
+    }
+
+    @Test
+    fun codeWrongDark() {
+        answered(20002, "验证码错误，请重新输入", dark = true)
+        shot("LoginCode-wrong-dark")
+    }
+
+    @Test
+    fun codeExpired() {
+        answered(20003, "验证码已失效，请重新获取")
+        shot("LoginCode-expired-light")
+    }
+
+    @Test
+    fun codeExpiredDark() {
+        answered(20003, "验证码已失效，请重新获取", dark = true)
+        shot("LoginCode-expired-dark")
+    }
+
+    @Test
+    fun codeReadyToResend() {
+        toCodePage()
+        now += 61_000
+        waitForText("重新获取")
+        shot("LoginCode-ready-light")
+    }
 
     @Test
     fun resendLimited() {
@@ -206,7 +407,27 @@ class LoginAccountVisualSnapshotTest {
 
     // ---- 到达各状态
 
-    private fun show(dark: Boolean = false) = show(dark, MemorySessionTokens()) { _, login -> LoginScreen(login) }
+    private fun show(
+        dark: Boolean = false,
+        restricted: Boolean = false,
+        sessionExpired: Boolean = false,
+        invite: String? = null,
+        reward: InviteReward? = null,
+    ) = show(dark, MemorySessionTokens()) { _, login ->
+        val config =
+            remember {
+                invite?.let(login.service.pendingInvite::set)
+                LoginPageConfig(
+                    login.service,
+                    login.texts,
+                    restricted,
+                    sessionExpired = sessionExpired,
+                    clock = login.clock,
+                    inviteReward = { reward },
+                )
+            }
+        LoginScreen(config)
+    }
 
     private fun show(
         dark: Boolean,
@@ -231,8 +452,39 @@ class LoginAccountVisualSnapshotTest {
 
     private fun getCode() {
         node(LoginTags.PHONE).performTextReplacement(PHONE)
-        node(LoginTags.AGREE).performScrollTo().performClick()
+        agree()
         node(LoginTags.GET_CODE).performScrollTo().performClick()
+    }
+
+    /** 点整行的语义点击：协议行中间可能正好是链接。 */
+    private fun agree() = node(LoginTags.AGREE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+
+    private fun confirmOnPhonePage(dark: Boolean = false) {
+        show(dark)
+        node(LoginTags.PHONE).performTextReplacement(PHONE)
+        node(LoginTags.GET_CODE).performScrollTo().performClick()
+        waitForTag(LoginTags.CONFIRM_PRIMARY)
+    }
+
+    private fun submitting(dark: Boolean = false) {
+        loginAnswer = {
+            release.await(20, TimeUnit.SECONDS)
+            envelope(50001)
+        }
+        toCodePage(dark)
+        typeCode()
+        waitForTag(LoginTags.CHECKING)
+    }
+
+    private fun answered(
+        code: Int,
+        text: String,
+        dark: Boolean = false,
+    ) {
+        loginAnswer = { envelope(code) }
+        toCodePage(dark)
+        typeCode()
+        waitForText(text)
     }
 
     private fun toCodePage(dark: Boolean = false) {

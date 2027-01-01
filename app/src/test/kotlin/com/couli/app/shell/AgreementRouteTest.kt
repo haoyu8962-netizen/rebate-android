@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -339,8 +340,8 @@ class AgreementRouteTest {
     fun theLoginPageLinksOpenTheBundledText() {
         launch()
         open("Login")
-        mapOf(LoginTags.LINK_PRIVACY to "privacy", LoginTags.LINK_AGREEMENT to "agreement").forEach { (tag, type) ->
-            tap(tag)
+        mapOf("《隐私政策》" to "privacy", "《用户协议》" to "agreement").forEach { (name, type) ->
+            tapLoginLink(name)
             assertEquals(listOf("Login", "Agreement"), stack())
             assertBundled(type)
             back()
@@ -837,6 +838,14 @@ class AgreementRouteTest {
         val node = rule.onNodeWithTag(tag, useUnmergedTree = true)
         runCatching { node.performScrollTo() }
         node.performClick()
+        settle()
+    }
+
+    /** 登录页协议行里的链接（读屏的自定义操作与点句中链接走同一个回调）。 */
+    private fun tapLoginLink(name: String) {
+        FlowWait.until(::settle, { "没有登录页，栈 ${stack()}" }) { has(LoginTags.AGREE) }
+        val actions = rule.onNodeWithTag(LoginTags.AGREE).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        rule.runOnUiThread { actions.single { it.label == name }.action() }
         settle()
     }
 

@@ -55,10 +55,12 @@ import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -360,6 +362,17 @@ class AppTrade(
         val route = (entry["route"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         return route to (entry["params"] as? JsonObject ?: JsonObject(emptyMap()))
     }
+
+    /** 生效配置每变一次发一次。 */
+    val configChanges: Flow<Any> get() = store?.snapshots ?: emptyFlow()
+
+    /** /v1/config.invite：邀请奖励活动的开关与金额（没有配置为 null）。 */
+    fun inviteConfig(): JsonObject? =
+        store
+            ?.snapshots
+            ?.value
+            ?.data
+            ?.get("invite") as? JsonObject
 
     /** 经 Router 以 App 内来源打开（路由名都在 routes.json：Login、Search、Help、AuthManage）。 */
     fun open(
