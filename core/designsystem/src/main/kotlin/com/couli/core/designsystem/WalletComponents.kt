@@ -1,10 +1,12 @@
 package com.couli.core.designsystem
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -26,7 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -593,13 +598,24 @@ private fun WalletHeroHeader(
     )
 }
 
-/** 宫格入口的一格。[modifier] 挂在整格可点节点上（如测试标记）；放在 [onClick] 之前，保留尾随 lambda 写法。 */
+/** 宫格图标右上角的徽标：[text] 为空是红点，否则是一两个字的短文字。 */
+@Immutable
+data class EntryBadge(
+    val text: String? = null,
+)
+
+/**
+ * 宫格入口的一格。[modifier] 挂在整格可点节点上（如测试标记）；放在 [onClick] 之前，保留尾随 lambda 写法。
+ * [image] 给了就代替 [icon] 显示（不染色），没有时画 [icon]；[badge] 默认没有。
+ */
 @Immutable
 data class EntryItem(
     val icon: ImageVector,
     val label: String,
     val modifier: Modifier = Modifier,
     val iconTint: Color? = null,
+    val image: ImageBitmap? = null,
+    val badge: EntryBadge? = null,
     val onClick: () -> Unit,
 )
 
@@ -672,13 +688,75 @@ private fun EntryCell(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1, Alignment.CenterVertically),
     ) {
+        if (item.badge == null) EntryPicture(item) else BadgedPicture(item.badge) { EntryPicture(item) }
+        // 整格合并朗读，短文字接在格名后面
+        val spoken = item.badge?.text?.let { "${item.label} $it" }
+        Text(
+            text = item.label,
+            style = CouliTypography.footnote,
+            color = CouliColors.textPrimary,
+            textAlign = TextAlign.Center,
+            modifier = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken },
+        )
+    }
+}
+
+@Composable
+private fun EntryPicture(item: EntryItem) {
+    if (item.image != null) {
+        Image(bitmap = item.image, contentDescription = null, modifier = Modifier.size(CouliSizes.iconLarge))
+    } else {
         Icon(
             item.icon,
             contentDescription = null,
             tint = item.iconTint ?: CouliColors.textPrimary,
             modifier = Modifier.size(CouliSizes.iconLarge),
         )
-        Text(text = item.label, style = CouliTypography.footnote, color = CouliColors.textPrimary, textAlign = TextAlign.Center)
+    }
+}
+
+/**
+ * 图标加徽标。红点落在图标右上角内。短文字压住图标右上角，下沿不过图标一半，所以不会盖到格名；字号放大后向上长，
+ * 超出格子上内边距的部分把图标往下推；靠边放不下时往左收。
+ */
+@Composable
+private fun BadgedPicture(
+    badge: EntryBadge,
+    picture: @Composable () -> Unit,
+) {
+    if (badge.text == null) {
+        Box(contentAlignment = Alignment.TopEnd) {
+            picture()
+            Box(Modifier.size(CouliSpacing.space2).background(CouliColors.statusErrorText, CircleShape))
+        }
+        return
+    }
+    Layout(
+        content = {
+            picture()
+            Text(
+                text = badge.text,
+                style = CouliTypography.caption,
+                color = CouliColors.textInverse,
+                maxLines = 1,
+                modifier =
+                    Modifier
+                        .clearAndSetSemantics {}
+                        .background(CouliColors.brandPrimary, RoundedCornerShape(CouliRadius.pill))
+                        .padding(horizontal = CouliSpacing.space1),
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val (icon, label) = measurables.map { it.measure(loose) }
+        val iconX = (constraints.maxWidth - icon.width) / 2
+        val overhang = label.height - icon.height / 2
+        val iconY = (overhang - CouliSpacing.space2.roundToPx()).coerceAtLeast(0)
+        layout(constraints.maxWidth, iconY + icon.height) {
+            icon.place(iconX, iconY)
+            label.place((iconX + icon.width / 2).coerceAtMost(constraints.maxWidth - label.width).coerceAtLeast(0), iconY - overhang)
+        }
     }
 }
 

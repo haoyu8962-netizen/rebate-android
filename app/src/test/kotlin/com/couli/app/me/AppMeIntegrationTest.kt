@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -49,10 +50,12 @@ import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.routing.RoutingPrivacyHooks
+import com.couli.app.routing.WebTargets
 import com.couli.app.shell.AppShell
 import com.couli.app.shell.BASIC_MODE_PAGE_TAG
 import com.couli.app.web.bridgeGetMe
 import com.couli.core.clientcore.AmountMaskStore
+import com.couli.core.clientcore.ClientEvent
 import com.couli.core.clientcore.ConfigReply
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clipboard.ClipRead
@@ -79,6 +82,7 @@ import com.couli.core.network.NetworkHooks
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
 import com.couli.core.network.ReplayMode
+import com.couli.core.network.SessionTokens
 import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.CredentialCleanerRegistry
 import com.couli.core.privacy.PrivacyGate
@@ -101,7 +105,9 @@ import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -122,6 +128,7 @@ import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -165,17 +172,26 @@ class AppMeIntegrationTest {
     private lateinit var api: ApiClient
     private lateinit var me: AppMe
     private lateinit var privacy: AppPrivacy
-    private lateinit var tokens: MemorySessionTokens
+    private lateinit var tokens: SessionTokens
+    private lateinit var clipboard: AppClipboard
+
+    /** [launch] 用的会话；不给就是新登录一次。 */
+    private var session: SessionTokens? = null
     private lateinit var local: MeLocalStore
     private lateinit var cleaners: CredentialCleanerRegistry
     private val inFlight = InFlightCalls()
     private val system = FakeClipboard()
     private val ports = FakeSystem()
+
+    /** 交给 AppMe 的系统能力：默认是 [ports]，要真实图片加载器的用例换成 AndroidMeSystem。 */
+    private var systemPorts: MeSystemPorts = ports
+    private var newStore: () -> MeLocalStore = { MeLocalStore(context) }
     private val push = FakePushSource()
     private var forced = 0
     private var update = UpdateCheck.OK
     private val requests = mutableListOf<Recorded>()
     private val answers = mutableMapOf<String, (RecordedRequest) -> MockResponse>()
+    private val events = mutableListOf<ClientEvent>()
 
     // 假服务的状态
     @Volatile private var risk = "normal"
@@ -431,13 +447,23 @@ class AppMeIntegrationTest {
         restorer: StateRestorationTester? = null,
         adapters: List<com.couli.feature.login.ThirdPartyAuthAdapter>? = null,
     ) {
+        assemble(session ?: if (user == null) MemorySessionTokens() else signedIn(user), decision, adapters)
+        show(restorer)
+    }
+
+    /** 一个进程里的各个对象，还没有页面。 */
+    private fun assemble(
+        session: SessionTokens,
+        decision: String = "consented",
+        adapters: List<com.couli.feature.login.ThirdPartyAuthAdapter>? = null,
+    ) {
         val gate =
             PrivacyGate(MemoryStore(decision), clock = { clock }, bundledPolicyVersion = "3").apply {
                 retryScheduler = RetryScheduler { _, _ -> }
             }
         privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { clock }).also { it.coldStart() }
         val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
-        tokens = if (user == null) MemorySessionTokens() else MemorySessionTokens("access-$user", "refresh-$user", "full", user)
+        tokens = session
         routing =
             AppRouting(
                 context,
@@ -451,7 +477,7 @@ class AppMeIntegrationTest {
                 initialUpdate = update,
             )
         privacy.onConclusionChanged { routing.privacy.value = it }
-        local = MeLocalStore(context)
+        local = newStore()
         val main = android.os.Handler(Looper.getMainLooper())
         val api =
             ApiClient(
@@ -492,7 +518,6 @@ class AppMeIntegrationTest {
                 clock = { clock },
                 bundled = config(),
             )
-        lateinit var clipboard: AppClipboard
         composeRule.runOnUiThread {
             login =
                 AppLogin(
@@ -539,11 +564,13 @@ class AppMeIntegrationTest {
                     writer = { text -> clipboard.writer.write(text) },
                     local = local,
                     mask = AmountMaskStore(context),
-                    system = ports,
+                    system = systemPorts,
                     pushSource = push,
                     nickname = nicknameBackend,
                     notify = notifyBackend,
                     clock = { clock },
+                    envKey = { "test" },
+                    track = { events += it },
                 ).also { it.connect { listener -> updateListeners += listener } }
             cleaners =
                 CredentialCleanerRegistry().apply {
@@ -557,6 +584,9 @@ class AppMeIntegrationTest {
             gate.withdrawalCleanup = { cleaners.cleanAll() }
             login.customerService = me.cs::open
         }
+    }
+
+    private fun show(restorer: StateRestorationTester?) {
         val content: @androidx.compose.runtime.Composable () -> Unit = {
             CompositionLocalProvider(
                 LocalCouliAnnouncer provides
@@ -584,6 +614,9 @@ class AppMeIntegrationTest {
         if (restorer != null) restorer.setContent(content) else composeRule.setContent(content)
         settle()
     }
+
+    /** 一次登录：登录世代是新的（与令牌一起存，刷新不变）。 */
+    private fun signedIn(user: String) = MemorySessionTokens("access-$user", "refresh-$user", "full", user)
 
     private val updateListeners = mutableListOf<(UpdateCheck) -> Unit>()
 
@@ -791,6 +824,438 @@ class AppMeIntegrationTest {
     private fun t(key: String): String = MeDraftTexts.text(key)
 
     private fun body(recorded: Recorded): JsonObject = Json.parseToJsonElement(recorded.body).jsonObject
+
+    // ---------------------------------------------------------------- 更多服务（BR-TEXT-28 / 30，AC-S1-193）
+
+    private fun servicesPage(vararg entries: Pair<String, String>): String {
+        val hash = "d".repeat(64)
+        val items =
+            entries.joinToString(",") { (title, action) ->
+                """{"title":"$title","icon":{"url":"https://img.example.test/$hash.svg","sha256":"$hash"},"action":$action}"""
+            }
+        return """{"page_key":"me","version":7,"ttl_sec":600,"sections":[{"id":"more_services","type":"icon_grid","version":1,""" +
+            """"data_source":{"kind":"static","items":[$items]}}]}"""
+    }
+
+    /** 真实路由表和可信来源：没放行的、核心入口、外链、名单外的网页都不出现；只报一次，不带名称和参数；退出后缓存不留。 */
+    @Test
+    fun servicesShowOnlyWhatThisAppMayOpenAndLeaveWithTheAccount() {
+        val refused =
+            listOf(
+                "热销榜" to """{"route":"HotRankList"}""",
+                "分享赚" to """{"route":"ShareHub"}""",
+                "收藏" to """{"route":"Favorites"}""",
+                "注销" to """{"route":"DeleteAccount"}""",
+                "钱包页" to """{"route":"Wallet"}""",
+                "更新" to """{"route":"ForceUpdate"}""",
+                "登录页" to """{"route":"Login"}""",
+                "绑手机" to """{"route":"BindPhone"}""",
+                "外链" to """{"route":"ExternalPage","params":{"url":"https://example.test/"}}""",
+                "网页" to """{"route":"WebPage","params":{"url":"https://h5.example.test/topic"}}""",
+            )
+        val trusted = "专题" to """{"route":"WebPage","params":{"url":"https://topic.example.test/sale"}}"""
+        val body = servicesPage(*refused.toTypedArray(), trusted, "买前必读" to """{"route":"Rules"}""")
+        synchronized(answers) { answers["/v1/pages/me"] = { envelope(body) } }
+        launch()
+        composeRule.runOnUiThread { routing.webTargets = { WebTargets(bridgeOrigins = listOf("https://topic.example.test")) } }
+        open("Me")
+        idleUntil { text("买前必读") == 1 }
+        assertEquals("可信来源里的网页照常显示", 1, text("专题"))
+        refused.forEach { (title, _) -> assertEquals(title, 0, text(title)) }
+        val owner = servicesOwner()
+        assertNotNull(local.services(owner))
+
+        val errors = events.filter { it.name == "sdui_card_error" }
+        assertEquals("同一版页面、同一原因只报一次", listOf("bad_action"), errors.map { it.fields.getValue("reason").content })
+        assertEquals("Me", errors.single().page)
+        assertEquals(
+            "7",
+            errors
+                .single()
+                .fields
+                .getValue("page_version")
+                .content,
+        )
+        assertFalse(
+            errors
+                .single()
+                .fields.values
+                .any { it.content.contains("http") || it.content.contains("热销榜") },
+        )
+
+        switchSession(null)
+        assertEquals(0, text("买前必读"))
+        assertNull(local.services(owner))
+    }
+
+    /** 此刻这个身份的缓存归属。 */
+    private fun servicesOwner(): String = checkNotNull(me.env.servicesOwner(me.identity.value))
+
+    /** 本机偏好里还留着「买前必读」这一格。 */
+    private fun servicesOnDisk(): Boolean {
+        val prefs = context.getSharedPreferences(MeLocalStore.NAMESPACE, Context.MODE_PRIVATE)
+        return prefs.all.values.any { "买前必读" in it.toString() }
+    }
+
+    /** 上一个进程里存下一页，没清理就被杀；这个进程用 [next] 打开「我的」，新应答还没回来：页面上有几格「买前必读」。 */
+    private fun servicesShownAfterARestart(next: (MemorySessionTokens) -> SessionTokens): Int {
+        val first = signedIn("user-one")
+        assemble(first)
+        local.saveServices(servicesOwner(), servicesPage("买前必读" to """{"route":"Rules"}"""), clock)
+        assertTrue(servicesOnDisk())
+
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        synchronized(answers) {
+            answers["/v1/pages/me"] = {
+                arrived.countDown()
+                release.await(WAIT_S, TimeUnit.SECONDS)
+                envelope(servicesPage())
+            }
+        }
+        session = next(first)
+        launch()
+        open("Me")
+        idleUntil { arrived.count == 0L }
+        return text("买前必读").also { release.countDown() }
+    }
+
+    /** 缓存归属带上持久化的登录世代，和订单、钱包缓存同一口径：同一账号退出后重新登录也是另一份。 */
+    @Test
+    fun servicesOfAnEarlierSignInAreNotReadAfterARestart() = assertEquals(0, servicesShownAfterARestart { signedIn("user-one") })
+
+    @Test
+    fun servicesOfTheSameSignInAreReadAfterARestart() = assertEquals(1, servicesShownAfterARestart { it })
+
+    /** 登录世代读不出（未知）：不读也不存，页面照常显示这次取到的。 */
+    @Test
+    fun servicesAreNotReadWhenTheSignInIsUnknown() = assertEquals(0, servicesShownAfterARestart { WithoutLoginEpoch(it) })
+
+    @Test
+    fun servicesAreNotStoredWhenTheSignInIsUnknown() {
+        answerServicesFor("user-one", servicesPage("买前必读" to """{"route":"Rules"}"""))
+        session = WithoutLoginEpoch(signedIn("user-one"))
+        launch()
+        open("Me")
+        idleUntil { text("买前必读") == 1 }
+        assertFalse(servicesOnDisk())
+    }
+
+    /** 同一进程里同一账号重新登录：上一次登录存的那页不再显示。 */
+    @Test
+    fun signingInAgainWithTheSameAccountStartsWithoutTheOldServices() {
+        answerServicesFor("user-one", servicesPage("买前必读" to """{"route":"Rules"}"""))
+        launch()
+        open("Me")
+        idleUntil { text("买前必读") == 1 }
+        val before = servicesOwner()
+        synchronized(answers) { answers["/v1/pages/me"] = { envelope("null", code = 50001) } }
+        switchSession("user-one")
+        assertEquals(0, text("买前必读"))
+        assertNotEquals("另一次登录，另一份归属", before, servicesOwner())
+    }
+
+    /** 刷新令牌不是重新登录：缓存照旧能读。 */
+    @Test
+    fun refreshingTheTokensKeepsTheServices() {
+        answerServicesFor("user-one", servicesPage("买前必读" to """{"route":"Rules"}"""))
+        launch()
+        open("Me")
+        idleUntil { text("买前必读") == 1 }
+        composeRule.runOnUiThread {
+            assertTrue(tokens.replaceIf(tokens.generation, "access-user-one-2", "refresh-user-one-2", "full"))
+            me.syncIdentity()
+        }
+        settle()
+        assertNotNull(local.services(servicesOwner()))
+    }
+
+    /** 不提供持久化登录世代的令牌存储。 */
+    private class WithoutLoginEpoch(
+        real: SessionTokens,
+    ) : SessionTokens by real
+
+    /** 上一个账号的更多服务换人之后才到：不显示，也不落盘。 */
+    @Test
+    fun lateServicesOfThePreviousAccountAreNeitherShownNorStored() {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        synchronized(answers) {
+            answers["/v1/pages/me"] = {
+                arrived.countDown()
+                release.await(WAIT_S, TimeUnit.SECONDS)
+                envelope(servicesPage("买前必读" to """{"route":"Rules"}"""))
+            }
+        }
+        launch()
+        open("Me")
+        assertTrue(arrived.await(WAIT_S, TimeUnit.SECONDS))
+        synchronized(answers) { answers["/v1/pages/me"] = { envelope(servicesPage()) } }
+        switchSession("user-two")
+        release.countDown()
+        Thread.sleep(LATE_MS)
+        settle()
+        assertEquals(0, text("买前必读"))
+        assertFalse(servicesOnDisk())
+    }
+
+    /** 换账号时旧账号的缓存写不掉：照常换过去，旧内容不再读；能写之后补删，设备级偏好不动。 */
+    @Test
+    fun switchingAccountsOnAFullDiskNeverReadsTheOldServicesAgain() {
+        val prefs = FlakyPrefs(context.getSharedPreferences(MeLocalStore.NAMESPACE, Context.MODE_PRIVATE))
+        newStore = { MeLocalStore(prefs, context.getSharedPreferences(MeLocalStore.PENDING_NAMESPACE, Context.MODE_PRIVATE)) }
+        answerServicesFor("user-one", servicesPage("买前必读" to """{"route":"Rules"}"""))
+        launch()
+        assertTrue(local.markGuideClosed(7L))
+        open("Me")
+        idleUntil { text("买前必读") == 1 }
+        val owner = servicesOwner()
+        assertNotNull(local.services(owner))
+
+        prefs.failing = true
+        switchSession("user-two")
+        assertEquals("user-two", me.identity.value.account)
+        assertEquals(0, text("买前必读"))
+        assertNull("没清掉之前不读旧内容", local.services(owner))
+
+        prefs.failing = false
+        assertNull(local.services(owner))
+        assertTrue("能写之后补删", prefs.all.values.none { "买前必读" in it.toString() })
+        assertEquals(7L, local.guideClosedAt())
+    }
+
+    // ---------------------------------------------------------------- 更多服务的图标：下载跟着身份走
+
+    /** 只有 [user] 有「更多服务」，别人拿到的是空的。 */
+    private fun answerServicesFor(
+        user: String,
+        page: String,
+    ) = synchronized(answers) {
+        answers["/v1/pages/me"] = { request ->
+            envelope(if (request.getHeader("Authorization") == "Bearer access-$user") page else servicesPage())
+        }
+    }
+
+    private fun withIcon(
+        hold: IconHost.Hold,
+        listed: Boolean = true,
+        block: (IconHost) -> Unit,
+    ) = IconHost(context, hold).use { host ->
+        val icon = """{"url":"${host.url}","sha256":"${host.sha256}"}"""
+        val item = """{"title":"买前必读","icon":$icon,"action":{"route":"Rules"}}"""
+        systemPorts = AndroidMeSystem(context, permissions = null, device = Device, images = host.images)
+        val page =
+            """{"page_key":"me","version":7,"ttl_sec":600,"sections":[{"id":"more_services","type":"icon_grid","version":1,""" +
+                """"data_source":{"kind":"static","items":[$item]}}]}"""
+        answerServicesFor("user-one", if (listed) page else servicesPage())
+        launch()
+        open("Me")
+        block(host)
+    }
+
+    private fun withdraw() {
+        composeRule.runOnUiThread { me.withdrawConsent(me.identity.value) }
+        idleUntil { privacy.conclusion == PrivacyState.BASIC_MODE && !me.identity.value.member }
+        settle()
+    }
+
+    /** 扣住的那一步放开之后，什么都没有留下。 */
+    private fun assertNothingKept(host: IconHost) {
+        host.release()
+        Thread.sleep(LATE_MS)
+        settle()
+        assertEquals("内存里没有", 0, host.images.memoryBytes)
+        assertEquals("磁盘上没有", emptyList<String>(), host.stored)
+    }
+
+    /** 页面这时没有在刷新（例如 App 在后台），取消不能等它重画。 */
+    private fun assertDownloadStopsWith(leave: () -> Unit) =
+        withIcon(IconHost.Hold.DOWNLOAD) { host ->
+            idleUntil { host.held }
+            composeRule.mainClock.autoAdvance = false
+            leave()
+            val canceled = host.awaitCanceled()
+            composeRule.mainClock.autoAdvance = true
+            assertTrue("请求已取消", canceled)
+            assertNothingKept(host)
+        }
+
+    @Test
+    fun switchingAccountsCancelsAnIconDownload() = assertDownloadStopsWith { switchSession("user-two") }
+
+    @Test
+    fun loggingOutCancelsAnIconDownload() = assertDownloadStopsWith { switchSession(null) }
+
+    @Test
+    fun withdrawingConsentCancelsAnIconDownload() = assertDownloadStopsWith { withdraw() }
+
+    @Test
+    fun switchingTheEnvironmentCancelsAnIconDownload() =
+        assertDownloadStopsWith {
+            composeRule.runOnUiThread {
+                inFlight.onEnvironmentSwitching()
+                me.onEnvironmentSwitched()
+            }
+        }
+
+    private fun assertLateIconIsDropped(leave: () -> Unit) =
+        withIcon(IconHost.Hold.DECODE) { host ->
+            idleUntil { host.held }
+            leave()
+            assertNothingKept(host)
+        }
+
+    @Test
+    fun anIconDecodedAfterAnAccountSwitchIsNotKept() = assertLateIconIsDropped { switchSession("user-two") }
+
+    @Test
+    fun anIconDecodedAfterConsentWasWithdrawnIsNotKept() = assertLateIconIsDropped { withdraw() }
+
+    // ---- 已确认撤回或退出、请求还没回来的这段时间（最长 15 秒）
+
+    /** 扣住 [path] 的应答，做 [leave]，在等它回来的时候跑 [block]。 */
+    private fun whileWaitingFor(
+        path: String,
+        leave: () -> Unit,
+        block: () -> Unit,
+    ) {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        synchronized(answers) {
+            answers[path] = {
+                arrived.countDown()
+                release.await(WAIT_S, TimeUnit.SECONDS)
+                envelope("{}")
+            }
+        }
+        composeRule.runOnUiThread(leave)
+        try {
+            idleUntil { arrived.count == 0L }
+            assertTrue("还在等，会话还没清", tokens.accessToken != null)
+            block()
+            assertTrue("整段都在等待里", tokens.accessToken != null)
+        } finally {
+            release.countDown()
+        }
+        idleUntil { !me.identity.value.member }
+    }
+
+    private fun whileWithdrawing(block: () -> Unit) {
+        whileWaitingFor("/v1/consents", { me.withdrawConsent(me.identity.value) }) {
+            assertEquals("本地撤回还没做", PrivacyState.CONSENTED, privacy.conclusion)
+            block()
+        }
+    }
+
+    private fun whileLoggingOut(block: () -> Unit) {
+        whileWaitingFor("/v1/auth/logout", { me.logout(me.identity.value) { true } }, block)
+    }
+
+    private fun assertDownloadStopsDuring(waiting: (() -> Unit) -> Unit) =
+        withIcon(IconHost.Hold.DOWNLOAD) { host ->
+            idleUntil { host.held }
+            waiting {
+                assertTrue("确认那一刻就取消请求", host.awaitCanceled())
+                assertNothingKept(host)
+            }
+            assertNothingKept(host)
+        }
+
+    @Test
+    fun confirmingAWithdrawalCancelsAnIconDownloadAtOnce() = assertDownloadStopsDuring(::whileWithdrawing)
+
+    @Test
+    fun confirmingALogoutCancelsAnIconDownloadAtOnce() = assertDownloadStopsDuring(::whileLoggingOut)
+
+    /** 确认撤回时其他停报动作（会写盘）排在前后都一样：轮到它们时图标已经停了。 */
+    private fun whileOthersHearOfTheWithdrawal(
+        hold: IconHost.Hold,
+        heard: (IconHost) -> Unit,
+    ) = withIcon(hold) { host ->
+        idleUntil { host.held }
+        var calls = 0
+        privacy.onWithdrawConfirmed {
+            calls++
+            heard(host)
+        }
+        withdraw()
+        assertEquals(1, calls)
+        assertNothingKept(host)
+    }
+
+    @Test
+    fun anIconDownloadIsCancelledBeforeOthersHearOfTheWithdrawal() {
+        var canceled = false
+        whileOthersHearOfTheWithdrawal(IconHost.Hold.DOWNLOAD) { canceled = it.awaitCanceled() }
+        assertTrue(canceled)
+    }
+
+    @Test
+    fun anIconArrivingWhileOthersHearOfTheWithdrawalIsNotKept() {
+        var kept: Pair<Int, List<String>>? = null
+        whileOthersHearOfTheWithdrawal(IconHost.Hold.DECODE) {
+            it.release()
+            Thread.sleep(LATE_MS)
+            kept = it.images.memoryBytes to it.stored
+        }
+        assertEquals(0 to emptyList<String>(), kept)
+    }
+
+    private fun assertIconArrivingDuringIsDropped(waiting: (() -> Unit) -> Unit) =
+        withIcon(IconHost.Hold.DECODE) { host ->
+            idleUntil { host.held }
+            waiting { assertNothingKept(host) }
+            assertNothingKept(host)
+        }
+
+    @Test
+    fun anIconArrivingWhileAWithdrawalIsPendingIsNotKept() = assertIconArrivingDuringIsDropped(::whileWithdrawing)
+
+    @Test
+    fun anIconArrivingWhileALogoutIsPendingIsNotKept() = assertIconArrivingDuringIsDropped(::whileLoggingOut)
+
+    /** 页面这时要一张图标。 */
+    private fun askForIcon(host: IconHost): ImageBitmap? {
+        val asked = me.deps.service.async { me.env.verifiedImage(host.url, host.sha256) }
+        idleUntil { asked.isCompleted }
+        return runBlocking { asked.await() }
+    }
+
+    /** 等待期间不发新的图标请求；之后回到会员身份，图标照常能取。 */
+    private fun assertNoIconIsAskedForDuring(
+        waiting: (() -> Unit) -> Unit,
+        comeBack: () -> Unit,
+    ) = withIcon(IconHost.Hold.NOTHING, listed = false) { host ->
+        waiting {
+            assertNull(askForIcon(host))
+            assertEquals("没有发请求", 0, host.requests)
+            assertNothingKept(host)
+        }
+        comeBack()
+        assertNotNull("又是会员了，可以重新取", askForIcon(host))
+        assertEquals(1, host.requests)
+    }
+
+    @Test
+    fun noIconIsRequestedWhileAWithdrawalIsPending() =
+        assertNoIconIsAskedForDuring(::whileWithdrawing) {
+            composeRule.runOnUiThread {
+                privacy.requestFullFunction()
+                privacy.agree()
+            }
+            settle()
+            switchSession("user-one")
+        }
+
+    @Test
+    fun noIconIsRequestedWhileALogoutIsPending() = assertNoIconIsAskedForDuring(::whileLoggingOut) { switchSession("user-one") }
+
+    @Test
+    fun anIconIsKeptWhileTheAccountStays() =
+        withIcon(IconHost.Hold.NOTHING) { host ->
+            idleUntil { host.images.memoryBytes > 0 && host.stored.isNotEmpty() }
+            assertEquals(1, text("买前必读"))
+        }
 
     // ---------------------------------------------------------------- AC-S1-77：游客、个性化、撤回、基本模式
 

@@ -15,6 +15,7 @@ import com.couli.app.me.MeVisualEnv
 import com.couli.app.me.MeVisualFixtures
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.orders.OrderJson
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
@@ -113,6 +114,21 @@ internal class PromotionFixture(
             basis: String = "normal",
             invalid: Boolean = false,
         ) = """{"invalid":$invalid,"platform":"jd","product_key":"$key","product_card":${card(key, title, basis)}}"""
+
+        /** 一条自购订单（订单列表接口的行）。 */
+        fun orderRow(
+            id: String = "order-1",
+            status: String = "PAID",
+            est: Long? = 123,
+            platform: String = "taobao",
+            number: String = "3741234567890121201",
+        ) = """{"order_id":"$id","platform":"$platform","title":"纯牛奶 250ml×12 盒","image_url":null,"pay_amount_fen":4560,"quantity":1,
+            "display_status":"$status","reason":null,"est_rebate_fen":$est,"paid_at":"2026-10-12T09:05:00+08:00",
+            "is_other_product":false,"order_no":"$number"}"""
+
+        fun orders(vararg rows: String) = json("""{"items":[${rows.joinToString(",")}],"next_cursor":null}""")
+
+        fun order(row: String = orderRow()) = checkNotNull(OrderJson.listData(orders(row))).items.single()
 
         fun favorites(vararg rows: String) = json("""{"items":[${rows.joinToString(",")}],"next_cursor":null}""")
     }

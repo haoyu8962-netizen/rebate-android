@@ -243,6 +243,7 @@ internal class SingleSettle10405Graph(
                 wallet,
                 orders,
                 push,
+                Provider { tracker },
             )
         val consentReport = AppModule.firstLaunchConsentReport(context, Provider { client }, Provider { privacy })
         homeRenewal = AppModule.consentRenewal(context, client, privacy, Provider { consentReport }, AppModule.bridgeHostRegistry())

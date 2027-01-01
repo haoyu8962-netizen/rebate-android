@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.couli.app.home.HomeTonalButton
 import com.couli.app.home.RebateCopy
 import com.couli.app.trade.AuthManageEntry
 import com.couli.core.designsystem.CouliButton
@@ -52,6 +51,7 @@ import com.couli.core.designsystem.TabItem
 import com.couli.core.home.HomeDraftTexts
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.wallet.WalletDraftTexts
+import com.couli.feature.me.MessageBell
 import com.couli.generated.DefaultTexts
 
 const val TAB_SHELL_TAG = "tab_shell"
@@ -59,7 +59,6 @@ const val BASIC_MODE_PAGE_TAG = "basic_mode_page"
 const val BASIC_MODE_ENABLE_TAG = "basic_mode_enable_full"
 const val BASIC_MODE_SETTINGS_TAG = "basic_mode_settings"
 const val HOME_SEARCH_ENTRY_TAG = "home_search_entry"
-const val HOME_ASK_AI_TAG = "home_ask_ai"
 
 /** 底部四个 Tab：路由名（routes.json）→ 图标与名称（名称取 [ShellDraftTexts]，TODO(N-16)）。 */
 enum class ShellTab(
@@ -209,16 +208,16 @@ private fun SearchEntry(
 }
 
 /**
- * 首页 Tab（已同意）：顶部搜索行吸顶（APP-11v G-V02：搜索入口 +【问 AI】浅底次按钮，限宽 600 居中，03 §10.4），下面是首页内容（[content]：
- * 首页 SDUI 列表，剪贴板提示条、游客价值卡、粘贴卡作为同一列表的头部项，经 [com.couli.app.home.LocalHomeNativeHeader] 传入，与 SDUI 卡一起滚动、
+ * 首页 Tab（已同意）：顶部搜索行吸顶（搜索入口、【查返利】、铃铛，限宽 600 居中，03 §10.4；AI 入口只在底栏），下面是首页内容（[content]：
+ * 首页 SDUI 列表，剪贴板提示条、平台返利、卡组、我的返利作为同一列表的头部项，经 [com.couli.app.home.LocalHomeNativeHeader] 传入，与 SDUI 卡一起滚动、
  * 一起下拉刷新）。
  */
 @Composable
 fun HomeWithSearch(
     onSearch: () -> Unit,
-    onAskAi: (() -> Unit)? = null,
     onCheck: (() -> Unit)? = null,
     onMessages: (() -> Unit)? = null,
+    unread: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -243,29 +242,7 @@ fun HomeWithSearch(
                     modifier = Modifier.weight(1f).testTag(HOME_SEARCH_ENTRY_TAG),
                 )
             }
-            if (onMessages != null) {
-                CouliIconButton(
-                    CouliIcons.bell,
-                    MeDraftTexts.text("me.bell"),
-                    onMessages,
-                    Modifier.testTag("home.messages"),
-                )
-            } else if (onAskAi != null && onCheck != null) {
-                CouliIconButton(
-                    CouliIcons.chat,
-                    HomeDraftTexts.text(HomeDraftTexts.ASK_AI),
-                    onAskAi,
-                    Modifier.background(CouliColors.brandSubtle, CircleShape).testTag(HOME_ASK_AI_TAG),
-                    tint = CouliColors.brandEmphasis,
-                )
-            } else if (onAskAi != null) {
-                HomeTonalButton(
-                    text = HomeDraftTexts.text(HomeDraftTexts.ASK_AI),
-                    onClick = onAskAi,
-                    icon = CouliIcons.chat,
-                    modifier = Modifier.testTag(HOME_ASK_AI_TAG),
-                )
-            }
+            if (onMessages != null) MessageBell(unread, onMessages, Modifier.testTag("home.messages"))
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
     }

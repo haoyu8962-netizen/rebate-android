@@ -34,9 +34,11 @@ import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardSettingsRow
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.home.AppHome
+import com.couli.app.home.DeckMemory
 import com.couli.app.home.LocalHomeNativeHeader
 import com.couli.app.home.RebateWorkspace
 import com.couli.app.home.rememberHomeNativeHeader
+import com.couli.app.home.rememberHomeUnread
 import com.couli.app.login.AppLogin
 import com.couli.app.login.LoginNoticeHost
 import com.couli.app.me.AppMe
@@ -454,7 +456,7 @@ private fun TabRoot(
     val noGray = remember { MutableStateFlow(false) }
     val gray by (home?.grayscale ?: noGray).collectAsStateWithLifecycle()
     if (tab == ShellTab.HOME) {
-        HomeTabContent(clipboard, routing, basicMode, destination, gray, onEnableFullFunction, home, agent, registry, me)
+        HomeTabContent(clipboard, routing, basicMode, destination, gray, onEnableFullFunction, home, registry, me)
     } else if (tab == ShellTab.AGENT && agent != null) {
         // Agent 页（APP-10）：控制器在 AppAgent 里按身份建立与作废，切 Tab 不销毁对话（只撤销本次进入世代）
         AgentRoute(agent, readonly)
@@ -625,7 +627,6 @@ private fun HomeTabContent(
     gray: Boolean,
     onEnableFullFunction: () -> Unit,
     home: AppHome?,
-    agent: AppAgent?,
     registry: RoutePageRegistry,
     me: AppMe?,
 ) {
@@ -651,7 +652,8 @@ private fun HomeTabContent(
             clipboard = clipboard.takeIf { !basicMode },
             guest = basicMode || session == SessionState.GUEST,
             member = me.takeIf { board != null && session != SessionState.GUEST },
-            onOrders = lookup?.let { { routing.router.open(inAppRequest(ShellTab.ORDERS.route)) } },
+            rebate = lookup != null,
+            deck = home?.deck ?: remember { DeckMemory() },
             onLogin = { routing.router.open(inAppRequest(RouteNames.LOGIN)) },
         )
     Box(modifier = Modifier.fillMaxSize().homeGrayscale(gray)) {
@@ -662,20 +664,12 @@ private fun HomeTabContent(
                 onEnableFullFunction = onEnableFullFunction,
             ) { CompositionLocalProvider(LocalHomeNativeHeader provides header) { registry.Render(destination) } }
         } else {
-            // 有消息中心的会员在搜索行直达消息。AI 仍走原底栏，其他场景保留原顶部入口。
+            // 铃铛游客也有：点了由守卫带去登录，登录后进消息。AI 入口只在底栏。
             HomeWithSearch(
-                onMessages = if (board != null) me?.homeMessages() else null,
+                onMessages = if (board != null) homeMessages(me, routing) else null,
+                unread = if (board != null && me != null) rememberHomeUnread(me, home) else false,
                 onCheck = lookup?.let { desk -> { desk.show(RebatePage.LOOKUP) } },
                 onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
-                // G56（FU-HM-0715 口径）：入口开关关闭时【问 AI】一并隐藏
-                onAskAi =
-                    home?.takeIf { agent?.entryVisible() != false }?.let {
-                        {
-                            routing.router.open(
-                                inAppRequest(ShellTab.AGENT.route),
-                            )
-                        }
-                    },
             ) {
                 CompositionLocalProvider(LocalHomeNativeHeader provides header, LocalHomePlatformRail provides board?.shownPlatforms()) {
                     registry.Render(destination)
@@ -692,12 +686,22 @@ private fun AppClipboard.shownPlatforms(): Set<String> {
     return remember(this, version) { rebateLookup.platforms().toSet() }
 }
 
-/** 重新校验首次绘制时的身份与可用路由，防止切换账号后沿用旧入口。 */
-private fun AppMe.homeMessages(): (() -> Unit)? {
-    val env = deps.env
-    val user = env.identity()
+/** 会员每次点都重新核对身份与可用路由，防止切换账号后沿用旧入口；注销冷静期不给。游客直接经 Router，由守卫带去登录。 */
+private fun homeMessages(
+    me: AppMe?,
+    routing: AppRouting,
+): (() -> Unit)? {
+    val env = me?.deps?.env
+    val user = env?.identity()?.takeIf { it.member }
+    if (env == null || user == null) {
+        return {
+            routing.router.open(inAppRequest(MESSAGES_ROUTE))
+            Unit
+        }.takeIf { MESSAGES_ROUTE in routing.availableRoutes() }
+    }
 
-    fun available() = user.member && user.current(env) && "Messages" in env.availableRoutes() && env.sessionScope() != "deletion_only"
-    if (!available()) return null
-    return { if (available()) env.open("Messages") }
+    fun available() = user.current(env) && MESSAGES_ROUTE in env.availableRoutes() && env.sessionScope() != "deletion_only"
+    return { if (available()) env.open(MESSAGES_ROUTE) }.takeIf { available() }
 }
+
+private const val MESSAGES_ROUTE = "Messages"

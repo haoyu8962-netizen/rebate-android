@@ -23,10 +23,13 @@ import com.couli.app.clipboard.ClipboardPreferences
 import com.couli.app.clipboard.SampleCipher
 import com.couli.app.clipboard.connect
 import com.couli.app.clipboard.regressionImportPreferences
+import com.couli.app.me.AppMe
+import com.couli.app.me.MeSystemPorts
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.shell.AppShell
+import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
@@ -46,6 +49,7 @@ import com.couli.core.network.UnregisteredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.RetryScheduler
+import com.couli.core.push.NoPushTokenSource
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.SessionState
 import com.couli.core.router.UpdateCheck
@@ -71,6 +75,11 @@ internal class HomeVisualTestHost(
     var config = HomeVisualFixtures.config
     var images: ProductImageLoader = HomeVisualFixtures.images
     var overlay: @Composable () -> Unit = {}
+
+    /** 首页上属于会员本人的内容（铃铛未读、「我的返利」）要用到「我的」的接线；缺省不接，和没登录前一样只画公共部分。 */
+    var withMe = false
+    var me: AppMe? = null
+        private set
     var surface = Color.Unspecified
         private set
     var border = Color.Unspecified
@@ -141,6 +150,7 @@ internal class HomeVisualTestHost(
                             navController = rememberNavController(),
                             home = home,
                             clipboard = clipboard,
+                            me = me,
                             agent = agent,
                         )
                         overlay()
@@ -168,6 +178,7 @@ internal class HomeVisualTestHost(
                 tokens = tokens,
                 pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { HomeVisualFixtures.NOW },
             )
+        if (withMe) me = connectMe(client)
         agent =
             AppAgent(
                 client = client,
@@ -206,6 +217,27 @@ internal class HomeVisualTestHost(
             ).also { it.connect() }
     }
 
+    private fun connectMe(client: ApiClient): AppMe =
+        AppMe(
+            client = client,
+            tokens = tokens,
+            routing = routing,
+            privacy = privacy,
+            store = null,
+            login = { null },
+            updateCheck = { UpdateCheck.OK },
+            serverForced = {},
+            writer = { false },
+            local = null,
+            mask = AmountMaskStore(context),
+            system = HomeVisualSystem,
+            pushSource = NoPushTokenSource(),
+            nickname = null,
+            notify = null,
+            clock = { HomeVisualFixtures.NOW },
+            api = api,
+        )
+
     private fun connectClipboard(autoRead: Boolean?) {
         clipboard =
             AppClipboard(
@@ -242,6 +274,17 @@ internal class HomeVisualTestHost(
         rule.runOnUiThread {
             tokens.save("visual-access", "visual-refresh", "full", "visual-user")
             routing.updateSession(SessionState.PHONE_BOUND, resumePending = false)
+            me?.syncIdentity()
+            home.sync()
+        }
+        idle()
+    }
+
+    fun logout() {
+        rule.runOnUiThread {
+            tokens.clear()
+            routing.updateSession(SessionState.GUEST, resumePending = false)
+            me?.syncIdentity()
             home.sync()
         }
         idle()
@@ -259,4 +302,30 @@ internal class HomeVisualTestHost(
         if (::agent.isInitialized) rule.runOnUiThread { agent.onConsentWithdrawing() }
         work.cancel()
     }
+}
+
+private object HomeVisualSystem : MeSystemPorts {
+    override fun pushStatus() = "granted"
+
+    override fun pushDeniedAt(): Long? = null
+
+    override fun openNotificationSettings() = Unit
+
+    override fun openAppSettings() = Unit
+
+    override fun openExternal(url: String) = false
+
+    override fun wechatInstalled() = "unknown"
+
+    override fun cacheBytes(): Long? = null
+
+    override fun clearCache() = true
+
+    override fun clearWebCache() = true
+
+    override fun deviceId(): String? = null
+
+    override fun osVersion(): String? = null
+
+    override fun model(): String? = null
 }

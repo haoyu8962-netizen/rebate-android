@@ -743,7 +743,6 @@ class FuClipIntegrationTest {
         composeRule.waitForIdle()
         assertEquals("在途时粘贴入口不读", reads, system.reads)
         assertEquals("在途时不再发", 1, parseBodies().size)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertIsNotEnabled()
         composeRule.runOnUiThread { reply.complete(ApiResult.TransportFailure("io", null, null, false)) }
         idleUntil { !clipboard.busy.value }
     }
@@ -758,7 +757,7 @@ class FuClipIntegrationTest {
         val reply = CompletableDeferred<ApiResult>()
         gatedQueue += reply
         copy(LINK)
-        composeRule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).performClick()
+        composeRule.runOnUiThread { clipboard.paste(ManualPasteAction.ENTRY_HOME) }
         idleUntil { parseBodies().size == 1 }
         assertTrue(clipboard.busy.value)
         composeRule.onNodeWithTag(ClipboardScreens.SEARCH_BY_NAME).assertIsNotEnabled()

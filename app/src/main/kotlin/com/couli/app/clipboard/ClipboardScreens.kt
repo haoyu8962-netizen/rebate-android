@@ -39,7 +39,6 @@ import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardClassifier
 import com.couli.core.clipboard.ClipboardPromptBar
 import com.couli.core.clipboard.ClipboardPromptInfo
-import com.couli.core.clipboard.HomePasteCard
 import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
@@ -70,7 +69,6 @@ import kotlinx.coroutines.delay
 /** 剪贴板界面的测试标记（App 层）。 */
 object ClipboardScreens {
     const val HOME_AREA = "clipboard_home_area"
-    const val HOME_PASTE_BUTTON = "clipboard_home_paste_button"
     const val UNRECOGNIZED = "clipboard_unrecognized"
     const val SEARCH_BY_NAME = "clipboard_search_by_name"
     const val NOTICE = "clipboard_notice"
@@ -161,28 +159,6 @@ fun HomeClipboardTop(
         RetryInline(clipboard, origin = AppClipboard::isHomeOrigin, modifier = gap)
         InviteConfirmInline(clipboard, origin = AppClipboard::isHomeOrigin, enabled = !blocked, modifier = gap)
     }
-}
-
-/**
- * 首页常驻粘贴卡（Main-v3，G-V03）：一张卡、一个按钮——卡标题「粘贴查返利」（clipboard.paste_hint），按钮文字「粘贴查返利」（BR-ID-16 Android 自绘，
- * clipboard.paste_entry）。自动识别开关开或关都只有这一个入口。
- * 42901 禁用期 / 在途置灰。
- */
-@Composable
-fun HomeClipboardPaste(
-    clipboard: AppClipboard,
-    modifier: Modifier = Modifier,
-) {
-    val blocked by clipboard.blocked.collectAsStateWithLifecycle()
-    val busy by clipboard.busy.collectAsStateWithLifecycle()
-    HomePasteCard(
-        title = ClipboardDraftTexts.text("clipboard.paste_hint"),
-        actionText = ClipboardDraftTexts.text("clipboard.paste_entry"),
-        onClick = { clipboard.paste(ManualPasteAction.ENTRY_HOME) },
-        enabled = !blocked && !busy,
-        modifier = modifier.padding(bottom = CouliSpacing.space3),
-        buttonModifier = Modifier.testTag(ClipboardScreens.HOME_PASTE_BUTTON),
-    )
 }
 
 /** SearchTyping「粘贴查返利」（自绘按钮 + 说明文字）；42901 禁用期置灰（执行层另在 [AppClipboard.paste] 拦）。结果绑定当前页（发起页）。 */

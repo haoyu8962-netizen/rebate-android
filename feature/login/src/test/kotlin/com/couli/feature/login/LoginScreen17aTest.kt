@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -122,11 +123,9 @@ class LoginScreen17aTest {
             }
             composeRule.onNodeWithTag(LoginTags.RESEND).performClick()
             f.until("重发已到服务") { f.sends() == 2 }
-            composeRule
-                .onNodeWithTag(LoginTags.CODE)
-                .assertIsEnabled()
-                .assertIsFocused()
-                .performTextReplacement("12")
+            val field = composeRule.onNodeWithTag(LoginTags.CODE).assertIsEnabled().assertIsFocused()
+            field.performTextInput("1")
+            field.performTextInput("2")
             assertEquals("12", f.model.state.value.code)
         } finally {
             held.countDown()

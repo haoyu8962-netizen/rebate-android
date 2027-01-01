@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -41,10 +44,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -314,9 +319,18 @@ class BindPhoneViewModel(
         raw: String,
         b: BindPhoneBinding = binding,
     ) {
+        onCodeChange(CodeEdit.between(mutableState.value.code, raw), b)
+    }
+
+    /** 同上，输入框已按选区算出这次放进来的一段（[CodeTextField]）。格子里没变（放不下、不采用）就什么都不动，错误提示也保留。 */
+    internal fun onCodeChange(
+        edit: CodeEdit,
+        b: BindPhoneBinding,
+    ) {
         if (!live(b)) return
-        val code = CodeInput.sanitize(raw)
-        if (code != mutableState.value.code) codeRevision += 1
+        val code = CodeInput.sanitize(mutableState.value.code, edit)
+        if (code == mutableState.value.code) return
+        codeRevision += 1
         mutableState.update { it.copy(code = code, codeError = null) }
     }
 
@@ -615,6 +629,7 @@ class BindPhoneViewModel(
         b: BindPhoneBinding,
         permit: Long,
     ) {
+        val limitShown = mutableState.value.sendLimitedSec > 0
         tick()
         // FU-AND-0716 ④（iOS R1-04、APP-13a 共性第 23 条）：播报、弹窗、提示与字段错误只在发起时的页面许可仍有效时落地；
         // 失效时只留共享结算（倒计时、限流已在服务里记下），不存着等页面回来补弹
@@ -634,8 +649,9 @@ class BindPhoneViewModel(
                 outcome.route?.let(config.actions.onOpenRoute)
             }
 
+            // 红字与等待由剩余秒数带出（BR-TEXT-14「获取验证码被限流时的等待显示」），出现时播报一次
             SmsCountdown.STATE_RATE_LIMITED -> {
-                toast(text(outcome.textKey))
+                if (!limitShown) announce(text(outcome.textKey))
             }
 
             else -> {
@@ -803,6 +819,7 @@ class BindPhoneViewModel(
 
     private fun tick(announceEnd: Boolean = true) {
         val now = config.clock()
+        val limited = mutableState.value.sendLimitedSec > 0
         mutableState.update {
             it.copy(
                 resendSec = service.resendRemainingSec(it.phone),
@@ -831,6 +848,9 @@ class BindPhoneViewModel(
                 announce(texts.text("bind_phone.can_resend"))
             }
         }
+        // 这个号码的限流等待走完：播报一次；换号引起的重算不算
+        val limitEnded = limited && current.sendLimitedSec == 0 && current.resendSec == 0
+        if (announceEnd && limitEnded) announce(texts.text("login.code.can_resend"))
     }
 
     private fun announce(message: String) {
@@ -900,12 +920,12 @@ private fun BindPhoneBody(
     modifier: Modifier,
 ) {
     // APP-13v G-D17 / 编排 10-29 ①、评审 r1 R1-01 / R1-02 / R1-03：窄屏大字号时顶部区让位——手机号框、验证码、获取验证码与【绑定】须不滚动就在屏内。
-    // 档位只随窗口尺寸与字号重置；只在键盘收起、没有待确认卡、没有字段错误时，按格下一行（未滚动位置）下沿是否超出可视区逐档让位：
+    // 档位只随窗口尺寸与字号重置；只在键盘收起、没有待确认卡、没有字段错误和限流红字时，按格下一行（未滚动位置）下沿是否超出可视区逐档让位：
     // 并号提示条挪到卡片下方 → 收起「验证码」小标签 → 副标题挪到卡片下方（挪走的仍在页面里、滚动可达，标题始终在上）。
     val scroll = rememberScrollState()
     val fold = rememberIntroFold()
     val calm = !imeOpen() && state.pendingKey == null
-    val measurable = calm && state.codeError == null && state.phoneError == null
+    val measurable = calm && state.codeError == null && state.phoneError == null && state.sendLimitedSec == 0
     Box(
         modifier =
             modifier
@@ -1101,8 +1121,8 @@ private fun BindPhoneField(
 }
 
 /**
- * 验证码（APP-13v D37，G-D04）：组件库 6 格 CodeInput（标记与错误语义经 inputModifier 挂在可输入节点上，读屏名称「验证码」）→ 字段错误 →
- * 格下一行右侧【获取验证码 / {sec} 秒后重新获取】。结构不改、不接输满自动绑定：输入只交给 onCodeChange，【绑定】仍由用户点击。
+ * 验证码（APP-13v D37，G-D04）：组件库 6 格 CodeInput 加盖在上面的 [CodeTextField]（标记、读屏名称「验证码」与错误语义都在它上面）→
+ * 字段错误、限流红字 → 格下一行右侧【获取验证码 / {sec} 秒后重新获取 / 限流的剩余等待】。结构不改、不接输满自动绑定：输入只交给 onCodeChange，【绑定】仍由用户点击。
  */
 @Composable
 private fun BindCodeField(
@@ -1126,23 +1146,39 @@ private fun BindCodeField(
                 modifier = Modifier.padding(bottom = CouliSpacing.space2).clearAndSetSemantics {},
             )
         }
-        com.couli.core.designsystem.CodeInput(
-            value = state.code,
-            onValueChange = { model.onCodeChange(it, binding) },
-            accessibilityLabel = label,
-            error = state.codeError != null,
-            inputModifier =
-                Modifier.testTag(BindPhoneTags.CODE).semantics {
-                    // 错误说明关联到输入框（共性第 6 条）
-                    state.codeError?.let { error(it) }
-                },
-        )
+        val interaction = remember { MutableInteractionSource() }
+        Box {
+            // 组件库只负责画格子（焦点样式跟着上面的输入框走），输入由盖在上面的 [CodeTextField] 接收
+            com.couli.core.designsystem.CodeInput(
+                value = state.code,
+                onValueChange = {},
+                accessibilityLabel = label,
+                error = state.codeError != null,
+                interactionSource = interaction,
+                inputModifier = Modifier.focusProperties { canFocus = false }.clearAndSetSemantics {},
+            )
+            CodeTextField(
+                source = model.state,
+                code = BindPhoneUiState::code,
+                onEdit = { model.onCodeChange(it, binding) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                modifier =
+                    Modifier.matchParentSize().testTag(BindPhoneTags.CODE).semantics {
+                        contentDescription = label
+                        contentType = ContentType.SmsOtpCode
+                        // 错误说明关联到输入框（共性第 6 条）
+                        state.codeError?.let { error(it) }
+                    },
+                interactionSource = interaction,
+            )
+        }
         if (state.codeError != null) BindErrorLine { FieldError(state.codeError, state.errorSeq, BindPhoneTags.CODE_ERROR) }
+        if (limited) BindErrorLine { RateLimitedText(texts) }
         val getCode =
-            if (waiting) {
-                texts.format("bind_phone.countdown", mapOf("sec" to state.resendSec.toString()))
-            } else {
-                texts.text("login.get_code")
+            when {
+                waiting -> texts.format("bind_phone.countdown", mapOf("sec" to state.resendSec.toString()))
+                limited -> WaitLabel.of(WaitLabel.RESEND, state.sendLimitedSec).text(texts)
+                else -> texts.text("login.get_code")
             }
         val enabled = !waiting && !limited && !state.sending && PhoneNumber.normalize(state.phone).valid
         Box(modifier = Modifier.onGloballyPositioned { onRowPlaced(it.positionInRoot().y + it.size.height) }) {

@@ -56,11 +56,10 @@ class LoginSessionNotSavedFix9Test {
             f.settle()
             f.assertFailed(LoginStep.CODE, toastId)
             assertEquals(before, f.tokens.snapshot())
-            assertEquals("123456", f.model.state.value.code)
+            assertEquals("提交失败清空格子", "", f.model.state.value.code)
 
             f.tokens.failSave = false
-            // 满六位同值事件不会再提交；删除一位再补回，重试相同号码、相同验证码。
-            f.model.onCodeChange("12345")
+            // 格子已清空，直接重试相同号码、相同验证码。
             f.model.onCodeChange("123456")
             f.settle()
             f.assertSucceeded("sms")

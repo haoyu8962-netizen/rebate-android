@@ -1,20 +1,17 @@
 package com.couli.app.home
 
 import android.app.Application
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -22,13 +19,14 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.couli.app.clipboard.ClipboardScreens
-import com.couli.app.shell.HOME_ASK_AI_TAG
+import com.couli.app.clipboard.RebatePage
 import com.couli.app.shell.HOME_SEARCH_ENTRY_TAG
-import com.couli.core.clipboard.ClipboardUi
+import com.couli.app.shell.ShellDraftTexts
+import com.couli.app.shell.TAB_SHELL_TAG
 import com.couli.core.home.HomeDraftTexts
 import com.couli.core.home.HomeLevel
 import com.couli.core.router.RouteSource
+import com.couli.feature.home.HomeTags
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -105,80 +103,64 @@ class HomeVisualNativeTest {
             .assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
     }
 
+    /** AI 入口只在底栏：搜索行右边是查返利和铃铛。 */
     @Test
-    fun askAiUsesSubtleSurfaceAndRemainsClickable() {
+    fun theSearchRowHasTheBellInsteadOfAnAiEntry() {
         host.launch()
-        val node = rule.onNodeWithTag(HOME_ASK_AI_TAG).assert(hasClickAction()).fetchSemanticsNode()
-        val view = (node.root as ViewRootForTest).view
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        try {
-            rule.runOnUiThread { view.draw(Canvas(bitmap)) }
-            val bounds = node.boundsInRoot
-            // 中央上缘内侧避开图标、文字和圆角，实心主按钮在这里会失败；坐标相对根 View。
-            val pixel = bitmap.getPixel(((bounds.left + bounds.right) / 2).toInt(), (bounds.top + 4).toInt())
-            assertEquals(host.aiBackground.toArgb(), pixel)
-        } finally {
-            bitmap.recycle()
-        }
+        val row = hasAnyAncestor(hasTestTag(TAB_SHELL_TAG)) and !hasAnyAncestor(hasTestTag(HomeTags.LIST))
+        rule.onNodeWithTag(BELL).assert(row and hasClickAction()).assertContentDescriptionEquals("消息中心")
+        rule.onAllNodes(hasContentDescription("问 AI") or hasText("问 AI")).assertCountEquals(0)
+        rule.onAllNodes(hasText(AI_TAB)).assertCountEquals(1)
     }
 
+    /** 入口关闭时底栏换成「搜索」由 FuNavBarTabShellTest 与 AgentEntryWiringTest 看；这里只看首页自己没有别的 AI 入口。 */
     @Test
-    fun closedAiEntryFlagHidesTheHomeButton() {
+    fun closedAiEntryFlagLeavesNoAiEntryOnTheHomePage() {
         host.config = Json.parseToJsonElement("""{"features":{"flags":{"agent.entry.visible":false}}}""").jsonObject
         host.launch()
-        rule.onNodeWithTag(HOME_ASK_AI_TAG).assertDoesNotExist()
+        rule.onAllNodes(hasContentDescription("问 AI") or hasText("问 AI")).assertCountEquals(0)
+        rule.onNodeWithTag(BELL).assertExists()
     }
 
     @Test
-    fun automaticReadOffHasOnePasteCardAndOneButton() {
+    fun automaticReadOffHasOneLookupCardAndNoPasteButton() {
         host.launch(autoRead = false)
-        assertPasteCard()
+        assertLookupCard()
     }
 
     @Test
-    fun automaticReadOnHasTheSameSinglePasteButton() {
+    fun automaticReadOnHasTheSameLookupCardAndNoPasteButton() {
         host.launch(autoRead = true)
-        assertPasteCard()
+        assertLookupCard()
     }
 
-    /**
-     * 第 4 批首页卡（B4-03）：卡上多了标题区和【手动输入链接】，这两处只打开查返利页、不读剪贴板
-     * （RebateHomeTest.everyLookupEntryOpensTheSamePageWithoutReadingTheClipboard）；读剪贴板的仍然只有【粘贴查返利】一个。
-     */
-    private fun assertPasteCard() {
-        val inCard = hasAnyAncestor(hasTestTag(ClipboardUi.HOME_PASTE_CARD))
-        rule.onAllNodesWithTag(ClipboardUi.HOME_PASTE_CARD).assertCountEquals(1)
-        rule.onNodeWithTag(ClipboardUi.HOME_PASTE_CARD).assertHasNoClickAction()
-        rule.onAllNodesWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assertCountEquals(1)
-        rule.onNodeWithTag(ClipboardScreens.HOME_PASTE_BUTTON).assert(inCard).assertTextEquals("粘贴查返利")
-        rule.onAllNodes(hasClickAction() and inCard).assertCountEquals(3)
-        rule.onAllNodes(hasClickAction() and inCard and hasText("手动输入链接")).assertCountEquals(1)
-        rule.onAllNodes(hasClickAction() and inCard and hasText("这件能返多少？")).assertCountEquals(1)
-        rule.onAllNodes(hasClickAction() and hasText("粘贴查返利")).assertCountEquals(1)
-        val outsideIllustration = !hasAnyAncestor(hasTestTag(HomeVisualFixtures.PASTE_ILLUSTRATION))
+    /** 首页不放粘贴入口（D-29）：查返利卡整张只有一个点击目标，点开去查返利页，不读剪贴板。 */
+    private fun assertLookupCard() {
+        val inCard = hasAnyAncestor(hasTestTag(LOOKUP_CARD))
+        rule.onAllNodesWithTag(LOOKUP_CARD).assertCountEquals(1)
         rule
-            .onAllNodes(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and inCard and outsideIllustration,
-                useUnmergedTree = true,
-            ).assertCountEquals(4)
+            .onNodeWithTag(LOOKUP_CARD)
+            .assert(hasClickAction() and hasText("这件能返多少？"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        rule.onAllNodes(hasClickAction() and inCard).assertCountEquals(0)
+        rule.onAllNodes(hasText("粘贴", substring = true) and hasAnyAncestor(hasTestTag(HomeTags.LIST))).assertCountEquals(0)
         rule.onAllNodes(hasText("支持淘宝、京东、拼多多", substring = true), useUnmergedTree = true).assertCountEquals(0)
+        val art = hasTestTag(HomeVisualFixtures.LOOKUP_ART)
         rule
-            .onAllNodes(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading) and hasText("这件能返多少？") and inCard,
-                useUnmergedTree = true,
-            ).assertCountEquals(1)
-        val illustration = rule.onNodeWithTag(HomeVisualFixtures.PASTE_ILLUSTRATION, useUnmergedTree = true)
-        illustration
+            .onNode(art, useUnmergedTree = true)
             .assertExists()
             .assertHasNoClickAction()
             .assert(!SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
-        rule
-            .onAllNodes(
-                hasAnyAncestor(hasTestTag(HomeVisualFixtures.PASTE_ILLUSTRATION)) and
-                    (
-                        SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription) or
-                            SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
-                    ),
-            ).assertCountEquals(0)
+        val reads = host.system.reads
+        rule.onNodeWithTag(LOOKUP_CARD).performClick()
+        host.idle()
+        assertEquals(RebatePage.LOOKUP, host.clipboard.rebateLookup.page)
+        assertEquals("打开查返利页不读剪贴板", reads, host.system.reads)
+    }
+
+    private companion object {
+        const val LOOKUP_CARD = "rebate.card.0"
+        const val BELL = "home.messages"
+        const val AI_TAB = ShellDraftTexts.TAB_AGENT
     }
 }

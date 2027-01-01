@@ -18,10 +18,9 @@ internal object ShareDraftTexts : ProductTexts {
         mapOf(
             // ---- 页面与生成（ProductShare-v2 顶栏、ProductShareConverting-v2、ProductShareUnavailable-v2）
             "home.benefits" to "我的返利",
-            "home.follow" to "查看订单进度",
-            "home.share_note" to "生成推广链接",
-            "home.invite_note" to "分享邀请码",
-            "home.invite_info" to "查看邀请说明",
+            "home.wallet" to "我的钱包",
+            "home.no_order" to "暂无待跟进的订单",
+            "home.no_order.hint" to "看看第一单怎么省",
             "hub.empty_clip" to "剪贴板中没有可粘贴的文字",
             "hub.refresh" to "刷新收藏",
             "hub.supported" to "可识别",

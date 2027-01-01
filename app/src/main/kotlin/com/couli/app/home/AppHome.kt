@@ -107,6 +107,9 @@ class AppHome(
     /** listArticles、previewPage 经它（当前环境的 ApiClient）。 */
     val pageApi: PageApi get() = api
 
+    /** 互动卡组停在哪一张。 */
+    internal val deck = DeckMemory()
+
     /** 版本门槛比较用的本端版本（G09）。 */
     val appVersionName: String get() = appVersion
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

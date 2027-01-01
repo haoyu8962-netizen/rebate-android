@@ -377,25 +377,12 @@ private fun MessageBell(
     controller: MeTabController,
 ) {
     val unreadFor by deps.repo.unreadFor.collectAsStateWithLifecycle()
-    val unread = unreadFor == controller.identity
-    val name = deps.texts.text("me.bell")
-    Box {
-        CouliIconButton(
-            icon = CouliIcons.bell,
-            label = if (unread) name + " " + deps.texts.text("messages.unread") else name,
-            onClick = controller::bell,
-            modifier = Modifier.testTag(MeTags.ME_BELL),
-        )
-        if (unread) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = CouliSpacing.space3, end = CouliSpacing.space3)
-                    .size(CouliSpacing.space2)
-                    .background(CouliColors.statusErrorText, CircleShape),
-            )
-        }
-    }
+    MessageBell(
+        unread = unreadFor == controller.identity,
+        onClick = controller::bell,
+        modifier = Modifier.testTag(MeTags.ME_BELL),
+        texts = deps.texts,
+    )
 }
 
 /** 游客只展示登录引导，设置与帮助仍走原有访客路由。 */

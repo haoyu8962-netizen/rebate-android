@@ -1,6 +1,10 @@
 package com.couli.app.home
 
 import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -11,6 +15,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.Clipboard0724Fixture
 import com.couli.app.clipboard.Clipboard0724Fixture.Companion.LINK
 import com.couli.app.clipboard.RebatePage
+import com.couli.app.me.MeVisualFixtures
+import com.couli.app.me.UNREAD_OPERATION
+import com.couli.app.me.unreadCount
+import com.couli.app.share.PromotionFixture.Companion.orderRow
+import com.couli.app.share.PromotionFixture.Companion.orders
+import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliSpacing
+import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.DeckSurface
+import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
@@ -37,6 +51,40 @@ class RebateVisualSnapshotTest {
     @Test
     @Config(qualifiers = "w390dp-h2400dp-xhdpi")
     fun homeFont200() = home("Home-font200-w390", fontScale = 2f)
+
+    /** 会员首页：未读红点、「我的返利」一笔订单与邀请好友（正式包现有的入口）。 */
+    @Test fun homeMember() = member("Home-member-light")
+
+    @Test fun homeMemberDark() = member("Home-member-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1400dp-xhdpi")
+    fun homeMemberNarrow() = member("Home-member-w320")
+
+    @Test fun homeGuest() {
+        launch(level = HomeLevel.GUEST)
+        capture("Home-guest-light")
+    }
+
+    @Test fun homeGuestDark() {
+        launch(dark = true, level = HomeLevel.GUEST)
+        capture("Home-guest-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h2400dp-xhdpi")
+    fun homeGuestFont200() {
+        launch(fontScale = 2f, level = HomeLevel.GUEST)
+        capture("Home-guest-font200-w390")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h260dp-xhdpi")
+    fun deckOne() = deck("Deck-one", 1)
+
+    @Test
+    @Config(qualifiers = "w390dp-h260dp-xhdpi")
+    fun deckFive() = deck("Deck-five", 5)
 
     @Test fun lookupLight() = lookup("Lookup-light")
 
@@ -96,8 +144,9 @@ class RebateVisualSnapshotTest {
     private fun launch(
         dark: Boolean = false,
         fontScale: Float = 1f,
+        level: String = HomeLevel.MEMBER,
     ) {
-        host.launch(dark = dark, fontScale = fontScale, statusBar = true)
+        host.launch(level = level, dark = dark, fontScale = fontScale, statusBar = true)
         rule.runOnUiThread {
             host.clipboard.purchaseStatus = { "on" }
             host.clipboard.onPurchaseStatusChanged()
@@ -111,6 +160,47 @@ class RebateVisualSnapshotTest {
         fontScale: Float = 1f,
     ) {
         launch(dark, fontScale)
+        capture(name)
+    }
+
+    private fun member(
+        name: String,
+        dark: Boolean = false,
+    ) {
+        host.withMe = true
+        host.api.reply = { call ->
+            when (call.operationId) {
+                UNREAD_OPERATION -> unreadCount(2)
+                "listOrders" -> MeVisualFixtures.ok(orders(orderRow()))
+                else -> MeVisualFixtures.ok()
+            }
+        }
+        launch(dark)
+        capture(name)
+    }
+
+    /** 卡组只看样子：带日期的卡、长标题的卡都在里面，停在第二张（只有一张时就是它）。 */
+    private fun deck(
+        name: String,
+        count: Int,
+    ) {
+        val cards =
+            List(count) { index ->
+                DeckCard(
+                    id = "card$index",
+                    title = if (index == 1) "周末囤货清单：日用百货一起看" else "这周常买的东西",
+                    note = "先看券后价",
+                    action = "去看看",
+                    surface = DeckSurface.entries[index % DeckSurface.entries.size],
+                    dates = "10.1–10.7",
+                ) {}
+            }
+        val memory = DeckMemory().apply { cardId = "card1" }
+        rule.setContent {
+            CouliTheme {
+                Box(Modifier.background(CouliColors.backgroundCanvas).padding(CouliSpacing.space4)) { RebateDeck(cards, memory = memory) }
+            }
+        }
         capture(name)
     }
 

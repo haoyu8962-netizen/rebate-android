@@ -33,7 +33,7 @@ import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.routing.UPGRADE_PAGE_TAG
 import com.couli.app.shell.AppShell
 import com.couli.app.shell.BASIC_MODE_PAGE_TAG
-import com.couli.app.shell.HOME_ASK_AI_TAG
+import com.couli.app.shell.ShellDraftTexts
 import com.couli.core.clientcore.ClientEvent
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
@@ -906,10 +906,9 @@ class AppHomeIntegrationTest {
     }
 
     @Test
-    fun askAiInFixedAreaOpensAgentChatTab() {
+    fun askAiInTheBottomBarOpensAgentChatTab() {
         launch()
-        assertTrue(has(HOME_ASK_AI_TAG))
-        click(HOME_ASK_AI_TAG)
+        clickText(ShellDraftTexts.TAB_AGENT)
         assertEquals(
             "AgentChat",
             routing.router.lastOutcome.value!!

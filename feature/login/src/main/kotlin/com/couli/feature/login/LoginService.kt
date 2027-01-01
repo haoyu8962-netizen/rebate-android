@@ -564,7 +564,8 @@ class LoginService(
         if (issued != serial) return LoginOutcome(LoginOutcome.STALE)
         if (result is ApiResult.Failure) {
             val mapped = LoginErrorMapper.ofEffect(LoginErrorMapper.LOGIN_BY_SMS, result.code, result.effect)
-            if (mapped.stateRaw == LoginErrorMapper.STATE_CODE_EXPIRED) issuedCodes.remove(phone)
+            // 过期的、注册被拦下时已经核销的码都不能再用；重发的冷却时间不变
+            if (mapped.stateRaw in CODE_SPENT) issuedCodes.remove(phone)
             return LoginOutcome(mapped.stateRaw, mapped.textKey, mapped.field, mapped.disableMillis, trace6 = trace6(result.traceId))
         }
         return transportFailure(result)
@@ -862,7 +863,7 @@ class LoginService(
                 when (result.kind) {
                     KIND_CANCELLED -> LoginOutcome(LoginOutcome.STALE)
                     KIND_NO_ENVELOPE -> LoginOutcome(SERVICE_ERROR, GENERIC_KEY)
-                    else -> LoginOutcome(LoginErrorMapper.STATE_NETWORK_ERROR, GENERIC_KEY)
+                    else -> LoginOutcome(LoginErrorMapper.STATE_NETWORK_ERROR, NETWORK_RETRY_KEY)
                 }
             }
 
@@ -888,14 +889,17 @@ class LoginService(
         /** 验证码有效期缺省秒数（BR-ID-05）。 */
         const val CODE_VALIDITY_SEC = 300
         const val GENERIC_KEY = "error.50001"
+
+        /** 没有响应或断网（BR-TEXT-14 表 C）；收到响应但不是统一外壳的仍用 [GENERIC_KEY]。短信登录与第三方登录共用。 */
+        internal const val NETWORK_RETRY_KEY = "login.network_retry"
         const val SESSION_EXPIRED_KEY = "error.10404"
-        private const val RATE_LIMITED_KEY = "error.42901"
+        internal const val RATE_LIMITED_KEY = "error.42901"
         private const val SERVICE_ERROR = LoginErrorMapper.STATE_SERVICE_ERROR
         private const val LOGOUT = "logout"
 
         /** [ApiResult.TransportFailure.kind] 的取值（core:network HttpTransport 的 KIND_*）。 */
         private const val KIND_CANCELLED = "cancelled"
-        private const val KIND_NO_ENVELOPE = "no_envelope"
+        internal const val KIND_NO_ENVELOPE = "no_envelope"
         private const val MILLIS = 1000L
         private const val TRACE_TAIL = 6
         private const val MAX_CODE_VALIDITY_SEC = 3600
@@ -907,6 +911,9 @@ class LoginService(
 
         /** 短信登录的验证码错误、过期（[codeRefused]）。 */
         private val CODE_REFUSED = setOf(20002, 20003)
+
+        /** 登录得到这些结果之后，已收到的验证码不能再用（BR-ID-05）。 */
+        private val CODE_SPENT = setOf(LoginErrorMapper.STATE_CODE_EXPIRED, LoginErrorMapper.STATE_REGISTRATION_BLOCKED)
 
         private fun ceilSec(millis: Long): Int = if (millis <= 0) 0 else ((millis + MILLIS - 1) / MILLIS).toInt()
 

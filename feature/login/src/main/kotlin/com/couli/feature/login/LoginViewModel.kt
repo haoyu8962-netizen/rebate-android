@@ -77,6 +77,9 @@ enum class LoginDialog {
     /** LoginAgreeConfirm：未勾选协议时点获取验证码、继续输入验证码、第三方登录（文案键见 [LoginUiState.confirmation]）。 */
     AGREE_CONFIRM,
 
+    /** 获取验证码、重新获取被 44001 拦下：没有发出新码，留在原来那一步，号码与还有效的旧码都不受影响。 */
+    SEND_BLOCKED,
+
     /** LoginCodeBlocked：44001 注册被拦。 */
     BLOCKED,
 
@@ -96,16 +99,20 @@ data class LoginUiState(
     val dialog: LoginDialog? = null,
     /** 协议确认框按动作取的文案键（G10）：[dialog] 是 [LoginDialog.AGREE_CONFIRM] 时有值，关框后为 null。 */
     val confirmation: AgreementConfirmKeys? = null,
+    /** 44001 弹窗的标题键（网络层已按「风险说明优先，没有才用 error.44001」选好）；其余弹窗为 null。 */
+    val riskTitleKey: String? = null,
     val phoneError: String? = null,
     val codeError: String? = null,
+    /** 注册被 44001 拦下之后，格子下常驻「验证码需要重新获取」；新验证码发出或换号后消失。 */
+    val resendNeeded: Boolean = false,
     val maskedPhone: String = "",
     val sending: Boolean = false,
     val loggingIn: Boolean = false,
     /** 验证码页的重发倒计时（秒）；0 = 可以重新获取。 */
     val resendSec: Int = 0,
-    /** 当前号码（按规范化号码）的发码限流（42901）还剩几秒；0 = 没有限流（共性第 21 条）。 */
+    /** 当前号码（按规范化号码）的发码限流（42901）还剩几秒；0 = 没有限流（共性第 21 条）。大于 0 时框下（格子下）常驻红字，与等待一起消失。 */
     val sendLimitedSec: Int = 0,
-    /** 登录限流（42901）还剩几秒。 */
+    /** 登录限流（42901）还剩几秒；大于 0 时格子下常驻红字。 */
     val loginLimitedSec: Int = 0,
     /**
      * 这个号码已收到（或发码结果不确定、可能已送达）、仍在有效期内的验证码还有几秒；大于 0 时手机号页显示独立的【继续输入验证码】
@@ -134,8 +141,9 @@ data class LoginUiState(
  * - 进入验证码步只有一个出口 [enterCodeStep]（评审 r1）：此刻没有同意（发码等待中取消了勾选）就留在手机号页，验证码页任何时候不弹确认框；
  *   验证码绑定所属规范化号码，换号清格、进入时号码不符清格。
  * - 验证码满 6 位自动提交（[onCodeChange]，BR-ID-05）：同值事件不是新修订；在途时的输入不排队、结算后也不补交（G12、G23）；
- *   20002 / 20003 清空格子并留着错误（程序清空回来的空事件不冲掉错误，坑 23）；42901 保留格子、禁用期内不提交（G25）；验证码已过期
- *   （本地有效期到了或服务端 20003）要先重新获取。consent_at 沿用手机号步的勾选 / 确认时刻。
+ *   提交失败清空格子（20002 / 20003 另留着错误，程序清空回来的空事件不冲掉错误，坑 23），只有 42901 保留格子、禁用期内不提交（G25）；
+ *   验证码已过期（本地有效期到了或服务端 20003）要先重新获取。consent_at 沿用手机号步的勾选 / 确认时刻。
+ * - 限流（42901）不弹轻提示：红字随剩余秒数常驻，收到时播报一次；等待走完再播报一次可以重新获取。
  */
 @Suppress("TooManyFunctions") // 页面每个操作一个入口
 class LoginViewModel(
@@ -206,8 +214,8 @@ class LoginViewModel(
             attemptPhone = null
         }
         mutableState.update { it.copy(phone = text, phoneError = null) }
-        // 共性第 21 条：发码禁用与倒计时按新号码的截止时间立即切换（换回旧号码时旧限制仍然生效）
-        tick()
+        // 共性第 21 条：发码禁用与倒计时按新号码的截止时间立即切换（换回旧号码时旧限制仍然生效）；换号不是等待走完，不播报
+        tick(announceEnd = false)
     }
 
     /**
@@ -243,9 +251,12 @@ class LoginViewModel(
      * 验证码输入（只在验证码步收）：值没变（输入法 / Compose 重复派发、程序清空回来的空串）不算新修订，不撤错误、不提交（坑 23）；真改了
      * 才加修订号、撤掉旧错误，满 6 位立即自动提交（[submitCode]）。
      */
-    fun onCodeChange(raw: String) {
+    fun onCodeChange(raw: String) = onCodeChange(CodeEdit.between(mutableState.value.code, raw))
+
+    /** 同上，输入框已按选区算出这次放进来的一段（[CodeTextField]）。 */
+    internal fun onCodeChange(edit: CodeEdit) {
         if (mutableState.value.step != LoginStep.CODE) return
-        val code = CodeInput.sanitize(raw)
+        val code = CodeInput.sanitize(mutableState.value.code, edit)
         if (code == mutableState.value.code) return
         codeRevision += 1
         mutableState.update { it.copy(code = code, codeError = null) }
@@ -325,7 +336,7 @@ class LoginViewModel(
         openAgreement(type)
     }
 
-    fun onDismissDialog() = mutableState.update { it.copy(dialog = null) }
+    fun onDismissDialog() = mutableState.update { it.copy(dialog = null, riskTitleKey = null) }
 
     fun onToastShown(id: Int) = mutableState.update { if (it.toastId == id) it.copy(toast = null) else it }
 
@@ -435,7 +446,7 @@ class LoginViewModel(
     private fun dropCode() {
         if (mutableState.value.code.isNotEmpty()) codeRevision += 1
         codePhone = null
-        mutableState.update { if (it.code.isEmpty() && it.codeError == null) it else it.copy(code = "", codeError = null) }
+        mutableState.update { it.copy(code = "", codeError = null, resendNeeded = false) }
     }
 
     /**
@@ -449,7 +460,7 @@ class LoginViewModel(
 
     /**
      * 满 6 位的自动提交（BR-ID-05）：已有登录或发码在途时不提交、不排队（G12、G23：结算后也不补交，要再改码才算新的一次）；42901 禁用期内
-     * 不提交（G25，格子保留）；这个号码的码已过期（本地有效期到了或服务端回过 20003）时不提交，提示先重新获取。
+     * 不提交（G25，格子保留）；这个号码的码已过期（本地有效期到了或服务端回过 20003）时不提交，与服务端 20003 一样清空并提示失效。
      */
     private fun submitCode() {
         val current = mutableState.value
@@ -460,7 +471,7 @@ class LoginViewModel(
             }
 
             service.issuedCodeRemainingSec(current.phone) <= 0 -> {
-                mutableState.update { it.copy(codeError = texts.text(RESEND_NEEDED_KEY).ifEmpty { null }) }
+                clearCode(text(CODE_EXPIRED_KEY))
             }
 
             else -> {
@@ -469,7 +480,7 @@ class LoginViewModel(
         }
     }
 
-    /** 程序清空验证码格（20002 / 20003 等）：算一次换码（之后重新输入同一个码也是新修订，可以再提交），错误提示保留。 */
+    /** 程序清空验证码格（提交失败）：算一次换码（之后重新输入同一个码也是新修订，可以再提交），错误提示保留。 */
     private fun clearCode(error: String?) {
         if (mutableState.value.code.isNotEmpty()) codeRevision += 1
         mutableState.update { it.copy(code = "", codeError = error ?: it.codeError) }
@@ -492,9 +503,14 @@ class LoginViewModel(
             }
 
             SmsCountdown.STATE_RATE_LIMITED -> {
-                // 限流截止时间由 LoginService 按规范化号码记下（共性第 21 条），这里只重算显示
+                // 限流截止时间由 LoginService 按规范化号码记下（共性第 21 条），这里只重算显示；红字出现时播报一次
+                val shown = mutableState.value.sendLimitedSec > 0
                 tick()
-                toast(text(outcome.textKey))
+                if (!shown) announce(text(outcome.textKey))
+            }
+
+            "risk_blocked" -> {
+                showRisk(LoginDialog.SEND_BLOCKED, outcome.textKey)
             }
 
             "field_error" -> {
@@ -554,7 +570,7 @@ class LoginViewModel(
             }
 
             OAuthLoginErrorAction.RISK_BLOCKED -> {
-                mutableState.update { it.copy(dialog = LoginDialog.OAUTH_BLOCKED) }
+                showRisk(LoginDialog.OAUTH_BLOCKED, outcome.textKey)
             }
 
             OAuthLoginErrorAction.RETRY_AFTER -> {
@@ -612,7 +628,8 @@ class LoginViewModel(
             LoginErrorMapper.STATE_REGISTRATION_BLOCKED -> {
                 // 账号没有创建：手机号保留、验证码清空（需要重新获取，BR-TEXT-14 login.risk_blocked.desc）
                 if (sameCode) clearCode(null)
-                mutableState.update { it.copy(dialog = LoginDialog.BLOCKED) }
+                mutableState.update { it.copy(resendNeeded = true) }
+                showRisk(LoginDialog.BLOCKED, outcome.textKey)
             }
 
             LoginErrorMapper.STATE_DELETION_PROCESSING -> {
@@ -620,11 +637,11 @@ class LoginViewModel(
                 mutableState.update { it.copy(dialog = LoginDialog.DELETION_PROCESSING) }
             }
 
-            // G25：42901 不清格子，按 Retry-After 禁用提交；禁用期内的输入不提交，到期后再改码才提交
+            // G25：42901 不清格子，按 Retry-After 禁用提交；禁用期内的输入不提交，到期后再改码才提交。红字由剩余秒数带出
             SmsCountdown.STATE_RATE_LIMITED -> {
                 limits.limitLogin(config.clock(), outcome.disableMillis)
                 tick()
-                toast(text(outcome.textKey))
+                announce(text(outcome.textKey))
             }
 
             LoginErrorMapper.STATE_FORCE_UPDATE -> {
@@ -634,8 +651,9 @@ class LoginViewModel(
             "field_error" -> {
                 val message = text(outcome.textKey)
                 if (outcome.field == LoginErrorMapper.FIELD_CODE) {
-                    if (sameCode) mutableState.update { it.copy(codeError = message) }
+                    if (sameCode) clearCode(message)
                 } else {
+                    if (sameCode) clearCode(null)
                     mutableState.update { it.copy(step = LoginStep.PHONE, phoneError = message) }
                 }
             }
@@ -649,21 +667,29 @@ class LoginViewModel(
                 Unit
             }
 
+            // 断网、超时、服务端出错：没有【登录】按钮，同一串码也不会再提交，留着格子用户就无从重试
             else -> {
+                if (sameCode) clearCode(null)
                 toast(formatted(outcome.textKey, outcome.trace6))
             }
         }
     }
 
-    /** 每秒：重发倒计时与两个限流的剩余秒数按当前时刻现算。 */
-    private fun tick() {
+    /** 44001 弹窗：[titleKey] 是网络层选好的风险说明键。 */
+    private fun showRisk(
+        dialog: LoginDialog,
+        titleKey: String?,
+    ) = mutableState.update { it.copy(dialog = dialog, riskTitleKey = titleKey) }
+
+    /** 每秒：重发倒计时与两个限流的剩余秒数按当前时刻现算。[announceEnd]：换号引起的重算不算等待走完，不播报。 */
+    private fun tick(announceEnd: Boolean = true) {
         val now = config.clock()
         val before = mutableState.value
         updateTimers(now)
-        // 共性第 11 条：验证码步上同一号码的倒计时走完、可以重新获取时播报一次（不逐秒；换号不算）
+        // 共性第 11 条：等待走完、可以重新获取时播报一次（不逐秒）。限流的等待两步都播；发码后的倒计时只在验证码步播，手机号步不显示它
         val after = mutableState.value
-        val ended = after.phone == before.phone && before.resendSec > 0 && after.resendSec == 0
-        if (ended && after.step == LoginStep.CODE) announce(texts.text("login.code.can_resend"))
+        val waited = before.sendLimitedSec > 0 || (before.resendSec > 0 && after.step == LoginStep.CODE)
+        if (announceEnd && waited && after.resendSec == 0) announce(texts.text("login.code.can_resend"))
     }
 
     private fun announce(message: String) {
@@ -699,8 +725,8 @@ class LoginViewModel(
     private companion object {
         const val TICK_MILLIS = 1000L
 
-        /** 验证码已过期、要先重新获取（BR-TEXT-14 表 C；草稿键 TODO(N-26)）。 */
-        const val RESEND_NEEDED_KEY = "login.code.resend_needed"
+        /** 验证码在本机有效期内没用掉（与服务端 20003 同一句）。 */
+        const val CODE_EXPIRED_KEY = "error.20003"
         const val DEFAULT_LIMIT_MILLIS = 5_000L
     }
 }

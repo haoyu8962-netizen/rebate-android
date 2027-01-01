@@ -3,6 +3,7 @@ package com.couli.app.share
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,7 +29,8 @@ import com.couli.app.share.PromotionFixture.Companion.card
 import com.couli.app.share.PromotionFixture.Companion.favorite
 import com.couli.app.share.PromotionFixture.Companion.favorites
 import com.couli.app.share.PromotionFixture.Companion.json
-import com.couli.core.me.GridCell
+import com.couli.app.share.PromotionFixture.Companion.order
+import com.couli.app.share.PromotionFixture.Companion.orderRow
 import com.couli.core.me.MeView
 import com.couli.feature.product.ProductShareScreen
 import com.couli.feature.product.ShareHandoff
@@ -121,6 +123,36 @@ class PromotionVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h700dp-xhdpi")
     fun benefitsFont200() = benefits("HomeBenefits-font200-w390", fontScale = 2f)
 
+    /** 正式包现在的样子：没有分享赚和收益看板。 */
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsRelease() = benefits("HomeBenefits-release") { Benefits(shortcuts = listOf(INVITE), link = MeView.WALLET) }
+
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsNoOrder() = benefits("HomeBenefits-no-order") { Benefits(HomeOrder.Empty) }
+
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsLoading() = benefits("HomeBenefits-loading") { Benefits(HomeOrder.Loading) }
+
+    /** 最窄的屏加放大字号：金额换行放下，不截断；金额遮罩打开。 */
+    @Test
+    @Config(qualifiers = "w320dp-h800dp-xhdpi")
+    fun benefitsNarrow() =
+        benefits("HomeBenefits-font200-w320", fontScale = 2f) {
+            Benefits(HomeOrder.Following(order(orderRow(est = 9_999_999))))
+        }
+
+    @Test
+    @Config(qualifiers = "w320dp-h400dp-xhdpi")
+    fun benefitsMasked() = benefits("HomeBenefits-masked-w320") { Benefits(hidden = true) }
+
+    /** 服务端没给预估：标签和「—」都在。 */
+    @Test
+    @Config(qualifiers = "w390dp-h400dp-xhdpi")
+    fun benefitsMissingAmount() = benefits("HomeBenefits-missing-amount") { Benefits(HomeOrder.Following(order(orderRow(est = null)))) }
+
     private fun hub(
         name: String,
         dark: Boolean = false,
@@ -200,11 +232,19 @@ class PromotionVisualSnapshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        content: @Composable () -> Unit = { Benefits() },
     ) {
-        val cells = listOf(HUB, "InviteShare", MeView.EARNINGS).map { GridCell(MeView.GROUP_PROMO, it, it) }
-        host.show(dark, fontScale) { Box(Modifier.padding(16.dp)) { HomeBenefits(cells, 1234L, {}, {}) } }
+        host.show(dark, fontScale) { Box(Modifier.padding(16.dp)) { content() } }
         capture(name)
     }
+
+    @Composable
+    private fun Benefits(
+        order: HomeOrder = HomeOrder.Following(order()),
+        hidden: Boolean = false,
+        shortcuts: List<String> = listOf(HUB, INVITE),
+        link: String = MeView.EARNINGS,
+    ) = HomeBenefits(shortcuts, link, order, hidden, HomeBenefitsActions({}, {}, {}, {}))
 
     private fun capture(name: String) {
         rule.waitForIdle()

@@ -59,8 +59,9 @@ class MeVisualFixtureTest {
                     "9f2b714dee684c42a022a80f703f0b0b46d55c76c9e4151233f4e03459a0410f",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
+                // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "e6b2fe52c8ec291e0021e8ed69bcc663350d55aee0594ca9f16e86af7eac20fb",
+                    "b3bfe4191b618e0b75b9e247ef1a68d6d54bd6a8eee2e70af82ae0bfafca0741",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
@@ -76,8 +77,9 @@ class MeVisualFixtureTest {
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b
+                // 「更多服务」：宫格一格加可选的下发图 image 和徽标 badge，默认都没有；钱包页等不传，画面不变。旧值 0a5cf654…6983
                 "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt" to
-                    "0a5cf65461983d23bcc05d56f253a558e1ca5a481abd220417a96feecfa56983",
+                    "b48ebdff62d851ccb8763dbe082d26a807e32dd80cdba05694b0f7892709d48d",
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
@@ -85,13 +87,17 @@ class MeVisualFixtureTest {
                 // 第 6 批在会话受限或强更生效时撤销未读请求，避免同一账号的旧红点留在界面上。
                 // 撤回同意：发撤回请求出错或被取消，本地撤回照样做完；请求内容与先后没有变。旧值 c041eb01…ec27
                 // 只加了 connectOrders：待跟单卡与引导条共用一份服务类推送开关（BR-ID-13）。旧值 28f1821e…661f
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "f1249f04e78cad33bc96b34cda19b3978c3356bc2d809197c0a705c270aafddf",
+                // 首页「我的返利」：多持有一个只读的订单读取（HomeOrderFeed），身份变化时跟着清掉；其余没有变。旧值 28f1821e…661f
+                // 「更多服务」：接上缓存归属、站内网页的可信来源核对、取图和不合格上报；换代时删掉它的本机缓存，图标下载在换代、撤回、退出登录、切环境时取消。
+                // 撤回、退出的顺序没有变。旧值 f1249f04…fddf
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "4db93bd68c710481bc092e2d466bc4e5424cfd26b19b255bc147e46d6dae0eee",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "080cb0a761e9306fb833a6ec29c8bb6e7a66640835d92a6efc34b67a31db1433",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
+                // 「更多服务」：多一个取图端口，转给商品图加载器并核对摘要；清除缓存没有变。旧值 784c786d…352c
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to
-                    "784c786de23fc5d6c3523a293308340b3a2e99e3d922380d01662907dd5e352c",
+                    "d08aa22664ea1f3afc6d9e77b6d12c2173e2aae7075bd0d02ada06e58ef7b4fa",
                 "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt" to "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b",
             )
         frozen.forEach { (path, expected) -> assertEquals(path, expected, sha(File(MeVisualFixtures.root, path).readBytes())) }

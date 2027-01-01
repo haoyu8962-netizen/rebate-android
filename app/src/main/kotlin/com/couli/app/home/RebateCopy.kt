@@ -2,11 +2,9 @@ package com.couli.app.home
 
 /** B4 暂用的界面文案。金额、平台可用性、活动比例均不由此处提供。 */
 internal object RebateCopy {
-    const val HOME_ACCENT = "先查返利"
-    const val HOME = "购物，$HOME_ACCENT"
+    const val HOME = "平台返利"
     const val GUIDE = "新手指南"
     const val CHECK = "查返利"
-    const val ORDERS = "我的订单"
     const val SHOP = "查商品返利"
     const val BACK = "返回"
     const val CLEAR = "清空输入"
@@ -68,9 +66,6 @@ internal object RebateCopy {
     const val AGAIN = "重新查询"
     const val DETAIL = "查看商品"
     const val CHECK_TITLE = "这件能返多少？"
-    const val MANUAL = "手动输入链接"
-    const val ORDER_TITLE = "买过的商品，返了多少？"
-    const val ORDER_NOTE = "查看已同步的订单和结算进度"
     const val GUIDE_TITLE = "第一次用凑狸？"
     const val GUIDE_NOTE = "从复制商品链接到查看返利"
     const val FAILED = "未能获取商品，请检查链接后重试"

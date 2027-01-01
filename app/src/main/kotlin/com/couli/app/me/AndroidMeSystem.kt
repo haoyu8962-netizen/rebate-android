@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.net.toUri
 import com.couli.app.trade.AppProductImages
 import com.couli.core.clientcore.PermissionTypeRaw
@@ -96,6 +97,12 @@ class AndroidMeSystem(
         val dir = app.cacheDir ?: return false
         return clearCacheDirectory(dir, keep = images?.diskDirectory, afterEach = afterEachCleared) && imagesCleared
     }
+
+    override suspend fun verifiedImage(
+        url: String,
+        sha256: String,
+        owner: () -> Any?,
+    ): ImageBitmap? = images?.loadVerified(url, sha256, owner)
 
     override fun deviceId(): String? = device.deviceId
 

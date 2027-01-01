@@ -438,10 +438,18 @@ class OAuthLoginService(
             }
 
             is ApiResult.TransportFailure -> {
-                if (result.kind == KIND_CANCELLED) {
-                    OAuthLoginOutcome(LoginOutcome.STALE)
-                } else {
-                    OAuthLoginOutcome(OAuthLoginErrorAction.NETWORK_ERROR, textKey = LoginService.GENERIC_KEY)
+                when (result.kind) {
+                    KIND_CANCELLED -> {
+                        OAuthLoginOutcome(LoginOutcome.STALE)
+                    }
+
+                    LoginService.KIND_NO_ENVELOPE -> {
+                        OAuthLoginOutcome(OAuthLoginErrorAction.SERVICE_ERROR, textKey = LoginService.GENERIC_KEY)
+                    }
+
+                    else -> {
+                        OAuthLoginOutcome(OAuthLoginErrorAction.NETWORK_ERROR, textKey = LoginService.NETWORK_RETRY_KEY)
+                    }
                 }
             }
 

@@ -1,13 +1,16 @@
 package com.couli.app.me
 
 import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
 import com.couli.app.BuildConfig
+import com.couli.app.clientcore.EventDiagnostics
 import com.couli.app.login.AppLogin
 import com.couli.app.orders.AppOrders
+import com.couli.app.persistedLoginEpochOf
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
@@ -16,11 +19,15 @@ import com.couli.app.routing.RouteDestination
 import com.couli.app.share.AppShare
 import com.couli.app.share.BACKFILL
 import com.couli.app.share.HUB
+import com.couli.app.share.HomeOrderFeed
 import com.couli.app.wallet.AppWallet
 import com.couli.core.agent.AgentCancelDispatch
 import com.couli.core.agent.AgentOwnershipEvent
 import com.couli.core.clientcore.AmountMaskStore
+import com.couli.core.clientcore.ClientEvent
+import com.couli.core.clientcore.ClientEvents
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.home.CardErrorDedupe
 import com.couli.core.me.CustomerServiceEntry
 import com.couli.core.me.CustomerServicePorts
 import com.couli.core.me.MeDraftTexts
@@ -45,6 +52,7 @@ import com.couli.core.router.RouteNames
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
+import com.couli.core.router.TargetAllowlist
 import com.couli.core.router.UpdateCheck
 import com.couli.core.wallet.WalletErrors
 import com.couli.core.wallet.WalletRateGate
@@ -56,9 +64,15 @@ import com.couli.feature.me.MeIdentity
 import com.couli.feature.me.MeNotice
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,6 +111,13 @@ interface MeSystemPorts {
 
     /** WebView 的内存与磁盘资源缓存（WebView.clearCache(true)，R1-10）；主线程调用，返回是否成功。 */
     fun clearWebCache(): Boolean
+
+    /** 取一张带内容摘要的下发图片；取不到或摘要对不上为 null。[owner] 是此刻的归属（任意线程读），途中变了就不交、不缓存。 */
+    suspend fun verifiedImage(
+        url: String,
+        sha256: String,
+        owner: () -> Any?,
+    ): ImageBitmap? = null
 
     fun deviceId(): String?
 
@@ -138,6 +159,9 @@ class AppMe(
     private val texts: MeTexts = AppMeTexts,
     private val clock: () -> Long = System::currentTimeMillis,
     private val api: PageApi = ApiClientPageApi(client),
+    /** 当前环境，「更多服务」的本机缓存按它分开；null = 不缓存。 */
+    private val envKey: () -> String? = { null },
+    private val track: (ClientEvent) -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -159,6 +183,15 @@ class AppMe(
     val identity: StateFlow<MeIdentity> = mutableIdentity.asStateFlow()
 
     private val mutableWithdrawing = MutableStateFlow(false)
+
+    /** 当前身份名下的图标下载：身份一变、撤回同意或退出登录一确认就取消，不等页面离开。 */
+    private val iconDownloads = SupervisorJob(scope.coroutineContext[Job])
+
+    /** 图标下载的批次：停一次（[stopIcons]）换一批，之前那批的结果从此不交、不缓存。 */
+    @Volatile private var iconBatch = 0
+
+    /** 「更多服务」不合格的格子：同一版页面、同一原因只报一次。 */
+    private val serviceErrors = CardErrorDedupe()
 
     /** 撤回同意本地落盘失败（编号；null = 没有）：在当前可见界面提示「撤回没有生效」并可重试（鸿蒙 R2-04）。 */
     private val mutableWithdrawFailed = MutableStateFlow<Long?>(null)
@@ -238,6 +271,9 @@ class AppMe(
             service = scope,
         )
 
+    /** 首页「我的返利」要跟进的那一笔订单（会话级，随身份清掉）。 */
+    internal val homeOrder = HomeOrderFeed(deps)
+
     // ---------------------------------------------------------------- 推送上报
 
     val push: PushTokenReporter =
@@ -309,15 +345,21 @@ class AppMe(
         val next = computeIdentity()
         val previous = mutableIdentity.value
         if (next != previous) {
+            stopIcons()
             val sessionChanged = next.account != previous.account || next.epoch != previous.epoch || next.level != previous.level
             // 10006 版式依据绑定触发时的身份（R2-03）：身份任一部分变了（换账号、退出、撤回、切环境）同步清除
             if (entered10006 != null && entered10006 != next) entered10006 = null
             if (sessionChanged) {
                 gates.reset()
                 deps.repo.reset(next)
-                if (previous.member) closeLoginOnlyPages()
+                if (previous.member) {
+                    closeLoginOnlyPages()
+                    // 删不掉时存储层记「待清理」：之后读不出旧内容，下次读写先补删；换账号照常完成
+                    runCatching { local?.clearServices() }.onFailure { Log.w(TAG, "more services not cleared", it) }
+                }
             }
             if (next.epochs != previous.epochs) deps.repo.reset(next)
+            homeOrder.clear()
             mutableIdentity.value = next
         } else if (next.member) {
             deps.repo.syncMessageBadge()
@@ -473,6 +515,8 @@ class AppMe(
     fun withdrawConsent(identity: MeIdentity) {
         if (mutableWithdrawing.value || !identity.current(env) || identity.level == MeLevel.BASIC) return
         mutableWithdrawing.value = true
+        // 图标下载先停：下面的停报动作要写盘，不能让下载趁这会儿存进来
+        stopIcons()
         // 埋点与首启同意的补报以这一刻为准停下
         privacy.withdrawConfirmed()
         // 确认生效的同步入口立即停报推送（共性第 2 条）；撤回停报闸门与会话无关，撤回完成前登录新会话也不恢复上报（Android R1-01，共性第 19 条）
@@ -544,6 +588,7 @@ class AppMe(
     /** 撤回清理名单里的一项（G29）：只清内存里的会话级数据（Me 快照、草稿随页面执行器重建作废、推送待报与在途、客服半屏、禁用期），不读隐私状态。 */
     fun clearForConsentRevoked() {
         entered10006 = null
+        stopIcons()
         push.consentWithdrawn()
         pushTracker.cancelColdStart()
         cs.invalidate()
@@ -564,6 +609,7 @@ class AppMe(
     /** 切换环境（清理名单的一项）：会话级数据清空（设备级偏好不清，G29）。 */
     fun onEnvironmentSwitched() {
         entered10006 = null
+        stopIcons()
         push.loggedOut()
         pushTracker.cancelColdStart()
         cs.invalidate()
@@ -585,6 +631,7 @@ class AppMe(
         val appLogin = login() ?: return
         if (loggingOut || !identity.current(env) || !identity.member) return
         loggingOut = true
+        stopIcons()
         val origin = topRoute()
         val ticket = tickets.routerTicket()
         push.halt()
@@ -618,6 +665,51 @@ class AppMe(
             )?.get(VERSION)
                 ?.let { (it as? JsonPrimitive)?.intOrNull }
 
+    // ---------------------------------------------------------------- 更多服务的图标
+
+    private fun stopIcons() {
+        iconBatch++
+        iconDownloads.cancelChildren()
+    }
+
+    /**
+     * 图标的归属：身份、登录世代、隐私与环境世代、隐私结论，任一项变了就不是同一份（图片加载器在后台线程读）。[batch] 已经停了的，
+     * 每次都给一个新值，和谁都不相等。
+     */
+    private fun iconOwner(batch: Int): Any =
+        if (batch == iconBatch) {
+            listOf(mutableIdentity.value, tokens.loginEpoch, client.inFlight.epochs(), privacy.collectionConclusion)
+        } else {
+            Any()
+        }
+
+    /**
+     * 下载挂在当前身份上（[iconDownloads]），不挂在页面上；页面不等了也取消。交出之前再核对一次身份。撤回同意、退出登录确认之后到做完之前不取；
+     * 做完时还是会员（没退成）就照常能取。
+     */
+    @Suppress("ReturnCount") // 不是会员、正在撤回或退出、取完三个出口
+    private suspend fun icon(
+        url: String,
+        sha256: String,
+    ): ImageBitmap? {
+        val started = computeIdentity()
+        if (!started.member || mutableIdentity.value != started) return null
+        if (loggingOut || privacy.collectionConclusion != PrivacyState.CONSENTED) return null
+        val batch = iconBatch
+        val work = scope.async(iconDownloads) { system.verifiedImage(url, sha256) { iconOwner(batch) } }
+        return try {
+            work.await().takeIf { batch == iconBatch && computeIdentity() == started }
+        } catch (
+            @Suppress("SwallowedException") gone: CancellationException,
+        ) {
+            // 身份变了或已经停取：按取不到处理；页面自己不等了照常往外抛
+            currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            work.cancel()
+        }
+    }
+
     // ---------------------------------------------------------------- 环境
 
     private inner class Env : MeEnv {
@@ -645,6 +737,42 @@ class AppMe(
         override fun availableRoutes(): Set<String> = routing.availableRoutes()
 
         override fun moreServicesEnabled(): Boolean = true
+
+        // 和订单、钱包缓存同一口径：同一账号重新登录是另一份；登录世代未知就不缓存。读完再看一眼还是 [identity] 那次登录
+        override fun servicesOwner(identity: MeIdentity): String? {
+            val env = envKey()
+            val login = persistedLoginEpochOf(tokens)()
+            return if (env == null || login == null || tokens.loginEpoch != identity.epoch) null else "$env|${identity.account}|$login"
+        }
+
+        // 和点击时 Router 的判断是同一个函数、同一份验签通过的可信来源
+        override fun webPageAllowed(params: JsonObject): Boolean =
+            TargetAllowlist.allows(RouteNames.WEB_PAGE, params, routing.guardState(), RouteSource.IN_APP.raw)
+
+        override suspend fun verifiedImage(
+            url: String,
+            sha256: String,
+        ): ImageBitmap? = icon(url, sha256)
+
+        override fun serviceDropped(
+            pageVersion: Int,
+            reason: String,
+        ) {
+            if (!serviceErrors.shouldSend(pageVersion, MORE_SERVICES, reason)) return
+            track(
+                ClientEvents.sduiCardError(
+                    page = ME,
+                    type = ICON_GRID,
+                    reason = reason,
+                    schemaVersion = SERVICES_VERSION.toString(),
+                    bridgeVersion = EventDiagnostics.UNKNOWN,
+                    configVersion = EventDiagnostics.configVersion(configData()),
+                    h5Release = EventDiagnostics.UNKNOWN,
+                    version = SERVICES_VERSION,
+                    pageVersion = pageVersion.toLong(),
+                ),
+            )
+        }
 
         override fun earningsFlag(): Boolean? {
             val flags = (configData()?.get(FEATURES) as? JsonObject)?.get(FLAGS) as? JsonObject
@@ -764,6 +892,11 @@ class AppMe(
         const val RECORD_CONSENT = "recordConsent"
         const val ME_SESSION_CLEANER = "me_session"
         val LOGIN_ONLY: Set<String> = setOf(RISK_NOTICE, APPEAL, HUB, BACKFILL, AppShare.PRODUCT_SHARE_ROUTE)
+        private const val MORE_SERVICES = "more_services"
+        private const val ICON_GRID = "icon_grid"
+
+        /** 本端认的「更多服务」卡片版本（MoreServices 只收这一版）。 */
+        private const val SERVICES_VERSION = 1L
         private const val KF = "kf"
         private const val URL = "url"
         private const val LEGAL = "legal"

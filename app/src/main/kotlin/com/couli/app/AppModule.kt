@@ -254,6 +254,8 @@ object AppModule {
             register { _, _ -> walletCacheStore(context).clearAll() }
             // 「我的」（APP-12，G29）：会话级数据（Me 快照、推送上报状态、客服半屏）；设备级偏好（couli_me_prefs）不清
             register { _, _ -> meInstance?.onEnvironmentSwitched() }
+            // 「更多服务」的本机缓存（BR-TEXT-28）：旧环境的不留。直接按 context 取，启动时的环境对账也能执行
+            register { _, _ -> meLocalStore(context).clearServices() }
             // 首页（APP-11，G16 ②、G11）：先作废控制器与在途请求；LKG（含临时文件）、公告关闭记录与弹窗计数全清（删除确认，失败保留待清理并抛错）。
             // 直接按 context 取存储：Application 启动时的环境对账就能执行，不依赖 AppHome 是否已创建
             register { _, _ -> homeInstance?.onEnvironmentSwitching() }
@@ -1079,6 +1081,7 @@ object AppModule {
         wallet: AppWallet,
         orders: AppOrders,
         push: PushTokenSource,
+        tracker: Provider<TrackerQueue>,
     ): AppMe =
         AppMe(
             client = client,
@@ -1097,6 +1100,8 @@ object AppModule {
             nickname = variantNicknameBackend(context, ContractNicknameBackend(ApiClientPageApi(client))),
             notify = variantNotifyBackend(context, ContractNotifyBackend(ApiClientPageApi(client))),
             tipsReset = { trade.tips.invalidate() },
+            envKey = { variantEnvironmentKey(context) },
+            track = { event -> tracker.get().track(event) },
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
             privacy.onWithdrawConfirmed { FirstLaunchConsentStore(context).withdrawConfirmed() }
