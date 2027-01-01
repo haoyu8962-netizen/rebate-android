@@ -174,6 +174,7 @@ internal class PrivacyVisualCsPorts : CustomerServicePorts {
     val opened = mutableListOf<String>()
     val copies = mutableListOf<String>()
     var help = 0
+    var blocked = false
 
     override fun kfUrl(): String? = url
 
@@ -192,6 +193,8 @@ internal class PrivacyVisualCsPorts : CustomerServicePorts {
     override fun openHelp() {
         help += 1
     }
+
+    override fun helpBlocked(): Boolean = blocked
 
     fun apply(case: String) {
         url = PrivacyVisualFixtures.caseKf(case)

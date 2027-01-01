@@ -508,6 +508,9 @@ class AppMeIntegrationTest {
                         onSessionStored = { main.post { if (::me.isInitialized) me.syncIdentity() } },
                         navigationTicket = { routing.navTickets.ticket() },
                         onRiskNotice = { ticket, valid -> main.post { me.on10006(ticket, valid) } },
+                        onSuccess = { operation, data, valid ->
+                            if (operation == "getMe") main.post { if (::me.isInitialized) me.onMeRead(data, valid) }
+                        },
                     ),
                 inFlight = inFlight,
                 sleeper = {},
@@ -2159,27 +2162,142 @@ class AppMeIntegrationTest {
     }
 
     @Test
-    fun ac88_unknownHandsOffAndAFailedOpenShowsOpenFailed() {
+    fun ac88_unknownOpensAtOnceAndAFailedOpenShowsOpenFailed() {
+        launch()
+        open("Me")
+        idleUntil { has(MeTags.ME_NICKNAME) }
+        val before = stack()
+        clickText(t("me.grid.cs"))
+        assertEquals("点一次就打开", KF_URL, ports.opened.single())
+        assertFalse("不先出确认半屏", has(MeTags.CS_SHEET))
+        assertEquals("停在原来的页面", before, stack())
+
+        ports.openOk = false
+        clock += LATER_MS
+        clickText(t("me.grid.cs"))
+        idleUntil { has(MeTags.CS_RETRY) && has(MeTags.CS_COPY) && has(MeTags.CS_HELP) }
+    }
+
+    /** BR-TEXT-14 表 C「客服入口」：封禁期间和强制更新时帮助中心打不开，不给【去帮助中心】；解封、更新后又给。 */
+    @Test
+    fun goHelpIsGoneWhileBannedOrForcedToUpdate() {
+        ports.openOk = false
+        risk = "banned"
+        reason = "malicious_rights"
+        launch()
+        open("RiskNotice")
+        idleUntil { has(MeTags.RISK_REASON) }
+        click(MeTags.RISK_CS)
+        idleUntil { has(MeTags.CS_RETRY) }
+        assertFalse("封禁期间", has(MeTags.CS_HELP))
+
+        risk = "normal"
+        reason = null
+        composeRule.runOnUiThread { me.cs.invalidate() }
+        open("Me")
+        idleUntil { meLoaded() }
+        offers(help = true)
+        setUpdate(UpdateCheck.BELOW_MIN)
+        offers(help = false)
+        setUpdate(UpdateCheck.OK)
+        offers(help = true)
+    }
+
+    /** 没进过账号状态页、只由任一接口的 10006 得知封禁，别处打开的客服同样不给；换账号后不带过去。 */
+    @Test
+    fun goHelpFollowsThe10006ConclusionOfThisAccountOnly() {
         ports.openOk = false
         launch()
+        open("Settings")
+        offers(help = true)
+        risk = "banned"
+        composeRule.runOnUiThread { me.on10006(routing.navTickets.ticket()) { true } }
+        offers(help = false)
+        risk = "normal"
+        switchSession("user-two")
+        offers(help = true)
+    }
+
+    /** 封禁是网页桥、钱包、登录校验读到的也一样；作废的读取不算。 */
+    @Test
+    fun goHelpFollowsWhicheverPageReadTheBan() {
+        ports.openOk = false
+        launch()
+        loginCheckDone()
+        val readers =
+            listOf<Pair<String, () -> Unit>>(
+                "网页桥" to { bridgeGetUser() },
+                "钱包" to { wallet().let { w -> composeRule.runOnUiThread { w.refreshRealname() } } },
+                "登录校验" to { kotlinx.coroutines.runBlocking { login.oauth.refreshMe() } },
+            )
+        readers.forEach { (_, read) ->
+            risk = "banned"
+            readMe(read)
+            offers(help = false)
+            risk = "normal"
+            readMe(read)
+            offers(help = true)
+        }
+        composeRule.runOnUiThread { me.onMeRead(Json.parseToJsonElement("""{"risk":{"state":"banned"}}""")) { false } }
+        offers(help = true)
+
+        hearMe("""{"risk":{"state":"banned"}}""")
+        // 状态缺失、认不得或没有这一段：之前的封禁结论不变
+        listOf("""{"risk":{}}""", """{"risk":{"state":"new_state"}}""", """{"risk":{"state":null}}""", "{}").forEach {
+            hearMe(it)
+            offers(help = false)
+        }
+        hearMe("""{"risk":{"state":"normal"}}""")
+        offers(help = true)
+    }
+
+    private fun hearMe(data: String) = composeRule.runOnUiThread { me.onMeRead(Json.parseToJsonElement(data)) { true } }
+
+    private fun readMe(read: () -> Unit) {
+        val before = count("GET", "/v1/me")
+        read()
+        idleUntil { count("GET", "/v1/me") == before + 1 }
+        settle()
+    }
+
+    /** 半屏开着的时候：得知封禁、必须更新，按钮马上收掉；换了账号，半屏收起。 */
+    @Test
+    fun anOpenCsSheetFollowsTheBanTheUpdateAndTheAccount() {
+        ports.openOk = false
+        launch()
+        open("Settings")
+        loginCheckDone()
+        composeRule.runOnUiThread { me.cs.open("Settings") }
+        idleUntil { has(MeTags.CS_HELP) }
+        setUpdate(UpdateCheck.BELOW_MIN)
+        idleUntil { has(MeTags.CS_RETRY) && !has(MeTags.CS_HELP) }
+        setUpdate(UpdateCheck.OK)
+        idleUntil { has(MeTags.CS_HELP) }
+        risk = "banned"
+        readMe { bridgeGetUser() }
+        idleUntil { has(MeTags.CS_RETRY) && !has(MeTags.CS_HELP) }
+        risk = "normal"
+        switchSession("user-two")
+        idleUntil { !has(MeTags.CS_SHEET) }
+    }
+
+    private fun offers(help: Boolean) {
         composeRule.runOnUiThread { me.cs.open("Me") }
         settle()
-        idleUntil { has(MeTags.CS_OPEN) }
-        click(MeTags.CS_OPEN)
-        idleUntil { has(MeTags.CS_RETRY) && has(MeTags.CS_COPY) }
-        assertEquals(KF_URL, ports.opened.single())
+        assertTrue(has(MeTags.CS_RETRY))
+        assertEquals("去帮助中心", help, has(MeTags.CS_HELP))
+        composeRule.runOnUiThread { me.cs.invalidate() }
+        settle()
     }
 
     @Test
     fun ac134_twoAccountsOpenTheSameLinkWithoutAnyAccountMark() {
         launch()
         composeRule.runOnUiThread { me.cs.open("Me") }
-        settle()
-        click(MeTags.CS_OPEN)
         switchSession("user-two")
+        clock += LATER_MS
         composeRule.runOnUiThread { me.cs.open("Me") }
         settle()
-        click(MeTags.CS_OPEN)
         assertEquals(2, ports.opened.size)
         assertEquals("逐字相同", ports.opened[0], ports.opened[1])
         listOf("user-one", "user-two", "device-fixture", "K7M3QX", "138", "token", "Me").forEach {
@@ -3352,6 +3470,7 @@ class AppMeIntegrationTest {
     }
 
     private companion object {
+        const val LATER_MS = 60_000L
         const val KF_URL = "https://example.test/kf?source=config"
         const val WAIT_S = 10L
         const val POLL_MS = 20L

@@ -94,7 +94,8 @@ class MeVisualFixtureTest {
                 // 首页「我的返利」：多持有一个只读的订单读取（HomeOrderFeed），身份变化时跟着清掉；其余没有变。旧值 28f1821e…661f
                 // 「更多服务」：接上缓存归属、站内网页的可信来源核对、取图和不合格上报；换代时删掉它的本机缓存，图标下载在换代、撤回、退出登录、切环境时取消。
                 // 撤回、退出的顺序没有变。旧值 f1249f04…fddf
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "4db93bd68c710481bc092e2d466bc4e5424cfd26b19b255bc147e46d6dae0eee",
+                // 客服出口多一个「帮助中心现在打不开」的判断（封禁、强更）；10006 的落点条件和顺序没有变，只多记封禁结论（不管哪里读到的），身份、封禁、强更变了客服半屏跟着收起或换按钮。旧值 4db93bd6…0eee
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "fdef7c0d53aa23e634e03e9014ccb68283856d9bb726016635803c51d327d117",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433

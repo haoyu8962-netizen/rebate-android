@@ -457,10 +457,13 @@ class AppWeb(
             return BridgeOutcome.Ok(JsonObject(mapOf("granted" to JsonPrimitive(result.granted))))
         }
 
-        /** 统一客服出口（APP-12）：能直接打开就打开；打不开、没装微信、没有链接时由它出对应半屏并返回 false。链接原样 kf.url，不带发起页与账号。 */
+        /**
+         * 统一客服出口（APP-12）：能直接打开就打开；打不开、没装微信、没有链接时由它出对应半屏并返回 false。链接原样 kf.url，不带发起页与账号。
+         * 从哪来只认容器自己的路由名，不看网页报的 entry。
+         */
         override suspend fun openCustomerService(): BridgeOutcome {
             val entry = customerService() ?: return fail(BridgeCode.NOT_SUPPORTED)
-            return BridgeOutcome.Ok(JsonObject(mapOf("opened" to JsonPrimitive(entry.openForBridge(PAGE)))))
+            return BridgeOutcome.Ok(JsonObject(mapOf("opened" to JsonPrimitive(entry.open(page)))))
         }
 
         /** 只交给系统浏览器（与外部页【在浏览器打开】同一套解析）；没有浏览器或拉不起按 90500，不当作已打开。 */

@@ -35,6 +35,8 @@ import com.couli.core.me.MeLevel
 import com.couli.core.me.MeLocalStore
 import com.couli.core.me.MeTexts
 import com.couli.core.me.PrivacyWithdrawFlow
+import com.couli.core.me.RiskPenalty
+import com.couli.core.me.RiskStanding
 import com.couli.core.me.Route10006
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
@@ -64,6 +66,7 @@ import com.couli.feature.me.MeIdentity
 import com.couli.feature.me.MeNotice
 import com.couli.feature.me.NicknameBackend
 import com.couli.feature.me.NotifyBackend
+import com.couli.generated.RiskState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -79,8 +82,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 
 /** 「我的」类页面要的系统能力（App 给；生产 [AndroidMeSystem]，测试替身）。都在主线程调用，[cacheBytes] / [clearCache] 在 IO 线程。 */
@@ -253,7 +258,10 @@ class AppMe(
                 override fun copy(text: String): Boolean = writer(text)
 
                 override fun openHelp() = open(HELP)
+
+                override fun helpBlocked(): Boolean = forcedUpdateShowing() || gates.knownBan.of(computeIdentity())
             },
+            clock,
         )
 
     val env: MeEnv = Env()
@@ -350,6 +358,7 @@ class AppMe(
             // 10006 版式依据绑定触发时的身份（R2-03）：身份任一部分变了（换账号、退出、撤回、切环境）同步清除
             if (entered10006 != null && entered10006 != next) entered10006 = null
             if (sessionChanged) {
+                cs.invalidate()
                 gates.reset()
                 deps.repo.reset(next)
                 if (previous.member) {
@@ -364,6 +373,8 @@ class AppMe(
         } else if (next.member) {
             deps.repo.syncMessageBadge()
         }
+        // 版本状态也从这里进来：强制更新时帮助中心打不开
+        cs.recheck()
         pushTracker.sync()
         account?.sync()
     }
@@ -418,6 +429,7 @@ class AppMe(
         val ids = pages.map { it.id }.toSet()
         leaves.keys.filter { it !in ids }.forEach { id -> leaves.remove(id)?.invoke() }
         account?.followBackStack(pages)
+        cs.recheck()
     }
 
     /** 页面登记出栈出口。 */
@@ -481,6 +493,9 @@ class AppMe(
 
     // ---------------------------------------------------------------- 10006
 
+    /** 强制更新中：结论是必须更新，或强更页还在最上面。 */
+    private fun forcedUpdateShowing(): Boolean = updateCheck() == UpdateCheck.BELOW_MIN || topRoute() == RouteNames.FORCE_UPDATE
+
     /** 网络层每个逻辑调用入口取的导航票据。 */
     fun navigationTicket(): Any? = tickets.ticket()
 
@@ -494,16 +509,39 @@ class AppMe(
         stillValid: () -> Boolean,
     ) {
         if (ticket == null || ticket != tickets.ticket() || !runCatching(stillValid).getOrDefault(false)) return
-        val forced = updateCheck() == UpdateCheck.BELOW_MIN || topRoute() == RouteNames.FORCE_UPDATE
-        if (Route10006.decide(topRoute().orEmpty(), forced) != Route10006.REPLACE) return
+        val owner = computeIdentity()
+        knowPenalty(owner, RiskPenalty.BANNED)
+        if (Route10006.decide(topRoute().orEmpty(), forcedUpdateShowing()) != Route10006.REPLACE) return
         // APP-13a（G73 Android 追加）：注销页在 BR-ID-31 白名单里（封禁用户可申请注销、作废结果未知的键），页上表外读取（钱包摘要）得到的 10006
         // 不把它换成 RiskNotice，页面按读取失败处理；TODO(N-37) 白名单是否补 getWalletSummary 待契约 / 规划
         if (topRoute() == DELETE_ACCOUNT) return
-        val owner = computeIdentity()
         if (!owner.member) return
         entered10006 = owner
         navController?.let { runCatching { it.popBackStack(HomeDestination, inclusive = false) } }
         open(RISK_NOTICE)
+    }
+
+    /** 任何一处读到本人资料（getMe，网络层只此一处通知；已切到主线程）：记下是不是在封禁期间，给不在账号状态页上的客服半屏用。 */
+    fun onMeRead(
+        data: JsonElement?,
+        stillValid: () -> Boolean,
+    ) {
+        val risk = (data as? JsonObject)?.get("risk") as? JsonObject
+        if (risk == null || !runCatching(stillValid).getOrDefault(false)) return
+        // 没写账号状态、或是认不得的新状态：说不出有没有封禁，不改之前的结论
+        val state = (risk["state"] as? JsonPrimitive)?.contentOrNull
+        if (RiskState.known.none { it.raw == state }) return
+        val owner = computeIdentity()
+        knowPenalty(owner, RiskStanding.penalty(risk, enteredBy10006(owner)))
+    }
+
+    private fun knowPenalty(
+        owner: MeIdentity,
+        penalty: RiskPenalty,
+    ) {
+        if (!owner.member) return
+        gates.knownBan.observe(owner, penalty)
+        cs.recheck()
     }
 
     // ---------------------------------------------------------------- 撤回同意与退出登录
@@ -779,7 +817,9 @@ class AppMe(
             return (flags?.get(EARNINGS_FLAG) as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toBooleanStrictOrNull()
         }
 
-        override fun customerService(fromRoute: String) = cs.open(fromRoute)
+        override fun customerService(fromRoute: String) {
+            cs.open(fromRoute)
+        }
 
         override fun notificationStatus(): String =
             when {

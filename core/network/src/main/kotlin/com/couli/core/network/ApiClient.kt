@@ -1061,6 +1061,7 @@ class ApiClient(
             captureTokens(operation, envelope.data, logical, prepared)?.let { reason ->
                 return Step.Done(ApiResult.SessionNotSaved(reason, envelope.traceId))
             }
+            hooks.onSuccess?.invoke(operation.operationId, envelope.data, validNow(logical.owner))
             return Step.Done(ApiResult.Success(envelope.data, envelope.traceId, key, envelope.headers.header(HeaderNames.ETAG)))
         }
         // 10401 校时重签：单独计数，不占业务重放预算（R3-06）；之后的 10002 等仍按首次处理。
@@ -1252,11 +1253,13 @@ class ApiClient(
         // 10006 的统一落点（APP-12 G09）：只交付仍有效的调用（归属没失效、隐私 / 环境世代没变；会话类 Effect 失效时已被换成通用错误、没有 route），
         // 带上入口时的导航票据，由 App 一处判断能否替换到 RiskNotice
         if (stale == null && effect.kind == ErrorEffectKind.NAVIGATE && effect.route == RISK_NOTICE_ROUTE) {
-            val owner = logical.owner
-            hooks.onRiskNotice?.invoke(owner.ticket) { !owner.disowned() && inFlight.epochs() == owner.epochs }
+            hooks.onRiskNotice?.invoke(logical.owner.ticket, validNow(logical.owner))
         }
         return effect
     }
+
+    /** 交给 App 在主线程复核的有效性：归属没失效，隐私、环境世代也没变。 */
+    private fun validNow(owner: CallOwner): () -> Boolean = { !owner.disowned() && inFlight.epochs() == owner.epochs }
 
     /**
      * 这个响应是不是要请本次调用的用户补同意隐私政策（BR-ID-11 细则 ②）：10004、consent_type=privacy，且会话仍是发起时的那一次登录。其他 consent_type

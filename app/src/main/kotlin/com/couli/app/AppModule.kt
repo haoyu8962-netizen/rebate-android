@@ -406,6 +406,10 @@ object AppModule {
                     // 10006 的统一落点（APP-12 G09）：入口时的导航票据（AppRouting 建好之前没有，落点一律不放行）与切到主线程后的一处判断
                     navigationTicket = { navTickets?.ticket() },
                     onRiskNotice = { ticket, stillValid -> main.post { meInstance?.on10006(ticket, stillValid) } },
+                    // 哪个页面、网页或登录校验读到的本人资料都算数（客服半屏要知道是不是在封禁期间）
+                    onSuccess = { operation, data, stillValid ->
+                        if (operation == "getMe") main.post { meInstance?.onMeRead(data, stillValid) }
+                    },
                     // 10004（隐私政策）的当场补同意：建好并启用之前照旧只交回错误（见 [consentRenewal]）
                     consentRenewal = { consentRenewalInstance },
                 ),

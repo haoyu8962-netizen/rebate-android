@@ -301,9 +301,35 @@ class MeGates(
     /** 账户申诉次数已用完的记录（不是禁用期，但同样是会话级、换代时一起清）。 */
     val appealUsedUp = AppealUsedUp()
 
+    /** 最近读到的封禁结论（同样会话级、换代时一起清）。 */
+    val knownBan = KnownBan()
+
     fun reset() {
         listOf(read, discovery, invite, appeal, nickname, notify, consent, resetTip).forEach(WalletRateGate::reset)
         appealUsedUp.reset()
+        knownBan.reset()
+    }
+}
+
+/**
+ * 服务端最近一次说这个人是不是在封禁期间：getMe 读到的处罚（[RiskStanding] 同一判断）或 10006。只放内存、只对当时的身份有效；没读到过按没有封禁。
+ * 给不在账号状态页上、又要知道帮助中心打不打得开的地方用。
+ */
+class KnownBan {
+    private var banned: MeIdentity? = null
+
+    fun observe(
+        identity: MeIdentity,
+        penalty: RiskPenalty,
+    ) {
+        // 申诉处理中又说不出原处罚的，不改之前的结论
+        if (penalty != RiskPenalty.UNKNOWN) banned = identity.takeIf { penalty == RiskPenalty.BANNED }
+    }
+
+    fun of(identity: MeIdentity): Boolean = identity.member && banned == identity
+
+    fun reset() {
+        banned = null
     }
 }
 
@@ -625,9 +651,10 @@ object MeTags {
     const val APPEAL_LOGOUT_DIALOG = "appeal_logout_dialog"
 
     const val CS_SHEET = "cs_sheet"
-    const val CS_OPEN = "cs_open_wechat"
     const val CS_RETRY = "cs_retry"
     const val CS_COPY = "cs_copy_link"
     const val CS_HELP = "cs_go_help"
     const val CS_CLOSE = "cs_close"
+    const val CS_COPY_FAILED = "cs_copy_failed"
+    const val CS_LINK = "cs_link"
 }

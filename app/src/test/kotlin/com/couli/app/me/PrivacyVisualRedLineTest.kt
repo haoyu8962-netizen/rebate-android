@@ -205,12 +205,15 @@ class PrivacyVisualRedLineTest {
         assertEquals("复制同串（统一写入口一次）", listOf(PrivacyVisualFixtures.kf), host.ports.copies)
     }
 
-    @Test fun redLine5TwoAccountsAndTwoEntriesGetTheSameLink() {
-        host.launchCs("cs_handoff")
-        host.tap(MeTags.CS_OPEN)
-        rule.runOnUiThread { host.entry.open("Settings") }
+    @Test fun redLine5TwoEntriesGetTheSameLinkAndNoSheetComesFirst() {
+        host.launchCs("cs_open_failed")
+        host.ports.openOk = true
+        host.tap(MeTags.CS_RETRY)
+        assertFalse("打开了就收起", host.has(MeTags.CS_SHEET))
+        host.csNow += LATER_MS
+        rule.runOnUiThread { assertTrue(host.entry.open("Settings")) }
         host.idle()
-        host.tap(MeTags.CS_OPEN)
+        assertFalse("直接打开，不先出半屏", host.has(MeTags.CS_SHEET))
         assertEquals(2, host.ports.opened.size)
         assertEquals("逐字相同（AC-S1-134 ④）", host.ports.opened[0], host.ports.opened[1])
         assertEquals("原样 kf.url：不拼 uid / 手机号 / device_id / 邀请码 / 令牌 / 发起页", PrivacyVisualFixtures.kf, host.ports.opened[0])
@@ -234,6 +237,7 @@ class PrivacyVisualRedLineTest {
     }
 
     private companion object {
+        const val LATER_MS = 60_000L
         val CANCEL = AppMeTexts.text("privacy.withdraw.confirm.cancel")
         val CONFIRM = AppMeTexts.text("privacy.withdraw.confirm.ok")
     }
