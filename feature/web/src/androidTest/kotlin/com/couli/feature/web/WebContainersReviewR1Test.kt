@@ -362,10 +362,7 @@ class WebContainersReviewR1Test {
             blocked.countDown()
         }
 
-        override fun onProductIntent(
-            url: String,
-            platform: String?,
-        ) = Unit
+        override fun onProductIntent(intent: ProductIntent) = Unit
 
         override fun onMainFrameChanged(
             host: String,

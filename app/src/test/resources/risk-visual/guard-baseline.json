@@ -6,7 +6,7 @@
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "66c4e7cb13ad8960980115e3a1ef210aae481832558b4353ee50040b6bce88a1", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
-  {"h": "add6b906c87d55ed64e6e04d3a137ed3635339251451e95558126de0fd72d299", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
+  {"h": "e4e0140d3f20665fd17f015351236abd1551d4bc333f2000caefa46f6436f369", "p": "app/src/main/kotlin/com/couli/app/wallet/AppWallet.kt"},
   {"h": "40ac0db0904189c53fd4016a953bf405e040706a53f9b2226f70fc372ac7c769", "p": "app/src/test/kotlin/com/couli/app/account/AccountEntryIntegrationTest.kt"},
   {"h": "e262afc6bd8a7dc82d3f1abb3904d9add3a4f6a4ee449cb11ab6534352cfabe3", "p": "app/src/test/kotlin/com/couli/app/me/AppMeIntegrationTest.kt"},
   {"h": "e34e0ca80493d3345ce9a3fc9566fb069cb3183bbeb85ba7d2d2904313ba078a", "p": "app/src/test/kotlin/com/couli/app/me/PrivacyVisualA11yTest.kt"},
@@ -1101,7 +1101,7 @@
   {"h": "428005b632cbbe13ba565f3f9e230a4d3a63f2811786af115c12b18ad4d7eb23", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt"},
   {"h": "53e874af38c8a70020187ff7fe1c29931007595ba7e98eee779ab56bebeb7d28", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt"},
   {"h": "0afbe288bae4b7315c3e8b4433c68c79fcfc941f86bcbe04d219abe659293343", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/RestoreLanding.kt"},
-  {"h": "b48ebdff62d851ccb8763dbe082d26a807e32dd80cdba05694b0f7892709d48d", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt"},
+  {"h": "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb", "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt"},
   {"h": "6c7b60f9272e4fcd35893f02c47f61b4b2004a6c2232628d6adf38b366a8b56c", "p": "core/designsystem/src/main/res/drawable/couli_logo_horizontal.xml"},
   {"h": "0a5f31b7e94f55ecaf7ebc5521e864be1b9591aa60b266320fc7a4c7964c646e", "p": "core/designsystem/src/main/res/drawable/couli_logo_horizontal_inverse.xml"},
   {"h": "679b20c29087ad4baa5e956c501f5b42d6770d8a597d18e1a0c93a3bc3f05605", "p": "core/designsystem/src/main/res/drawable/couli_logo_mark.xml"},
@@ -1720,6 +1720,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "33f2e489168e2114567a932925df9b18305e6ccde1f7ccf1dcac741dd76285fb",
- "privacyGuardNormalized": "351897d01efd6dd18ac00e33a93ce4438b327975a3868d67affedbe8431351dc"
+ "settingsGuardNormalized": "9a5a81eb9faeff2e04e8399eea4678863cf336c8d2fea60837034bed1e852c03",
+ "privacyGuardNormalized": "c5a5c5bb064570ac7145eff3b9903d354355f6738cf5c44819ed94a2875a0d3a"
 }

@@ -248,7 +248,7 @@ class WebScreensReviewR1Test {
                 flags = { ExternalNavFlags(consented = true, productIntercept = true) },
                 track = {},
                 appVersion = "1.0.0",
-                onProductIntent = { _, _, _ -> },
+                products = NoProducts,
                 onOpenBrowser = {},
                 onSearch = { searches.incrementAndGet() },
                 onClose = { closes.incrementAndGet() },

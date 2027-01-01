@@ -3,7 +3,7 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "8ca2992ee50fa79e0a02aefecefecb58a8b582458e8049998401c6a36316e7c3"
+      "h": "8a01cb47f95a8e28de66f867efadb138dd27bf9d857466ee76b36002ae139646"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
@@ -359,7 +359,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt",
-      "h": "b48ebdff62d851ccb8763dbe082d26a807e32dd80cdba05694b0f7892709d48d"
+      "h": "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WholeNumbers.kt",

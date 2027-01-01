@@ -58,7 +58,7 @@ class WebScreensComposeTest {
             flags = { ExternalNavFlags(consented = true, productIntercept = true) },
             track = {},
             appVersion = "1.0.0",
-            onProductIntent = { _, _, _ -> },
+            products = NoProducts,
             onOpenBrowser = {},
             onSearch = onSearch,
             onClose = {},

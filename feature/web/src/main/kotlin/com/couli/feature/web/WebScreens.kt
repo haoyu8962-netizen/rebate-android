@@ -8,6 +8,8 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,16 +32,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -70,10 +76,11 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ErrorState
-import com.couli.core.designsystem.StateAction
 import com.couli.generated.DefaultTexts
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -515,6 +522,7 @@ internal fun Context.findActivity(): Activity? {
 private const val STYLE_DARK = "dark"
 private const val DOWNLOAD_BLOCKED = "external_page.download_blocked"
 private const val DOWNLOAD_UNSUPPORTED = "external_page.download_unsupported"
+private const val PRODUCT_UNRESOLVED = "external_page.product_unresolved"
 private val TOP_AND_SIDES = WindowInsetsSides.Top + WindowInsetsSides.Horizontal
 
 /**
@@ -535,16 +543,133 @@ private val DEFAULT_BAR: List<Color>
 internal class ExternalWebHolder : WebContainerHolder() {
     var host by mutableStateOf("")
     var browserExit by mutableStateOf(false)
-    var notice by mutableStateOf<String?>(null)
 
-    /** 平台页面被拦时的提示带「去搜索」（BR-ATTR-29 ②(b)、共性第 21、31 条）：主框架、子框架、新窗口、初始地址被拦都提供。 */
-    var searchOffered by mutableStateOf(false)
+    /** 平台页面被拦时的提示带【去搜索】（BR-ATTR-29 ②(b)、共性第 21、31 条）：主框架、子框架、新窗口、初始地址被拦都提供。 */
+    var notice by mutableStateOf<ExternalNotice?>(null)
+
+    /** 第一个地址就被拦下，没有加载任何网页：整页显示结果，不露出空白容器。 */
+    var emptyPage by mutableStateOf(false)
+        private set
+
+    /** 在途的那次商品识别（null = 没有）。 */
+    private var recognition by mutableStateOf<Any?>(null)
+    val recognizing: Boolean get() = recognition != null
+
+    /** 第一个地址是商品、详情已经打开：从详情返回时这个空容器跟着关掉。 */
+    var emptyAfterDetail by mutableStateOf(false)
+        private set
     var controller by mutableStateOf<ExternalWebViewController?>(null)
 
     /** 页面的全屏请求（第 25、42 条）：页面交来的全屏视图与退出回调；标题栏不因此隐藏。 */
     var fullscreen by mutableStateOf<FullscreenView?>(null)
-    var onProductIntent: (url: String, platform: String?, showUnresolved: () -> Unit) -> Unit = { _, _, _ -> }
+    var onProductIntent: (ProductIntent) -> Unit = {}
+
+    /** 最新一次组合给的识别入口；命中可能在后台线程，从那里取（[ExternalProducts.pin]）。 */
+    @Volatile
+    var products: ExternalProducts? = null
+
+    /** 页面离开过前台、还没回来：这期间的命中不识别。刚打开、还在进场的不算。 */
+    private var away = false
+
+    /** 当前主文档里的内嵌框架已经提示过。 */
+    private var frameAnnounced = false
     var browserAvailable: Boolean = true
+
+    /** 导航被拦下（[frame] 为初始地址时没有网页可留）。 */
+    fun onIntercepted(frame: NavFrame) {
+        if (frame == NavFrame.INITIAL) emptyPage = true
+    }
+
+    /** 平台页面被拦下，提示并给【去搜索】：内嵌框架在同一份主文档里只提示一次（BR-TEXT-14 表 C），其余每次都提示。 */
+    fun onBlocked(frame: NavFrame) {
+        onIntercepted(frame)
+        if (frame == NavFrame.SUBFRAME) {
+            if (frameAnnounced) return
+            frameAnnounced = true
+        }
+        notice = ExternalNotice(text("external_page.union_host_blocked"), search = true)
+    }
+
+    /** 主框架换了一份文档：上一页的拦截提示收起，内嵌框架重新计。 */
+    fun onDocumentStarted() {
+        frameAnnounced = false
+        dismissBlocked()
+    }
+
+    /** 收起拦截提示（它没有关闭按钮）：换了网页，或用户接着操作网页。 */
+    fun dismissBlocked() {
+        if (notice?.search == true) notice = null
+    }
+
+    /** 识别 [intent] 并打开详情；作废的什么都不改。 */
+    suspend fun openProduct(intent: ProductIntent) {
+        val products = intent.products
+        if (products == null || tornDown || away) return
+        val turn = Any()
+        val started = {
+            recognition = turn
+            notice = null
+        }
+        try {
+            when (val result = products.open(intent.url, started)) {
+                ProductOpening.Opened -> {
+                    emptyAfterDetail = emptyPage
+                    intent.report(true)
+                }
+
+                is ProductOpening.Failed -> {
+                    notice = ExternalNotice(text(result.textKey))
+                    intent.report(false)
+                }
+
+                ProductOpening.Dropped -> {
+                    Unit
+                }
+            }
+        } finally {
+            if (recognition === turn) recognition = null
+        }
+    }
+
+    /** 页面暂停（进场途中就退到后台的，只有停止）。 */
+    fun onAway() {
+        away = true
+        dropProduct()
+    }
+
+    /** 页面回到前台：离开期间的命中再作废一次；刚打开、第一次到前台的不动。 */
+    fun onReturned() {
+        if (away) dropProduct()
+        away = false
+        if (emptyAfterDetail) close()
+    }
+
+    /** 页面暂停或关闭：在途的识别和还没轮到的命中作废，回来也不补开。 */
+    fun dropProduct() {
+        products?.cancel()
+        recognition = null
+    }
+
+    /** 命中的那一刻取识别入口（可能在后台线程）。取的同时页面移出组合的，当没有入口。 */
+    fun pinProducts(): ExternalProducts? {
+        val current = products
+        return current?.pin()?.takeIf { products === current }
+    }
+
+    /** 页面移出组合，或换了识别入口：先摘下 [gone] 再作废它，网页还活着也拿不到旧的。 */
+    fun releaseProducts(gone: ExternalProducts) {
+        if (products === gone) products = null
+        gone.cancel()
+        recognition = null
+    }
+
+    /** 错误页的【重试】。 */
+    fun retry(url: String) {
+        failed = false
+        emptyPage = false
+        notice = null
+        controller?.retry(url)
+    }
 
     /** 页内返回（标题栏左侧与系统返回共用）：网页有历史先后退，没有再关闭容器（03 §5.1、共性第 11、38 条）。 */
     fun back() {
@@ -556,7 +681,9 @@ internal class ExternalWebHolder : WebContainerHolder() {
 /**
  * ExternalPage：第三方页容器页面。标题栏左侧【返回】（有网页历史先后退，没有就关闭容器），中间固定显示当前主框架的主机名
  * （[subtitle] 只作副标题），右侧【关闭】直接关闭整个容器（R1-08、共性第 38 条，03 §5.1）；【在浏览器打开】只在 can_open_in_browser
- * 时显示，点击时交出当前主框架地址（再判一次）。拦下、下载、商品识别失败的提示画在容器自己的提示层，不画进页面。
+ * 且页面没有打不开时显示，点击时交出当前主框架地址（再判一次）。拦下、下载、商品识别失败的提示画在容器自己的提示层，不画进页面；
+ * 第一个地址就被拦下时没有网页可留，整页显示同样的结果。拦截提示在换了网页或用户碰网页时收起；整页错误时不画提示。
+ * 点到平台商品由 [products] 识别并打开详情：只按命中那一刻的人和页面办，页面暂停或离开组合即作废。
  * WebView 始终在同一个组合位置，错误页是覆盖层（R1-04）；WebView 与控制器归 [ExternalWebHolder]，出栈时拆除（共性第 28 条）。
  */
 @Composable
@@ -570,7 +697,7 @@ fun ExternalWebScreen(
     flags: () -> ExternalNavFlags,
     track: (ClientEvent) -> Unit,
     appVersion: String,
-    onProductIntent: (url: String, platform: String?, showUnresolved: () -> Unit) -> Unit,
+    products: ExternalProducts,
     onOpenBrowser: (String) -> Unit,
     onSearch: () -> Unit,
     onClose: () -> Unit,
@@ -579,7 +706,14 @@ fun ExternalWebScreen(
     val holder: ExternalWebHolder = viewModel(key = EXTERNAL_HOLDER_KEY)
     BindToBackStackEntry(holder)
     holder.onClose = onClose
-    holder.onProductIntent = onProductIntent
+    val scope = rememberCoroutineScope()
+    holder.products = products
+    // 立刻开始：第一个地址就是商品时，第一帧就是「识别中」，不先闪一下识别不了
+    holder.onProductIntent = { intent ->
+        if (scope.isActive) scope.launch(start = CoroutineStart.UNDISPATCHED) { holder.openProduct(intent) }
+    }
+    DisposableEffect(products) { onDispose { holder.releaseProducts(products) } }
+    LifecycleEvents(onResume = holder::onReturned, onPause = holder::onAway, onStop = holder::onAway)
     holder.browserAvailable = browserAvailable
     val factory = LocalWebViewFactory.current
     BackHandler {
@@ -606,7 +740,7 @@ fun ExternalWebScreen(
                     secondaryColor = if (dark) CouliColors.textInverse else CouliColors.textSecondary,
                     onBack = holder::back,
                 ) {
-                    if (holder.browserExit) {
+                    if (holder.browserExit && !holder.failed) {
                         TextButton(onClick = { holder.controller?.browserTarget()?.let(onOpenBrowser) }) {
                             Text(
                                 text = text("external_page.open_in_browser"),
@@ -620,7 +754,14 @@ fun ExternalWebScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (!holder.tornDown) {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        // 只看不拦：触摸照常交给网页
+                        modifier =
+                            Modifier.fillMaxSize().pointerInput(holder) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                    holder.dismissBlocked()
+                                }
+                            },
                         factory = { context ->
                             holder
                                 .obtain(context) { wrapped ->
@@ -628,19 +769,37 @@ fun ExternalWebScreen(
                                     createExternalWebView(wrapped, holder, url, deps, factory)
                                 }.fillParent()
                         },
-                        update = { it.hideFromAccessibility(holder.failed) },
+                        update = { it.hideFromAccessibility(holder.failed || holder.emptyPage) },
                     )
                 }
-                if (holder.failed) {
-                    ErrorState(
-                        modifier = Modifier.fillMaxSize().background(CouliColors.backgroundCanvas),
-                        title = text("external_page.load_failed"),
-                        retry =
-                            StateAction(text("external_page.retry")) {
-                                holder.failed = false
-                                holder.controller?.retry(url)
-                            },
-                    )
+                val notice = holder.notice
+                when {
+                    holder.failed -> {
+                        ExternalFailureCover(text("external_page.load_failed"), { holder.retry(url) }, holder::close)
+                    }
+
+                    !holder.emptyPage -> {
+                        Unit
+                    }
+
+                    holder.recognizing || holder.emptyAfterDetail -> {
+                        ExternalRecognizingCover()
+                    }
+
+                    notice?.search == true -> {
+                        ExternalBlockedCover(notice.message, onSearch)
+                    }
+
+                    else -> {
+                        // 识别不了；或识别中离开过、结果已作废，回来由用户自己决定要不要再试
+                        val limited by remember(products, notice) { products.limited() }.collectAsState(initial = true)
+                        ExternalFailureCover(
+                            title = notice?.message ?: text(PRODUCT_UNRESOLVED),
+                            onRetry = { holder.retry(url) },
+                            onClose = holder::close,
+                            retryEnabled = !limited,
+                        )
+                    }
                 }
                 holder.fullscreen?.let { current ->
                     AndroidView(
@@ -648,12 +807,10 @@ fun ExternalWebScreen(
                         factory = { current.view },
                     )
                 }
-                holder.notice?.let { message ->
-                    NoticeLayer(
-                        message = message,
-                        onSearch = onSearch.takeIf { holder.searchOffered },
-                        onDismiss = { holder.notice = null },
-                    )
+                when {
+                    holder.failed || holder.emptyPage -> Unit
+                    notice != null -> NoticeLayer(notice, onSearch, onDismiss = { holder.notice = null })
+                    holder.recognizing -> RecognizingLayer()
                 }
             }
         }
@@ -684,17 +841,13 @@ private fun createExternalWebView(
                     decision: ExternalNavDecision,
                     frame: NavFrame,
                 ) {
-                    // 主框架、子框架、新窗口被拦都给同一条提示与「去搜索」，原页面不动；重复的合并成一条（第 31 条）
-                    holder.notice = text("external_page.union_host_blocked")
-                    holder.searchOffered = true
+                    // 主框架、子框架、新窗口被拦都给同一条提示与【去搜索】，原页面不动；重复的合并成一条（第 31 条）
+                    holder.onBlocked(frame)
                 }
 
-                override fun onProductIntent(
-                    url: String,
-                    platform: String?,
-                ) = holder.onProductIntent(url, platform) {
-                    holder.notice = text("external_page.product_unresolved")
-                    holder.searchOffered = false
+                override fun onProductIntent(intent: ProductIntent) {
+                    holder.onIntercepted(intent.frame)
+                    holder.onProductIntent(intent)
                 }
 
                 override fun onMainFrameChanged(
@@ -706,17 +859,21 @@ private fun createExternalWebView(
                     holder.browserExit = canOpenInBrowser && holder.browserAvailable
                 }
 
+                override fun onDocumentStarted() = holder.onDocumentStarted()
+
+                // 换成整页错误：之前的提示收掉；在途的识别照常，成功了仍打开详情
                 override fun onLoadFailed() {
                     holder.failed = true
+                    holder.notice = null
                 }
 
                 override fun onDownloadBlocked() {
-                    holder.searchOffered = false
-                    holder.notice = text(if (holder.browserExit) DOWNLOAD_BLOCKED else DOWNLOAD_UNSUPPORTED)
+                    holder.notice = ExternalNotice(text(if (holder.browserExit) DOWNLOAD_BLOCKED else DOWNLOAD_UNSUPPORTED))
                 }
 
                 override fun onUnavailable() {
                     holder.failed = true
+                    holder.notice = null
                 }
 
                 override fun onEnterFullscreen(
@@ -731,9 +888,17 @@ private fun createExternalWebView(
                 }
             }
         val controller =
-            ExternalWebViewController(webView, deps.policy, deps.linkPatterns, deps.flags, deps.track, callbacks, deps.appVersion)
+            ExternalWebViewController(webView, deps.policy, deps.linkPatterns, deps.flags, deps.track, callbacks, deps.appVersion) {
+                holder.pinProducts()
+            }
         holder.controller = controller
-        holder.onTeardown(invalidate = webView::stopLoading, destroy = controller::destroy)
+        holder.onTeardown(
+            invalidate = {
+                webView.stopLoading()
+                holder.dropProduct()
+            },
+            destroy = controller::destroy,
+        )
         controller.open(url)
     }
 
@@ -798,37 +963,6 @@ private fun TitleRow(
     }
 }
 
-/**
- * 容器自己的提示层。[onSearch] 不为 null 时提示文字本身就是「去搜索」的入口（文案字典里还没有单独的按钮键，TODO(N-22)；
- * external_page.union_host_blocked 的原文已经说明「可以在 App 内搜索商品」），点了经 Router 打开搜索页。
- */
-@Composable
-private fun NoticeLayer(
-    message: String,
-    onSearch: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(CouliColors.backgroundSurface)
-                .padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-    ) {
-        if (onSearch == null) {
-            Text(text = message, style = CouliTypography.body, color = CouliColors.textPrimary)
-        } else {
-            TextButton(modifier = Modifier.testTag(EXTERNAL_SEARCH_TAG), onClick = onSearch) {
-                Text(text = message, style = CouliTypography.body, color = CouliColors.textLink)
-            }
-        }
-        TextButton(onClick = onDismiss) {
-            Text(text = text("external_page.close"), style = CouliTypography.footnote, color = CouliColors.textPrimary)
-        }
-    }
-}
-
 /** H5 自己叫出的等待提示（ui.showLoading）。没给文字时用「加载中」作读屏名。 */
 @Composable
 private fun LoadingOverlay(message: String) {
@@ -853,6 +987,7 @@ private fun LoadingOverlay(message: String) {
 private fun LifecycleEvents(
     onResume: () -> Unit,
     onPause: () -> Unit,
+    onStop: () -> Unit = {},
 ) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -861,6 +996,7 @@ private fun LifecycleEvents(
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> onResume()
                     Lifecycle.Event.ON_PAUSE -> onPause()
+                    Lifecycle.Event.ON_STOP -> onStop()
                     else -> Unit
                 }
             }

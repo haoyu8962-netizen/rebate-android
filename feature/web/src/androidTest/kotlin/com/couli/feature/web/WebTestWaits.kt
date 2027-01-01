@@ -134,3 +134,13 @@ internal class PageProbe(
         }
     }
 }
+
+/** 这些用例不点商品。 */
+internal object NoProducts : ExternalProducts {
+    override suspend fun open(
+        url: String,
+        onStarted: () -> Unit,
+    ): ProductOpening = ProductOpening.Dropped
+
+    override fun cancel() = Unit
+}

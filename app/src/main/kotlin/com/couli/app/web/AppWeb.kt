@@ -40,9 +40,11 @@ import com.couli.core.clientcore.PermissionStatusRaw
 import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.clientcore.PrivacyStateRaw
 import com.couli.core.clientcore.TrackerQueue
+import com.couli.core.clipboard.ParseInputService
 import com.couli.core.me.CustomerServiceEntry
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
+import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.InFlightCalls
@@ -52,6 +54,7 @@ import com.couli.core.router.UpdateCheck
 import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.MeReadLimit
 import com.couli.feature.web.ExternalNavFlags
+import com.couli.feature.web.ExternalProducts
 import com.couli.feature.web.TrustedWebConfig
 import com.couli.generated.ClientPlatform
 import com.couli.generated.InstallChannel
@@ -213,6 +216,13 @@ class AppWeb(
             productIntercept = WebConfigReader.flag(data(), PRODUCT_INTERCEPT, default = false),
             navHostSampleBp = WebConfigReader.navHostSampleBp(data()),
         )
+
+    /** 第三方页里点到平台商品时的识别与打开，每个页面一份；[entryId] 是页面所在的回退栈条目。 */
+    internal fun externalProducts(entryId: String?): ExternalProducts {
+        val api = client.get()
+        val parser = ParseInputService(ApiClientPageApi(api))
+        return ExternalProductLookup(clipboard.get(), parser, routing, api::sessionIdentity, entryId)
+    }
 
     fun track(event: ClientEvent) {
         tracker.get().track(event)

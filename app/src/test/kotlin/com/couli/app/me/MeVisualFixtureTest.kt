@@ -83,7 +83,7 @@ class MeVisualFixtureTest {
                 // 旧值 5233247a…e798
                 // 余额主卡右侧的按钮放不下一行时换行，「我的」页只有【提现】一个按钮，画面不变。旧值 2a6d7c78…fd54
                 "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt" to
-                    "9926e4a08835ad1f609fee3abde26dde0647b5add14ffb2b9763167bfb6a036d",
+                    "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb",
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
