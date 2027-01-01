@@ -40,6 +40,7 @@ import com.couli.core.orders.OrderActionButton
 import com.couli.core.orders.OrderActionsView
 import com.couli.core.orders.OrderAmountCells
 import com.couli.core.orders.OrderNumberView
+import com.couli.core.orders.OrderStatusMark
 import com.couli.core.orders.OrderTexts
 import com.couli.generated.DisplayStatus
 import kotlin.math.ceil
@@ -146,14 +147,14 @@ internal object OrderUi {
 
     /**
      * 状态行 / 状态标题的图标（不只靠颜色：图标 + 文字；APP-08v O13，按画板）：预估类钟表；INVALID / NO_REBATE / UNKNOWN 用 i；CLAWED_BACK 警告三角；
-     * 已结算（含部分扣回）对勾。纯视图映射。
+     * 已结算（含部分扣回）对勾。映射在 [OrderStatusMark]，申诉页共用。
      */
     fun statusIcon(status: DisplayStatus): ImageVector =
-        when (status) {
-            DisplayStatus.CREDITED, DisplayStatus.CREDITED_PART_CLAWED -> CouliIcons.check
-            DisplayStatus.CLAWED_BACK -> CouliIcons.alert
-            DisplayStatus.INVALID, DisplayStatus.NO_REBATE, DisplayStatus.UNKNOWN -> CouliIcons.info
-            else -> CouliIcons.clock
+        when (OrderStatusMark.of(status)) {
+            OrderStatusMark.CHECK -> CouliIcons.check
+            OrderStatusMark.WARNING -> CouliIcons.alert
+            OrderStatusMark.INFO -> CouliIcons.info
+            OrderStatusMark.CLOCK -> CouliIcons.clock
         }
 
     /** 状态图标与醒目金额的颜色：预估类（含售后、核对中）橙，已结算绿，已扣回红，其余灰（稿 orders.self）。状态另有图标和文字，不只靠颜色。 */
@@ -206,8 +207,8 @@ internal object OrderUi {
     private val SPOKEN_PAUSE = PriceTerms.SPOKEN_PAUSE
 
     /** 金额缺失的占位（格式规则，不进字典；读屏读 [MISSING_SPOKEN_KEY]）。 */
-    private const val MISSING = "—"
-    private const val MISSING_SPOKEN_KEY = "state.value_missing.a11y"
+    const val MISSING = "—"
+    const val MISSING_SPOKEN_KEY = "state.value_missing.a11y"
 }
 
 /**
@@ -380,3 +381,6 @@ private fun flowCopy(
         }
     }
 }
+
+/** 按钮文字：申诉维持且还能再提时是契约键「再次申诉」，与申诉页同一个；其余按动作取。 */
+internal fun actionLabelKey(button: OrderActionButton): String = if (button.again) "appeal.resubmit" else button.labelKey

@@ -11,6 +11,7 @@ import com.couli.app.routing.RouteDestination
 import com.couli.core.designsystem.CouliDialog
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderJson
+import com.couli.core.orders.OrderStatusMark
 import com.couli.core.orders.OrderStatusText
 import com.couli.core.orders.WhyNoRebate
 import com.couli.feature.me.AboutScreen
@@ -22,6 +23,7 @@ import com.couli.feature.me.DeleteAccountScreen
 import com.couli.feature.me.LocalAccountDeps
 import com.couli.feature.me.MeTabScreen
 import com.couli.feature.me.OrderAppealLabels
+import com.couli.feature.me.OrderAppealStatusIcon
 import com.couli.feature.me.PrivacyCenterConfig
 import com.couli.feature.me.PrivacyCenterScreen
 import com.couli.feature.me.RiskNoticeConfig
@@ -106,8 +108,17 @@ internal fun orderAppealLabels(order: JsonObject): OrderAppealLabels {
         orderNo = texts.text("order_list.order_no").trim(),
         status = texts.text(OrderStatusText.of(detail.summary.displayStatus).labelKey),
         reason = reasonKey?.let(texts::text).orEmpty(),
+        statusIcon = statusIcon(OrderStatusMark.of(detail.summary.displayStatus)),
     )
 }
+
+private fun statusIcon(mark: OrderStatusMark): OrderAppealStatusIcon =
+    when (mark) {
+        OrderStatusMark.CLOCK -> OrderAppealStatusIcon.CLOCK
+        OrderStatusMark.INFO -> OrderAppealStatusIcon.INFO
+        OrderStatusMark.WARNING -> OrderAppealStatusIcon.WARNING
+        OrderStatusMark.CHECK -> OrderAppealStatusIcon.CHECK
+    }
 
 /** 「我的」Tab 根。 */
 @Composable

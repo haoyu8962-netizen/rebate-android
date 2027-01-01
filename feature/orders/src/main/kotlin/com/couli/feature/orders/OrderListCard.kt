@@ -171,7 +171,8 @@ private fun ProductRow(
 
 /**
  * 金额行：返利一格醒目（标签 + 20 号数字，颜色随状态），实付 / 已付定金次要；右侧箭头。状态认不出、或平台没给定金时没有这一行。
- * 应显示的金额全部缺失时换成「加载失败」+【重试】（BR-TEXT-10 细则「金额缺失」）；隐藏打开时照样写遮罩，不出错误块。
+ * 应显示的金额全部缺失时换成「加载失败」+【重试】（BR-TEXT-10 细则「金额缺失」）；
+ * 隐藏打开且有可隐藏的格时照常写遮罩，不出错误块。
  */
 @Composable
 private fun AmountLine(
@@ -181,7 +182,7 @@ private fun AmountLine(
     actions: OrderCardActions,
 ) {
     val view = OrderAmountCells.of(item)
-    if (view.allMissing && !masked) {
+    if (view.showsError(masked)) {
         AmountError(item.orderId, texts, actions)
         return
     }

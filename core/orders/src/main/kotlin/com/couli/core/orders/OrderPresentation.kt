@@ -109,6 +109,25 @@ object OrderStatusText {
         }
 }
 
+/** 状态的图标种类（不只靠颜色）：列表、详情与申诉页共用这一份，页面只负责画。 */
+enum class OrderStatusMark {
+    CLOCK,
+    INFO,
+    WARNING,
+    CHECK,
+    ;
+
+    companion object {
+        fun of(status: DisplayStatus): OrderStatusMark =
+            when (status) {
+                DisplayStatus.CREDITED, DisplayStatus.CREDITED_PART_CLAWED -> CHECK
+                DisplayStatus.CLAWED_BACK -> WARNING
+                DisplayStatus.INVALID, DisplayStatus.NO_REBATE, DisplayStatus.UNKNOWN -> INFO
+                else -> CLOCK
+            }
+    }
+}
+
 /** 状态在文案键里的名字：契约编码原样，UNKNOWN 写成 UNKNOWN（生成枚举的 raw 是 __unknown__）。 */
 internal fun DisplayStatus.keyName(): String = if (this == DisplayStatus.UNKNOWN) "UNKNOWN" else raw
 
@@ -140,6 +159,9 @@ data class AmountCellsView(
     /** 应显示的金额全部缺失（BR-TEXT-10 细则「金额缺失」）：金额区整块换成出错块。本来就没有金额的不算。 */
     val allMissing: Boolean
         get() = listOfNotNull(left, right).filterNot { it.optional }.let { cells -> cells.isNotEmpty() && cells.all { it.fen == null } }
+
+    /** 金额区要不要换成出错块：全部缺失，且没有正在被隐藏的格。隐藏只管 [AmountCellView.maskable] 的格，只有实付一格时照样出错。 */
+    fun showsError(masked: Boolean): Boolean = allMissing && !(masked && listOfNotNull(left, right).any { it.maskable })
 }
 
 object OrderAmountCells {
@@ -270,21 +292,41 @@ object CreditPeriodText {
         of(OrderJson.status(displayStatus), period, nowMs).let { obj("textKey" to it.textKey.json(), "monthText" to it.monthText.json()) }
 }
 
-/** 时间线的一行：[time] 为「YYYY-MM-DD HH:mm」（+08:00），没有时间为 null 且置灰；credit_expected 的 [monthText] 按 G16。 */
+/**
+ * 时间线的一行：[time] 为「YYYY-MM-DD HH:mm」（+08:00），没有时间为 null 且置灰；credit_expected 的 [monthText] 按 G16；[amountKey] 是节点下面那行
+ * 金额的文案键，不写金额的节点为 null。
+ */
 data class TimelineRow(
     val node: OrderTimelineNode,
     val labelKey: String,
     val time: String?,
     val grey: Boolean,
     val monthText: String?,
+    val amountKey: String? = null,
 )
 
 /**
  * 时间线（BR-TEXT-02「时间线」）：按响应顺序；不认识的节点忽略（不显示编码原文）；at 为 null 的节点置灰、不显示时间；credit_expected 只在
  * display_status=WAITING 且 period 非 null 时显示「预计 {credit_period} 结算」，否则「联盟结算」（G16）；预售单的 deposit_paid 没有时间时
- * 只显示「付定金」（同一个键的 fallback），final_paid 用「付尾款 {time}」。
+ * 只显示「付定金」（同一个键的 fallback），final_paid 用「付尾款 {time}」。只有 CLAWED_BACK、CREDITED_PART_CLAWED 的订单在「已结算」下写入账金额、
+ * 在「扣回 / 部分扣回」下写扣回金额，其他状态不写。
  */
 object OrderTimelineView {
+    const val CREDITED_AMOUNT_KEY = "order_status.timeline.credited"
+    const val CLAWED_AMOUNT_KEY = "order_status.timeline.clawed_back"
+
+    private val CLAWED = setOf(DisplayStatus.CLAWED_BACK, DisplayStatus.CREDITED_PART_CLAWED)
+
+    private fun amountKey(
+        status: DisplayStatus,
+        node: OrderTimelineNode,
+    ): String? =
+        when (node) {
+            OrderTimelineNode.CREDITED -> CREDITED_AMOUNT_KEY
+            OrderTimelineNode.CLAWED_BACK, OrderTimelineNode.PART_CLAWED_BACK -> CLAWED_AMOUNT_KEY
+            else -> null
+        }.takeIf { status in CLAWED }
+
     fun of(
         status: DisplayStatus,
         nodes: List<OrderTimelineItem>,
@@ -300,7 +342,14 @@ object OrderTimelineView {
                 } else {
                     null
                 }
-            TimelineRow(node, "order_timeline.${node.raw}", time, grey = time == null, monthText = month)
+            TimelineRow(
+                node,
+                "order_timeline.${node.raw}",
+                time,
+                grey = time == null,
+                monthText = month,
+                amountKey = amountKey(status, node),
+            )
         }
 
     fun of(
@@ -556,6 +605,9 @@ object OrderDetailActions {
             APPEAL to (APPEAL_ACTION to "Appeal"),
         )
 
+    /** 能不能出写动作（含【联系客服】）：本端不认识的状态不能。页面显示与点击核对都用这一个。 */
+    fun writable(detail: OrderDetail): Boolean = detail.summary.displayStatus != DisplayStatus.UNKNOWN
+
     fun of(
         detail: OrderDetail,
         appeal: OrderAppealLookup = OrderAppealLookup.Unknown,
@@ -565,7 +617,7 @@ object OrderDetailActions {
         val closed = pending || latest?.canResubmit == false
         // 未知状态（G-O08，BR-TEXT-05 细则「未知状态下不显示写动作按钮」）：状态固有按钮与 reason.action 一律不出，只留查看类【查看流水】；
         // 「申诉中」块是查看类，照旧
-        if (detail.summary.displayStatus == DisplayStatus.UNKNOWN) {
+        if (!writable(detail)) {
             return OrderActionsView(listOf(OrderActionButton(LEDGER, LEDGER_ROUTE, primary = true)), pending, closed)
         }
         val fromReason =

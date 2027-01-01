@@ -93,7 +93,8 @@ class MeVisualFixtureTest {
                 "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "4db93bd68c710481bc092e2d466bc4e5424cfd26b19b255bc147e46d6dae0eee",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "080cb0a761e9306fb833a6ec29c8bb6e7a66640835d92a6efc34b67a31db1433",
+                // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 // 「更多服务」：多一个取图端口，转给商品图加载器并核对摘要；清除缓存没有变。旧值 784c786d…352c
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to

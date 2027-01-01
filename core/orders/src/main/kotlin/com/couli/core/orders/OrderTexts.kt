@@ -138,12 +138,18 @@ object OrderDraftTexts : OrderTexts {
             "order_list.load_failed" to "加载失败",
             // ---- 订单详情（设计稿 OrderDetail*）
             "order_detail.title" to "订单详情",
+            "order_detail.title_share" to "分享订单详情",
             "order_detail.back" to "返回",
             "order_detail.why_no_rebate" to "为什么没返利？",
             "order_detail.view_help" to "查看说明",
-            "order_detail.timeline" to "时间线",
+            "order_detail.timeline" to "订单进度",
             // 原因说明与「已从余额扣除」之间的分隔（设计稿 OrderDetailClawedBack）
             "order_detail.desc_join" to "；",
+            // 原因标题与子原因之间（BR-TEXT-05「{标题}：{子原因}」）
+            "order_detail.reason_sub_join" to "：",
+            // 分享单末尾的收益看板入口（设计稿 orders.shareDetail）
+            "order_detail.earnings" to "收益看板",
+            "order_detail.earnings.note" to "按付款月查看",
             "order_detail.appeal_pending.title" to "申诉中",
             // 代拟：设计稿写「10月12日 10:30 提交，结果会通过站内信通知你」，OrderDetail 没有申诉提交时间（G08），去掉时间
             "order_detail.appeal_pending.desc" to "结果会通过站内信通知你",
@@ -168,7 +174,12 @@ object OrderDraftTexts : OrderTexts {
             "order_timeline.invalid" to "失效",
             "order_timeline.clawed_back" to "扣回",
             "order_timeline.part_clawed_back" to "部分扣回",
+            // 已扣回、部分扣回订单的两行金额（BR-TEXT-14 表 C「订单时间线·入账与扣回金额」）
+            "order_status.timeline.credited" to "入账 {amount}",
+            "order_status.timeline.clawed_back" to "扣回 {amount}",
             "order_timeline.not_happened" to "未发生",
+            // 读屏：订单现在停在的那一步
+            "order_timeline.current" to "当前",
             // ---- 待跟单卡（ProductPendingTrack）
             "pending_track_card.close" to "关闭{platform_name}订单同步提示",
             // ---- 金额隐藏（BR-TEXT-10 细则「金额隐藏」，G21；adaptation-a11y-spec §9）

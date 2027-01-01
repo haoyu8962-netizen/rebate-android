@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.textLayout
@@ -87,9 +88,9 @@ class OrderDetailVisualStructureTest {
         rule.onNodeWithTag(OrderTags.DETAIL_ACTION_PREFIX + "appeal").assertDoesNotExist()
     }
 
-    @Test fun missingDifferenceDoesNotSubtractEstimateAndHelpKeepsOriginalRoute() {
+    @Test fun missingDifferenceDoesNotSubtractEstimateAndSummaryLeadsToArticle() {
         host.launch(OrderDetailVisualFixtures.detail("detail_settled"))
-        rule.detailText(OrderDraftTexts.text("order_reason.PRICE_COMPARE.title")).assertExists()
+        rule.detailText(OrderDraftTexts.text("order_reason.PRICE_COMPARE.title"), OrderTags.DETAIL_REASON).assertExists()
         assertFalse(
             rule.detailDrawn().any {
                 it.result.layoutInput.text.text
@@ -99,6 +100,9 @@ class OrderDetailVisualStructureTest {
             },
         )
         rule.clickDetail(OrderTags.DETAIL_HELP)
+        assertTrue("先出摘要半屏，不直接跳文章", host.opened.isEmpty())
+        rule.onNodeWithTag(OrderTags.DETAIL_PRICE_COMPARE_ARTICLE).performClick()
+        rule.waitForIdle()
         assertEquals(listOf("Help" to JsonObject(mapOf("article_id" to JsonPrimitive("price-compare-fixture")))), host.opened)
         assertEquals(1, host.api.calls.size)
     }
@@ -106,7 +110,7 @@ class OrderDetailVisualStructureTest {
     @Test fun helpAbsentWithoutConfigDoesNotRemoveReason() {
         host.help = null
         host.launch(OrderDetailVisualFixtures.detail("detail_settled"))
-        rule.detailText(OrderDraftTexts.text("order_reason.PRICE_COMPARE.title")).assertExists()
+        rule.detailText(OrderDraftTexts.text("order_reason.PRICE_COMPARE.title"), OrderTags.DETAIL_REASON).assertExists()
         rule.onNodeWithTag(OrderTags.DETAIL_HELP).assertDoesNotExist()
     }
 

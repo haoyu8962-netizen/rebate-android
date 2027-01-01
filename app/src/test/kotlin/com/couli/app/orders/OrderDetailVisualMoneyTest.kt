@@ -29,33 +29,31 @@ class OrderDetailVisualMoneyTest {
 
     @After fun close() = host.close()
 
-    @Test fun rebateIsLeft28BoldAndPayRight22Semibold() {
+    @Test fun rebateIs28BoldInStatusColorAndPayIsSmallLineBelow() {
         host.launch()
         val rebate = rule.detailAmount("¥4.5")
         val pay = rule.detailAmount("¥39.9")
-        assertTrue(rebate.bounds.right < pay.bounds.left)
+        assertTrue(rebate.bounds.bottom <= pay.bounds.top)
+        assertEquals(host.rebate, rebate.result.layoutInput.style.color)
         assertEquals(28f, rebate.result.layoutInput.style.fontSize.value, .01f)
         assertEquals(
             700,
             rebate.result.layoutInput.style.fontWeight
                 ?.weight,
         )
-        assertEquals(22f, pay.result.layoutInput.style.fontSize.value, .01f)
-        assertEquals(
-            600,
-            pay.result.layoutInput.style.fontWeight
-                ?.weight,
-        )
+        assertEquals(14f, pay.result.layoutInput.style.fontSize.value, .01f)
+        assertEquals(host.secondary, pay.result.layoutInput.style.color)
         rebate.assertNoOverflow()
         pay.assertNoOverflow()
     }
 
     @Test fun nullActualAndPayAreNotZeroOrEstimatedSubstitutes() {
         host.launch(OrderDetailVisualFixtures.detail("detail_null_money"))
-        rule.detailText("实返").assertExists()
-        rule.detailText("实付金额").assertExists()
+        // 实返、实付都没给：金额区换成「加载失败」+【重试】，不写 0，也不拿预估返顶替
+        rule.onNodeWithTag(OrderTags.DETAIL_AMOUNTS).assertDoesNotExist()
+        rule.detailText("加载失败", OrderTags.DETAIL_AMOUNT_ERROR).assertExists()
         assertTrue(
-            rule.detailDrawn(OrderTags.DETAIL_AMOUNTS).none {
+            rule.detailDrawn().none {
                 it.result.layoutInput.text.text
                     .contains("¥")
             },
@@ -163,17 +161,17 @@ class OrderDetailVisualMoneyTest {
         rule.detailAmount("¥0")
     }
 
-    @Test fun invalidZeroAndNegativeClawbackHaveNeutralColor() {
+    @Test fun negativeClawbackIs28InErrorColor() {
         host.launch(OrderDetailVisualFixtures.detail("detail_clawed_back"))
         val amount = rule.detailAmount("-¥8")
-        assertEquals(host.primary, amount.result.layoutInput.style.color)
+        assertEquals(host.error, amount.result.layoutInput.style.color)
         assertEquals(28f, amount.result.layoutInput.style.fontSize.value, .01f)
     }
 
     @Test fun invalidFixedZeroDoesNotLeakNonzeroEstimate() {
         host.launch(OrderDetailVisualFixtures.detail("detail_blacklist"))
         val zero = rule.detailAmount("¥0")
-        assertEquals(host.primary, zero.result.layoutInput.style.color)
+        assertEquals(host.secondary, zero.result.layoutInput.style.color)
         assertEquals(
             listOf("¥0", "¥129").sorted(),
             rule

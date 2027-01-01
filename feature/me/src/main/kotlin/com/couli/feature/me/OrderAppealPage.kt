@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +59,16 @@ data class OrderAppealLabels(
     val orderNo: String = "",
     val status: String = "",
     val reason: String = "",
+    val statusIcon: OrderAppealStatusIcon = OrderAppealStatusIcon.INFO,
 )
+
+/** 「当前状态」胶囊的图标种类：由 App 层按订单页同一份状态映射给，本页只画。 */
+enum class OrderAppealStatusIcon {
+    CLOCK,
+    INFO,
+    WARNING,
+    CHECK,
+}
 
 /** 订单申诉页的状态。 */
 data class OrderAppealState(
@@ -471,6 +481,14 @@ private fun ReasonRow(
     if (labels.reason.isNotEmpty()) InlineRow(texts.text("appeal.reason"), labels.reason)
 }
 
+private fun statusIcon(kind: OrderAppealStatusIcon): ImageVector =
+    when (kind) {
+        OrderAppealStatusIcon.CLOCK -> CouliIcons.clock
+        OrderAppealStatusIcon.INFO -> CouliIcons.info
+        OrderAppealStatusIcon.WARNING -> CouliIcons.alert
+        OrderAppealStatusIcon.CHECK -> CouliIcons.check
+    }
+
 @Composable
 private fun SubmitBody(
     texts: MeTexts,
@@ -482,7 +500,7 @@ private fun SubmitBody(
         OrderRows(texts, state, labels)
         if (labels.status.isNotEmpty()) {
             InlineRow(texts.text("appeal.form.current_status"), labels.status) {
-                StatusPill(labels.status, PillTone.PENDING, CouliIcons.clock)
+                StatusPill(labels.status, PillTone.PENDING, statusIcon(labels.statusIcon))
             }
         }
         ReasonRow(texts, labels)
