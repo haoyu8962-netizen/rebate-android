@@ -8,6 +8,7 @@ import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.PageApi
 import com.couli.core.network.ReplayMode
+import com.couli.core.network.SessionIdentity
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
@@ -104,6 +105,9 @@ internal class FakeBaichuan(
 ) : BaichuanAdapter {
     var authorizations = 0
 
+    /** 每次 sdk_token 授权交进来的 appKey（按调用顺序；D10-3717 Q11）。 */
+    val appKeys = mutableListOf<String>()
+
     var retries = 0
 
     override val ready: Boolean get() = available
@@ -119,8 +123,9 @@ internal class FakeBaichuan(
 
     override val supportsSdkToken: Boolean get() = sdkToken
 
-    override suspend fun authorize(): BaichuanAuthResult {
+    override suspend fun authorize(appKey: String): BaichuanAuthResult {
         authorizations += 1
+        appKeys += appKey
         return auth
     }
 }
@@ -175,7 +180,20 @@ internal class FakeEnv(
     val marked = mutableMapOf<String, String>()
     var consentRequests = 0
 
+    /** 此刻的会员账号（缺省 null，与接口缺省相同）。 */
+    var member: String? = null
+
+    /** 此刻能不能确认会话身份；false 时账号读不出（与生产的会话读取相同）。 */
+    var identityKnown: Boolean = true
+
     override fun loggedIn(): Boolean = loggedIn
+
+    override fun account(): String? = member.takeIf { identityKnown }
+
+    /** 第几次登录（同一个人退出再登录也会变）。 */
+    var loginEpoch: Long = 0
+
+    override fun identity(): SessionIdentity = SessionIdentity(identityKnown, account(), loginEpoch = loginEpoch, partition = null)
 
     override fun basicMode(): Boolean = basic
 

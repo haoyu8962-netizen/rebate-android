@@ -173,7 +173,8 @@ data class ApiCall(
     val sendsWhenIdentityUnknown: Boolean = false,
     /**
      * 这一次按没有会话发：已经登录也不带令牌，拿不到设备标识时本地拒绝 device_not_ready。x-auth=optional 的接口带令牌就记到此刻登录的账号名下，
-     * 所以首启同意的补报（recordConsent，BR-ID-12）与游客时采集的事件（ingestEvents，03 §4.7）要用它。身份未知照旧按 [sendsWhenIdentityUnknown]。
+     * 所以首启同意的补报（recordConsent，BR-ID-12）、游客时采集的事件（ingestEvents，03 §4.7）与确认游客发起的购买（openLink，03 §4.2：请求带的身份
+     * 与点击时确认的一致；会员发起的固定 [expectedAccount]、不置它）要用它。身份未知照旧按 [sendsWhenIdentityUnknown]。
      * 缺省 false；需要登录的接口不置。
      */
     val withoutSession: Boolean = false,

@@ -52,7 +52,7 @@ class CtLock01JumpStepSdkTest {
 
         override val supportsSdkToken: Boolean get() = false
 
-        override suspend fun authorize(): BaichuanAuthResult = BaichuanAuthResult.Failed
+        override suspend fun authorize(appKey: String): BaichuanAuthResult = BaichuanAuthResult.Failed
     }
 
     @Test

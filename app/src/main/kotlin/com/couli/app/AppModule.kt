@@ -65,10 +65,12 @@ import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppProductImages
 import com.couli.app.trade.AppTrade
+import com.couli.app.trade.AuthActivityHolder
 import com.couli.app.trade.BrowserWebCodeAuthorizer
 import com.couli.app.trade.CustomTabAuthBrowserLauncher
 import com.couli.app.trade.RoutingWebCodeOrphanGate
 import com.couli.app.trade.SharedPreferencesWebCodeAttempts
+import com.couli.app.trade.baichuan.variantBaichuanAdapter
 import com.couli.app.trade.variantBrowserNoticeMillis
 import com.couli.app.trade.variantImageSource
 import com.couli.app.trade.variantJumpPorts
@@ -144,7 +146,7 @@ import com.couli.core.privacy.registerProductionInitSteps
 import com.couli.core.push.PushTokenSource
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.UpdateCheck
-import com.couli.core.tradejump.UnavailableBaichuan
+import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.update.UpdateConfigReader
 import com.couli.core.update.UpdateGate
 import com.couli.core.update.UpdateStatus
@@ -459,6 +461,8 @@ object AppModule {
             register(TRUSTED_WEB_CLEANER) { webAuth.sessionCleared(WEB_AUTH_PRIVACY_WITHDRAWAL) }
             // 首页（APP-11 R1-01）：在任何存储清理之前先作废首页控制器与预览实例（已排程的写入不再发起；存储层的世代票据挡住已在等锁的写入）
             register(AppHome.HOME_CONTROLLER_CLEANER) { homeInstance?.onConsentWithdrawing() }
+            // 百川 SDK（TB-APP-AUTH-AND 计划 §4.10，D10-3717 Q5）：清掉 SDK 里的淘宝登录态（AlibcLogin.logout），之后本进程不再用 SDK
+            register(BAICHUAN_SDK_CLEANER) { baichuanInstance?.onConsentWithdrawn() }
             registerPlaceholderCredentialCleaners(context)
             // 真实的会话令牌（APP-03a，含 session_scope）；h5_token 仍由占位项按键删（APP-05）
             register(SESSION_TOKENS_CLEANER) { tokens.clear() }
@@ -1360,8 +1364,14 @@ object AppModule {
     @Singleton
     fun authReturnSignal(): ActivityAuthReturnSignal = ActivityAuthReturnSignal()
 
+    /** 百川 sdk_token 授权的前台 Activity 与它的焦点 / onPause（TB-APP-AUTH-AND 计划 §4.5）：MainActivity 挂上 / 摘下。 */
+    @Provides
+    @Singleton
+    fun authActivityHolder(): AuthActivityHolder = AuthActivityHolder()
+
     /**
-     * 购买、外跳与授权（APP-06b）：open 经 ApiClient（请求带页面归属）；百川是不可用实现（SDK 未引入、AppKey 占位，TODO(N-28)）；
+     * 购买、外跳与授权（APP-06b）：open 经 ApiClient（请求带页面归属）；百川按构建变体装（variantBaichuanAdapter：启用了 SDK 的 staging 是
+     * SDK 版，debug、release、没有包的 staging 是桩；授权用的联盟 appkey 由服务端下发，TB-APP-AUTH-AND）；
      * web_code 授权用真实授权器（Custom Tab + couli://auth/taobao 回跳，FU-AND-TB-WEBCODE-A），debug / staging 假服务开着时用本机假授权；
      * link_jump 进 Tracker 本地队列。
      */
@@ -1382,15 +1392,26 @@ object AppModule {
         authReturns: ActivityAuthReturnSignal = ActivityAuthReturnSignal(),
         // 切换环境的清理表（D10-3690 口径 (7)）；单测按位置只传前 7 项时是一份不会被执行的新表
         cleaners: EnvironmentSwitchCleanerRegistry = EnvironmentSwitchCleanerRegistry(),
+        // 百川授权的前台 Activity（TB-APP-AUTH-AND）；单测按位置只传前 7 项时是一份没挂 Activity 的新实例
+        authActivity: AuthActivityHolder = AuthActivityHolder(),
     ): AppTrade {
         // 真实授权器与冷启动 / 晚到回跳的处理器共用同一份尝试记录与收件箱（FU-AND-TB-WEBCODE-B，设计稿 §6.4）
         val attempts = SharedPreferencesWebCodeAttempts(webCodeAttemptPreferences(context))
+        // 百川初始化的异步失败报到 AppTrade 的执行器（phase=startup）；适配层先于 AppTrade 构造，构造完再接上
+        var built: AppTrade? = null
         return AppTrade(
             api = ApiClientPageApi(client),
             store = config.store,
             routing = routing,
             tracker = tracker,
-            baichuan = UnavailableBaichuan(),
+            baichuan =
+                variantBaichuanAdapter(
+                    context,
+                    activity = authActivity,
+                    // Q5 兜底：每次授权前比对上次百川授权时的凑狸用户，换人先 logout
+                    currentUserId = { client.activeUserId() },
+                    onInitFailed = { built?.onUnionSdkInitFailed() },
+                ),
             webCode =
                 variantWebCodeAuthorizer(
                     context,
@@ -1413,7 +1434,11 @@ object AppModule {
             webCodeAttempts = attempts,
             webCodeInbox = webCodeInbox,
             webCodeGate = RoutingWebCodeOrphanGate(routing, account = { client.activeUserId() }),
+            sessionIdentity = client::sessionIdentity,
         ).also { trade ->
+            built = trade
+            // 撤回同意的清理项取它（credentialCleaners 先于 AppTrade 构造）
+            baichuanInstance = trade.baichuan
             // AuthSheet 出现时同步作废剪贴板在途的 parse 与提示条（APP-07，A-R1-04）
             trade.onSensitiveOverlay = clipboard::onSensitiveOverlay
             // 剪贴板多卡弹层的商品卡按同一平台购买状态映射（APP-07 共性第 32 条）；AppTrade 依赖 AppClipboard，所以在这里接
@@ -1585,6 +1610,10 @@ object AppModule {
     @Volatile
     private var homeInstance: AppHome? = null
 
+    /** 已构造的百川适配层（撤回同意的清理在 AppTrade 建好之前不取它，TB-APP-AUTH-AND）。 */
+    @Volatile
+    private var baichuanInstance: BaichuanAdapter? = null
+
     /** 已构造的商品图加载器（环境切换时清内存缓存；它建好之前不取它，F-X-02 R1-05）。 */
     @Volatile
     private var productImagesInstance: AppProductImages? = null
@@ -1618,6 +1647,7 @@ object AppModule {
     private const val WEB_AUTH_PRIVACY_WITHDRAWAL = "privacy_withdrawal"
     private const val CLIPBOARD_HASHES_CLEANER = "clipboard_hashes"
     private const val FAKE_ACCOUNT_CLEANER = "fake_account"
+    private const val BAICHUAN_SDK_CLEANER = "baichuan_sdk_login"
 }
 
 /**

@@ -13,3 +13,7 @@ captures/
 *.keystore
 .kotlin/
 .env*
+# 供应商 SDK 二进制与安全图片不进仓库（TB-APP-AUTH-AND §2.2）：放在仓库外，由 local.properties / 环境变量指过去
+*.aar
+yw_1222*.jpg
+/third_party/

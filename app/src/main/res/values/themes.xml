@@ -9,4 +9,20 @@
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
         <item name="android:windowBackground">@color/couli_window_background</item>
     </style>
+
+    <!--
+        授权中转页的窗口主题（只有带授权 SDK 的 staging 清单引用）：透明、没有标题、没有切换动画，盖在当前页面上看不出多了一页。
+        授权弹窗的底是浅色，文字色也取平台浅色主题的，系统深色时一样，所以没有 values-night 版本；不许系统强制反色。
+        引用它的清单只在那种 staging 里合并，别的构建里 Android Lint 看不到引用，所以单独关掉「没用到」这一条。
+    -->
+    <style
+        name="Theme.Couli.AuthOverlay"
+        parent="android:Theme.Material.Light.NoActionBar"
+        tools:ignore="UnusedResources">
+        <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation</item>
+    </style>
 </resources>

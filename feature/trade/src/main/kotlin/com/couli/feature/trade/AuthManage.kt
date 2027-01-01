@@ -54,8 +54,11 @@ import com.couli.core.network.CallOwnership
 import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.RetryAfterGate
+import com.couli.core.network.SessionIdentity
 import com.couli.core.network.percentEncode
 import com.couli.core.tradejump.BaichuanAdapter
+import com.couli.core.tradejump.BaichuanAuthResult
+import com.couli.core.tradejump.BaichuanLateTokenSink
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -124,6 +127,12 @@ class AuthManageController(
      * 不可见时记下，回到可见时刷新一次；离开时退订。
      */
     bindingChanges: BindingChanges? = null,
+    /** 此刻的会员账号：只用来拼 [identity] 的缺省值。 */
+    account: () -> String? = { null },
+    /** 此刻的会话身份（确认游客、确认某个会员、暂时不知道）：点【去授权】时取定账号，绑定只以它的身份发出；缺省按 [account] 拼出「已知」。 */
+    private val identity: () -> SessionIdentity = {
+        SessionIdentity(known = true, account = account(), loginEpoch = 0, partition = null)
+    },
 ) {
     /** 不可见时收到了绑定变化：回到可见（[onForeground]）时刷新一次。 */
     private var changedWhileHidden = false
@@ -154,9 +163,15 @@ class AuthManageController(
     /** 授权跳转发起之后进过后台（已离开过 App）。 */
     private var leftApp = false
 
-    private class Permit {
+    private class Permit(
+        /** 点【去授权】时的账号：取授权地址和绑定都只以它的身份发出。 */
+        val account: String?,
+    ) {
         var valid = true
     }
+
+    /** 本页的淘宝授权会话（plan B6，D10-3717 Q4）：本页 SDK 报过错，再点【去授权】先排除 sdk_token；新页面是新会话。 */
+    private val taobaoSession = TaobaoAuthSession()
 
     fun load() {
         // 42901 禁用期间执行层直接拦下（不只靠按钮置灰）
@@ -191,19 +206,23 @@ class AuthManageController(
     }
 
     /** 用户点【去授权】。不在前台不发起；这一下发授权外跳许可（共性第 25 条）。 */
-    @Suppress("ReturnCount", "ComplexCondition") // 没有这一行、限流、不可授权（离开、后台、不可授权、忙）逐项短路
+    @Suppress("ReturnCount", "ComplexCondition", "CyclomaticComplexMethod") // 没有这一行、限流、不可授权（离开、后台、不可授权、忙）、不知道是谁逐项短路
     fun authorize(platform: String) {
         val row = mutableState.value.rows.firstOrNull { it.platform == platform } ?: return
         // 42901 禁用期间执行层直接拦下
         if (gate.active) return
         if (left || !foreground || !row.canAuthorize || mutableState.value.busyPlatform != null) return
+        val who = identity()
+        // 暂时不知道是谁：不开始授权，提示稍后再试（03 §4.2「身份未知」）
+        if (!who.known) return done(GENERIC_KEY)
         mutableState.value = mutableState.value.copy(busyPlatform = platform)
-        val granted = Permit().also { permit?.valid = false }
+        val granted = Permit(who.account).also { permit?.valid = false }
         permit = granted
         jumpInFlight = false
         leftApp = false
         val installed = ports.installed(platform)
-        scope.launch {
+        // 晚到令牌的去向带在这个协程上：本页发起的授权判了取消之后到的令牌交到 [onLateSdkToken]（D10-3745 ④：丢弃）
+        scope.launch(BaichuanLateTokenSink(::onLateSdkToken)) {
             val result =
                 api.send(
                     ApiCall(
@@ -211,9 +230,10 @@ class AuthManageController(
                         pathParams = mapOf("platform" to platform),
                         query = "installed=${percentEncode(installed)}",
                         ownership = owner(),
+                        expectedAccount = granted.account,
                     ),
                 )
-            if (left) return@launch
+            if (left || !stillFor(granted)) return@launch
             when (result) {
                 is ApiResult.Success -> run(platform, result.data as? JsonObject ?: JsonObject(emptyMap()), granted)
                 is ApiResult.Failure -> failed(platform, result)
@@ -253,7 +273,7 @@ class AuthManageController(
                 // 已拉起，或期间进入后台而停在半路：回到前台后刷新本页（服务端复查）；拉起结果晚于回前台通知时此刻就刷新
                 mutableState.value = mutableState.value.copy(busyPlatform = null)
                 awaitReturn(returned = !launched || leftApp)
-            } else {
+            } else if (stillFor(granted)) {
                 done(AUTH_FAILED_KEY)
             }
             return
@@ -267,16 +287,21 @@ class AuthManageController(
                 baichuan,
                 keyGenerator,
                 ::owner,
-                alive = { !left },
+                // 每一步等待之后、提交 bindings 与重新取授权地址之前：会话仍确认是点【去授权】的人
+                alive = { !left && isCurrent(granted) },
                 installed = ports::installed,
                 canJump = { jumpAllowed(granted) },
+                session = taobaoSession,
+                account = granted.account,
             )
         if (flow.pick(platform, data) == null) {
             // 本端执行不了下发的任何方式（TODO(N-28)：web_code 回跳未登记、百川不可用）
             done(AUTH_FAILED_KEY)
             return
         }
-        when (val outcome = flow.run(platform, data)) {
+        val outcome = flow.run(platform, data)
+        if (left || !stillFor(granted)) return
+        when (outcome) {
             // 绑定成功：刷新本页，不重放任何 open（BR-ID-17 细则）
             TaobaoAuthOutcome.Bound -> {
                 mutableState.value = mutableState.value.copy(busyPlatform = null)
@@ -302,13 +327,27 @@ class AuthManageController(
             }
 
             TaobaoAuthOutcome.Abandoned -> {
-                if (!left) mutableState.value = mutableState.value.copy(busyPlatform = null)
+                mutableState.value = mutableState.value.copy(busyPlatform = null)
             }
         }
     }
 
-    /** 授权外跳此刻可以继续：许可仍有效、页面没离开且在前台。 */
-    private fun jumpAllowed(granted: Permit): Boolean = granted.valid && permit === granted && !left && foreground
+    /** 授权外跳此刻可以继续：许可仍有效、页面没离开且在前台，会话仍是点【去授权】的人。 */
+    private fun jumpAllowed(granted: Permit): Boolean = granted.valid && permit === granted && !left && foreground && isCurrent(granted)
+
+    /** 会话此刻确认是点【去授权】的那个账号；暂时不知道是谁也为 false。 */
+    private fun isCurrent(granted: Permit): Boolean = identity().let { it.known && it.account == granted.account }
+
+    /**
+     * 等待结果之后核对会话仍是点【去授权】的那个账号，是才返回 true。不是就停在这里、按钮复原：换了账号什么都不说（不把上一个人的结果给新账号看）；
+     * 暂时不知道是谁时提示稍后再试。
+     */
+    private fun stillFor(granted: Permit): Boolean {
+        val now = identity()
+        if (now.known && now.account == granted.account) return true
+        if (now.known) mutableState.value = mutableState.value.copy(busyPlatform = null) else done(GENERIC_KEY)
+        return false
+    }
 
     /** 授权外跳之后等回流：[returned] 且此刻在前台就立即刷新，否则等 [onForeground]。 */
     private fun awaitReturn(returned: Boolean) {
@@ -338,6 +377,12 @@ class AuthManageController(
         }
         done(outcome.textKey ?: GENERIC_KEY, failure.traceId.takeIf { outcome.showTrace6 })
     }
+
+    // SDK 判了取消（超时）之后晚到的 sdk_token 令牌（D10-3745 ④；适配层的 lateToken 经它交到授权管理页，只在主线程调）。返回值与
+    // SdkBaichuanAdapter 的 lateToken 同口径（true 接手、false 丢弃）。授权管理页没有二选一：判了取消就直接丢弃，不提交 bindings、不存、
+    // 不刷新本页、不提示，返回 false，用户再点一次【去授权】。令牌本身不看、不存。
+    @Suppress("UnusedParameter", "FunctionOnlyReturningConstant") // 授权管理页一律丢弃（D10-3745 ④）
+    fun onLateSdkToken(token: BaichuanAuthResult.Token): Boolean = false
 
     /** 回到前台：拼多多授权跳转之后、或不可见期间收到过绑定变化，刷新本页一次（服务端按 authority.query 复查）。 */
     fun onForeground() {

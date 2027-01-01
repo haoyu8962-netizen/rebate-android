@@ -27,6 +27,7 @@ import com.couli.app.search.AppSearch
 import com.couli.app.shell.AppShell
 import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AppProductImages
+import com.couli.app.trade.AuthActivityHolder
 import com.couli.app.trade.CustomTabAuthBrowserLauncher
 import com.couli.app.update.AppUpdate
 import com.couli.app.wallet.AppWallet
@@ -112,6 +113,10 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var authReturns: ActivityAuthReturnSignal
 
+    /** 百川 sdk_token 授权浮层从当前 Activity 拉起（TB-APP-AUTH-AND 计划 §4.5）。 */
+    @Inject
+    lateinit var authActivity: AuthActivityHolder
+
     private val permissionHost = ActivityPermissionHost(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +126,8 @@ class MainActivity : ComponentActivity() {
         permissionSystem.host = permissionHost
         // 淘宝授权页的 Custom Tab 从当前 Activity 启动，留在本任务里（设计稿 §4.2）
         authBrowser.attach(this)
+        // 百川 sdk_token 授权浮层也从当前 Activity 拉起；焦点与 onPause 由它自己挂监听转给适配层（TB-APP-AUTH-AND，D10-3717 Q1）
+        authActivity.attach(this)
         // 重建（旋转、进程恢复）时不重放启动意图：它是一次性的。
         if (savedInstanceState == null) appRouting.onLaunchIntent(intent?.dataString, coldStart = true)
         // 原始 data 已交给 Router；Navigation 只能看到清洗后的 Intent（不带 data 与框架导航 extras，R1-01）
@@ -190,6 +197,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         if (permissionSystem.host === permissionHost) permissionSystem.host = null
         authBrowser.detach(this)
+        authActivity.detach(this)
         // Agent 页实例真正销毁（配置重建除外，brief §3 Android：配置重建只在内存保留对话）：page_destroyed，清空消息，不发 cancel
         if (!isChangingConfigurations) agent.onPageDestroyed()
         super.onDestroy()

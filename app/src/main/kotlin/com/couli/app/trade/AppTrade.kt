@@ -17,6 +17,7 @@ import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.config.EnvironmentSwitchCleanerRegistry
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.PageApi
+import com.couli.core.network.SessionIdentity
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
@@ -87,7 +88,7 @@ class AppTrade(
     private val browserNoticeMillis: Long = OpenPurchaseController.BROWSER_NOTICE_MILLIS,
     /** 弹补同意（首启弹窗的完整功能说明；App 给 AppPrivacy.requestFullFunction）。 */
     private val consentPrompt: () -> Unit = {},
-    /** 当前会员账号（App 给 ApiClient.activeUserId；游客、读不出为 null）：open 发出时固定它（03 §4.2）。 */
+    /** 当前会员账号（App 给 ApiClient.activeUserId；游客、读不出为 null）；open 与授权固定账号按 [sessionIdentity]。 */
     private val sessionAccount: () -> String? = { null },
     /**
      * 冷启动 / 晚到回跳（FU-AND-TB-WEBCODE-B，设计稿 §6.4）的装配。四项都有缺省，用 UnavailableWebCodeAuthorizer 构造本类的旧测试不用改：
@@ -99,6 +100,10 @@ class AppTrade(
     private val webCodeInbox: WebCodeInbox? = null,
     private val webCodeGate: WebCodeOrphanGate = WebCodeOrphanGate { WebCodeOrphanStartup.VERSION_UNKNOWN },
     private val processStartedAtMillis: Long = System.currentTimeMillis(),
+    /** 此刻的会话身份（App 给 ApiClient.sessionIdentity；确认游客、确认某个会员、暂时不知道）；缺省按 [sessionAccount] 拼出「已知」。 */
+    private val sessionIdentity: () -> SessionIdentity = {
+        SessionIdentity(known = true, account = sessionAccount(), loginEpoch = 0, partition = null)
+    },
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -176,13 +181,15 @@ class AppTrade(
     }
 
     /**
-     * 退出登录、切换账号（设计稿 §8；甲评审 S3 移交）：清尝试记录、清空收件箱、作废恢复槽。会话由已登录变为游客时本类自己调；切换账号由 App 调
-     * （AppRouting.onAccountSwitched 仍是 TODO(APP-05b)，本线不接）。
+     * 退出登录、切换账号（设计稿 §8；甲评审 S3 移交）：清尝试记录、清空收件箱、作废恢复槽；清掉百川 SDK 里的淘宝登录态（TB-APP-AUTH-AND
+     * 计划 §4.10，D10-3717 Q5：AlibcLogin.logout，SDK 仍可用）。会话由已登录变为游客时本类自己调；切换账号由 App 调
+     * （AppRouting.onAccountSwitched 仍是 TODO(APP-05b)，本线不接；没走这里的换人路径由适配层授权前比对用户 id 兜底）。
      */
     fun onSessionEnded() {
         webCodeAttempts?.clear()
         webCodeInbox?.clear()
         coldResume.clear()
+        baichuan.onSessionReset()
     }
 
     /**
@@ -246,9 +253,17 @@ class AppTrade(
         }
     }
 
-    /** 百川初始化（只由 PrivacyGate.onConsented 的「联盟」步骤调用）：失败时 phase=startup 上报 sdk_init_failed（BR-ATTR-27）。 */
+    /**
+     * 百川初始化（只由 PrivacyGate.onConsented 的「联盟」步骤调用）：失败时 phase=startup 上报 sdk_init_failed（BR-ATTR-27）。SDK 版的初始化是
+     * 异步的：发起即返回 true，之后的失败由适配层经 [onUnionSdkInitFailed] 报来（AppModule 接线），同步失败（桩、撤回同意之后）在这里报。
+     */
     fun initializeUnionSdk() {
-        if (!baichuan.initialize()) main.post { executor.reportStartupInitFailed() }
+        if (!baichuan.initialize()) onUnionSdkInitFailed()
+    }
+
+    /** 百川初始化失败（同步，或 SDK 版异步回来的第一次失败，TB-APP-AUTH-AND 计划 §4.2 / §4.5）：phase=startup 上报 sdk_init_failed。任何线程。 */
+    fun onUnionSdkInitFailed() {
+        main.post { executor.reportStartupInitFailed() }
     }
 
     /** 一个发起页的购买执行器；页面出栈时调 [release]。 */
@@ -301,7 +316,7 @@ class AppTrade(
     }
 
     fun authManageController(scope: CoroutineScope): AuthManageController =
-        AuthManageController(api, executor, ports, webCode, baichuan, scope, bindingChanges = bindingChanges)
+        AuthManageController(api, executor, ports, webCode, baichuan, scope, bindingChanges = bindingChanges, identity = ::identity)
 
     /** App 回到前台 / 进入后台（AuthSheet 计数：后台 ≥ 1800 秒清零，BR-ID-18）。 */
     fun onAppForeground() = counter.onForeground()
@@ -313,6 +328,9 @@ class AppTrade(
 
     /** 此刻的会员账号（[PurchaseEnv.account]）。 */
     fun account(): String? = sessionAccount()
+
+    /** 此刻的会话身份（[PurchaseEnv.identity]）。 */
+    fun identity(): SessionIdentity = sessionIdentity()
 
     /** 此刻的平台购买状态：点击结果确认的 50301 优先，其次 features.platform_status（生效配置：当前 → LKG → 包内）。 */
     fun platformStatus(platform: String): String? = overrides.status(platform) ?: platformStatusIn(store, platform)

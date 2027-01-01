@@ -239,14 +239,17 @@ class OpenPurchaseReviewR2Test {
 
     // ---------------------------------------------------------------- R2-05
 
+    /** [sdkAppKey]：30101 的授权上下文里带下发的联盟 appkey（sdk_token 要有它才算本端能执行，TB-APP-AUTH-AND #24）。 */
     private fun TestScope.taobaoAuthSheet(
         c: OpenPurchaseController,
         methods: String,
+        sdkAppKey: String? = null,
     ) {
         env.card = TradeFixtures.card()
         c.buy(env.card!!, null)
         runCurrent()
-        api.fail(opens().single(), 30101, """{"auth_url":"https://oauth.example.test/a","state":"st_01","auth_methods":$methods}""")
+        val key = sdkAppKey?.let { ""","sdk_app_key":"$it"""" }.orEmpty()
+        api.fail(opens().single(), 30101, """{"auth_url":"https://oauth.example.test/a","state":"st_01","auth_methods":$methods$key}""")
         runCurrent()
         assertEquals(PurchaseDialog.AuthSheet("taobao"), c.state.value.dialog)
     }
@@ -257,7 +260,7 @@ class OpenPurchaseReviewR2Test {
             baichuan.sdkToken = true
             baichuan.auth = BaichuanAuthResult.Token("fixture-sdk-token", 3600)
             val c = controller()
-            taobaoAuthSheet(c, """["sdk_token","web_code"]""")
+            taobaoAuthSheet(c, """["sdk_token","web_code"]""", sdkAppKey = "fixture-sdk-app-key")
             c.authorize()
             runCurrent()
             assertEquals("先用 sdk_token", 1, baichuan.authorizations)

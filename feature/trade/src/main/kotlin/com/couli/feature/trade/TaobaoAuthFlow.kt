@@ -10,6 +10,8 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.percentEncode
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
+import com.couli.core.tradejump.BaichuanLaunchPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
 /** 一次淘宝授权（含 30104 恢复）的结局。 */
@@ -28,11 +30,15 @@ sealed interface TaobaoAuthOutcome {
         val result: ApiResult,
     ) : TaobaoAuthOutcome
 
-    /** 页面已离开，或第一次拉起授权前授权许可已不在（不在前台，没有外跳过）：什么都不做 / 按钮复原。 */
+    /**
+     * 页面已离开，或第一次拉起授权前授权许可已不在（不在前台，没有外跳过；含适配层真正拉起之前才发现的 [BaichuanAuthResult.NotPermitted]，
+     * D10-3929）：什么都不做 / 按钮复原。
+     */
     data object Abandoned : TaobaoAuthOutcome
 
     /**
-     * 已拉起过授权、30104 恢复后要再次拉起时，用户点击发出的授权许可已撤销（进过后台、被覆盖；APP-06b 共性第 31 条）：不再自动拉起，
+     * 已拉起过授权、30104 恢复后要再次拉起时，用户点击发出的授权许可已撤销（进过后台、被覆盖；APP-06b 共性第 31 条；含适配层真正拉起之前才
+     * 发现的 [BaichuanAuthResult.NotPermitted]，D10-3935）：不再自动拉起，
      * 调用方回到前台后向服务端查询授权状态，没授权就交用户再点。
      */
     data object Interrupted : TaobaoAuthOutcome
@@ -41,8 +47,9 @@ sealed interface TaobaoAuthOutcome {
 /**
  * 淘宝授权的执行与 30104 恢复（BR-ID-17 细则「凭证无效」「幂等键」、契约 30104 action；A-R2-05，APP-06b 共性第 18 条）。购买流程的 AuthSheet
  * 与授权管理页共用：
- * - 按下发的 auth_methods 取本端能执行的第一种（web_code 要有 auth_url；sdk_token 要百川支持换令牌），执行后用 state + 凭证调 bindings，
- *   每次绑定尝试一个新的幂等键；
+ * - 按下发的 auth_methods 取本端能执行的第一种（web_code 要有 auth_url；sdk_token 要百川支持换令牌、并且下发了非空白的 [SDK_APP_KEY]），
+ *   执行后用 state + 凭证调 bindings，每次绑定尝试一个新的幂等键；SDK 报错之后，同一个 [TaobaoAuthSession] 的授权先排除 sdk_token（Q4；
+ *   本端原因没拉起的 [BaichuanAuthResult.NotLaunched] 不算，D10-3889 F6）；
  * - bindings 返回 30104：重新调 auth-url 取新的 state 与方式列表，这是一次新的绑定尝试（新 state、新凭证、新幂等键）：
  *   - reason=credential_invalid：这种方式记为失效，改用新列表里下一种本端可执行、没失效过的方式；没有就按授权失败；
  *   - reason=method_not_allowed：只按新下发的 auth_methods 执行（仍排除已失效的方式）；
@@ -73,22 +80,44 @@ class TaobaoAuthFlow(
      * 结果已到，购买页据此把 AuthSheet 从「确认中」回到「等待授权」。恢复次数用完（按授权失败）时不调。
      */
     private val onRecovery: () -> Unit = {},
+    /**
+     * 发起页的授权会话（plan B6，D10-3717 Q4）：同一个控制器实例的每次授权传同一份，SDK 报错之后本会话的授权先排除 sdk_token。缺省是只属于
+     * 这一次的新会话（冷启动回跳的 submit、旧测试不受影响）。
+     */
+    private val session: TaobaoAuthSession = TaobaoAuthSession(),
+    /** 发起授权的会员账号：bindings、auth-url 只以它的身份发出，网络层取会话时已经换了人就不发（[ApiCall.expectedAccount]）。null 为不核。 */
+    private val account: String? = null,
 ) {
-    /** 本端能执行的方式（按本端能力，不看下发顺序）。 */
-    private fun supported(): List<String> =
+    /**
+     * 最近一次拉起授权时用的授权上下文（D10-3889 F2）：没经过 30104 恢复就是 [run] 的 initial，恢复过就是最后刷新回来的那份（新 state、新
+     * [SDK_APP_KEY]）。[run] 以 [TaobaoAuthOutcome.Cancelled] 结束时，它就是判取消那次授权的上下文，晚到的令牌要配它的 state 提交。只在 [run]
+     * 所在的线程读写。
+     */
+    internal var lastAttemptData: JsonObject? = null
+        private set
+
+    /**
+     * 本端对 [data] 能执行的方式（按本端能力，不看下发顺序）。sdk_token 还要 [data] 里有非空白的 [SDK_APP_KEY]（D10-3711 定一）：没有就当
+     * 本端不能执行，按下发顺序退到下一种（CT-TBAPP 落地前服务端不下发它，所以一律走 web_code，行为不变）。
+     */
+    private fun supported(data: JsonObject): List<String> =
         listOfNotNull(
             AuthMethodPicker.WEB_CODE.takeIf { webCode.available },
-            AuthMethodPicker.SDK_TOKEN.takeIf { baichuan.supportsSdkToken },
+            AuthMethodPicker.SDK_TOKEN.takeIf { baichuan.supportsSdkToken && !data.text(SDK_APP_KEY).isNullOrBlank() },
         )
 
-    /** [data] 里本端此刻能执行的第一种方式（排除 [excluded]）；state、auth_url 不全也算不能执行。 */
+    /**
+     * [data] 里本端此刻能执行的第一种方式（排除 [excluded] 与本会话已排除的方式）；state、auth_url 不全也算不能执行，sdk_token 没有
+     * sdk_app_key 时退到下一种。
+     */
     fun pick(
         platform: String,
         data: JsonObject,
         excluded: Set<String> = emptySet(),
     ): String? {
-        val methods = data.texts("auth_methods").filter { it !in excluded }
-        val method = AuthMethodPicker.pick(platform, methods, supported()) ?: return null
+        val skipped = excluded + session.excluded
+        val methods = data.texts("auth_methods").filter { it !in skipped }
+        val method = AuthMethodPicker.pick(platform, methods, supported(data)) ?: return null
         val ready = data.text("state") != null && (method != AuthMethodPicker.WEB_CODE || data.text("auth_url") != null)
         return method.takeIf { ready }
     }
@@ -109,8 +138,12 @@ class TaobaoAuthFlow(
             // 许可只认用户那一下（共性第 31 条）：已拉起过授权（30104 恢复中）就交调用方回前台查询，不凭「此刻在前台」再拉起
             if (!canJump()) return if (jumped) TaobaoAuthOutcome.Interrupted else TaobaoAuthOutcome.Abandoned
             jumped = true
-            val step = authorizeWith(method, data.text("auth_url").orEmpty(), state)
+            lastAttemptData = data
+            val step = authorizeWith(method, data.text("auth_url").orEmpty(), state, data.text(SDK_APP_KEY).orEmpty())
             if (!alive()) return TaobaoAuthOutcome.Abandoned
+            // 许可作废（null），没有拉起：第一轮按钮回到可点，用户在前台再点（D10-3929，同鸿蒙）；30104 恢复中照上面 canJump 的口径交调用方回前台
+            // 查询（D10-3935）
+            if (step == null) return if (recoveries > 0) TaobaoAuthOutcome.Interrupted else TaobaoAuthOutcome.Abandoned
             val credential =
                 when (step) {
                     is AuthStepResult.Credential -> step.value
@@ -136,18 +169,41 @@ class TaobaoAuthFlow(
         }
     }
 
+    /** [appKey]：下发的 [SDK_APP_KEY] 原样（不 trim），只给 sdk_token 用；pick 已保证 sdk_token 时它不是空白。返回 null：许可已作废，没有拉起。 */
     private suspend fun authorizeWith(
         method: String,
         authUrl: String,
         state: String,
-    ): AuthStepResult =
+        appKey: String,
+    ): AuthStepResult? =
         if (method == AuthMethodPicker.WEB_CODE) {
             webCode.authorize(authUrl, state)
         } else {
-            when (val r = baichuan.authorize()) {
-                is BaichuanAuthResult.Token -> AuthStepResult.Credential(AuthCredential.SdkToken(r.accessToken, r.expiresIn))
-                BaichuanAuthResult.Cancelled -> AuthStepResult.Cancelled
-                BaichuanAuthResult.Failed -> AuthStepResult.Failed
+            // D10-3917：适配层可能要等凑狸页面 onResume 才拉起，真正拉起之前再按 canJump 核一次许可（共性第 31 条）
+            when (val r = withContext(BaichuanLaunchPermit(canJump)) { baichuan.authorize(appKey) }) {
+                is BaichuanAuthResult.Token -> {
+                    AuthStepResult.Credential(AuthCredential.SdkToken(r.accessToken, r.expiresIn))
+                }
+
+                BaichuanAuthResult.Cancelled -> {
+                    AuthStepResult.Cancelled
+                }
+
+                BaichuanAuthResult.Failed -> {
+                    // plan B6、Q4：SDK 报错之后，本会话（同一个发起页）的下一次授权先排除 sdk_token；用户取消不算
+                    session.exclude(AuthMethodPicker.SDK_TOKEN)
+                    AuthStepResult.Failed
+                }
+
+                BaichuanAuthResult.NotLaunched -> {
+                    // D10-3889 F6（同 D10-3888）：本端原因没拿到 SDK 的结果，照常按授权失败，但不排除 sdk_token，同页再点仍走 sdk_token
+                    AuthStepResult.Failed
+                }
+
+                BaichuanAuthResult.NotPermitted -> {
+                    // D10-3929：许可作废不算授权失败，也不排除 sdk_token
+                    null
+                }
             }
         }
 
@@ -164,6 +220,7 @@ class TaobaoAuthFlow(
                 body = bindBody(state, credential),
                 idempotencyKey = keyGenerator(),
                 ownership = owner(),
+                expectedAccount = account,
             ),
         )
 
@@ -186,6 +243,7 @@ class TaobaoAuthFlow(
                 pathParams = mapOf("platform" to platform),
                 query = "installed=${percentEncode(installed(platform))}",
                 ownership = owner(),
+                expectedAccount = account,
             ),
         )
 
@@ -195,6 +253,25 @@ class TaobaoAuthFlow(
         const val STATE_OR_CREDENTIAL = 30104
         const val CREDENTIAL_INVALID = "credential_invalid"
         const val METHOD_NOT_ALLOWED = "method_not_allowed"
+
+        /** 授权上下文里的联盟 appkey（D10-3711 定一）：sdk_token 要有它才算本端能执行，原样交给 [BaichuanAdapter.authorize]。 */
+        const val SDK_APP_KEY = "sdk_app_key"
         private const val ACTIVE = "active"
+    }
+}
+
+/**
+ * 一个发起页（控制器实例）里的淘宝授权会话（plan B6，D10-3717 Q4）：本会话里 SDK 报过错（[BaichuanAuthResult.Failed]），之后的授权先排除
+ * sdk_token、按下发列表改走下一种；用户取消、本端原因没拉起（[BaichuanAuthResult.NotLaunched]）不算。控制器各持一份、每次授权交给新建的
+ * [TaobaoAuthFlow]；换一个页面（新的控制器实例）即新会话。
+ */
+class TaobaoAuthSession {
+    private val excludedMethods = linkedSetOf<String>()
+
+    /** 本会话已排除的方式（快照）。只在主线程改。 */
+    val excluded: Set<String> get() = excludedMethods.toSet()
+
+    internal fun exclude(method: String) {
+        excludedMethods += method
     }
 }
