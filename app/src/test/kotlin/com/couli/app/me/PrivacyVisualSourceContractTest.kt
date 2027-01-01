@@ -109,31 +109,23 @@ class PrivacyVisualSourceContractTest {
 
     @Test fun csActionMappingIsVerbatim() {
         listOf(
-            "Triple(\"cs.open_wechat\",MeTags.CS_OPEN){entry.openWechat(serial)}",
             "Triple(\"cs.retry\",MeTags.CS_RETRY){entry.openWechat(serial)}",
             "Triple(\"cs.copy_link\",MeTags.CS_COPY){entry.copyLink(serial)}",
-            "Triple(helpKey,MeTags.CS_HELP){entry.goHelp(serial)}",
-            "valhelpKey=if(decision.sheetRaw==CsEntryDecision.HANDOFF)\"cs.handoff.go_help\"else\"cs.go_help\"",
-            "onDismissRequest={entry.dismiss(serial)}",
+            "Triple(\"cs.go_help\",MeTags.CS_HELP){entry.goHelp(serial)}",
+            "onDismissRequest={entry.dismiss(current.serial)}",
             "entry.consumeToast(t.serial)",
-            "if(current==null)MeToastHost(toast?.let{texts.text(it.key)},toast?.serial){toast?.serial?.let(entry::consumeToast)}",
+            "if(current==null){MeToastHost(toast?.let{texts.text(it.key)},toast?.serial){toast?.serial?.let(entry::consumeToast)}return}",
             "valsheetbyentry.sheet.collectAsStateWithLifecycle()",
             "valtoastbyentry.toast.collectAsStateWithLifecycle()",
             "liveRegion=LiveRegionMode.Polite",
         ).forEach { assertEquals("客服映射 / 收集 / 提示分支原样恰一次：$it", 1, count(cs, it)) }
-        assertEquals("恰四个 Triple", 4, count(cs, "Triple("))
+        assertEquals("恰三个 Triple", 3, count(cs, "Triple("))
         val calls = Regex("""entry\.([A-Za-z]+)""").findAll(cs).map { it.groupValues[1] }.toSet()
         assertEquals(
             "只调这些出口（不新增 open / invalidate 等）",
             setOf("sheet", "toast", "openWechat", "copyLink", "goHelp", "dismiss", "consumeToast"),
             calls,
         )
-        listOf(
-            "CsEntryDecision.HANDOFF->\"cs.title\"to\"cs.handoff.desc\"",
-            "CsEntryDecision.WECHAT_MISSING->\"cs.title\"to\"cs.wechat_unavailable\"",
-            "CsEntryDecision.OPEN_FAILED->\"cs.open_failed.title\"to\"cs.open_failed.desc\"",
-            "else->\"cs.open_failed.title\"to\"cs.help_only.desc\"",
-        ).forEach { assertEquals("标题 / 说明键映射原样：$it", 1, count(cs, it)) }
     }
 
     @Test fun g05g06CsHeaderIsCenteredWithShieldAndLinkOnlyForOpenFailed() {

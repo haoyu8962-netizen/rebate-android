@@ -138,7 +138,23 @@ class PrivacyVisualSnapshotTest {
 
     @Test
     @Config(qualifiers = "w390dp-h1032dp-xhdpi")
-    fun csHandoff() = cs("cs-handoff-GP02-light", "cs_handoff")
+    fun csNoLinkWithoutWechat() = cs("cs-no-link-no-wechat-dark", "cs_help_only", dark = true) { wechat = "no" }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1032dp-xhdpi")
+    fun csWithoutALinkWhileHelpIsBlocked() = cs("cs-no-link-help-blocked-light", "cs_help_only") { blocked = true }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1032dp-xhdpi")
+    fun csWhileHelpIsBlocked() = cs("cs-open-failed-banned-light", "cs_open_failed") { blocked = true }
+
+    @Test
+    @Config(qualifiers = "w390dp-h1032dp-xhdpi")
+    fun csWhileHelpIsBlockedDark() = cs("cs-open-failed-banned-dark", "cs_open_failed", dark = true) { blocked = true }
+
+    @Test
+    @Config(qualifiers = "w320dp-h1032dp-xhdpi")
+    fun csNoLinkFont200() = cs("cs-no-link-no-wechat-font200-w320-light", "cs_help_only", fontScale = 2f) { wechat = "no" }
 
     @Test
     @Config(qualifiers = "w390dp-h1032dp-xhdpi")
@@ -244,8 +260,9 @@ class PrivacyVisualSnapshotTest {
         case: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        adjust: PrivacyVisualCsPorts.() -> Unit = {},
     ) {
-        host.launchCs(case, dark = dark, fontScale = fontScale)
+        host.launchCs(case, dark = dark, fontScale = fontScale, adjust = adjust)
         assertTrue(host.has(MeTags.CS_SHEET))
         screen(name)
     }

@@ -84,6 +84,15 @@ class PrivacyCenterController(
         return PrivacyCenterView.model(identity.level, MePlatform.ANDROID, entries, status, forceUpdate)
     }
 
+    private val loggedIn: Boolean get() = identity.level == MeLevel.MEMBER
+
+    /** 撤回同意卡片的说明用哪一句。 */
+    fun withdrawDescKey(): String = PrivacyCenterView.withdrawDescKey(forceUpdate, loggedIn)
+
+    /** 撤回确认框的正文用哪一句（BR-TEXT-14 表 D）。 */
+    fun withdrawConfirmKey(): String =
+        PrivacyCenterView.withdrawConfirmKey(forceUpdate, loggedIn, PrivacyCenterView.hasDeletionEntry(deps.env.availableRoutes()))
+
     /** 两份清单与协议（H03：收集清单 → Agreement collect_list，共享清单 → sdk_list；包内副本优先的现有实现照用）。 */
     fun openDoc(type: String) {
         if (alive()) deps.env.open(AGREEMENT, JsonObject(mapOf("type" to JsonPrimitive(type))))
@@ -179,7 +188,7 @@ class PrivacyCenterConfig(
 
 /**
  * 隐私中心（设计稿 PrivacyCenter、PrivacyCenterBasic-v2、PrivacyCenterWithdraw、PrivacyCenterForceUpdate；AC-S1-77、AC-S1-135；APP-12w-b 视觉）：清单与协议
- * 卡片 → 个性化推荐卡 → 「系统权限」一节（标题、提示与本端条目；Android 清单为空，G26 / G-P15）→ 撤回同意卡（说明 +【撤回同意】次按钮）；基本模式原位显示
+ * 卡片 → 个性化推荐卡 → 「系统权限」一节（标题、提示与本端条目；没有条目时整节不显示，Android 现在没有，G26 / G-P15）→ 撤回同意卡（说明 +【撤回同意】次按钮）；基本模式原位显示
  * 「开启完整功能」卡（标题 +【开启完整功能】，G-P08 不再画副句）。显隐只看 [PrivacyCenterView.model]，回调原样转交执行器。
  */
 @Suppress("LongMethod")
@@ -296,20 +305,18 @@ fun PrivacyCenterScreen(config: PrivacyCenterConfig) {
                     color = CouliColors.textSecondary,
                 )
             }
-            if (model.permissionRows.isNotEmpty()) {
-                RowCard(
-                    model.permissionRows.map { row ->
-                        {
-                            NavRow(
-                                title = row.purposeKey?.let(texts::text) ?: row.type,
-                                tag = MeTags.PRIVACY_PERMISSION_PREFIX + row.type,
-                                value = texts.text(row.statusKey),
-                                onClick = controller::openPermission,
-                            )
-                        }
-                    },
-                )
-            }
+            RowCard(
+                model.permissionRows.map { row ->
+                    {
+                        NavRow(
+                            title = row.purposeKey?.let(texts::text) ?: row.type,
+                            tag = MeTags.PRIVACY_PERMISSION_PREFIX + row.type,
+                            value = texts.text(row.statusKey),
+                            onClick = controller::openPermission,
+                        )
+                    }
+                },
+            )
         }
         if (model.enableFullButton) {
             // 「开启完整功能」卡（P7）：标题 → 主按钮；不再画副句（G-P08）
@@ -323,7 +330,7 @@ fun PrivacyCenterScreen(config: PrivacyCenterConfig) {
         }
         if (model.withdrawButton) {
             // 撤回同意卡（P6，G-P09 / G-P17）：标题 → 说明（纯文字）→ 通栏次按钮；入口、可用态、loading 原样
-            PrivacyActionCard(title = texts.text("privacy_center.withdraw_title"), desc = texts.text("privacy_center.withdraw_desc")) {
+            PrivacyActionCard(title = texts.text("privacy_center.withdraw_title"), desc = texts.text(controller.withdrawDescKey())) {
                 CouliButton(
                     text = texts.text("privacy_center.withdraw"),
                     onClick = controller::askWithdraw,
@@ -342,7 +349,7 @@ fun PrivacyCenterScreen(config: PrivacyCenterConfig) {
         // 确认框生成时捕获执行器与一次性编号（共性第 7、20 条）；【取消】主按钮、【确认撤回】次按钮（BR-TEXT-14 表 D）；点遮罩不执行、系统返回 = 取消
         CouliDialog(
             title = texts.text("privacy.withdraw.confirm.title"),
-            message = texts.text("privacy.withdraw.confirm.body"),
+            message = texts.text(controller.withdrawConfirmKey()),
             confirmText = texts.text("privacy.withdraw.confirm.cancel"),
             onConfirm = { controller.cancelWithdraw(confirm) },
             dismissText = texts.text("privacy.withdraw.confirm.ok"),

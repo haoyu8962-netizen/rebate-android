@@ -34,12 +34,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardClassifier
 import com.couli.core.clipboard.ClipboardPromptBar
 import com.couli.core.clipboard.ClipboardPromptInfo
 import com.couli.core.clipboard.ManualPasteAction
+import com.couli.core.clipboard.ParseNotice
+import com.couli.core.clipboard.ParseNoticeAction
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
 import com.couli.core.clipboard.PasteEntry
@@ -82,9 +85,9 @@ object ClipboardScreens {
     const val RETRY = "clipboard_retry"
     const val RETRY_ACTION = "clipboard_retry_action"
 
-    /** 搜索框提交识别到 30141 的「商品已下架」卡与它的【搜相似商品】（FU-AND-SEARCH-LINK-SUBMIT）。 */
-    const val OFF_SHELF = "clipboard_off_shelf"
-    const val SEARCH_SIMILAR = "clipboard_search_similar"
+    /** 搜索页、识别半屏里买不了的那一件与它的按钮（半屏里后接行号）。 */
+    const val REFUSED = "clipboard_refused"
+    const val REFUSED_ACTION = "clipboard_refused_action"
 
     /** 多卡弹层里行内 30132 的【用商品名搜索】（后接行号）。 */
     const val ROW_SEARCH_BY_NAME_PREFIX = "clipboard_row_search_by_name_"
@@ -182,14 +185,14 @@ fun SearchTypingPasteEntry(clipboard: AppClipboard) {
 fun SearchTypingPasteResult(
     clipboard: AppClipboard,
     entryId: String?,
-    fill: (String) -> Unit,
+    fill: (query: String, platform: String?) -> Unit,
 ) {
     LaunchedEffect(entryId, fill) { clipboard.bindSearchFill(entryId, fill) }
     val blocked by clipboard.blocked.collectAsStateWithLifecycle()
     val inset = Modifier.padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2)
     UnrecognizedInline(clipboard, origin = { it == entryId }, modifier = inset)
     RetryInline(clipboard, origin = { it == entryId }, modifier = inset)
-    OffShelfInline(clipboard, origin = { it == entryId }, modifier = inset)
+    RefusedInline(clipboard, origin = { it == entryId }, modifier = inset)
     InviteConfirmInline(clipboard, origin = { it == entryId }, enabled = !blocked, modifier = inset)
 }
 
@@ -268,7 +271,7 @@ fun ClipboardResultHost(clipboard: AppClipboard) {
 
         // 30132 的提示与手动粘贴的邀请确认条在发起页内联显示（首页剪贴板区、SearchTyping 的粘贴入口下面），见 [UnrecognizedInline]、
         // [InviteConfirmInline]
-        is ClipboardResult.Unrecognized, is ClipboardResult.InviteConfirm, is ClipboardResult.OffShelf -> {
+        is ClipboardResult.Unrecognized, is ClipboardResult.InviteConfirm, is ClipboardResult.Refused -> {
             Unit
         }
 
@@ -345,12 +348,11 @@ fun RetryInline(
 }
 
 /**
- * 搜索框提交识别到 30141（FU-AND-SEARCH-LINK-SUBMIT，D10-651 ①）：与 30132 提示同一卡式，左 20 信息图标 + error.30141「商品已下架」+ 右侧描边次按钮
- * 【搜相似商品】（btn.search_similar），点后按请求前抽出的标题在本页搜一次。只在发起页仍是当前页时显示；42901 禁用期与 parse 在途时置灰（执行层另在
- * [AppClipboard.searchSimilar] 拦）。出现时读屏播报一次。
+ * 搜索框提交识别到一件买不了的商品（FU-AND-SEARCH-LINK-SUBMIT，D10-651 ①；BR-PRICE-14、BR-PRICE-08）：与 30132 提示同一卡式，左 20 信息图标 + 那一句
+ * + 右侧描边次按钮。只在发起页仍是当前页时显示；42901 禁用期与 parse 在途时置灰（执行层另在 [AppClipboard.followRefused] 拦）。出现时读屏播报一次。
  */
 @Composable
-fun OffShelfInline(
+fun RefusedInline(
     clipboard: AppClipboard,
     origin: (String) -> Boolean,
     modifier: Modifier = Modifier,
@@ -358,32 +360,51 @@ fun OffShelfInline(
     val result by clipboard.result.collectAsStateWithLifecycle()
     val blocked by clipboard.blocked.collectAsStateWithLifecycle()
     val busy by clipboard.busy.collectAsStateWithLifecycle()
-    val current = result as? ClipboardResult.OffShelf ?: return
-    if (!origin(current.origin)) return
-    AnnounceResult(current.id, current.text, surfaceAnnouncesChanges = false)
-    key(current.id) {
-        InlineResultCard(
-            icon = CouliIcons.info,
-            text = current.text,
-            actionText = ClipboardDraftTexts.text(SEARCH_SIMILAR_KEY),
-            enabled = !blocked && !busy,
-            onAction = { clipboard.searchSimilar(current) },
-            modifier = modifier.testTag(ClipboardScreens.OFF_SHELF),
-            actionModifier = Modifier.testTag(ClipboardScreens.SEARCH_SIMILAR),
-        )
-    }
+    val current = (result as? ClipboardResult.Refused)?.takeIf { origin(it.origin) } ?: return
+    val notice = current.item.notice ?: return
+    AnnounceResult(current.id, notice.text, surfaceAnnouncesChanges = false)
+    key(current.id) { RefusedCard(notice, null, "", !blocked && !busy, modifier) { clipboard.followRefused(current) } }
 }
 
-/** ①⑤ 的卡：白卡 + 左图标（装饰，读屏跳过）+ 14 主文字 + 右描边次按钮（组件库 SECONDARY 紧凑，命中区 48）；放不下时按钮换行靠右。 */
+/** 买不了的那一件：一句话、一个按钮，没有卡、没有价格；[title] 只在几件里分不清是哪一件时写（BR-PRICE-08 细则「无返利不出卡」）。 */
+@Composable
+@Suppress("LongParameterList") // 一行的内容与状态逐项
+private fun RefusedCard(
+    notice: ParseNotice,
+    title: String?,
+    tag: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onAction: () -> Unit,
+) {
+    InlineResultCard(
+        icon = CouliIcons.info,
+        text = notice.text,
+        actionText =
+            when (notice.action) {
+                ParseNoticeAction.SEARCH_SIMILAR -> ClipboardDraftTexts.text(SEARCH_SIMILAR_KEY)
+                ParseNoticeAction.SEARCH_BY_NAME -> ClipboardDraftTexts.text("clipboard.search_by_name")
+                ParseNoticeAction.RETRY, null -> null
+            },
+        enabled = enabled,
+        onAction = onAction,
+        modifier = modifier.testTag(ClipboardScreens.REFUSED + tag),
+        actionModifier = Modifier.testTag(ClipboardScreens.REFUSED_ACTION + tag),
+        title = title,
+    )
+}
+
+/** ①⑤ 的卡：白卡 + 左图标（装饰，读屏跳过）+ 14 主文字 + 右描边次按钮（组件库 SECONDARY 紧凑，命中区 48）；放不下时按钮换行靠右。[title] 写在那句话上面。 */
 @Composable
 private fun InlineResultCard(
     icon: ImageVector,
     text: String,
-    actionText: String,
+    actionText: String?,
     enabled: Boolean,
     onAction: () -> Unit,
     modifier: Modifier,
     actionModifier: Modifier,
+    title: String? = null,
 ) {
     EndWrapRow(
         modifier =
@@ -396,18 +417,33 @@ private fun InlineResultCard(
         start = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 Icon(icon, contentDescription = null, tint = CouliColors.textPrimary, modifier = Modifier.size(CouliSizes.iconMedium))
-                Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+                if (title == null) {
+                    Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                        Text(
+                            text = title,
+                            style = CouliTypography.footnote,
+                            color = CouliColors.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+                    }
+                }
             }
         },
         end = {
-            CouliButton(
-                text = actionText,
-                onClick = onAction,
-                variant = CouliButtonVariant.SECONDARY,
-                size = CouliButtonSize.COMPACT,
-                enabled = enabled,
-                modifier = actionModifier,
-            )
+            if (actionText != null) {
+                CouliButton(
+                    text = actionText,
+                    onClick = onAction,
+                    variant = CouliButtonVariant.SECONDARY,
+                    size = CouliButtonSize.COMPACT,
+                    enabled = enabled,
+                    modifier = actionModifier,
+                )
+            }
         },
     )
 }
@@ -468,6 +504,7 @@ private fun CardListSheet(
         remember(result) {
             val shownKeys =
                 result.rows
+                    .filterIndexed { index, _ -> index !in result.refused }
                     .mapNotNull { it.card }
                     .map { ProductCardMapper.map(it, SearchDraftTexts).data }
                     .filter { it.price != null && !it.priceUnavailable }
@@ -481,6 +518,11 @@ private fun CardListSheet(
         closeLabel = ClipboardDraftTexts.text("clipboard.card_list.close"),
         showTitle = result.rows.size > 1,
     ) {
+        // 整块只有一句话时，标题之后把那一句也读出来
+        result.refused[0]
+            ?.notice
+            ?.takeIf { result.rows.size == 1 }
+            ?.let { AnnounceResult(result.id, it.text, surfaceAnnouncesChanges = false) }
         // 弹层内容按结果编号独立节点：换成新的一组结果时旧卡片、旧按钮整体丢弃，旧回调不会转调新结果（FU-CLIP 共性第 3 条）
         key(result.id) {
             CardListRows(result, clipboard, blocked, statusVersion)
@@ -504,7 +546,11 @@ private fun CardListRows(
     ) {
         result.rows.forEachIndexed { index, row ->
             val card = row.card
-            if (card != null) {
+            val notice = result.refused[index]?.notice
+            if (notice != null) {
+                val title = result.refused[index]?.title?.takeIf { result.rows.size > 1 }
+                RefusedCard(notice, title, "_$index", enabled = !blocked) { clipboard.followRefused(result, index) }
+            } else if (card != null) {
                 // 与搜索卡同一映射与同一平台购买状态：not_launched 隐藏返利金额、预估返后与读屏金额，maintenance 禁用购买
                 val mapped = statusVersion.let { ProductCardMapper.map(card, texts, purchaseStatus = clipboard.purchaseStatusOf(card)) }
                 val open = { clipboard.openCard(result, card) }

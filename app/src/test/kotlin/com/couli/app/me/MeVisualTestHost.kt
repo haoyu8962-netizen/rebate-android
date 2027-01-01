@@ -53,6 +53,9 @@ internal class MeVisualTestHost(
     val announcements = MeVisualAnnouncementProbe(rule)
     val spoken get() = announcements.messages
     val visible = mutableStateOf(true)
+
+    /** 页面与限流用的钟；缺省不走。 */
+    var now = MeVisualFixtures.now
     val guideText = mutableStateOf<String?>(null)
     lateinit var deps: MeDeps
     lateinit var mask: AmountMaskStore
@@ -98,11 +101,11 @@ internal class MeVisualTestHost(
             MeDeps(
                 api,
                 env,
-                MeGates(service, clock = { MeVisualFixtures.now }),
+                MeGates(service, clock = { now }),
                 texts,
                 local,
                 notify = notify,
-                clock = { MeVisualFixtures.now },
+                clock = { now },
                 service = service,
             )
         rule.setContent {
@@ -148,16 +151,27 @@ internal class MeVisualTestHost(
 internal class MeVisualApi : PageApi {
     var answer: ApiResult? = null
     var badge: suspend (ApiCall) -> ApiResult = { unreadCount(0) }
+
+    /** 钱包摘要的回答；缺省与资料里的余额是同一组数。 */
+    var summary: () -> ApiResult = { MeBalanceFixtures.matching(answer) }
+
+    /** 点【提现】时 getWithdrawRules 的回答；缺省可以提现。 */
+    var rules: ApiResult = MeBalanceFixtures.rules()
     var hold: CompletableDeferred<Unit>? = null
+
+    /** 扣住 getWithdrawRules 的回答。 */
+    var rulesHold: CompletableDeferred<Unit>? = null
     val calls = mutableListOf<ApiCall>()
     val cancelled = mutableListOf<CallOwnership>()
 
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
-        if (call.operationId == UNREAD_OPERATION) return badge(call)
-        val result = checkNotNull(answer)
-        hold?.await()
-        return result
+        return when (call.operationId) {
+            UNREAD_OPERATION -> badge(call)
+            MeBalanceApi.SUMMARY -> summary()
+            MeBalanceApi.RULES -> rules.also { rulesHold?.await() }
+            else -> checkNotNull(answer).also { hold?.await() }
+        }
     }
 
     override fun cancelOwned(owner: CallOwnership) {

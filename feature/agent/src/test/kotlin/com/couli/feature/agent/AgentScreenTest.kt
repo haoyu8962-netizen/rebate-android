@@ -263,13 +263,18 @@ class AgentScreenTest {
         assertFalse(composeRule.onRoot(useUnmergedTree = true).printToString().contains("草稿还在吗"))
     }
 
+    /** 【粘贴】只触发本机识别：输入框里已写的字不动，也不发 AI 消息（BR-ID-16、BR-AI-15 细则）。 */
     @Test
-    fun pasteFillsInputButNeverSends() {
+    fun pasteOnlyStartsRecognitionAndLeavesTheDraftAlone() {
         val c = kit.controller()
         show(c)
+        composeRule.onNodeWithTag(AgentTags.INPUT).performTextInput("帮我找纯牛奶")
         composeRule.onNodeWithTag(AgentTags.PASTE).assertHeightIsAtLeast(48.dp).performClick()
         idle()
-        assertTrue(composeRule.onRoot(useUnmergedTree = true).printToString().contains("https://item.jd.com/100012043978.html"))
+        assertEquals(1, kit.pasteTaps)
+        val page = composeRule.onRoot(useUnmergedTree = true).printToString()
+        assertTrue("已写的字还在", page.contains("帮我找纯牛奶"))
+        assertFalse("复制的内容不填进输入框", page.contains(AgentUiKit.PASTED))
         assertTrue(kit.port.streams.isEmpty())
     }
 

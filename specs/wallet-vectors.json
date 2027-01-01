@@ -6160,5 +6160,458 @@
         "showTrace6": true
       }
     }
-  ]
+  ],
+  "visualAmountMissing": {
+    "description": "金额缺失（BR-TEXT-10 细则「金额缺失」；规格 app-withdraw「局部取不到」、app-wallet「金额取不到」）：金额字段为 null 或没有这个字段是缺失，0 不是。expect 里的 …Fen 为 null 表示这一项没有金额可画，不补 0、不用别的字段推算。withdrawRules：balanceFailed 为余额卡换成加载失败，timingShown 为两句时效说明（收款账号已读到）。walletSummary：单项为 null 那一格写「—」（pausedFen 为 null 整句不出），balanceFailed、estimateFailed 为那一块换成加载失败。",
+    "withdrawRules": [
+      {
+        "name": "没有余额字段",
+        "rules": {
+          "can_withdraw": true,
+          "block_code": null,
+          "block_reason": null,
+          "max_withdrawable_fen": 1200,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": [
+            500,
+            1000
+          ]
+        },
+        "inputFen": 1000,
+        "expect": {
+          "balanceFen": null,
+          "balanceFailed": true,
+          "maxLineFen": null,
+          "allEnabled": false,
+          "quickFen": [],
+          "amountEditable": false,
+          "submitEnabled": false,
+          "timingShown": false
+        }
+      },
+      {
+        "name": "余额为null",
+        "rules": {
+          "can_withdraw": true,
+          "block_code": null,
+          "block_reason": null,
+          "max_withdrawable_fen": 1200,
+          "withdrawable_fen": null,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": [
+            500,
+            1000
+          ]
+        },
+        "inputFen": 1000,
+        "expect": {
+          "balanceFen": null,
+          "balanceFailed": true,
+          "maxLineFen": null,
+          "allEnabled": false,
+          "quickFen": [],
+          "amountEditable": false,
+          "submitEnabled": false,
+          "timingShown": false
+        }
+      },
+      {
+        "name": "没有余额字段_还没填金额",
+        "rules": {
+          "can_withdraw": true,
+          "block_code": null,
+          "block_reason": null,
+          "max_withdrawable_fen": 1200,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": [
+            500,
+            1000
+          ]
+        },
+        "inputFen": null,
+        "expect": {
+          "balanceFen": null,
+          "balanceFailed": true,
+          "maxLineFen": null,
+          "allEnabled": false,
+          "quickFen": [],
+          "amountEditable": false,
+          "submitEnabled": false,
+          "timingShown": false
+        }
+      },
+      {
+        "name": "没有余额字段_本来就不能提",
+        "rules": {
+          "can_withdraw": false,
+          "block_code": 30305,
+          "block_reason": null,
+          "max_withdrawable_fen": 0,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": []
+        },
+        "inputFen": 1000,
+        "expect": {
+          "balanceFen": null,
+          "balanceFailed": true,
+          "maxLineFen": null,
+          "allEnabled": false,
+          "quickFen": [],
+          "amountEditable": false,
+          "submitEnabled": false,
+          "timingShown": false
+        }
+      },
+      {
+        "name": "对照_余额有值",
+        "rules": {
+          "can_withdraw": true,
+          "block_code": null,
+          "block_reason": null,
+          "max_withdrawable_fen": 1200,
+          "withdrawable_fen": 1234,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": [
+            500,
+            1000
+          ]
+        },
+        "inputFen": 1000,
+        "expect": {
+          "balanceFen": 1234,
+          "balanceFailed": false,
+          "maxLineFen": 1200,
+          "allEnabled": true,
+          "quickFen": [
+            500,
+            1000
+          ],
+          "amountEditable": true,
+          "submitEnabled": true,
+          "timingShown": true
+        }
+      },
+      {
+        "name": "对照_余额为0不算缺失",
+        "rules": {
+          "can_withdraw": false,
+          "block_code": 30303,
+          "block_reason": "below_min",
+          "max_withdrawable_fen": 0,
+          "withdrawable_fen": 0,
+          "daily_remaining": 1,
+          "monthly_remaining": 10,
+          "est_fee_fen": null,
+          "est_tax_fen": null,
+          "est_net_fen": null,
+          "quick_amounts_fen": []
+        },
+        "inputFen": 1000,
+        "expect": {
+          "balanceFen": 0,
+          "balanceFailed": false,
+          "maxLineFen": null,
+          "allEnabled": false,
+          "quickFen": [],
+          "amountEditable": true,
+          "submitEnabled": false,
+          "timingShown": false
+        }
+      }
+    ],
+    "walletSummary": [
+      {
+        "name": "缺冻结中",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": null,
+          "withdrawnFen": 500,
+          "estimatedFen": 5678,
+          "receivedFen": 3456,
+          "pausedFen": 456,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "已提现为null",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": null,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": null,
+          "estimatedFen": 5678,
+          "receivedFen": 3456,
+          "pausedFen": 456,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "缺预估收益",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": null,
+          "receivedFen": 3456,
+          "pausedFen": 456,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "其中已收货为null",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": null,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": 5678,
+          "receivedFen": null,
+          "pausedFen": 456,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "缺暂缓入账",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": 5678,
+          "receivedFen": 3456,
+          "pausedFen": null,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "缺可提现余额",
+        "summary": {
+          "available_fen": 1234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": null,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": 5678,
+          "receivedFen": 3456,
+          "pausedFen": 456,
+          "balanceFailed": true,
+          "estimateFailed": false,
+          "withdrawEnabled": false
+        }
+      },
+      {
+        "name": "缺待抵扣",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "frozen_fen": 1000,
+          "estimated_total_fen": 5678,
+          "estimated_fen": 2222,
+          "pending_credit_fen": 3456,
+          "pending_credit_paused_fen": 456,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": 5678,
+          "receivedFen": 3456,
+          "pausedFen": 456,
+          "balanceFailed": true,
+          "estimateFailed": false,
+          "withdrawEnabled": false
+        }
+      },
+      {
+        "name": "预估一块全缺",
+        "summary": {
+          "available_fen": 1234,
+          "withdrawable_fen": 234,
+          "negative_fen": 0,
+          "frozen_fen": 1000,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 500,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 234,
+          "frozenFen": 1000,
+          "withdrawnFen": 500,
+          "estimatedFen": null,
+          "receivedFen": null,
+          "pausedFen": null,
+          "balanceFailed": false,
+          "estimateFailed": true,
+          "withdrawEnabled": true
+        }
+      },
+      {
+        "name": "金额全缺",
+        "summary": {
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": null,
+          "frozenFen": null,
+          "withdrawnFen": null,
+          "estimatedFen": null,
+          "receivedFen": null,
+          "pausedFen": null,
+          "balanceFailed": true,
+          "estimateFailed": true,
+          "withdrawEnabled": false
+        }
+      },
+      {
+        "name": "对照_全部为0不算缺失",
+        "summary": {
+          "available_fen": 0,
+          "withdrawable_fen": 0,
+          "negative_fen": 0,
+          "frozen_fen": 0,
+          "estimated_total_fen": 0,
+          "estimated_fen": 0,
+          "pending_credit_fen": 0,
+          "pending_credit_paused_fen": 0,
+          "next_credit_period": "2026-10",
+          "credit_overdue": false,
+          "withdrawn_fen": 0,
+          "risk_paused_reason": null,
+          "withdraw_enabled": true
+        },
+        "expect": {
+          "withdrawableFen": 0,
+          "frozenFen": 0,
+          "withdrawnFen": 0,
+          "estimatedFen": 0,
+          "receivedFen": 0,
+          "pausedFen": null,
+          "balanceFailed": false,
+          "estimateFailed": false,
+          "withdrawEnabled": true
+        }
+      }
+    ]
+  }
 }

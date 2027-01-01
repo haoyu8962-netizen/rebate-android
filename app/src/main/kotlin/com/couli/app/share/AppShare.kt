@@ -11,6 +11,7 @@ import com.couli.app.gallery.GallerySave
 import com.couli.app.gallery.GallerySaver
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.app.search.AppSearch
 import com.couli.core.clientcore.ClientEvent
 import com.couli.core.network.PageApi
 import com.couli.core.router.RouteRequest
@@ -23,6 +24,7 @@ import com.couli.feature.product.ShareHandoff
 import com.couli.feature.product.ShareImageFetcher
 import com.couli.feature.product.ShareImageSaver
 import com.couli.feature.product.ShareRequest
+import com.couli.feature.trade.OpenPurchaseController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -43,7 +45,7 @@ import kotlinx.serialization.json.jsonObject
  * - 复制：经 App 写剪贴板的唯一入口（[copy] = ClipboardWriter.write，先记自写 hash，剪贴板识别不再提示）。
  * 只在主线程使用。
  */
-@Suppress("LongParameterList") // 网络、路由、账号、图片、剪贴板逐项注入
+@Suppress("LongParameterList", "TooManyFunctions") // 网络、路由、账号、图片、剪贴板逐项注入；每个出口一个入口
 class AppShare(
     private val api: PageApi,
     private val routing: AppRouting,
@@ -103,6 +105,13 @@ class AppShare(
         while (seeds.size > MAX_SEEDS) seeds.remove(seeds.keys.first())
         val params = linkedMapOf<String, JsonElement>("platform" to JsonPrimitive(platform), "product_key" to JsonPrimitive(productKey))
         return routing.router.open(RouteRequest(PRODUCT_SHARE_ROUTE, JsonObject(params), RouteSource.IN_APP)).opensPage
+    }
+
+    /** 分享赚里没法分享的那一件：带着标题和平台去搜索，缺哪样就不带哪样；带着商品编号时，搜索结果里去掉它自己。 */
+    internal fun openSearch(product: JsonObject): Boolean {
+        val params = OpenPurchaseController.similarParams(product)
+        routing.similarOrigins.put(product, params)
+        return routing.router.open(RouteRequest(AppSearch.SEARCH_ROUTE, params, RouteSource.IN_APP)).opensPage
     }
 
     /** 回退栈变了（主线程、同一条消息里）：已登记的分享页不在栈里了 → 立即作废它的在途请求，丢掉它认领的种子。 */

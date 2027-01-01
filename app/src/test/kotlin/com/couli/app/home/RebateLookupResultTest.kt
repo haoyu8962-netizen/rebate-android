@@ -156,6 +156,40 @@ class RebateLookupResultTest {
             .assertIsNotEnabled()
     }
 
+    /** 平台维护中（BR-PROD-10）：只是暂时买不了，【查看商品】照常打开详情。 */
+    @Test fun aProductOnAPausedPlatformCanStillBeViewed() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"))), "t", null) }
+        ask(LINK)
+        pausePlatforms()
+        rule.onNodeWithTag("rebate.product.0").assertIsEnabled()
+        rule
+            .onNodeWithTag("rebate.open")
+            .assertTextEquals(RebateCopy.DETAIL)
+            .assertIsEnabled()
+            .performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    @Test fun aBatchOnAPausedPlatformSaysTryLaterButOpensDetails() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"), card("tb:2", "乙"))), "t", null) }
+        ask("$LINK\n$OTHER")
+        pausePlatforms()
+        rule.onAllNodesWithText("稍后再试").assertCountEquals(2)
+        rule.onAllNodesWithText("稍后再试")[1].assertIsNotEnabled()
+        rule.onNodeWithTag("rebate.product.1").assertIsEnabled().performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    private fun pausePlatforms() {
+        rule.runOnUiThread {
+            host.clipboard.purchaseStatus = { "maintenance" }
+            host.clipboard.onPurchaseStatusChanged()
+        }
+        host.idle()
+    }
+
     private fun assertNoAmount(row: String) {
         assertTrue(row, row.contains("暂时查不到该商品价格"))
         listOf("¥", "2.69", "预估返").forEach { assertFalse("$it：$row", row.contains(it)) }
@@ -246,6 +280,17 @@ class RebateLookupResultTest {
             typed = "$LINK 「儿童保温杯」",
         )
 
+    /** 买不了又没有标题：搜索框留空，平台仍是原商品的（BR-PRICE-08 细则「搜相似商品」）；没认出来的那一句不带平台。 */
+    @Test fun anUntitledRefusedProductKeepsItsPlatform() {
+        searchAfter("""{"error_code":30148}""", "用商品名搜索", null, typed = JD)
+        assertEquals("jd", openedParam("platform"))
+    }
+
+    @Test fun anUnrecognizedLinkDoesNotChooseAPlatform() {
+        searchAfter("""{"error_code":30132}""", "用商品名搜索", "乙商品", typed = "$LINK 「乙商品」")
+        assertEquals(null, openedParam("platform"))
+    }
+
     private fun searchAfter(
         row: String,
         button: String,
@@ -332,10 +377,12 @@ class RebateLookupResultTest {
         assertEquals(query, openedQuery())
     }
 
-    private fun openedQuery() =
+    private fun openedQuery() = openedParam("q")
+
+    private fun openedParam(name: String) =
         checkNotNull(host.routing.router.lastOutcome.value)
             .request.params
-            ?.get("q")
+            ?.get(name)
             ?.let { (it as JsonPrimitive).content }
 
     private fun card(

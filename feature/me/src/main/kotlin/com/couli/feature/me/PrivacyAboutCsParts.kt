@@ -9,14 +9,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.CouliColors
@@ -170,7 +178,7 @@ private val CS_BADGE_SIZE = 56.dp
 private val CS_BADGE_ICON = 32.dp
 
 /**
- * 客服半屏头部的图标块（P21 / P26）：[warning] 为 true（打不开、只有帮助）警告底 + 警告色三角；否则（未装微信、HANDOFF）muted 底 + 次文字色消息气泡。
+ * 客服半屏头部的图标块（P21 / P26）：[warning] 为 true（打不开）警告底 + 警告色三角；否则（未装微信）muted 底 + 次文字色消息气泡。
  * 装饰，读屏不读（读屏只读标题）。
  */
 @Composable
@@ -216,3 +224,45 @@ internal fun CsHelpLink(
 }
 
 private val CS_LINK_EXTRA_TOP = 2.dp
+
+/**
+ * 复制失败后留在半屏里的链接原文（设计稿 service.fail）：失败句（polite 播报）+ 可长按选中的链接，很长时折行。
+ * 每次失败（[failures] 变大）都滚到看得见的位置：大字号、矮屏时它可能在正文可视区之外。
+ */
+@Composable
+internal fun CsManualLink(
+    message: String,
+    link: String,
+    failures: Int,
+) {
+    val bring = remember { BringIntoViewRequester() }
+    LaunchedEffect(failures) {
+        // 等这一块排好版再滚
+        withFrameNanos { }
+        bring.bringIntoView()
+    }
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(bring)
+                .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
+                .padding(CouliSpacing.space3),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        Text(
+            text = message,
+            style = CouliTypography.footnote,
+            color = CouliColors.statusErrorText,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag(MeTags.CS_COPY_FAILED),
+        )
+        SelectionContainer {
+            Text(
+                text = link,
+                style = CouliTypography.footnote,
+                color = CouliColors.textPrimary,
+                modifier = Modifier.testTag(MeTags.CS_LINK),
+            )
+        }
+    }
+}

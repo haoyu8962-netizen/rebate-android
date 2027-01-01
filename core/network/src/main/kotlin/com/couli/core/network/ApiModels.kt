@@ -118,6 +118,11 @@ class NetworkHooks(
      */
     val onRiskNotice: ((ticket: Any?, stillValid: () -> Boolean) -> Unit)? = null,
     /**
+     * 每个成功的响应（登录令牌已保存），先于结果交回调用方。给「不管哪个页面读到都要知道」的结论用。[stillValid]：这次调用此刻是否仍有效（线程安全）；
+     * 在网络线程上调用，接收方自己切到主线程、再核对 [stillValid]。要快。缺省不处理。
+     */
+    val onSuccess: ((operationId: String, data: JsonElement?, stillValid: () -> Boolean) -> Unit)? = null,
+    /**
      * 10004（consent_type=privacy）的补同意（BR-ID-11 细则 ②）：每次用时现取；null 或没有启用时照旧只交回错误。[ApiClient.send] 的普通操作等它
      * 结束、同意后沿用原键原请求体重放 1 次；四个敏感操作与其前置步骤、作废请求与流式发送只提示、不重放。同步的 [ApiClient.execute] 不接。
      */

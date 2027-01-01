@@ -406,6 +406,10 @@ object AppModule {
                     // 10006 的统一落点（APP-12 G09）：入口时的导航票据（AppRouting 建好之前没有，落点一律不放行）与切到主线程后的一处判断
                     navigationTicket = { navTickets?.ticket() },
                     onRiskNotice = { ticket, stillValid -> main.post { meInstance?.on10006(ticket, stillValid) } },
+                    // 哪个页面、网页或登录校验读到的本人资料都算数（客服半屏要知道是不是在封禁期间）
+                    onSuccess = { operation, data, stillValid ->
+                        if (operation == "getMe") main.post { meInstance?.onMeRead(data, stillValid) }
+                    },
                     // 10004（隐私政策）的当场补同意：建好并启用之前照旧只交回错误（见 [consentRenewal]）
                     consentRenewal = { consentRenewalInstance },
                 ),
@@ -1252,7 +1256,6 @@ object AppModule {
             track = { event -> tracker.get().track(event) },
             serverForced = { update.onServerForced() },
             trade = trade,
-            paste = clipboard::pasteForAgent,
             consentRecorded = { accepted -> variantAgentConsentRecorded(context, accepted) },
             // BR-AI-13 ④：版本只取上一次成功的配置（不是 configData 的生效配置——它会落到包内默认）
             consentVersion = { config.store.aiConsentVersion },
@@ -1260,6 +1263,7 @@ object AppModule {
         ).also { agent ->
             // KeystoreSessionTokens 每次进程启动从 0 开始。首拉到接线之间发生过登录或清理时也要再确认。
             agent.connect(config.store, login.phoneBinding::generation, configLoginEpoch = 0L)
+            agent.connectClipboard(clipboard)
             agent.customerService = { me.cs.open(AppAgent.AGENT_ROUTE) }
             // 同意弹窗的阻挡层（共性第 5 条）：与首页弹窗同一套来源（隐私弹窗、强更、更新提示、半屏 / 对话框）
             agent.connectBlockers({ home.blockers().isNotEmpty() }, home.blockerChanges)

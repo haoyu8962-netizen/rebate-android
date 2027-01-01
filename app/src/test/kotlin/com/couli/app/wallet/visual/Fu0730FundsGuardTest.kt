@@ -25,12 +25,16 @@ class Fu0730FundsGuardTest {
                 // 请求内容、幂等键、待确认的判定没有改。旧值 0b92a82b…568d
                 // 重钉（钱包收尾）：回到前台补做的提交成功跳转先核对还是不是同一次登录；读取失败的说法改用钱包包里统一的一处。
                 // 请求内容、幂等键、待确认的判定没有改。旧值 35627135…d561
+                // 重钉（BR-TEXT-10 细则「金额缺失」、规格 app-withdraw「局部取不到」）：余额卡的【重试】只重取提现规则、等待中不重复发。
+                // 提交、幂等键、估算归属、待确认的判定没有改。旧值 b4f1dea4…fcf2
                 "feature/wallet/src/main/kotlin/com/couli/feature/wallet/WithdrawController.kt" to
-                    "b4f1dea476e4beb2e6d3281af5b538e6216b8ca62d2b724a203555c93e24fcf2",
+                    "70e6bbfa16bdfad2af5986e5c2cd8ee752137d63386c18506a7c55f591949c7c",
                 // 重钉：只在 WalletRoutes 加一个路由名 HOME（钱包页新用户【去首页逛逛】用），金额规则一行没改。旧值 633e202f…bb8d
                 // 重钉（提现页新版式）：只改 WithdrawBlockGuide 的按钮文案键和去处（BR-TEXT-14 表 B、表 C），金额输入与估算规则没有改。旧值 633e202f…bb8d
+                // 重钉（BR-TEXT-10 细则「金额缺失」）：没取到可提现余额时金额框、【全部提现】、【提交】不可用，上限、档位、估算都没有，条件只加严；
+                // 有余额（含 0）时的结论、金额输入规则没有改。旧值 d1312fd2…d6f8
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawLogic.kt" to
-                    "d1312fd2c0b59a8aefcf1730011fd663c4ea82ab494e3f4689790ac24ed1d6f8",
+                    "ff99d4ec9e67cd8f530848aa0b4b5e8b2398ba2f7f21c126ad36393898221a3c",
                 // 重钉（提现页新版式）：取走一次性的「已提交」、报告本页是不是空的；读取与展开没有改。旧值 3a518649…8661
                 // 重钉（提现记录规格 §3）：记下断网与最近一次取到列表的时间，空记录可以去提现；请求、归属和收款账号判断没有改。旧值 3a518649…8661
                 // 重钉（提现记录规格 §1、§4）：四个金额都取不到的那一笔可以单独重取详情；读取超时说网络不稳定。列表、翻页、归属没有改。旧值 8cbbb2aa…2168
@@ -144,7 +148,10 @@ class Fu0730FundsGuardTest {
         // 提现页不用主卡。文件数不变。旧值 d57949de…70cf
         // 网页看大图（media.previewImage）重钉：新增 ImageViewer.kt（全屏看图的外壳，从分享素材大图预览提出来共用），已有的文件一份没改；
         // 钱包和提现不用它，画面不变。文件数 48 → 49。旧值 e86c08e0…1849
-        const val DESIGN_SYSTEM_DIGEST = "c1dfbf75a09ab77c6c3e111afef37629ceb49a8cb7d49515b82e58b5d69dc7e0"
+        // 「我的」余额卡重钉（BR-TEXT-10 细则「金额缺失」、BR-TEXT-01，规格 app-me §1）：只改 WalletComponents.kt——余额主卡加可选的不能提现原因
+        // （withdrawReason）和失败时保留下半块（bottomOnFailure），默认都不变；钱包页预估几行提成共用的 WalletEstimateLines，画面不变；加 WalletBlockFailure。
+        // 提现页都不用，金额规则没有改。文件数不变。旧值 e01e704c…321e
+        const val DESIGN_SYSTEM_DIGEST = "e7be1de19a94d2dc0d4e9f9ef87691114d5915739046b6a8e1c3faafbc62c59d"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

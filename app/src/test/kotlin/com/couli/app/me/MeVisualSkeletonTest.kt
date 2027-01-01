@@ -62,7 +62,7 @@ class MeVisualSkeletonTest {
                 )
             assertBlockInk(pixels, sample, host.muted.toArgb(), label)
         }
-        host.assertReads(1)
+        host.assertReads(1, summaries = 0)
     }
 
     private fun assertBlockInk(

@@ -483,6 +483,15 @@ class SettingsConfig(
     val agentRow: (@Composable () -> Unit)? = null,
     /** 注销与换号（APP-13a）：App 接了账号模块时给。 */
     val account: AccountDeps? = null,
+    /** App 交来的页面级提示（撤回 AI 服务同意的结果）；只在设置主页面组合，进内部子页即离开。 */
+    val notice: @Composable () -> SettingsNotice? = { null },
+)
+
+/** 设置主页面的一条页面级提示；显示到时间后调一次 [onDone]。 */
+class SettingsNotice(
+    val id: Long,
+    val text: String,
+    val onDone: () -> Unit,
 )
 
 /**
@@ -559,11 +568,11 @@ fun SettingsScreen(config: SettingsConfig) {
             MeToastHost(state.toast?.message(texts), state.toast?.id, toastIcon(state.toast)) {
                 state.toast?.id?.let(controller::consumeToast)
             }
+            val notice = config.notice()
+            if (state.toast == null) notice?.let { MeToastHost(it.text, it.id, onDone = it.onDone) }
             // 已有资料时刷新失败：保留资料，提示一次（统一错误文案 + trace6，R1-06）
             val refreshError = snapshot.error?.takeIf { snapshot.me != null && snapshot.identity == controller.identity }
-            if (state.toast ==
-                null
-            ) {
+            if (state.toast == null && notice == null) {
                 MeToastHost(refreshError?.message(texts), refreshError?.id) { refreshError?.id?.let(deps.repo::consumeError) }
             }
         },

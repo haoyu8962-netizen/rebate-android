@@ -64,15 +64,16 @@ import com.couli.core.designsystem.EntryItem
 import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.InfoStrip
-import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.ListRow
 import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.StateAction
+import com.couli.core.designsystem.WalletEstimateLines
+import com.couli.core.designsystem.WalletEstimateModifiers
+import com.couli.core.designsystem.WalletEstimateTexts
 import com.couli.core.designsystem.WalletHeroCard
 import com.couli.core.designsystem.WalletHeroFailure
 import com.couli.core.designsystem.WalletHeroTexts
-import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusTarget
 import com.couli.core.wallet.MaskableAmount
@@ -496,26 +497,7 @@ private fun EstimateCard(
     help: WalletHelp,
 ) {
     WalletCard(modifier = Modifier.testTag(WalletTags.WALLET_ESTIMATED)) {
-        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            EstimateLine(view.estimated, mask, texts, help)
-            // 隐藏时「其中已收货」仍是独立一项：读「其中已收货 金额已隐藏」，不读遮罩字符（APP-09v r1 S2-2）；取不到时同样不读占位符号
-            val plain = !mask.hidden && view.receivedLine.fen != null
-            val received = if (plain) null else texts.format("wallet.received", mapOf("amount" to view.receivedLine.spoken(texts)))
-            WholeNumberText(
-                text = texts.format("wallet.received", mapOf("amount" to view.receivedLine.render())),
-                style = CouliTextStyles.captionAmount,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.testTag(WalletTags.WALLET_RECEIVED),
-                textModifier = if (received != null) Modifier.clearAndSetSemantics { contentDescription = received } else Modifier,
-            )
-            view.earliestMonth?.let { month ->
-                EstimateNote(
-                    listOf(texts.text("wallet.earliest_label"), texts.format("wallet.earliest", mapOf("month" to month))).joinToString(" "),
-                    WalletTags.WALLET_EARLIEST,
-                )
-            }
-            if (view.overdueNote) EstimateNote(texts.text("wallet.overdue"), WalletTags.WALLET_OVERDUE)
-        }
+        EstimateLines(view, mask, texts, help)
         view.pausedLine?.let { line ->
             InfoStrip(
                 text = texts.format("wallet.paused", mapOf("amount" to line.render())),
@@ -527,63 +509,60 @@ private fun EstimateCard(
                 helpFocus = help.origin(WalletHelp.PAUSED),
             )
         }
-        EstimateNote(texts.text("wallet.estimate_note"))
+        Text(text = texts.text("wallet.estimate_note"), style = CouliTypography.caption, color = CouliColors.textSecondary)
     }
 }
 
-/** 预估卡里的小字（月份、核对中、说明句）；不是金额，不随遮罩。 */
+/** 预估、已收货、月份、核对中（与「我的」余额卡同一组件）；0 与取不到不用返利色，隐藏时不靠颜色透露。月份与核对中不是金额，不随遮罩。 */
 @Composable
-private fun EstimateNote(
-    text: String,
-    tag: String? = null,
-) = Text(
-    text = text,
-    style = CouliTypography.caption,
-    color = CouliColors.textSecondary,
-    modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
-)
-
-/** 「预估收益 ⓘ ¥x」：金额紧跟标签，放不下时整块换到下一行；读屏把标签与金额读成一项，问号单独一项。0 与取不到不用返利色，隐藏时不靠颜色透露。 */
-@Composable
-private fun EstimateLine(
-    amount: MaskableAmount,
+private fun EstimateLines(
+    view: WalletSummaryDisplay,
     mask: AmountMask,
     texts: WalletTexts,
     help: WalletHelp,
 ) {
     val label = texts.text("wallet.estimated")
-    val spoken = label + PriceTerms.SPOKEN_PAUSE + amount.spoken(texts)
-    val accent = mask.hidden || (amount.fen ?: 0) > 0
-    val labelColor = if (accent) CouliColors.rebateText else CouliColors.textSecondary
-    KeyValueRow(gap = CouliSpacing.space2, centerVertically = true) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            Text(
-                text = label,
-                style = CouliTypography.footnote,
-                color = labelColor,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
-            )
-            CouliIconButton(
-                icon = CouliIcons.help,
-                label = texts.text("wallet.help.estimated_label"),
-                onClick = { help.shown = WalletHelp.ESTIMATED },
-                tint = labelColor,
-                iconSize = CouliSizes.iconTiny,
-                // 行内只占 14 × 14；按钮仍按 48 × 48 量、以图标为中心摆放（命中区 ≥48，不撑高这一行）
-                modifier =
-                    Modifier
-                        .size(CouliSizes.iconTiny)
-                        .wrapContentSize(unbounded = true)
-                        .couliFocusTarget(help.origin(WalletHelp.ESTIMATED)),
-            )
-        }
-        WholeNumberText(
-            text = amount.render(),
-            style = CouliTextStyles.amountBody,
-            color = if (accent) CouliColors.rebateText else CouliColors.priceText,
-            modifier = Modifier.clearAndSetSemantics { },
-            // 占位符号连文字节点也不留
-            textModifier = if (!mask.hidden && amount.fen == null) Modifier.clearAndSetSemantics { } else Modifier,
+    val accent = mask.hidden || (view.estimated.fen ?: 0) > 0
+    // 隐藏时「其中已收货」仍是独立一项：读「其中已收货 金额已隐藏」，不读遮罩字符（APP-09v r1 S2-2）；取不到时同样不读占位符号
+    val plain = !mask.hidden && view.receivedLine.fen != null
+    WalletEstimateLines(
+        texts =
+            WalletEstimateTexts(
+                label = label,
+                amount = view.estimated.render(),
+                spoken = label + PriceTerms.SPOKEN_PAUSE + view.estimated.spoken(texts),
+                received = texts.format("wallet.received", mapOf("amount" to view.receivedLine.render())),
+                receivedSpoken = if (plain) null else texts.format("wallet.received", mapOf("amount" to view.receivedLine.spoken(texts))),
+                earliest =
+                    view.earliestMonth?.let { month ->
+                        listOf(
+                            texts.text("wallet.earliest_label"),
+                            texts.format("wallet.earliest", mapOf("month" to month)),
+                        ).joinToString(" ")
+                    },
+                checking = if (view.overdueNote) texts.text("wallet.overdue") else null,
+            ),
+        accent = accent,
+        amountMissing = !mask.hidden && view.estimated.fen == null,
+        lines =
+            WalletEstimateModifiers(
+                received = Modifier.testTag(WalletTags.WALLET_RECEIVED),
+                earliest = Modifier.testTag(WalletTags.WALLET_EARLIEST),
+                checking = Modifier.testTag(WalletTags.WALLET_OVERDUE),
+            ),
+    ) {
+        CouliIconButton(
+            icon = CouliIcons.help,
+            label = texts.text("wallet.help.estimated_label"),
+            onClick = { help.shown = WalletHelp.ESTIMATED },
+            tint = if (accent) CouliColors.rebateText else CouliColors.textSecondary,
+            iconSize = CouliSizes.iconTiny,
+            // 行内只占 14 × 14；按钮仍按 48 × 48 量、以图标为中心摆放（命中区 ≥48，不撑高这一行）
+            modifier =
+                Modifier
+                    .size(CouliSizes.iconTiny)
+                    .wrapContentSize(unbounded = true)
+                    .couliFocusTarget(help.origin(WalletHelp.ESTIMATED)),
         )
     }
 }

@@ -523,6 +523,10 @@ fun WalletHeroCard(
     withdrawLoadingLabel: String? = null,
     /** 非 null：金额换成加载失败加【重试】，不画卡底内容；首行与【提现】照留（置灰仍由 [withdrawEnabled] 给）。 */
     failure: WalletHeroFailure? = null,
+    /** 【提现】置灰的原因，写在按钮下面。 */
+    withdrawReason: String? = null,
+    /** [failure] 时卡底内容照画（卡底是另一组金额，没有跟着取不到）。 */
+    bottomOnFailure: Boolean = false,
     bottom: @Composable () -> Unit = {},
 ) {
     Column(
@@ -567,16 +571,7 @@ fun WalletHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2, Alignment.End),
                     verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
                 ) {
-                    if (failure != null) {
-                        CouliButton(
-                            text = failure.retry.label,
-                            onClick = failure.retry.onClick,
-                            variant = CouliButtonVariant.ON_SOLID,
-                            enabled = failure.retry.enabled,
-                            modifier = Modifier.heightIn(min = CouliSizes.touchTarget),
-                            pill = decorated,
-                        )
-                    }
+                    if (failure != null) HeroRetry(failure.retry, pill = decorated)
                     CouliButton(
                         text = texts.withdraw,
                         onClick = onWithdraw,
@@ -590,7 +585,10 @@ fun WalletHeroCard(
                 }
             },
         )
-        if (failure != null) return@Column
+        if (withdrawReason != null) {
+            Text(text = withdrawReason, style = CouliTypography.footnote, color = CouliColors.rebateSolidText)
+        }
+        if (failure != null && !bottomOnFailure) return@Column
         if (decorated) {
             androidx.compose.material3.HorizontalDivider(color = CouliColors.rebateSolidText.copy(alpha = HERO_LINE_OPACITY))
         }
@@ -901,3 +899,142 @@ fun InfoStrip(
 
 private const val DEFAULT_COLUMNS = 4
 private const val MIN_COLUMNS = 2
+
+/** 预估几行的文字（文案由调用方从字典给）：除第一行外，为 null 的不画。 */
+@Immutable
+data class WalletEstimateTexts(
+    val label: String,
+    /** 金额、遮罩，或取不到时的占位符号。 */
+    val amount: String,
+    /** 第一行读成一项的说法（标签与金额）；取不到、隐藏时不含符号。 */
+    val spoken: String,
+    val received: String? = null,
+    /** 代替 [received] 的读屏说法（隐藏、取不到时给）；null 时按可见文字读。 */
+    val receivedSpoken: String? = null,
+    val earliest: String? = null,
+    val checking: String? = null,
+)
+
+/** 各行的测试标记等。 */
+@Immutable
+data class WalletEstimateModifiers(
+    val received: Modifier = Modifier,
+    val earliest: Modifier = Modifier,
+    val checking: Modifier = Modifier,
+)
+
+/**
+ * 「预估收益 ¥x」一行，下面依次是已收货、最早预计几月结算、入账核对中，各占一行（钱包页预估卡与「我的」余额卡共用）。金额紧跟标签，放不下时整块换到下一行。
+ * [tone] 为实底时全白，小字用 14。[accent]：金额用返利色（只在白卡片上有区别）。[help]：标签后面的问号；给了就把读屏名称放在标签上，问号单独一项，
+ * 没给时整行读成一项。[amountMissing]：金额是占位符号，不进无障碍树。
+ */
+@Composable
+fun WalletEstimateLines(
+    texts: WalletEstimateTexts,
+    modifier: Modifier = Modifier,
+    tone: AmountGridTone = AmountGridTone.ON_SURFACE,
+    accent: Boolean = false,
+    amountMissing: Boolean = false,
+    lines: WalletEstimateModifiers = WalletEstimateModifiers(),
+    help: (@Composable () -> Unit)? = null,
+) {
+    val solid = tone == AmountGridTone.ON_SOLID
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+        EstimateAmount(texts, solid, accent, amountMissing, help)
+        val noteColor = if (solid) CouliColors.rebateSolidText else CouliColors.textSecondary
+        texts.received?.let { received ->
+            WholeNumberText(
+                text = received,
+                style =
+                    if (solid) {
+                        CouliTypography.footnote.copy(
+                            fontFeatureSettings = CouliAlpha.TABULAR_NUMS,
+                        )
+                    } else {
+                        CouliTextStyles.captionAmount
+                    },
+                color = noteColor,
+                modifier = lines.received,
+                textModifier = texts.receivedSpoken?.let { Modifier.clearAndSetSemantics { contentDescription = it } } ?: Modifier,
+            )
+        }
+        val noteStyle = if (solid) CouliTypography.footnote else CouliTypography.caption
+        texts.earliest?.let { Text(text = it, style = noteStyle, color = noteColor, modifier = lines.earliest) }
+        texts.checking?.let { Text(text = it, style = noteStyle, color = noteColor, modifier = lines.checking) }
+    }
+}
+
+@Composable
+private fun EstimateAmount(
+    texts: WalletEstimateTexts,
+    solid: Boolean,
+    accent: Boolean,
+    amountMissing: Boolean,
+    help: (@Composable () -> Unit)?,
+) {
+    val labelColor =
+        when {
+            solid -> CouliColors.rebateSolidText
+            accent -> CouliColors.rebateText
+            else -> CouliColors.textSecondary
+        }
+    val amountColor =
+        when {
+            solid -> CouliColors.rebateSolidText
+            accent -> CouliColors.rebateText
+            else -> CouliColors.priceText
+        }
+    val whole = help == null
+    KeyValueRow(
+        modifier = if (whole) Modifier.semantics(mergeDescendants = true) { contentDescription = texts.spoken } else Modifier,
+        gap = CouliSpacing.space2,
+        centerVertically = true,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Text(
+                text = texts.label,
+                style = CouliTypography.footnote,
+                color = labelColor,
+                modifier = if (whole) Modifier else Modifier.clearAndSetSemantics { contentDescription = texts.spoken },
+            )
+            help?.invoke()
+        }
+        WholeNumberText(
+            text = texts.amount,
+            style = CouliTextStyles.amountBody,
+            color = amountColor,
+            modifier = if (whole) Modifier else Modifier.clearAndSetSemantics { },
+            // 占位符号连文字节点也不留
+            textModifier = if (amountMissing) Modifier.clearAndSetSemantics { } else Modifier,
+        )
+    }
+}
+
+/** 主卡里有一块取不到（BR-TEXT-10 细则「金额缺失」）：标题与说明在左，【重试】靠右，放不下时按钮整块换行。用在实底上。 */
+@Composable
+fun WalletBlockFailure(
+    failure: WalletHeroFailure,
+    modifier: Modifier = Modifier,
+    pill: Boolean = false,
+) {
+    EndWrapRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalGap = CouliSpacing.space3,
+        verticalGap = CouliSpacing.space3,
+        start = { HeroFailureText(failure) },
+        end = { HeroRetry(failure.retry, pill) },
+    )
+}
+
+@Composable
+private fun HeroRetry(
+    retry: StateAction,
+    pill: Boolean,
+) = CouliButton(
+    text = retry.label,
+    onClick = retry.onClick,
+    variant = CouliButtonVariant.ON_SOLID,
+    enabled = retry.enabled,
+    modifier = Modifier.heightIn(min = CouliSizes.touchTarget),
+    pill = pill,
+)

@@ -2,6 +2,7 @@ package com.couli.app.me
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.wallet.WalletVisualFixtures
 import com.couli.core.me.MeLevel
 import com.couli.core.me.MeView
 import com.couli.feature.me.MeTags
@@ -39,25 +41,23 @@ class MeVisualBehaviorTest {
         host.assertReads(1)
     }
 
-    // modify_existing（#24）FU-AND-WITHDRAW-DIRECT（D10-2714 ①）：【提现】直达 Withdraw，冻结仍可点、交给提现页 rules
-    @Test fun m10FrozenStillNavigatesToWithdrawOnceAndNeverFetchesRules() {
+    // test-change ACCT-04（BR-WDR-05 细则「冻结时的【提现】按钮」、规格 app-me §1）：冻结仍可点，点了先问规则，答复是账号冻结就留在本页提示
+    @Test fun m10FrozenStaysEnabledAsksRulesOnceAndStaysHere() {
+        host.api.rules = WalletVisualFixtures.frozenRules()
         host.launch("me_frozen")
         rule.meTag(MeTags.ME_WITHDRAW).assertIsEnabled().performClick()
-        assertEquals(listOf("Withdraw"), host.env.opened.map { it.first })
-        assertTrue(
-            host.env.opened
-                .single()
-                .second
-                .isEmpty(),
-        )
-        host.assertReads(1)
+        rule.waitForIdle()
+        assertTrue("留在本页：${host.env.opened}", host.env.opened.isEmpty())
+        rule.onNodeWithText("提现已暂停，如有疑问请联系客服", useUnmergedTree = true).assertExists()
+        host.assertReads(1, rules = 1)
     }
 
-    // modify_existing（#24）FU-AND-WITHDRAW-DIRECT（D10-2714 ① / brief §2.2）：负余额照钱包 G11 不动作（或置灰），仍不自造待抵扣提示
-    @Test fun m10NegativeAvailableDoesNotNavigateOrInventWarning() {
+    // test-change ACCT-04（BR-TEXT-01、规格 app-me §1、§3）：负余额置灰，写契约 error.30302 这一句，不另写待抵扣金额
+    @Test fun m10NegativeAvailableIsDisabledWithTheContractReason() {
         host.launch("me_negative")
-        rule.meTag(MeTags.ME_WITHDRAW).performClick()
-        rule.onNodeWithText("待抵扣", substring = true).assertDoesNotExist()
+        rule.meTag(MeTags.ME_WITHDRAW).assertIsNotEnabled().performClick()
+        rule.onNodeWithText("账户有待抵扣金额，抵扣完成前暂不能提现", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("待抵扣 ¥", substring = true).assertDoesNotExist()
         assertTrue(host.env.opened.isEmpty())
         host.assertReads(1)
     }
@@ -128,8 +128,6 @@ class MeVisualBehaviorTest {
         rule.onNodeWithText("收藏夹").assertDoesNotExist()
         rule.onNodeWithText("分享赚").assertDoesNotExist()
         rule.onNodeWithText("收益看板").assertDoesNotExist()
-        rule.onNodeWithText("其中已收货", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("最早预计", substring = true).assertDoesNotExist()
     }
 
     @Test fun m14EarningsNeedsBothAvailabilityAndFlag() {

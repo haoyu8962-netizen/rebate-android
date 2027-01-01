@@ -69,9 +69,10 @@ class BridgeExternalExitsTest {
 
     private fun <T> bridge(
         cs: CustomerServiceEntry? = null,
+        page: String? = null,
         block: Fx24BridgeFixture.() -> T,
     ): T =
-        Fx24BridgeFixture(cs, json(LINK_PATTERNS)).use {
+        Fx24BridgeFixture(cs, json(LINK_PATTERNS), page = page).use {
             it.start()
             it.block()
         }
@@ -126,6 +127,23 @@ class BridgeExternalExitsTest {
         bridge(missing) { assertEquals("false", call("cs.open", json("""{"entry":"Help"}""")).opened()) }
         assertTrue("没装微信：不打开链接", ports.opened.isEmpty())
         assertNotNull(missing.sheet.value)
+    }
+
+    /** 帮助中心里点联系客服，不再给【去帮助中心】。是不是帮助中心只看容器自己打开的路由，网页报什么 entry 都不算。 */
+    @Test
+    fun goHelpDependsOnTheRouteOfTheContainerNotOnTheEntryThePageSends() {
+        fun offersHelp(
+            page: String?,
+            entry: String,
+        ): Boolean {
+            val cs = CustomerServiceEntry(Ports(opens = false))
+            bridge(cs, page) { call("cs.open", json("""{"entry":"$entry"}""")) }
+            val sheet = checkNotNull(cs.sheet.value)
+            return CsEntryDecision.GO_HELP in sheet.decision.buttons
+        }
+        assertFalse(offersHelp(page = "Help", entry = "Rules"))
+        assertTrue(offersHelp(page = "Rules", entry = "Help"))
+        assertTrue(offersHelp(page = null, entry = "help"))
     }
 
     @Test

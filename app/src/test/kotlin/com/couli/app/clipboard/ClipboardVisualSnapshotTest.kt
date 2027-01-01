@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.clipboard.ClipboardUi
 import com.couli.core.network.ApiResult
 import com.github.takahirom.roborazzi.captureScreenRoboImage
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -79,6 +80,38 @@ class ClipboardVisualSnapshotTest {
         driver.launch(fontScale = 2f, dark = true)
         driver.parse()
         capture("HomeClipboardCard-v3-font200-w320-dark", ClipboardScreens.CARD_LIST)
+    }
+
+    /** 买不了的商品不出卡（BR-PRICE-08「无返利不出卡」、BR-PRICE-14）：一句话加【搜相似商品】。 */
+    @Test fun noRebateLight() = refused("HomeClipboardNoRebate-light", ClipboardVisualFixtures.noRebate())
+
+    @Test fun offShelfDark() = refused("HomeClipboardOffShelf-dark", ClipboardVisualFixtures.card("off_shelf"), dark = true)
+
+    @Test fun noRebateFont200() = refused("HomeClipboardNoRebate-font200-light", ClipboardVisualFixtures.noRebate(), fontScale = 2f)
+
+    /** 几件一起：买不了的各占一行、带上商品名，其余照常出卡。 */
+    @Test fun severalWithRefused() = refused("HomeClipboardSeveralRefused-light", *several())
+
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun severalWithRefusedFont200() = refused("HomeClipboardSeveralRefused-font200-w320-dark", *several(), dark = true, fontScale = 2f)
+
+    private fun several() =
+        arrayOf(
+            ClipboardVisualFixtures.noRebate(),
+            ClipboardVisualFixtures.card(key = "tb:second"),
+            ClipboardVisualFixtures.card("off_shelf", "tb:third"),
+        )
+
+    private fun refused(
+        name: String,
+        vararg cards: JsonObject,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        driver.launch(dark = dark, fontScale = fontScale)
+        driver.parse(ClipboardVisualFixtures.cards(*cards))
+        capture(name, ClipboardScreens.REFUSED + "_0")
     }
 
     private fun capture(

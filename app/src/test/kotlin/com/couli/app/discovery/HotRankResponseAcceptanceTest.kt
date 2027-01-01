@@ -61,7 +61,7 @@ class HotRankResponseAcceptanceTest {
         rule.onNodeWithText("8").assertExists()
         rule.onNodeWithText("销量（以平台返回为准）1.2万+").assertExists()
         rule.onNodeWithText(DefaultTexts.text("state.load_failed.title").orEmpty()).assertExists()
-        rule.onNodeWithText(DefaultTexts.text("price_basis.general").orEmpty()).assertExists()
+        rule.onNodeWithText(DefaultTexts.text("price_basis").orEmpty()).assertExists()
         assertTrue(loads.isEmpty())
         rule.onNodeWithText("重试").performClick()
         val retry = loads.single()

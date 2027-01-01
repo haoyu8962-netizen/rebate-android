@@ -221,7 +221,49 @@ internal fun PayoutCellFailed(
     }
 }
 
+/**
+ * 没取到可提现余额（BR-TEXT-10 细则「金额缺失」、规格 app-withdraw「局部取不到」）：余额卡原位置写加载失败加【重试】，不写金额和剩余次数；说明的取法同整页
+ * 读取失败（[loadFailedText]）。[reading] 为等待结果，按钮写「加载中」、不能再点，与钱包页一致。
+ */
+@Composable
+internal fun BalanceCardFailed(
+    error: Notice?,
+    texts: WalletTexts,
+    reading: Boolean,
+    blocked: Boolean,
+    onRetry: () -> Unit,
+) {
+    val failed = loadFailedText(error, texts)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .withdrawCard()
+                .padding(CouliSpacing.space4)
+                .testTag(WITHDRAW_BALANCE_ERROR_TAG),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        Column(
+            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            Text(text = texts.text("wallet.withdrawable"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            Text(text = failed.title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+            Text(text = failed.message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        }
+        CouliButton(
+            text = texts.text(if (reading) "state.loading" else "state.retry"),
+            onClick = onRetry,
+            enabled = !blocked && !reading,
+            variant = CouliButtonVariant.SECONDARY,
+            size = CouliButtonSize.COMPACT,
+            modifier = Modifier.testTag(WITHDRAW_BALANCE_ERROR_TAG + RETRY_SUFFIX),
+        )
+    }
+}
+
 internal const val WITHDRAW_LOADING_TAG = "withdraw_loading"
+internal const val WITHDRAW_BALANCE_ERROR_TAG = "withdraw_balance_error"
 
 /** 骨架条占整行的比例：标签、金额、一整句。 */
 internal const val WITHDRAW_BAR_SHORT = 0.25f

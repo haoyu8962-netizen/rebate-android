@@ -20,11 +20,10 @@ class DiscoverySessionTest {
     private fun body(raw: String) = Json.parseToJsonElement(raw).jsonObject
 
     @Test
-    fun onlyListedOpenPlatformsAndNoFallback() {
+    fun onlyListedPlatformsAndNoFallback() {
         val data = body("""{"features":{"rank_platforms":["jd","taobao","jd","abc",3]}}""")
-        assertEquals(listOf("jd"), availableRanks(data) { if (it == "taobao") "maintenance" else "on" })
-        assertTrue(availableRanks(null) { "on" }.isEmpty())
-        assertTrue(availableRanks(data) { null }.isEmpty())
+        assertEquals(listOf("jd", "taobao"), availableRanks(data))
+        assertTrue(availableRanks(null).isEmpty())
     }
 
     @Test

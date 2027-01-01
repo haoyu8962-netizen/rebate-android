@@ -188,9 +188,12 @@ class PrivacyVisualRedLineTest {
         assertTrue("不导航、不发请求", host.env.opened.isEmpty() && host.api.calls.isEmpty())
     }
 
-    @Test fun redLine4AndroidContractHasNoPermissionRowsButKeepsTheSection() {
+    /** 本端没有要向用户申请的权限：整节不显示，不留标题和说明（BR-ID-13 细则、AC-S1-135）。 */
+    @Test fun redLine4AndroidContractHasNoPermissionRowsSoTheSectionIsAbsent() {
         host.launchPrivacy()
-        assertTrue("系统权限一节仍在（AC-S1-135）", host.has(MeTags.PRIVACY_PERMISSIONS))
+        assertFalse("系统权限一节不显示（AC-S1-135）", host.has(MeTags.PRIVACY_PERMISSIONS))
+        assertEquals("不留标题", 0, host.count(AppMeTexts.text("privacy.system_permissions.title")))
+        assertEquals("不留说明", 0, host.count(AppMeTexts.text("privacy.system_permissions.hint")))
         assertFalse("G-P15 不注入假条目", host.has(MeTags.PRIVACY_PERMISSION_PREFIX + "push"))
         assertFalse(host.has(MeTags.PRIVACY_PERMISSION_PREFIX + "photos"))
     }
@@ -205,12 +208,15 @@ class PrivacyVisualRedLineTest {
         assertEquals("复制同串（统一写入口一次）", listOf(PrivacyVisualFixtures.kf), host.ports.copies)
     }
 
-    @Test fun redLine5TwoAccountsAndTwoEntriesGetTheSameLink() {
-        host.launchCs("cs_handoff")
-        host.tap(MeTags.CS_OPEN)
-        rule.runOnUiThread { host.entry.open("Settings") }
+    @Test fun redLine5TwoEntriesGetTheSameLinkAndNoSheetComesFirst() {
+        host.launchCs("cs_open_failed")
+        host.ports.openOk = true
+        host.tap(MeTags.CS_RETRY)
+        assertFalse("打开了就收起", host.has(MeTags.CS_SHEET))
+        host.csNow += LATER_MS
+        rule.runOnUiThread { assertTrue(host.entry.open("Settings")) }
         host.idle()
-        host.tap(MeTags.CS_OPEN)
+        assertFalse("直接打开，不先出半屏", host.has(MeTags.CS_SHEET))
         assertEquals(2, host.ports.opened.size)
         assertEquals("逐字相同（AC-S1-134 ④）", host.ports.opened[0], host.ports.opened[1])
         assertEquals("原样 kf.url：不拼 uid / 手机号 / device_id / 邀请码 / 令牌 / 发起页", PrivacyVisualFixtures.kf, host.ports.opened[0])
@@ -234,6 +240,7 @@ class PrivacyVisualRedLineTest {
     }
 
     private companion object {
+        const val LATER_MS = 60_000L
         val CANCEL = AppMeTexts.text("privacy.withdraw.confirm.cancel")
         val CONFIRM = AppMeTexts.text("privacy.withdraw.confirm.ok")
     }

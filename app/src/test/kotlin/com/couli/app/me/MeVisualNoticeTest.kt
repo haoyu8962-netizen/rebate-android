@@ -83,7 +83,7 @@ class MeVisualNoticeTest {
         rule.waitForIdle()
         rule.onAllNodesWithTag(MeTags.TOAST, useUnmergedTree = true).assertCountEquals(0)
         assertEquals(2, host.spoken.size)
-        host.assertReads(2)
+        host.assertReads(2, summaries = 1)
     }
 
     @Test fun m16CopyArrivingDuringErrorWaitsWithoutEarlyConsumption() {
@@ -106,7 +106,7 @@ class MeVisualNoticeTest {
         rule.mainClock.advanceTimeBy(2_100)
         rule.waitForIdle()
         rule.onAllNodesWithTag(MeTags.TOAST, useUnmergedTree = true).assertCountEquals(0)
-        host.assertReads(2)
+        host.assertReads(2, summaries = 1)
     }
 
     @Test fun m16RepeatedCopyUsesNewIdsWithoutRecompositionDuplicates() {

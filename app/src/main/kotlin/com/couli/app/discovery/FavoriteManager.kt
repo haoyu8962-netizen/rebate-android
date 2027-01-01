@@ -43,6 +43,7 @@ internal data class FavoriteNotice(
 }
 
 /** 选择只在这次进入收藏夹期间有效。确认和实际提交都重新核对本页、账号和要删除的商品。 */
+@Suppress("TooManyFunctions") // 管理页的每个动作一个入口
 internal class FavoriteManager(
     private val deps: MeDeps,
     private val identity: MeIdentity,
@@ -98,6 +99,13 @@ internal class FavoriteManager(
         pending = null
         val keys = visible
         mutable.value = before.copy(selected = if (keys == before.selected) emptySet() else keys)
+    }
+
+    /** 列表收起了几件：不在 [shown] 里的不再算选中。确认框与删除在途照旧，各自按自己的商品核对。 */
+    fun keep(shown: Set<FavoriteKey>) {
+        val before = edit.value
+        val selected = before.selected intersect shown
+        if (selected.size != before.selected.size) mutable.value = before.copy(selected = selected)
     }
 
     // 管理态只有选中的可见商品；浏览态的【清除】只针对汇总条。

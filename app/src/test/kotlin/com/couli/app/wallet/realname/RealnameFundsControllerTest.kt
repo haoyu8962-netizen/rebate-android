@@ -38,7 +38,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 执行器级：幂等键去留的矩阵（结果未知 / 10001 / 10005 / 10004 id_verification 保留；改表单作废；D10-1018 断连后 10405 / 5xxxx / 42901 保留；其余结束）、同意先行、换号丢弃、文案分流。
+ * 执行器级：幂等键去留的矩阵（结果未知 / 10001 / 10005 / 10004 id_verification 保留；改表单作废；D10-1018 断连后 10405 / 42901 / 50401 以外的 5xxxx 保留；
+ * 50401 与其余结束）、同意先行、换号丢弃、文案分流。
  * 假后端，协程在 Unconfined 上同步推进（写法照 WalletReviewR3Test）。40901 的退避见 RealnameFundsBusyTest（走真实时钟）。
  */
 @Suppress("LargeClass", "TooManyFunctions")
@@ -308,9 +309,9 @@ class RealnameFundsControllerTest {
         assertNewKey("从未结果未知的 42901 过禁用期后新键")
     }
 
-    /** D10-1018：结果未知（断连）之后，10405 / 5xxxx / 42901 不结束键（核验按次计费）。 */
+    /** D10-1018：结果未知（断连）之后，10405 / 42901 / 50401 以外的 5xxxx 不结束键（核验按次计费）；50401 见下面一组。 */
     @Test fun unknownThenNonEndingCodesKeepKey() {
-        listOf(10405, 50001, 50401, 50301, 42901).forEach { code ->
+        listOf(10405, 50001, 50301, 42901).forEach { code ->
             setUpFresh()
             backend.replies += transport()
             backend.replies += failure(code, disableMillis = 500.takeIf { code == 42901 }?.toLong())
@@ -322,6 +323,132 @@ class RealnameFundsControllerTest {
             attempt()
             assertEquals("第 3 次仍沿用原键（$code，D10-1018）", backend.submits[0].key, backend.submits[2].key)
         }
+    }
+
+    // ---------------------------------------------------------------- 50401 之后换新键（契约 submitRealname：同键的结果已无从得知，新键才是新的一次请求）
+
+    /** 断连后原键再交得到 50401：下一次点提交换新键；新键自己再断连，照常沿用这把新键。 */
+    @Test fun e50401AfterUnknownStartsANewKeyOnTheNextTap() {
+        backend.replies += transport()
+        backend.replies += failure(50401)
+        backend.replies += transport()
+        fill()
+        repeat(4) { attempt() }
+        val used = backend.submits.map { it.key }
+        assertEquals("前提：断连后第 2 次沿用原键", used[0], used[1])
+        assertTrue("收到 50401 后第 3 次换新键", used[2] != used[1])
+        assertEquals("新键断连后沿用新键", used[2], used[3])
+        assertEquals(
+            "四次都是同一份表单",
+            1,
+            backend.submits
+                .map { it.name to it.idNo }
+                .toSet()
+                .size,
+        )
+    }
+
+    /** 50401 只在用户下一次点提交时换键：不自动再交；表单原样保留、可以再交；不按已实名、不出栈。 */
+    @Test fun e50401AfterUnknownWaitsForTheUserAndKeepsTheForm() {
+        backend.replies += transport()
+        backend.replies += failure(50401)
+        fill()
+        attempt()
+        attempt()
+        assertEquals("不自动再交", 2, backend.submits.size)
+        val state = controller.state.value
+        assertTrue("表单原样保留", state.name == NAME && state.idNo == ID)
+        assertTrue("可以再交", controller.submitEnabled)
+        assertTrue("不按已实名", env.submitted.isEmpty())
+        assertEquals("不出栈", 0, backs)
+        assertEquals("error.50401 按表 A", "出了点问题，请稍后再试（000123）", checkNotNull(state.error).message(WalletDraftTexts))
+    }
+
+    /** 中间夹着沿用原键的回答（50301、50001、10405、42901），最后一次得到 50401：同样换新键。 */
+    @Test fun e50401EndsTheKeyAfterKeptAnswersToo() {
+        listOf(50301, 50001, 10405, 42901).forEach { kept ->
+            setUpFresh()
+            backend.replies += transport()
+            backend.replies += failure(kept, disableMillis = 500.takeIf { kept == 42901 }?.toLong())
+            backend.replies += failure(50401)
+            fill()
+            attempt()
+            attempt()
+            now += 1_000
+            attempt()
+            attempt()
+            val used = backend.submits.map { it.key }
+            assertEquals("前提：$kept 之后沿用原键", used[0], used[2])
+            assertTrue("$kept 之后再得到 50401：换新键", used[3] != used[2])
+        }
+    }
+
+    /** 换了新键之后，新键的结果未知照样保留：50301、10405、42901、断网都沿用新键。 */
+    @Test fun theNewKeyKeepsTheUsualRetention() {
+        listOf<ApiResult>(transport(), failure(50301), failure(10405), failure(42901, disableMillis = 500)).forEach { later ->
+            setUpFresh()
+            backend.replies += transport()
+            backend.replies += failure(50401)
+            backend.replies += transport()
+            backend.replies += later
+            fill()
+            repeat(4) { attempt() }
+            now += 1_000
+            attempt()
+            val used = backend.submits.map { it.key }
+            assertTrue("50401 后换新键", used[2] != used[1])
+            assertEquals("新键断连后沿用", used[2], used[3])
+            assertEquals("之后仍沿用新键：$later", used[2], used[4])
+        }
+    }
+
+    /** 50401 来自「记同意」（实名没有提交）：上一次断连留下的提交键不受影响。 */
+    @Test fun consent50401LeavesTheSubmitKeyAlone() {
+        backend.replies += transport()
+        fill()
+        attempt()
+        backend.consent = { failure(50401) }
+        attempt()
+        assertEquals("同意没记下，不提交", 1, backend.submits.size)
+        backend.consent = { ok() }
+        attempt()
+        assertSameKey("同意步骤的 50401 不结束提交键")
+    }
+
+    /** 50401 之后连点：只发一次，用的是新键。 */
+    @Test fun repeatTapsAfter50401SendOneRequestWithTheNewKey() {
+        backend.replies += transport()
+        backend.replies += failure(50401)
+        fill()
+        attempt()
+        attempt()
+        val hold = CompletableDeferred<ApiResult>()
+        backend.hold = hold
+        attempt()
+        val owner = controller.state.value.owner
+        controller.agreeAndSubmit(owner)
+        controller.submit(owner)
+        assertEquals("连点只发一次", 3, backend.submits.size)
+        assertTrue("用新键", backend.submits[2].key != backend.submits[1].key)
+        hold.complete(ok())
+    }
+
+    /** 换账号后才到的 50401：丢弃，新账号的表单没有错误条，也不按已实名。 */
+    @Test fun late50401AfterAccountSwitchIsDiscarded() {
+        backend.replies += transport()
+        fill()
+        attempt()
+        val hold = CompletableDeferred<ApiResult>()
+        backend.hold = hold
+        attempt()
+        env.epoch += 1
+        env.user = "user-b"
+        controller.onSessionChanged()
+        hold.complete(failure(50401))
+        assertEquals("新账号的表单没有错误条", null, controller.state.value.error)
+        assertEquals("表单已清空", "", controller.state.value.name)
+        assertTrue("不按已实名", env.submitted.isEmpty())
+        assertEquals("不出栈", 0, backs)
     }
 
     @Test fun unknownThenBusinessErrorEndsKey() {

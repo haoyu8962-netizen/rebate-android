@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph
+import com.couli.app.clipboard.AppClipboard
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
@@ -37,6 +38,7 @@ import com.couli.core.agent.AgentWithdrawOutcome
 import com.couli.core.agent.toAgentResult
 import com.couli.core.clientcore.ClientEvent
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
@@ -57,6 +59,7 @@ import com.couli.feature.trade.PurchasePhase
 import com.couli.generated.DefaultTexts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -64,7 +67,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -102,7 +110,7 @@ class MainAgentTimer : AgentTimer {
  *   按不含页面实例的归属汇入，R3-01）。
  * 只在主线程使用。
  */
-@Suppress("TooManyFunctions", "LongParameterList")
+@Suppress("TooManyFunctions", "LongParameterList", "LargeClass") // 会话、购买、粘贴识别与各身份出口集中在一处；依赖逐项给
 class AppAgent(
     private val client: ApiClient,
     private val tokens: SessionTokens,
@@ -117,8 +125,6 @@ class AppAgent(
     private val serverForced: () -> Unit,
     /** 购买（APP-06b）；没有接（只测外壳的单测）时购买按钮不可用。 */
     val trade: AppTrade?,
-    /** 「让 AI 查返利」：用户点击时读一次剪贴板文字（FU-CLIP 的读取接口与敏感页规则）。 */
-    val paste: () -> String? = { null },
     /** recordConsent 记录结果后通知变体（debug 假服务记下「AI 同意已记录 / 已撤回」）。 */
     private val consentRecorded: (Boolean) -> Unit = {},
     /** AI 同意的当前版本（BR-AI-13 细则「当前版本的取值」④）：上一次成功的配置里的取值，没有或不合法为 null；不含包内默认配置。 */
@@ -165,6 +171,37 @@ class AppAgent(
     /** 设置页撤回 AI 同意的 42901 禁用期（鸿蒙 H30：本入口独立，不并入四个 operation 的共享闸门）。 */
     val withdrawGate = WalletRateGate(scope, clock)
 
+    /** 设置页【撤回 AI 服务同意】出不出（BR-AI-13 细则）。 */
+    internal val withdrawRow =
+        AgentWithdrawRowState(
+            scope = scope,
+            gate = gates.read,
+            port = port,
+            owner = { runCatching { identity().ownerKey }.getOrNull() },
+            eligible = { runCatching { withdrawAvailable() }.getOrDefault(false) },
+            sendable = { !identityChange.active },
+            forceUpdate = serverForced,
+        )
+
+    private val mutableWithdrawNotice = MutableStateFlow<AgentToast?>(null)
+
+    /** 设置页撤回 AI 同意的结果提示：撤回成功后那一行收起，提示照常显示到时间到。 */
+    val withdrawNotice: StateFlow<AgentToast?> = mutableWithdrawNotice.asStateFlow()
+
+    /** [withdrawNotice] 说给哪个归属听；换了归属由 [sync] 马上收起，不让下一个人看到。 */
+    private var withdrawNoticeOwner: AgentIdentity? = null
+
+    fun showWithdrawNotice(text: String) {
+        toastIds += 1
+        withdrawNoticeOwner = identity().ownerKey
+        mutableWithdrawNotice.value = AgentToast(toastIds, text)
+    }
+
+    /** [id] 为 null：离开设置页，不管是哪一条都清掉。 */
+    fun consumeWithdrawNotice(id: Long? = null) {
+        if (id == null || mutableWithdrawNotice.value?.id == id) mutableWithdrawNotice.value = null
+    }
+
     /** 统一客服出口（APP-12；AppModule 接 AppMe）。 */
     var customerService: () -> Unit = {}
 
@@ -202,6 +239,55 @@ class AppAgent(
         blockerSource = active
         mutableBlocked.value = runCatching(active).getOrDefault(false)
         scope.launch { changes.collect { mutableBlocked.value = runCatching(blockerSource).getOrDefault(false) } }
+    }
+
+    /** 剪贴板识别（没接时【粘贴查返利】不可用）。 */
+    internal var clipboard: AppClipboard? = null
+        private set
+    private val mutablePasteReady = MutableStateFlow(false)
+
+    /** 识别此刻能用：不在限流期、没有在途的识别（【粘贴查返利】与结果块里的【重试】同步置灰）。 */
+    val pasteReady: StateFlow<Boolean> = mutablePasteReady.asStateFlow()
+
+    /** 接剪贴板识别（AppModule 与集成测试共用）：本页的【粘贴】和回前台识别都走 [clipboard] 的同一条链路，结果显示在对话里。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun connectClipboard(clipboard: AppClipboard) {
+        this.clipboard = clipboard
+        clipboard.conversation = AgentClipboardPage { mutableController.value }
+        scope.launch {
+            combine(clipboard.blocked, clipboard.busy) { blocked, busy -> !blocked && !busy }.collect { mutablePasteReady.value = it }
+        }
+        // 【新对话】、会话失效：上一段对话里发起的识别取消
+        scope.launch {
+            mutableController
+                .flatMapLatest { c -> c?.snapshot?.map { it.page } ?: flowOf(null) }
+                .distinctUntilChanged()
+                .collect { clipboard.onConversationChanged() }
+        }
+        // 对话加载完、换了账号重建之后能显示结果了：回前台那一轮还没用掉就再试一次；变得不能显示了（AI 同意失效、只读）：在途的识别取消
+        scope.launch {
+            mutableController
+                .flatMapLatest { c -> c?.snapshot?.map { c.acceptsClip() } ?: flowOf(false) }
+                .distinctUntilChanged()
+                .collect { if (it) clipboard.onConversationReady() else clipboard.onConversationChanged() }
+        }
+    }
+
+    /** 【粘贴查返利】：读一次剪贴板并直接识别，结果出在对话里；不填输入框、不发给 AI（BR-ID-16、BR-AI-15 细则）。 */
+    fun paste() {
+        if (!visibleNow() || mutableController.value
+                ?.snapshot
+                ?.value
+                ?.canPaste != true
+        ) {
+            return
+        }
+        clipboard?.paste(ManualPasteAction.ENTRY_SEARCH_TYPING)
+    }
+
+    /** 「未开放」时的【去搜索】。 */
+    fun openSearch() {
+        routing.router.open(RouteRequest(AppSearch.SEARCH_ROUTE, JsonObject(emptyMap()), RouteSource.IN_APP))
     }
 
     fun setScreenReader(on: Boolean) {
@@ -298,8 +384,10 @@ class AppAgent(
             mutableEntryVisible.value = entryVisible()
         }
         refreshAskVisible()
+        withdrawRow.sync()
         val current = mutableController.value
         val next = identity()
+        if (withdrawNoticeOwner != next.ownerKey) consumeWithdrawNotice()
         // 身份变化：销毁旧身份打开的撤回确认框（Android R1-01）
         mutableWithdrawConfirm.value?.let { if (it.identity.ownerKey != next.ownerKey) mutableWithdrawConfirm.value = null }
         val oldKey = current?.takeIf { it.alive() && !builtSuspended }?.boundIdentity
@@ -354,6 +442,7 @@ class AppAgent(
                 // 共性第 3 条：【停止】、【新对话】作废本页购买执行器的在途尝试（只挡外跳；之后的响应带旧卡片世代，控制器不再更新卡片）
                 // Android R1-02：同步释放绑定这个控制器的购买执行器（加载、确认框、授权、续执行、待办一并作废），下次点购买按新世代重建
                 cancelPurchase = { built?.let { b -> if (purchase?.serial == b.serial) releasePurchase() } },
+                cancelClipPurchase = ::cancelClipPurchase,
                 // 额度用完时已绑手机的会员不再引导绑定（鸿蒙 H10）
                 phoneBound = { if (routing.session.value == SessionState.PHONE_BOUND) true else null },
                 log = log,
@@ -436,7 +525,7 @@ class AppAgent(
      * 并同步停下该归属此刻的控制器；不同归属整体丢弃。
      */
     private fun lapse(owner: Any) {
-        consentLapse.lapse(owner, runCatching { identity().ownerKey }.getOrNull(), mutableController.value)
+        if (consentLapse.lapse(owner, runCatching { identity().ownerKey }.getOrNull(), mutableController.value)) withdrawRow.onDenied()
     }
 
     // ---------------------------------------------------------------- 身份事件（APP-10b G01，编排者补充第 1 条）
@@ -535,7 +624,8 @@ class AppAgent(
 
     /**
      * 本页的购买执行器（场景 agent）。Android R1-02（共性第 26 条）：一份执行器**绑定一个 Agent 控制器（固定身份 + 页面实例）与它的卡片动作世代**；
-     * 控制器作废（会话失效、换号、撤回、切环境、页面销毁）或卡片动作世代推进（【停止】、【新对话】、流内 10004）时同步 [release]：在途请求取消、确认框 /
+     * 控制器作废（会话失效、换号、撤回、切环境、页面销毁）、卡片动作世代推进（【停止】、【新对话】、流内 10004）或发起这次购买的粘贴结果块重试
+     * （[cancelClipPurchase]；42901 等待期内只收弹层、不释放）时同步 [release]：在途请求取消、确认框 /
      * AuthSheet / 加载层 / 超时条随实例消失、续执行与授权许可作废、本页登记的购买待办删除。下一次点购买按新控制器、新世代新建一份。
      */
     private inner class PurchasePage(
@@ -678,6 +768,24 @@ class AppAgent(
     }
 
     /**
+     * 结果块 [run] 重试：从这一块发起的那次购买到此为止，在途请求、弹层、超时条与待办一并作废，新卡马上能买；别的块与 AI 推荐卡上的不动。
+     * 已经交给平台 App 的那一步已执行并上报，不受影响。
+     */
+    private fun cancelClipPurchase(run: String) {
+        val page = purchase ?: return
+        val controller = page.controller
+        if (controller.currentAttempt
+                ?.card
+                ?.let(page::refOf)
+                ?.run != run
+        ) {
+            return
+        }
+        // 42901 的等待期对每一张卡都算数：执行器留着，只收掉还开着的弹层
+        if (controller.state.value.rateLimited) controller.dismissDialog() else releasePurchase()
+    }
+
+    /**
      * 游客登录续买（Android R1-02 的唯一例外，BR-ID-10，rule-gaps A16）：只在**游客 → 会员**（同一环境、同一 AI 同意世代、同一页面实例）且执行器的当前尝试
      * 正等着这次登录（Router 里的购买待办 kind=login、link_id 与幂等键都是这次尝试的）时，执行器不释放、改绑到按新身份重建的控制器；之后只由 AppTrade 的
      * 登录恢复按已有规则（归属、有效期、原键）自动执行一次。其余归属变化（会话失效、换号、退出、撤回、切环境）一律释放、删除待办。
@@ -782,11 +890,20 @@ class AppAgent(
         val r = client.send(ApiCall(RECORD_CONSENT, body = body.toString(), ownership = owner, expectedAccount = fixed.account))
         if (r is ApiResult.Success) {
             consentRecorded(accepted)
-            agreedVersion = if (accepted && stillFixed()) fixed.ownerKey to version else null
+            if (samePerson(fixed)) agreedVersion = if (accepted && stillFixed()) fixed.ownerKey to version else null
             // 同一归属重新同意记录成功：解除应用级「AI 同意失效」（鸿蒙 R2-02）
-            if (accepted && stillFixed()) consentLapse.agreed(fixed.ownerKey)
+            if (accepted && stillFixed()) {
+                consentLapse.agreed(fixed.ownerKey)
+                withdrawRow.onAgreed(fixed.ownerKey)
+            }
         }
         return r.toAgentResult()
+    }
+
+    /** 此刻还是不是 [fixed] 那个人（同一环境、同一身份档、同一账号）；他退出又登录、世代变了仍算同一个人。 */
+    private fun samePerson(fixed: AgentIdentity): Boolean {
+        val now = runCatching { identity() }.getOrNull() ?: return false
+        return now.env == fixed.env && now.level == fixed.level && now.account == fixed.account
     }
 
     /**
@@ -814,7 +931,10 @@ class AppAgent(
     /** 此刻的导航票据（设置页撤回的导航许可用，APP-12 G09）。 */
     fun navTicket(): Any? = routing.navTickets.ticket()
 
-    /** 设置页【撤回 AI 服务同意】是否显示：Agent 可用（入口开关、agent.enabled）、已同意隐私政策时（APP-10b：Release 同样显示，§2 第 12 条）。 */
+    /**
+     * 设置页【撤回 AI 服务同意】的前提：Agent 可用（入口开关、agent.enabled）、已同意隐私政策（APP-10b：Release 同样，§2 第 12 条）。不具备时不查也不出；
+     * 具备时出不出看 [withdrawRow]。
+     */
     fun withdrawAvailable(): Boolean = available() && port() != null && privacy.conclusion == PrivacyState.CONSENTED
 
     private var withdrawConfirmSeq = 0L
@@ -878,6 +998,8 @@ class AppAgent(
         if (withdrawGate.active) return
         // 确认后的同步入口（G01）：先进入「身份变更在途」并停流、以原身份尽力发 cancel，再发 recordConsent(false)
         val cancel = beginIdentityChange(AgentOwnershipEvent.AI_CONSENT_WITHDRAWN)
+        // 结果说给谁听：发起的那个归属；撤回成功后他的 AI 同意世代会加一，跟着换成新的。中途换了人就不说
+        var audience: AgentIdentity? = fixed.ownerKey
         val flow =
             AgentWithdrawFlow(
                 gate = withdrawGate,
@@ -885,12 +1007,7 @@ class AppAgent(
                     cancel.awaitWritten()
                     recordConsent(false, CHANNEL_PRIVACY_CENTER, fixed)
                 },
-                withdrawn = {
-                    aiConsentGeneration += 1
-                    handoff.clear()
-                    invalidate()
-                    sync()
-                },
+                withdrawn = { audience = settleWithdrawn(fixed) },
                 open = { route ->
                     if (stillFixed() &&
                         navigable()
@@ -910,8 +1027,25 @@ class AppAgent(
                     endIdentityChange(AgentOwnershipEvent.AI_CONSENT_WITHDRAWN)
                 }
             log("agent consent withdraw ok=${o.ok} code=${o.result.code}")
-            if (o.text.isNotEmpty() && (o.ok || stillFixed())) onText(o.text)
+            val here = runCatching { identity().ownerKey }.getOrNull()
+            if (o.text.isNotEmpty() && here != null && here == audience) onText(o.text)
         }
+    }
+
+    /**
+     * 撤回记录成功后的作废；返回结果说给谁听（撤回后的归属，中途换过归属为 null）。刚好换了人：这是上一个人的撤回，此刻这个人的同意世代、情境、控制器
+     * 一概不动。
+     */
+    private fun settleWithdrawn(fixed: AgentIdentity): AgentIdentity? {
+        if (!samePerson(fixed)) return null
+        val same = identity().ownerKey == fixed.ownerKey
+        aiConsentGeneration += 1
+        val audience = if (same) identity().ownerKey else null
+        if (same) withdrawRow.onWithdrawn()
+        handoff.clear()
+        invalidate()
+        sync()
+        return audience
     }
 
     // ---------------------------------------------------------------- 情境入口（G27）

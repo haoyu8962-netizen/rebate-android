@@ -9,7 +9,6 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.ClipboardVisualDriver
@@ -112,12 +111,10 @@ class EstNetHiddenPagesTest {
     @Test fun shareHubChoiceHidesEstNet() {
         val host = PromotionFixture(rule).also(opened::add)
         host.start(HUB)
-        host.show { ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
         val row = """{"invalid":false,"platform":"jd","product_key":"jd:7","product_card":$CARD}"""
         host.api.reply = { MeVisualFixtures.ok(PromotionFixture.favorites(row)) }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.waitForIdle()
-        rule.onNodeWithTag("hub.choice").assertExists()
+        host.show { ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
+        rule.onNodeWithTag("hub.product").assertExists()
         assertNoEstNetBesides("分享赚选品页", "¥79", "76.66")
     }
 

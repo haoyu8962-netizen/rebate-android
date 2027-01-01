@@ -24,6 +24,8 @@ data class MeSnapshot(
     val error: MeNotice? = null,
     val refreshing: Boolean = false,
     val version: Long = 0,
+    /** 「我的」整页加载失败时的标题与说明（[phase] 为 error 时有）；设置页仍用 [error]。 */
+    val loadFailure: MeLoadFailure? = null,
 ) {
     companion object {
         const val IDLE = "idle"
@@ -39,6 +41,9 @@ data class MeSnapshot(
  */
 fun interface MeReader {
     fun reading(): Boolean
+
+    /** 这个页面发起的读取取到了新资料。 */
+    fun profileRead() = Unit
 }
 
 /**
@@ -90,6 +95,7 @@ class MeRepository(
         }
         val request = ++seq
         val gen = generation
+        val bans = deps.balance.bans
         update { if (it.me == null) it.copy(phase = MeSnapshot.LOADING, error = null) else it.copy(refreshing = pull) }
         val probe = deps.gates.read.probe()
         latest = page
@@ -104,10 +110,12 @@ class MeRepository(
             if (seq != request || generation != gen || s.identity != identity || !identity.current(deps.env) || !page.reading()) {
                 return@launch
             }
-            val me = (result as? ApiResult.Success)?.let { MeJson.me(it.data) }
+            val me = (result as? ApiResult.Success)?.let { MeJson.page(it.data) }
             if (me != null) {
                 val visible = if (restricted == identity) me.copy(hidePromotion = true) else me
+                deps.balance.accepted(identity, me, bans)
                 update { MeSnapshot(identity, MeSnapshot.CONTENT, visible, version = it.version + 1) }
+                page.profileRead()
                 return@launch
             }
             val error = MeErrors.of(result)
@@ -115,38 +123,33 @@ class MeRepository(
                 if (probe.gated(error)) {
                     gated(identity)
                 } else {
-                    update {
-                        it.copy(
-                            refreshing = false,
-                            phase =
-                                if (it.me ==
-                                    null
-                                ) {
-                                    MeSnapshot.IDLE
-                                } else {
-                                    it.phase
-                                },
-                        )
-                    }
+                    update { it.copy(refreshing = false, phase = if (it.me == null) MeSnapshot.IDLE else it.phase) }
                 }
                 return@launch
             }
             if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
             if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-            failed(MeErrors.notice(error, ++ids))
+            val id = ++ids
+            failed(MeErrors.notice(error, id), MeErrors.loadFailure(result, error, id))
         }
         return true
     }
 
     private fun gated(identity: MeIdentity) {
-        if (s.identity == identity) failed(MeNotice(RATE_KEY, ++ids))
+        if (s.identity != identity) return
+        val notice = MeNotice(RATE_KEY, ++ids)
+        failed(notice, MeLoadFailure(MeErrors.LOAD_FAILED_KEY, notice))
     }
 
     /** 失败：没有快照 → 加载失败态（不回落游客）；已有快照 → 保留并给一次提示。 */
-    private fun failed(notice: MeNotice) {
+    private fun failed(
+        notice: MeNotice,
+        load: MeLoadFailure,
+    ) {
+        deps.balance.refreshFailed()
         update {
             if (it.me == null) {
-                it.copy(phase = MeSnapshot.ERROR, error = notice, refreshing = false, version = it.version + 1)
+                it.copy(phase = MeSnapshot.ERROR, error = notice, refreshing = false, version = it.version + 1, loadFailure = load)
             } else {
                 it.copy(error = notice, refreshing = false, version = it.version + 1)
             }
@@ -221,6 +224,7 @@ class MeRepository(
         cancelAll()
         clearMessageBadge()
         deps.servicePush.keepOnly(identity)
+        deps.balance.reset()
         restricted = null
         mutable.value = MeSnapshot(identity = identity, version = s.version + 1)
     }

@@ -1,6 +1,7 @@
 package com.couli.feature.agent
 
 import androidx.compose.runtime.Composable
+import com.couli.core.agent.AgentClipView
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.AgentPageTicket
 import com.couli.core.agent.AgentProductView
@@ -24,6 +25,19 @@ object AgentTags {
     const val SEND = "agent_send"
     const val STOP = "agent_stop"
     const val PASTE = "agent_paste"
+
+    /** 本机查返利的一块（来源行加结果，不是 Agent 消息）：一次粘贴或识别一个节点。 */
+    const val CLIP = "agent_clip"
+
+    /** 顶部常驻的佣金披露（BR-AI-10）。 */
+    const val COMMISSION = "agent_commission"
+
+    /** 结果块里不出卡的那一条。 */
+    fun clipNotice(
+        key: String,
+        index: Int,
+    ): String = "agent_clip_notice_${key}_$index"
+
     const val ORDERS_CHIP = "agent_orders_chip"
     const val HELP_CHIP = "agent_help_chip"
     const val BALANCE_CHIP = "agent_balance_chip"
@@ -180,6 +194,18 @@ class AgentPageMemory {
         return scrollIndex to scrollOffset
     }
 
+    private var seenClip: Long = 0
+    private val finishedClips = mutableMapOf<Long, Long>()
+
+    /** 第一次见到 [clip] 这一块（用户自己点出来的要滚到它，只滚一次）。 */
+    fun clipArrived(clip: Long): Boolean = (clip > seenClip).also { if (it) seenClip = clip }
+
+    /** [clips] 里刚出结果的那些（块编号加版本没见过的，不限最后一块）；记下，离开再回来不重复。 */
+    fun newlyFinished(clips: List<AgentClipView>): List<AgentClipView> {
+        finishedClips.keys.retainAll(clips.mapTo(mutableSetOf()) { it.id })
+        return clips.filter { !it.loading && finishedClips.put(it.id, it.version) != it.version }
+    }
+
     /** 作废（归属变化、撤回、页面销毁）：草稿与滚动位置一并清空。 */
     fun clear() {
         owner = null
@@ -210,7 +236,8 @@ data class AgentToast(
  * - [mapCard]：接口商品卡 → DesignSystem 卡片数据（与搜索列表同一个映射，带此刻的平台购买状态，F-AGENT-11）；
  * - [buyButton]：本页购买执行器给这张卡的按钮状态（加载、42901 置灰；按渲染时的购买票据认逻辑卡片，不按 card_id，Android R2-01）；[purchaseOverlay]：购买流程的弹层（确认框、AuthSheet、JumpTip……）；
  *   [purchaseBanner]：购买超时提示条（输入区上方，【重试】沿用原幂等键）；
- * - [paste]：「让 AI 查返利」：用户点击时读一次剪贴板文字（FU-CLIP 已有的读取接口与敏感页规则；没读到为 null），填进输入框，由用户点发送（G29）；
+ * - [paste]：【粘贴查返利】：读一次剪贴板并直接识别，结果以 [AgentSnapshot.clips] 出在对话里（不填输入框、不发给 AI，BR-ID-16）；[pasteReady]：
+ *   识别此刻能用（不在限流期、没有在途的识别），不能用时胶囊与结果块里的【重试】置灰；
  * - [visible] / [blocked] / [screenReader]：同步更新过的页面可见性、阻挡层、读屏状态（APP-11 第 18、20–22 条）；
  * - [toast] / [consumeToast]：轻提示；[memory]：草稿与滚动位置（只在内存）；[readonly]：只读打开（不发起写请求或授权）。
  */
@@ -222,7 +249,8 @@ class AgentPageUi(
     val purchaseOverlay: @Composable () -> Unit = {},
     /** 购买超时提示条（输入区上方，Android R1-03）。 */
     val purchaseBanner: @Composable () -> Unit = {},
-    val paste: () -> String? = { null },
+    val paste: () -> Unit = {},
+    val pasteReady: StateFlow<Boolean> = MutableStateFlow(true),
     val visible: StateFlow<Boolean> = MutableStateFlow(true),
     val blocked: StateFlow<Boolean> = MutableStateFlow(false),
     val screenReader: StateFlow<Boolean> = MutableStateFlow(false),
@@ -232,4 +260,6 @@ class AgentPageUi(
     val readonly: Boolean = false,
     /** 【订单帮助】胶囊：打开帮助页（不发消息）；App 没接时为 null，不显示这个胶囊。 */
     val openOrderHelp: (() -> Unit)? = null,
+    /** 「未开放」时的【去搜索】；App 没接时为 null，不显示按钮。 */
+    val openSearch: (() -> Unit)? = null,
 )

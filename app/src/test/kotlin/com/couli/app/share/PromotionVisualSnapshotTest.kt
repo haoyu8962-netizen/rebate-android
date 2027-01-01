@@ -63,6 +63,14 @@ class PromotionVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h2600dp-xhdpi")
     fun hubFont200() = hub("ShareHub-font200-w390", fontScale = 2f)
 
+    @Test fun hubPastedLight() = hub("ShareHub-pasted-light") { pasted() }
+
+    @Test fun hubPastedDark() = hub("ShareHub-pasted-dark", dark = true) { pasted() }
+
+    @Test
+    @Config(qualifiers = "w320dp-h3800dp-xhdpi")
+    fun hubPastedNarrow() = hub("ShareHub-pasted-font200-w320", fontScale = 2f) { pasted() }
+
     @Test fun productLight() = product("ProductShare-light")
 
     @Test fun productDark() = product("ProductShare-dark", dark = true)
@@ -78,6 +86,21 @@ class PromotionVisualSnapshotTest {
     @Test
     @Config(qualifiers = "w390dp-h2600dp-xhdpi")
     fun favoritesFont200() = favoritesPage("Favorites-font200-w390", fontScale = 2f)
+
+    @Test fun favoritesManage() = favoritesPage("Favorites-manage-light", manage = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun favoritesManageFont200() = favoritesPage("Favorites-manage-font200-w320", dark = true, fontScale = 2f, manage = true)
+
+    @Test fun favoritesPaused() = favoritesPage("Favorites-paused-light", status = "not_launched")
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun favoritesLoading() {
+        host.show { FavoritesPage(DiscoveryState(DiscoverySource.Favorites), DiscoveryActions({}, {}, {}, { "on" }, false)) }
+        capture("Favorites-loading-light")
+    }
 
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
@@ -157,17 +180,35 @@ class PromotionVisualSnapshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        before: () -> Unit = {},
     ) {
         host.start(HUB)
+        host.env.routes += setOf("Favorites", "Help")
+        host.config = json("""{"help_links":{"share_rules":{"route":"Help","params":{"article_id":"share-rules"}}}}""")
+        val second = favorite("tb:3", "青瓷手绘花朵马克杯 350ml").replace("\"platform\":\"jd\"", "\"platform\":\"taobao\"")
         host.api.reply = {
-            MeVisualFixtures.ok(
-                favorites(favorite(), favorite("jd:8", "不含返利的杯子", basis = "no_rebate"), favorite("jd:9", "旧款台灯", invalid = true)),
-            )
+            MeVisualFixtures.ok(favorites(favorite(), second, favorite("jd:8", "不含返利的杯子", basis = "no_rebate")))
         }
         host.show(dark, fontScale) { ShareHubRoute(host.access, host.clipboard.clipboard, host.share) {} }
-        rule.onNodeWithText("从收藏夹选").performClick()
-        rule.onNodeWithTag("hub.choice").performClick()
+        before()
         capture(name)
+    }
+
+    /** 一次贴了几条：能分享的、没认出来的、暂无返利的各占一行，重复和认不出的那几条另列。 */
+    private fun pasted() {
+        host.clipboard.response =
+            MeVisualFixtures.ok(
+                json(
+                    """{"results":[{"card":${card(
+                        "jd:1",
+                        "复古蓝牙音箱",
+                    )}},{"hit":{"platform":"taobao","kind":"url","raw":"$BAD"},"error_code":30132},
+                    {"card":${card("jd:2", "不含返利的杯子", "no_rebate")}}]}""",
+                ),
+            )
+        rule.onNode(hasSetTextAction()).performTextReplacement("$GOOD\n$BAD\nabc123xyz\n$GOOD\n$PLAIN")
+        rule.onNodeWithTag("hub.parse").performClick()
+        rule.runOnUiThread { host.clipboard.settle() }
     }
 
     private fun product(
@@ -187,6 +228,8 @@ class PromotionVisualSnapshotTest {
         name: String,
         dark: Boolean = false,
         fontScale: Float = 1f,
+        manage: Boolean = false,
+        status: String = "on",
     ) {
         val state =
             DiscoveryState(
@@ -200,7 +243,11 @@ class PromotionVisualSnapshotTest {
                     ),
             )
         val manager = FavoriteManager(host.deps, host.env.identity(), { state }, {}, {})
-        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { "on" }, false, manager = manager)) }
+        host.show(dark, fontScale) { FavoritesPage(state, DiscoveryActions({}, {}, {}, { status }, false, manager = manager)) }
+        if (manage) {
+            rule.onNodeWithText("管理").performClick()
+            rule.onNodeWithText("复古蓝牙音箱", substring = true).performClick()
+        }
         capture(name)
     }
 
@@ -252,6 +299,9 @@ class PromotionVisualSnapshotTest {
     }
 
     private companion object {
+        const val GOOD = "https://u.jd.com/AbC123"
+        const val BAD = "https://e.tb.cn/h.Bad001"
+        const val PLAIN = "https://u.jd.com/AbC124"
         const val DIR = "src/test/snapshots/promo-v"
         const val MATERIALS =
             """{"link_id":"link-1","share_url":"https://share.example.test/s/1","tpwd":null,"poster_url":null,"images":[],

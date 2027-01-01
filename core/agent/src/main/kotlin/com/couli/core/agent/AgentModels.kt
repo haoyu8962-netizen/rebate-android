@@ -104,9 +104,10 @@ class AgentBuyTap(
     val linkId: String,
     val product: JsonObject,
     val epoch: Long,
+    val clipVersion: Long = 0,
 ) {
     /** 这一次点击所属逻辑卡片的不可变引用（Android R2-01）。 */
-    val ref: AgentProductRef get() = AgentProductRef(controller, conversation, run, cardId, itemCardId, linkId, epoch)
+    val ref: AgentProductRef get() = AgentProductRef(controller, conversation, run, cardId, itemCardId, linkId, epoch, clipVersion)
 
     override fun toString(): String = "AgentBuyTap(card=$cardId#$itemCardId)"
 }
@@ -167,6 +168,8 @@ data class AgentProductRef(
     val itemCardId: String,
     val linkId: String,
     val epoch: Long,
+    /** 本机查返利结果块的内容版本（重试换掉整块后，旧引用对不上新卡）；Agent 消息里的卡恒为 0。 */
+    val clipVersion: Long = 0,
 )
 
 /**
@@ -397,10 +400,42 @@ data class AgentSnapshot(
     val sessionEndedText: String = "",
     /** 此刻打开的举报半屏（没有为 null）。 */
     val reportSheet: AgentReportSheet? = null,
+    /** 本机查返利的结果块，按出现先后（BR-AI-15 细则；不是 Agent 消息）。 */
+    val clips: List<AgentClipView> = emptyList(),
 ) {
+    /** 对话列表：对话轮次与本机查返利的结果块，按时间先后。 */
+    val feed: List<AgentFeedItem> =
+        buildList {
+            fun clipsAfter(count: Int) = clips.filter { it.after == count }.mapTo(this) { AgentFeedItem.Clip(it) }
+            clipsAfter(0)
+            turns.forEachIndexed { i, turn ->
+                add(AgentFeedItem.Turn(turn))
+                clipsAfter(i + 1)
+            }
+        }
+
+    /** 对话此刻能显示查返利的结果（与 [AgentController.acceptsClip] 同一个判断）：结果块里的【重试】按它置灰。 */
+    val acceptsClip: Boolean get() = acceptsClip(phase, consentGate, readOnly)
+
+    /**
+     * 【粘贴查返利】此刻可用：不经 AI、不占次数，当日次数用完时照常（BR-AI-15 细则）；其余与发送相同——发送中、限流期、AI 同意没记录成功、
+     * 只读会话都不可用。识别自己的限流与在途另由页面给（AgentPageUi.pasteReady）。
+     */
+    val canPaste: Boolean
+        get() = acceptsClip && !sending && !limited
+
     /** 发送与胶囊此刻可用（限流期、AI 同意没记录成功、额度用完、发送中、只读都不可用；执行层另有同一闸门）。 */
     val canCompose: Boolean
-        get() = phase == AgentPhase.READY && !sending && !limited && !quotaExhausted && consentGate == AgentConsentGate.CLEAR && !readOnly
+        get() = canPaste && !quotaExhausted
 
     override fun toString(): String = "AgentSnapshot(owner=$owner, conversation=$conversation, phase=$phase, turns=${turns.size})"
+
+    internal companion object {
+        /** 对话已就绪、不是只读、AI 同意没有被拒或待定。 */
+        fun acceptsClip(
+            phase: String,
+            consentGate: String,
+            readOnly: Boolean,
+        ): Boolean = phase == AgentPhase.READY && !readOnly && consentGate == AgentConsentGate.CLEAR
+    }
 }

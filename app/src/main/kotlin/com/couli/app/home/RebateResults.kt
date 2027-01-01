@@ -29,10 +29,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardDraftTexts
 import com.couli.app.clipboard.LookupItem
 import com.couli.app.clipboard.RebateLookup
+import com.couli.app.clipboard.canBuyProduct
 import com.couli.app.clipboard.canViewProduct
 import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardCandidates
@@ -114,7 +116,9 @@ private fun LookupQuote(
     board: AppClipboard,
     card: JsonObject,
 ) {
-    val mapped = board.mapped(card)
+    // 商品没变、只是平台购买状态变了，也要按新状态重画
+    val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
+    val mapped = version.let { board.mapped(card) }
     val data = mapped.data
     if (!mapped.priceUnavailable) RebateHeadline(data)
     val open = { board.rebateLookup.viewCard(card) }
@@ -253,6 +257,7 @@ internal fun LookupList(
     blocked: Boolean,
     onSearch: (String?) -> Unit,
 ) {
+    val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     val cards = items.filter { it.notice == null }.mapNotNull { it.card }
     Column(
         Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
@@ -275,10 +280,10 @@ internal fun LookupList(
                 if (notice != null) {
                     NoticeRow(item, notice, blocked) { board.rebateLookup.follow(notice, item, onSearch) }
                 } else if (card != null) {
-                    val mapped = board.mapped(card)
+                    val mapped = version.let { board.mapped(card) }
                     val live = board.canViewProduct(card)
                     LookupProduct(mapped.data, "rebate.product.$index", live, showRebate = true) { board.rebateLookup.viewCard(card) }
-                    if (!live) RetryLater(mapped.retryLaterText)
+                    if (!board.canBuyProduct(card)) RetryLater(mapped.retryLaterText)
                 }
             }
         }
@@ -286,7 +291,7 @@ internal fun LookupList(
     }
 }
 
-/** 现在看不了的那一件：按钮点不了，只说稍后再试（BR-PRICE-01）。 */
+/** 现在买不了的那一件（查不到价格，或平台维护中）：按钮点不了，只说稍后再试（BR-PRICE-01）。 */
 @Composable
 private fun RetryLater(text: String) =
     CouliButton(text, {}, variant = CouliButtonVariant.SECONDARY, size = CouliButtonSize.COMPACT, enabled = false)
@@ -300,12 +305,13 @@ private fun BasisNote(cards: List<ProductCardData>) {
     }
 }
 
-/** 几条一起查时，不出卡的那一条占一行；带上第几条和取得到的标题，好分清是哪一件。 */
+/** 几条一起查时，不出卡的那一条占一行；带上第几条和取得到的标题，好分清是哪一件。给了 [fix] 就在旁边多一个【修改】。 */
 @Composable
-private fun NoticeRow(
+internal fun NoticeRow(
     item: LookupItem,
     notice: ParseNotice,
     blocked: Boolean,
+    fix: (() -> Unit)? = null,
     act: () -> Unit,
 ) {
     Column(Modifier.padding(vertical = CouliSpacing.space2), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
@@ -323,15 +329,19 @@ private fun NoticeRow(
         }
         val sentence = listOfNotNull(notice.text, notice.detail).joinToString("\n")
         Text(sentence, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        notice.action?.let { action ->
-            CouliButton(
-                action.label(),
-                act,
-                Modifier.testTag("rebate.next"),
-                variant = CouliButtonVariant.SECONDARY,
-                size = CouliButtonSize.COMPACT,
-                enabled = action != ParseNoticeAction.RETRY || !blocked,
-            )
+        if (notice.action == null && fix == null) return@Column
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            notice.action?.let { action ->
+                CouliButton(
+                    action.label(),
+                    act,
+                    Modifier.testTag("rebate.next"),
+                    variant = CouliButtonVariant.SECONDARY,
+                    size = CouliButtonSize.COMPACT,
+                    enabled = action != ParseNoticeAction.RETRY || !blocked,
+                )
+            }
+            if (fix != null) EntryAction(RebateCopy.FIX, item.number?.let(RebateCopy::resultNumber), "rebate.fix.${item.number ?: 1}", fix)
         }
     }
 }
@@ -357,6 +367,17 @@ internal fun BatchSummary(
         end = { SourceToggle(open, toggle) },
     )
     var fixing by remember(desk.response) { mutableStateOf<Int?>(null) }
+    EntryIssues(desk, { fixing = it }) { onSearch(desk.nameIn(it)) }
+    fixing?.let { FixEntry(desk, it, { fixing = null }, desk::replace) }
+}
+
+/** 重复、认不出、平台关着的是第几条，各给能走的路；超过条数另说一句。查返利页和分享赚共用。 */
+@Composable
+internal fun EntryIssues(
+    desk: RebateLookup,
+    fix: (Int) -> Unit,
+    search: (ClipboardCandidates.Entry) -> Unit,
+) {
     val odd = desk.entries.withIndex().filter { it.value.stateText() != null }
     if (odd.isNotEmpty()) {
         Column(
@@ -365,7 +386,7 @@ internal fun BatchSummary(
                 .background(CouliColors.brandSubtle, RoundedCornerShape(CouliRadius.button))
                 .padding(horizontal = CouliSpacing.space3, vertical = CouliSpacing.space1),
         ) {
-            odd.forEach { (index, entry) -> EntryRow(index, entry, { fixing = index }) { onSearch(desk.nameIn(entry)) } }
+            odd.forEach { (index, entry) -> EntryRow(index, entry, { fix(index) }) { search(entry) } }
         }
     }
     if (desk.truncated) {
@@ -376,10 +397,18 @@ internal fun BatchSummary(
             color = CouliColors.textSecondary,
         )
     }
-    fixing?.let { index ->
-        val entry = desk.entries.getOrNull(index) ?: return@let
-        FixDialog(index + 1, entry.text, { fixing = null }) { desk.replace(entry, it) }
-    }
+}
+
+/** 改第 [index] 条：只拿出它自己的那一段原文，改完只换这一段。 */
+@Composable
+internal fun FixEntry(
+    desk: RebateLookup,
+    index: Int,
+    close: () -> Unit,
+    save: (ClipboardCandidates.Entry, String) -> Unit,
+) {
+    val entry = desk.entries.getOrNull(index) ?: return
+    FixDialog(index + 1, entry.text, close) { save(entry, it) }
 }
 
 @Composable
@@ -439,13 +468,13 @@ private fun EntryRow(
 @Composable
 private fun EntryAction(
     text: String,
-    number: String,
+    number: String?,
     tag: String,
     act: () -> Unit,
 ) = CouliButton(
     text,
     act,
-    Modifier.testTag(tag).semantics { stateDescription = number },
+    Modifier.testTag(tag).semantics { if (number != null) stateDescription = number },
     variant = CouliButtonVariant.TEXT,
     size = CouliButtonSize.COMPACT,
 )
@@ -510,7 +539,7 @@ private fun RebateLookup.follow(
     onSearch: (String?) -> Unit,
 ) {
     when (notice.action) {
-        ParseNoticeAction.SEARCH_BY_NAME -> onSearch(item.prefill)
+        ParseNoticeAction.SEARCH_BY_NAME -> if (item.unbuyable) searchByName(item) else onSearch(item.prefill)
         ParseNoticeAction.SEARCH_SIMILAR -> searchSimilar(item)
         ParseNoticeAction.RETRY -> submit()
         null -> Unit

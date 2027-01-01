@@ -9,7 +9,7 @@
       {"typedName": "  测试实名甲 ", "typedId": "11010519491231002x", "name": "测试实名甲", "id_no": "11010519491231002X"}
     ]
   },
-  "harnessUnknown": "带 sequence 的 case（编排 D10-1018：结果未知之后，10405 / 5xxxx / 42901 照错误码表不结束键）：第 1 次实名提交回 sequence[0]（断连，结果未知），等按钮恢复后表单不变再提交，第 2 次回 sequence[1]（沿用原键，已由 transport_lost 钉住）；等按钮恢复（42901 等 Retry-After 1 秒禁用期过去）后表单不变第 3 次提交，回 code 0。nextSubmit：第 3 次与第 1 次的幂等键 same_key / new_key（30406 写入幂等结果，键结束，作对照）；请求体三次一致。",
+  "harnessUnknown": "带 sequence 的 case（编排 D10-1018：结果未知之后，10405 / 42901 / 50401 以外的 5xxxx 照错误码表不结束键；50401 照契约 submitRealname 结束键）：第 1 次实名提交回 sequence[0]（断连，结果未知），等按钮恢复后表单不变再提交，第 2 次回 sequence[1]（沿用原键，已由 transport_lost 钉住）；等按钮恢复（42901 等 Retry-After 1 秒禁用期过去）后表单不变第 3 次提交，回 code 0。nextSubmit：第 3 次与第 1 次的幂等键 same_key / new_key（50401、30406 键结束，其余沿用）；请求体三次一致。",
   "harness": "每条 case：GET /v1/me 先回 realname_status=none；钱包 → 提现被守卫送进 RealName；填 request.normalize[0]，【提交认证】→ 勾选 → 【同意并继续】；POST /v1/consents 回 code 0；POST /v1/me/realname 第 1 次回 reply，之后都回 code 0 + {realname_status: verified, masked_name: **甲}。第 1 次提交后等 1 秒观察窗再判 expect。expect 里没写的项不判。done：true = 本会话按已实名放行并出栈、false = 不按已实名；textKey：页内错误条的文案键，null = 没有错误条；textKeyNot：错误条存在且键不在列表里；trace6：错误条带 trace 后 6 位；messageClean：错误条整句不含 { } 占位、不以「维护中」开头；fieldErrors：字段错误（字段旁提示，不另出错误条）；lockedToday：本页按钮置灰到退出；gateActive：实名禁用期在走；consentReopen：单独同意半屏重新打开；autoResend：false = 观察窗内没有第 2 次实名提交；refreshMe：成功后又取了 GET /v1/me；nextSubmit：再次提交（表单不变；consentReopen 时直接在半屏里勾选同意）的幂等键与第 1 次 same_key / new_key，blocked = 不能再次提交（点了也不开半屏、不发请求）。",
   "cases": [
     {"name": "ok_verified", "reply": {"code": 0, "data": {"realname_status": "verified", "masked_name": "**甲"}}, "expect": {"done": true, "refreshMe": true, "autoResend": false}},
@@ -32,7 +32,7 @@
     {"name": "transport_lost", "reply": {"transport": "disconnect"}, "expect": {"done": false, "autoResend": false, "nextSubmit": "same_key"}},
     {"name": "unknown_then_e10405", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 10405, "data": {"min_supported_version": "0.0.1"}}], "expect": {"done": false, "nextSubmit": "same_key"}},
     {"name": "unknown_then_e50001", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 50001, "data": null}], "expect": {"done": false, "nextSubmit": "same_key"}},
-    {"name": "unknown_then_e50401", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 50401, "data": null}], "expect": {"done": false, "nextSubmit": "same_key"}},
+    {"name": "unknown_then_e50401", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 50401, "data": null}], "expect": {"done": false, "nextSubmit": "new_key"}},
     {"name": "unknown_then_e50301", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 50301, "data": null}], "expect": {"done": false, "nextSubmit": "same_key"}},
     {"name": "unknown_then_e42901", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 42901, "data": null, "headers": {"Retry-After": "1"}}], "expect": {"done": false, "nextSubmit": "same_key"}},
     {"name": "unknown_then_e30406", "dedicated": "RealnameFundsUnknownKeyTests", "sequence": [{"transport": "disconnect"}, {"code": 30406, "data": null}], "expect": {"done": false, "nextSubmit": "new_key"}},

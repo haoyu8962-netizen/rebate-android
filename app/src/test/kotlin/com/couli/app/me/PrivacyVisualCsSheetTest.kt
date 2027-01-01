@@ -57,8 +57,6 @@ class PrivacyVisualCsSheetTest {
 
     @Test fun p26HelpOnlyUsesTheWarningBadge() = assertHeader("cs_help_only", "cs.open_failed.title", warning = true)
 
-    @Test fun p26HandoffUsesTheMutedBadge() = assertHeader("cs_handoff", "cs.title", warning = false)
-
     @Test fun p20CloseStaysTopRightAfterTheTitleAndFocusEntersTheTitle() {
         host.launchCs("cs_open_failed")
         val title = title("cs.open_failed.title")
@@ -165,14 +163,34 @@ class PrivacyVisualCsSheetTest {
         assertTrue("只有帮助：首个主", host.pixels(help).countNear(help.box(), host.palette.buttonPrimary, 2) > 200)
     }
 
-    @Test fun p26HandoffKeepsFirstPrimaryOthersSecondary() {
-        host.launchCs("cs_handoff")
-        val open = host.node(MeTags.CS_OPEN)
-        val help = host.node(MeTags.CS_HELP)
-        val px = host.pixels(open)
-        assertTrue(px.countNear(open.box(), host.palette.buttonPrimary, 2) > 200)
-        assertEquals(0, px.countNear(help.box(), host.palette.buttonPrimary, 2))
-        assertEquals("HANDOFF 帮助按钮文案不变", 1, host.count(AppMeTexts.text("cs.handoff.go_help")))
+    /** 没有客服链接：说明不提链接，按有没有装微信二选一。 */
+    @Test fun withoutALinkTheDescriptionDoesNotMentionIt() {
+        host.launchCs("cs_help_only")
+        host.sheetText("请稍后再试")
+        rule.runOnUiThread { host.ports.wechat = "no" }
+        rule.runOnUiThread { host.entry.open("Me") }
+        host.idle()
+        host.sheetText("未安装微信，无法直接打开客服")
+        assertHeaderBadge("cs.title", warning = false)
+        assertFalse(host.has(MeTags.CS_COPY))
+    }
+
+    /** 从帮助中心来、又没有链接：一个按钮都没有，说明之下不留一块空的按钮区。 */
+    @Test fun withNothingToOfferThereIsNoEmptyButtonArea() {
+        host.launchCs("cs_help_only", from = "Help")
+        listOf(MeTags.CS_HELP, MeTags.CS_COPY, MeTags.CS_RETRY).forEach { assertFalse(it, host.has(it)) }
+        host.sheetText("请稍后再试")
+        val safety = host.sheetText(PrivacyVisualFixtures.safetyDraft)
+        val below = (host.pixels(safety).height - safety.textBox().bottom) / safety.density()
+        assertTrue("提示条之下只剩半屏的下边距：$below", below <= 48f)
+        host.tap(host.closeButton())
+        assertFalse(host.has(MeTags.CS_SHEET))
+    }
+
+    @Test fun blockedHelpLeavesRetryAndCopy() {
+        host.launchCs("cs_open_failed", from = "RiskNotice") { blocked = true }
+        assertTrue(host.has(MeTags.CS_RETRY) && host.has(MeTags.CS_COPY))
+        assertFalse("封禁、强更时打不开帮助中心", host.has(MeTags.CS_HELP))
     }
 
     // ---------------------------------------------------------------- 动作计数（真实触摸）
@@ -224,11 +242,12 @@ class PrivacyVisualCsSheetTest {
         assertEquals("成功色", host.palette.success, text.textStyle().color)
     }
 
-    @Test fun copyFailureInTheSheetShowsTheFailureKey() {
+    @Test fun copyFailureInTheSheetLeavesTheLinkToCopyByHand() {
         host.launchCs("cs_wechat_missing_copy_failed")
         host.tap(MeTags.CS_COPY)
         assertEquals(1, host.ports.copies.size)
-        assertEquals(1, host.count(AppMeTexts.text("me.copy_failed")))
+        assertEquals(1, host.count(AppMeTexts.text("cs.copy_link.failed")))
+        assertEquals("链接原文", 1, host.count(PrivacyVisualFixtures.kf))
     }
 
     // ---------------------------------------------------------------- 工具
@@ -239,6 +258,13 @@ class PrivacyVisualCsSheetTest {
         warning: Boolean,
     ) {
         host.launchCs(case)
+        assertHeaderBadge(titleKey, warning)
+    }
+
+    private fun assertHeaderBadge(
+        titleKey: String,
+        warning: Boolean,
+    ) {
         val title = title(titleKey)
         val d = title.density()
         val px = host.pixels(title)

@@ -17,10 +17,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * FU-AND-0729 ② 截图入口（brief §6）：客服半屏复制失败（无稿状态，对照 CsWechatMissing-v2）浅 / 深 / 200% × w390 / 840，
- * 放 src/test/snapshots/privacy-v/cs-copy-failed-in-sheet-*。类名以 PrivacyVisualSnapshotTest 结尾：随 verify.sh 既有一步比对，不改 CI 脚本。
- * 截图前先核失败句是错误色，所以底版（成功色）在单测步就红。既有 cs-copied-in-sheet-light 等 0 变化。半屏是独立窗口，用 captureScreenRoboImage。
- * 只声明入口；测试作者不 record / verify、不生成基准。
+ * 客服半屏复制失败的截图入口（设计稿 service.fail）：浅 / 深 / 200% × w390 / 840，放 src/test/snapshots/privacy-v/cs-copy-failed-in-sheet-*。
+ * 截图前先核失败句是错误色。半屏是独立窗口，用 captureScreenRoboImage。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h1032dp-xhdpi")
@@ -48,8 +46,8 @@ class Fu0729CsCopyFailedPrivacyVisualSnapshotTest {
     ) {
         host.launchCs("cs_wechat_missing_copy_failed", dark = dark, fontScale = fontScale)
         host.tap(MeTags.CS_COPY)
-        assertTrue(host.has(MeTags.TOAST))
-        val text = rule.textUnder(MeTags.TOAST, AppMeTexts.text("me.copy_failed"))
+        assertTrue(host.has(MeTags.CS_COPY_FAILED))
+        val text = host.sheetText(AppMeTexts.text("cs.copy_link.failed"))
         assertEquals("$name：复制失败用错误色", host.palette.error, text.textStyle().color)
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(SHEET_SETTLE_MS)

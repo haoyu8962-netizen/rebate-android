@@ -277,7 +277,8 @@ private fun SearchPasteResult(
     config.pasteResult?.let { slot ->
         val fill =
             remember(model) {
-                { query: String ->
+                { query: String, platform: String? ->
+                    model.controller.preferPlatform(platform)
                     model.onInput(query)
                     if (query.isNotEmpty()) model.onSubmit()
                 }

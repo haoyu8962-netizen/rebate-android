@@ -1,5 +1,6 @@
 package com.couli.core.me
 
+import com.couli.core.wallet.WalletDraftTexts
 import com.couli.generated.DefaultTexts
 
 /** 「我的」类页面取文案的接口（BR-TEXT-12：页面不写中文，只取键）。生产由 App 组合（契约字典 → 本表 → 已有草稿表）。 */
@@ -26,14 +27,14 @@ interface MeTexts {
  * 代拟：me.load_failed、me.network_error、me.copy_failed、settings.phone.bound（G07）、nickname.empty、nickname.too_long、
  * notify.switch_failed、
  * privacy_center.withdraw_failed、privacy_center.personalization_failed、risk.refresh_failed（Android 追加）、
- * risk.normal.*（G09）、appeal.submitted、appeal.next.logout（去掉了 G30 不显示的注销）、cs.help_only.desc、me.switch.*、me.retry、me.close、
+ * risk.normal.*（G09）、appeal.submitted、appeal.next.logout（去掉了 G30 不显示的注销）、me.switch.*、me.retry、me.close、
  * me.back、appeal.lifted.title.history、appeal.lifted.desc.history、appeal.state_appealing。设计稿自拟的：nickname.saved
  * （flow-map §23.1.7）、settings.reset_tip.done（§23.2.7）。
  */
 object MeDraftTexts : MeTexts {
     const val NETWORK_KEY = "me.network_error"
 
-    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。 */
+    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。末尾几个是余额卡与钱包页共用的说法，直接取钱包那张表，不另写一份。 */
     val DRAFTS: Map<String, String> =
         mapOf(
             "me.title" to "我的",
@@ -94,7 +95,15 @@ object MeDraftTexts : MeTexts {
             "privacy_center.personalization" to "个性化推荐",
             "privacy_center.personalization_desc" to "关闭后，首页推荐不再参考你的浏览、搜索和点击记录",
             "privacy_center.withdraw_title" to "撤回同意",
-            "privacy_center.withdraw_desc" to "撤回后本机会退出登录并进入基本模式，只能浏览。要删除账号请使用账号注销",
+            "privacy_center.withdraw_desc" to "撤回后本机会退出登录并进入基本模式，只能浏览",
+            // 没登录、从强更页进来时的卡片说明：取确认框同一情形那一句的说法；08 还没登记键名
+            "privacy_center.withdraw_desc_guest" to "撤回后本机会进入基本模式，只能浏览",
+            "privacy_center.withdraw_desc_update" to "撤回后，更新完要重新同意隐私政策才能使用完整功能",
+            // BR-TEXT-14 表 D：确认框正文在没有注销入口的安装包、没登录、从强更页进来时各用一句；契约字典补上同名键后自动取字典
+            "privacy.withdraw.confirm.body_beta" to "撤回后本机会退出登录并进入基本模式，只能浏览。账号和数据不会删除",
+            "privacy.withdraw.confirm.body_guest" to "撤回后本机会进入基本模式，只能浏览",
+            "privacy.withdraw.confirm.body_update" to
+                "撤回后，更新完要重新同意隐私政策才能使用完整功能。已登录的会退出登录，账号和数据不会删除",
             "privacy_center.withdraw" to "撤回同意",
             "privacy_center.withdraw_failed" to "撤回没有生效，请稍后再试",
             "privacy_center.basic_title" to "开启完整功能",
@@ -138,12 +147,13 @@ object MeDraftTexts : MeTexts {
             "appeal.state" to "状态",
             "appeal.next.logout" to "也可以退出登录。",
             "cs.title" to "联系客服",
-            "cs.handoff.desc" to "客服在微信里接待。点下方按钮会打开微信，进入凑狸企业微信客服的会话",
             "cs.safety" to "客服不会向你索要验证码或密码",
-            "cs.open_wechat" to "打开微信",
-            "cs.handoff.go_help" to "先看看帮助中心",
             "cs.retry" to "重试",
-            "cs.help_only.desc" to "客服暂时打不开，可以先看看帮助中心",
+            // BR-TEXT-14 表 C 已登记原键名，待契约入字典
+            "cs.wechat_unavailable.no_link" to "未安装微信，无法直接打开客服",
+            "cs.open_failed.desc_no_link" to "请稍后再试",
+            // 设计稿 service.fail 的原句，08 还没有登记键
+            "cs.copy_link.failed" to "复制失败，请长按下方链接手动复制",
             "我的订单" to "me.grid.orders",
             "钱包" to "me.grid.wallet",
             "余额流水" to "me.grid.ledger",
@@ -163,7 +173,11 @@ object MeDraftTexts : MeTexts {
             "risk.refresh_failed" to "状态没有刷新，下面是上次读到的结果。",
             // Android 追加（代拟）：个性化开关同步失败的一次性提示（brief §2.5：本机仍按用户选择保存，不回滚）
             "privacy_center.personalization_failed" to "设置已在本机生效，同步到服务器没有成功，可以稍后再切换一次",
-        )
+        ) +
+            WalletDraftTexts.DRAFTS.filterKeys {
+                it in
+                    setOf("wallet.received", "wallet.earliest_label", "wallet.earliest", "wallet.overdue")
+            }
 
     /**
      * 页面沿用的键 → 契约字典里同一句话的正式键（账号状态页、申诉页）。这些句子只在契约里维护，草稿表不再存；页面改用正式键后删掉对应的行。

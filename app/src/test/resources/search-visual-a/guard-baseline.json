@@ -3,7 +3,11 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "8a01cb47f95a8e28de66f867efadb138dd27bf9d857466ee76b36002ae139646"
+      "h": "74323c0a0529a008fe3de2210a02b05e515f2e06e96e2a43a3a14afd35e9b312"
+    },
+    {
+      "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardConversation.kt",
+      "h": "adce378bd28df30c89b1094aff0283b205bb4c6875ed2118710d6b4baf1dab4c"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
@@ -11,7 +15,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardScreens.kt",
-      "h": "dc308e6f0612cc7d11420473f3c400e54dc8bc1f483e8c1480ba97f3f9576578"
+      "h": "e721f05c806c96fa42734f877659af23b919a23dbd0232543247e724c2a882fa"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardStores.kt",
@@ -19,7 +23,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/RebateLookup.kt",
-      "h": "0c9f2727105168ee59ee87ba49ea91202f8cb23f35f0de42e857c1cda0a7adf9"
+      "h": "89259f3f19c60c045a5f52409fca490387167494624ed77831c37e07cbcc1e36"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ShareReceiverActivity.kt",
@@ -363,7 +367,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt",
-      "h": "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb"
+      "h": "bb79ffc9176d995ed4f6aa926a77747c9c011e02c3f0010cfe85608175df6b8c"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WholeNumbers.kt",
@@ -459,7 +463,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "74daa10904b3652934b434f443d48279b7f5ce27beb80f8bca43e4c22a6e9309"
+      "h": "a6156998520d5ca9c93639dbb8adcbafb968cd4539675e1f350400426825807f"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -471,7 +475,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "f6c8f9642e9ba2fa191a34f9cd160f8b64b679ea5a22f923012c0380c5fd5347"
+      "h": "12f746794465f57b7d2d67ec694d1c6e62cfb690f3b2ada545aa6850c3d52140"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -775,6 +779,7 @@
     "model.config.showSuggestions",
     "model.controller.loadMore",
     "model.controller.noticeShown",
+    "model.controller.preferPlatform",
     "model.controller.retry",
     "model.controller.setFilters",
     "model.controller::selectSort",
@@ -816,7 +821,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "e93a1360057ebda48ae4418076dd6bd1d3e4d6653502735635e858446875caae",
+  "appSearchQ11Normalized": "a2b3f7e82cab743711d3014ab8a5f31af2e6a5afeec1c2a762e25c2b32cfc6ac",
   "draftKeys": [
     "btn.search_by_name",
     "card.disclaimer_button",

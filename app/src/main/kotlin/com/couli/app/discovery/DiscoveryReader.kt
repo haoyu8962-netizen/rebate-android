@@ -74,12 +74,25 @@ internal data class DiscoveryState(
     val usedCursors: Set<String> = emptySet(),
     val problem: DiscoveryProblem? = null,
     val withdrawnRanks: Set<String> = emptySet(),
+    /** 这次使用里已经知道买不了的商品（BR-PRICE-14）：只收起它的卡，名次不变；不计进查不到的收藏，也不随【清除】删掉。 */
+    val collapsed: Set<FavoriteKey> = emptySet(),
 ) {
-    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hidden() }
+    val products = items.filterIsInstance<DiscoveryItem.Product>().filterNot { it.hidden() || it.favoriteKey in collapsed }
     val unavailable =
         items
             .filter { it is DiscoveryItem.Invalid || (it is DiscoveryItem.Product && it.hidden()) }
             .mapNotNullTo(linkedSetOf()) { it.favoriteKey }
+
+    /** 顶部那条汇总里的件数；一张卡都不剩时连收起的也说一声，不留空白页。 */
+    val unseen: Int
+        get() = if (unavailable.isEmpty() && products.isEmpty() && nextCursor == null) collapsed.size else unavailable.size
+
+    /** 按此刻的记录重新收起；没有变化就还是原来这一份。 */
+    fun collapse(unbuyable: (FavoriteKey) -> Boolean): DiscoveryState {
+        val keys = items.filterIsInstance<DiscoveryItem.Product>().mapNotNull { it.favoriteKey }
+        val next = keys.filterTo(linkedSetOf()) { it !in unavailable && unbuyable(it) }
+        return if (next == collapsed) this else copy(collapsed = next)
+    }
 
     fun expired() = DiscoveryState(source, DiscoveryPhase.EXPIRED, withdrawnRanks = withdrawnRanks)
 
@@ -92,6 +105,8 @@ internal class DiscoveryReader(
     private val rankPlatforms: Set<String>,
     private val account: String?,
     private val gate: WalletRateGate? = null,
+    /** 这次使用里已经知道买不了的商品（BR-PRICE-14）。 */
+    private val unbuyable: (FavoriteKey) -> Boolean = { false },
 ) {
     suspend fun read(
         state: DiscoveryState,
@@ -103,7 +118,7 @@ internal class DiscoveryReader(
         do {
             // 自动翻页也必须重新确认当前入口仍可用。不要在网络线程的 ownership 回调中读界面状态。
             val call = request(page, owner)?.takeIf { canRead() } ?: return page.expired()
-            page = if (gate?.active == true) page.failed() else fetch(page, owner, call, canRead)
+            page = if (gate?.active == true) page.failed() else fetch(page, owner, call, canRead).collapse(unbuyable)
         } while (page.phase == DiscoveryPhase.READY && page.nextCursor != null && page.products.size == state.products.size)
         return page
     }

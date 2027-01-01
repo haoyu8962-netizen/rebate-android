@@ -434,7 +434,9 @@ class AppAccount(
             params: JsonObject,
         ) = this@AppAccount.open(route, params)
 
-        override fun customerService(fromRoute: String) = me.cs.open(fromRoute)
+        override fun customerService(fromRoute: String) {
+            me.cs.open(fromRoute)
+        }
 
         override fun availableRoutes(): Set<String> = routing.availableRoutes()
 

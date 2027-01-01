@@ -33,13 +33,16 @@ data class WalletSummary(
     val allowsWithdraw: Boolean get() = withdrawEnabled && withdrawableFen != null && negativeFen != null && negativeFen <= 0
 }
 
-/** GET /v1/withdrawals/rules 的 data（11 个字段全部必填；est_* 可空）。 */
+/**
+ * GET /v1/withdrawals/rules 的 data（est_* 可空）。[withdrawableFen] 为 null = 接口没给可提现余额（BR-TEXT-10 细则「金额缺失」），与 0 不同，不补值，
+ * 这时不能提交（见 [WithdrawRulesView]）；其余字段缺一个都按坏数据。
+ */
 data class WithdrawRules(
     val canWithdraw: Boolean,
     val blockCode: Int?,
     val blockReason: String?,
     val maxWithdrawableFen: Long,
-    val withdrawableFen: Long,
+    val withdrawableFen: Long?,
     val dailyRemaining: Long,
     val monthlyRemaining: Long,
     val estFeeFen: Long?,
@@ -141,7 +144,7 @@ data class AbandonData(
 
 /**
  * 钱包类接口的手写解析（照 APP-08 OrderJson 的先例）：必填字段缺失或类型不符 → 整条按坏数据（null），不补默认值，不把缺失当 0。
- * 钱包摘要的金额例外：缺失只是这一项没有值（[WalletSummary]），类型不符仍整条作废。
+ * 钱包摘要的金额、提现规则的可提现余额例外：缺失只是这一项没有值（[WalletSummary]、[WithdrawRules]），类型不符仍整条作废。
  * 列表项坏一条只丢弃这一条（[WithdrawalListData.dropped]）。提现单的金额取不到不算坏数据，见 [Withdrawal]。
  */
 @Suppress("TooManyFunctions", "ReturnCount") // 每种数据一个解析入口；坏数据逐项提前返回
@@ -152,13 +155,13 @@ object WalletJson {
     /** 摘要里金额以外的字段，一个都不能少。 */
     private val SUMMARY_FIELDS = setOf("next_credit_period", "credit_overdue", "risk_paused_reason", "withdraw_enabled")
 
+    /** 提现规则里可提现余额以外的字段，一个都不能少。 */
     private val RULES_FIELDS =
         setOf(
             "can_withdraw",
             "block_code",
             "block_reason",
             "max_withdrawable_fen",
-            "withdrawable_fen",
             "daily_remaining",
             "monthly_remaining",
             "est_fee_fen",
@@ -232,7 +235,7 @@ object WalletJson {
                 blockCode = o.nullableLong("block_code")?.let(Math::toIntExact),
                 blockReason = o.nullableString("block_reason"),
                 maxWithdrawableFen = o.long("max_withdrawable_fen"),
-                withdrawableFen = o.long("withdrawable_fen"),
+                withdrawableFen = o.amount("withdrawable_fen"),
                 dailyRemaining = o.long("daily_remaining"),
                 monthlyRemaining = o.long("monthly_remaining"),
                 estFeeFen = o.nullableLong("est_fee_fen"),

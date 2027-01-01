@@ -3,6 +3,7 @@ package com.couli.app.me
 import android.app.Application
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -46,7 +47,7 @@ class MeVisualStateTest {
         host.api.answer = MeVisualFixtures.ok()
         rule.meTag(MeTags.ME_RETRY).performClick()
         rule.meTag(MeTags.ME_BALANCE).assertExists()
-        host.assertReads(2)
+        host.assertReads(2, summaries = 1)
     }
 
     @Test fun m18RateGateDisablesRetryAndPull() {
@@ -55,30 +56,50 @@ class MeVisualStateTest {
         rule.onNodeWithText("重试").assertIsNotEnabled()
         rule.runOnIdle { assertFalse(host.controller.refresh()) }
         rule.meTag(MeTags.ME_PAGE).performTouchInput { swipeDown() }
-        host.assertReads(1, badges = 0)
+        host.assertReads(1, badges = 0, summaries = 0)
     }
 
+    /**
+     * test-change ACCT-02（BR-TEXT-10 细则「金额缺失」）：为 null 或没有这个字段是缺失，这一项取不到，不再留着上一次的金额；类型不对仍是坏数据，
+     * 整份不用、保留上一次的。两种都不补 0。摘要读不到，页面只有资料这一份。
+     */
     @Test fun invalidMoneyNeverBecomesZeroAndRefreshKeepsPreviousValues() {
+        host.api.summary = { MeVisualFixtures.failure() }
         host.launch("me_no_sum")
         for (field in listOf("available_fen", "withdrawable_fen", "estimated_total_fen")) {
-            for (bad in listOf(null, JsonNull, JsonPrimitive("12"))) {
+            for (bad in listOf(JsonPrimitive("12"), null, JsonNull)) {
                 val profile = MeVisualFixtures.profile()
                 val balance = profile.getValue("balance").jsonObject.toMutableMap()
                 if (bad == null) balance.remove(field) else balance[field] = bad
                 host.refresh(MeVisualFixtures.ok(JsonObject(profile + ("balance" to JsonObject(balance)))))
-                rule.onNodeWithText("¥12.34", useUnmergedTree = true).assertExists()
-                rule.onNodeWithText("¥56.78", useUnmergedTree = true).assertExists()
+                val malformed = bad is JsonPrimitive && bad != JsonNull
+                // 可用余额缺失时不能提现（MeBalanceMissingTest），余额一块写不写可提现余额这里不管
+                if (malformed || field != "available_fen") assertShown("$field=$bad", "¥12.34", malformed || field != "withdrawable_fen")
+                assertShown("$field=$bad", "¥56.78", malformed || field != "estimated_total_fen")
                 rule.onNodeWithText("¥0", useUnmergedTree = true).assertDoesNotExist()
+                rule.meTag(MeTags.ME_ERROR).assertDoesNotExist()
             }
+            host.refresh(MeVisualFixtures.ok(MeVisualFixtures.profile("me_no_sum")))
+            assertShown("恢复", "¥12.34", true)
+            assertShown("恢复", "¥56.78", true)
         }
-        host.assertReads(10)
+        host.assertReads(13, summaries = 10)
         host.refresh(MeVisualFixtures.ok(MeVisualFixtures.profile("me_new_user")))
         assertEquals(
             0L,
             host.deps.repo.state.value.me!!
                 .withdrawableFen,
         )
-        host.assertReads(11)
+        host.assertReads(14, summaries = 11)
+    }
+
+    private fun assertShown(
+        name: String,
+        amount: String,
+        expected: Boolean,
+    ) {
+        val shown = rule.onAllNodesWithText(amount, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        assertEquals("$name：$amount", expected, shown)
     }
 
     @Test fun invalidFirstReadShowsErrorWithoutBalance() {
@@ -87,7 +108,7 @@ class MeVisualStateTest {
         rule.meTag(MeTags.ME_ERROR).assertExists()
         rule.meTag(MeTags.ME_BALANCE).assertDoesNotExist()
         rule.meTag(MeTags.ME_GUEST).assertDoesNotExist()
-        host.assertReads(1)
+        host.assertReads(1, summaries = 0)
     }
 
     @Test fun restrictedSessionNeverAutoReadsOnEntryResumeOrReentry() {
@@ -135,7 +156,7 @@ class MeVisualStateTest {
         rule.runOnIdle { host.api.hold!!.complete(Unit) }
         rule.waitForIdle()
         assertEquals(null, host.deps.repo.state.value.me)
-        host.assertReads(1)
+        host.assertReads(1, summaries = 0)
     }
 
     @Test

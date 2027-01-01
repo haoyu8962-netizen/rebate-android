@@ -78,6 +78,9 @@ internal class AgentUiKit {
             it.start()
         }
 
+    /** 【粘贴】被点了几次。 */
+    var pasteTaps = 0
+
     fun ui(
         memory: AgentPageMemory = AgentPageMemory(),
         reader: Boolean = false,
@@ -86,7 +89,11 @@ internal class AgentUiKit {
             mapCard = { ProductCardMapper.map(it, CARD_TEXTS, nowMillis = now, purchaseStatus = "on") },
             screenReader = MutableStateFlow(reader),
             memory = memory,
-            paste = { "https://item.jd.com/100012043978.html" },
+            paste = {
+                pasteTaps += 1
+                PASTED
+            },
+            openSearch = {},
         )
 
     /** 发一条消息，并把 fixture 全部按 SSE 下发（[upTo] 行之后停住）。 */
@@ -237,6 +244,9 @@ internal class AgentUiKit {
     }
 
     companion object {
+        /** 剪贴板里的样例链接。 */
+        const val PASTED = "https://item.jd.com/100012043978.html"
+
         fun ok(data: JsonObject): AgentHttpResult = AgentHttpResult(true, 200, 0, "ok", data, "trace", null)
 
         private val root: File by lazy {

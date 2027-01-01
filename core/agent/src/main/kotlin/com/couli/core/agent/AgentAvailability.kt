@@ -252,20 +252,23 @@ object AgentSyncPolicy {
 /**
  * 应用级「身份变更在途」（鸿蒙 R1-03，S0；共性第 12、24 条）：撤回 AI 同意、撤回隐私同意、退出登录在用户确认后的同步入口 [begin]（先于归属协调器停流与 cancel），
  * 流程自己的请求结束、结果落定后 [end]。在途期间 [AgentSyncPolicy] 不重建控制器、端口出口与控制器准入都不放行（捕获的那一次 cancel 与流程自己的请求不经它们）。
- * 同一事件可重叠（计数）；只在内存；没有超时（G63）。只在主线程使用。
+ * 同一事件可重叠（计数）；只在内存；没有超时（G63）。[begin]、[end] 只在主线程调用；[active] 网络线程写出前也会读。
  */
 class AgentIdentityChange {
     private val flows = mutableMapOf<String, Int>()
 
     fun begin(event: String) {
         flows[event] = (flows[event] ?: 0) + 1
+        active = true
     }
 
     /** 流程结束（成功、失败、被拒都调用）；没有 begin 过的 end 无效。 */
     fun end(event: String) {
         val n = flows[event] ?: 0
         if (n <= 1) flows -= event else flows[event] = n - 1
+        active = flows.isNotEmpty()
     }
 
-    val active: Boolean get() = flows.isNotEmpty()
+    @Volatile var active: Boolean = false
+        private set
 }

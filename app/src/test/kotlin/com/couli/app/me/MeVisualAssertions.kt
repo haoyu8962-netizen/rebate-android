@@ -28,10 +28,15 @@ internal fun ComposeContentTestRule.meReadouts(unmerged: Boolean): List<String> 
         useUnmergedTree = unmerged,
     ).fetchSemanticsNodes().flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
 
-/** 默认只在首次进入时查未读；单独重试资料不应多发。 */
+/**
+ * 页面到此刻发过的全部请求。默认只在首次进入时查未读；单独重试资料不应多发。余额卡每读到一次资料取一次钱包摘要，没读到资料的那几次要写明 [summaries]；
+ * getWithdrawRules 只在点【提现】时问，问过几次要写明 [rules]。
+ */
 internal fun MeVisualTestHost.assertReads(
     count: Int,
     badges: Int = minOf(count, 1),
+    summaries: Int = count,
+    rules: Int = 0,
 ) {
     val expected =
         buildList {
@@ -40,7 +45,11 @@ internal fun MeVisualTestHost.assertReads(
                 if (index < badges) add(UNREAD_OPERATION)
             }
         }
-    assertEquals(expected, api.calls.map { it.operationId })
+    val sent = api.calls.map { it.operationId }
+    val (balance, others) = sent.partition { it == MeBalanceApi.SUMMARY || it == MeBalanceApi.RULES }
+    assertEquals(expected, others)
+    assertEquals("钱包摘要的次数：$sent", summaries, balance.count { it == MeBalanceApi.SUMMARY })
+    assertEquals("提现规则的次数：$sent", rules, balance.count { it == MeBalanceApi.RULES })
 }
 
 internal fun assertMeDp(

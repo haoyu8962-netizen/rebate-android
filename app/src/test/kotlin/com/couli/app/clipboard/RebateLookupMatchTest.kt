@@ -144,6 +144,26 @@ class RebateLookupMatchTest {
             }
         }
 
+    /** 查的那一条自己没有标题：没轮到的、平台关着的、不支持的那一条写着的名字，不拿来说它。 */
+    @Test fun theNameOfALinkThatWasNotSentIsNotBorrowed() =
+        lookup {
+            f.config = json(JD_OFF)
+            val cases =
+                listOf(
+                    "$LINK\n$JD 「乙商品」",
+                    "$LINK\nhttps://shop.example.com/item/1 「乙商品」",
+                    "$LINK\n$OTHER\nhttps://e.tb.cn/h.Other2\nhttps://e.tb.cn/h.Other3 「乙商品」",
+                )
+            for (text in cases) {
+                for (row in listOf("""{${hit(LINK)},"error_code":30132}""", """{"error_code":30132}""")) {
+                    reply("""{"results":[$row]}""")
+                    ask(text)
+                    assertEquals("$text $row", "error.30132" to ParseNoticeAction.SEARCH_BY_NAME, said())
+                    assertEquals("$text $row", null to null, only().title to only().prefill)
+                }
+            }
+        }
+
     // ---------------------------------------------------------------- 这个平台的识别关着
 
     /** 这个平台关着时，分享文案里的「」标题照样能带去搜索；没有标题就留空，聊天文字不算标题（BR-TEXT-14 表 A 30131）。 */

@@ -49,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * AI 助手页第 4 批界面（docs/changes/20261216-第4批App界面开发放行）的验收：欢迎横幅、示例列表卡、带图标可横滑的快捷胶囊、图标发送键；
  * 以及稿子没画但规则要求保留的：标题取 agent.name（BR-TEXT-16）、公示固定在顶部（BR-ID-15）、首屏固定欢迎语（BR-TEXT-22）、【新对话】、
- * 粘贴只填输入框（BR-ID-16，见 AgentScreenTest.pasteFillsInputButNeverSends）、发送中【停止】与全部置灰条件。
+ * 粘贴只触发本机识别（BR-ID-16，见 AgentScreenTest.pasteOnlyStartsRecognitionAndLeavesTheDraftAlone）、发送中【停止】与全部置灰条件。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36], qualifiers = "w390dp-h844dp-xhdpi")
@@ -338,16 +338,18 @@ class AgentChatB4Test {
         assertEquals("", input.getOrNull(SemanticsProperties.EditableText)?.text)
     }
 
+    /** 粘贴查返利不占每日次数，用完后仍可点；会发消息的输入、发送键和胶囊置灰（BR-AI-15 细则）。 */
     @Test
-    fun quotaExhaustedDisablesInputSendAndSendingChips() {
+    fun quotaExhaustedDisablesSendingButKeepsPaste() {
         val c = kit.controller()
         show(c)
         composeRule.runOnIdle { kit.json(c, 30502) }
         idle()
         assertTrue(c.snapshot.value.quotaExhausted)
-        listOf(AgentTags.INPUT, AgentTags.SEND, AgentTags.PASTE, AgentTags.ORDERS_CHIP, AgentTags.BALANCE_CHIP).forEach {
+        listOf(AgentTags.INPUT, AgentTags.SEND, AgentTags.ORDERS_CHIP, AgentTags.BALANCE_CHIP).forEach {
             composeRule.onNodeWithTag(it).assertIsNotEnabled()
         }
+        composeRule.onNodeWithTag(AgentTags.PASTE).assertIsEnabled()
         assertTrue("今日次数已用完，明天恢复" in pageTexts())
     }
 

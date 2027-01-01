@@ -29,6 +29,7 @@ import com.couli.feature.me.PrivacyCenterScreen
 import com.couli.feature.me.RiskNoticeConfig
 import com.couli.feature.me.RiskNoticeScreen
 import com.couli.feature.me.SettingsConfig
+import com.couli.feature.me.SettingsNotice
 import com.couli.feature.me.SettingsScreen
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -40,13 +41,17 @@ val ME_ROUTES: Set<String> = setOf("Settings", "PrivacyCenter", "About", "RiskNo
 /**
  * 「我的」类路由的页面（AppShell 注册）：设置、隐私中心、关于、封禁说明、申诉。每页登记出栈的同步出口（[AppMe.followBackStack]）。没有接线（只测外壳的单测）时是占位页。
  * [clipboardRow]：Android 设置页「通用」组的剪贴板开关一行（APP-07 原样挪进来）；[clipboardRowShown] 为 false 时整行不进分组，不留分隔线。
+ * [agentRow]：【撤回 AI 服务同意】一行此刻该不该出（BR-AI-13 细则）；为 null 时整组不画，不留空卡片。[settingsNotice]：它的结果提示，
+ * 交给设置页已有的页面级提示。
  */
+@Suppress("LongParameterList") // 页面入口逐项给
 fun meRoutePages(
     me: AppMe?,
     onBack: () -> Unit,
     clipboardRow: (@Composable () -> Unit)?,
     clipboardRowShown: @Composable () -> Boolean = { true },
-    agentRow: (@Composable () -> Unit)? = null,
+    agentRow: @Composable () -> (@Composable () -> Unit)? = { null },
+    settingsNotice: @Composable () -> SettingsNotice? = { null },
 ): Map<String, @Composable (RouteDestination) -> Unit> =
     ME_ROUTES.associateWith { _ ->
         { page: RouteDestination ->
@@ -61,7 +66,7 @@ fun meRoutePages(
                     when (page.name) {
                         "Settings" -> {
                             val row = if (clipboardRowShown()) clipboardRow else null
-                            SettingsScreen(SettingsConfig(me.deps, entryId, onBack, row, bind, agentRow, account))
+                            SettingsScreen(SettingsConfig(me.deps, entryId, onBack, row, bind, agentRow(), account, settingsNotice))
                         }
 
                         "PrivacyCenter" -> {

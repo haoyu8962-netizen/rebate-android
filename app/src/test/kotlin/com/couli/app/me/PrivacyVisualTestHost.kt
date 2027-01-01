@@ -76,7 +76,7 @@ internal class PrivacyVisualTestHost(
     val env = PrivacyVisualEnv()
     val api = PrivacyVisualApi()
     val ports = PrivacyVisualCsPorts()
-    val entry = CustomerServiceEntry(ports)
+    val entry = CustomerServiceEntry(ports) { csNow }
     val announcements = MeVisualAnnouncementProbe(rule)
     val spoken get() = announcements.messages
     val palette = PrivacyVisualPalette()
@@ -84,6 +84,9 @@ internal class PrivacyVisualTestHost(
     lateinit var local: MeLocalStore
     private var underlay: MeDeps? = null
     var backs = 0
+
+    /** 客服出口认连点用的时间；隔开两次点击时往后拨。 */
+    var csNow = 0L
     var scrimSamples = false
 
     @Suppress("LongParameterList")
@@ -127,14 +130,17 @@ internal class PrivacyVisualTestHost(
 
     /**
      * 客服半屏：底稿「我的 · 已登录」+ 真实 CsSheetHost；按 fixture 的 cs_* 情形配置 [ports] 后经真实入口打开。
-     * cs_open_failed 走桥入口（拉起 false → CsOpenFailed），其余走 [CustomerServiceEntry.open]。到达状态前那次拉起不计入账本。
+     * 到达状态前那次拉起不计入账本。[from] 是发起页；[adjust] 在打开前改 [ports]。
      */
     fun launchCs(
         case: String = "cs_open_failed",
         dark: Boolean = false,
         fontScale: Float = 1f,
+        from: String = "Me",
+        adjust: PrivacyVisualCsPorts.() -> Unit = {},
     ) {
         ports.apply(case)
+        ports.adjust()
         val meEnv = MeVisualEnv()
         val meApi = MeVisualApi().also { it.answer = MeVisualFixtures.ok(MeVisualFixtures.profile("me_member")) }
         val clock = { MeVisualFixtures.now }
@@ -175,13 +181,7 @@ internal class PrivacyVisualTestHost(
         }
         idle()
         settle("我的底稿已显示") { has(MeTags.ME_NICKNAME) }
-        rule.runOnUiThread {
-            if (PrivacyVisualFixtures.text("via", PrivacyVisualFixtures.case(case)) == "bridge") {
-                entry.openForBridge("Me")
-            } else {
-                entry.open("Me")
-            }
-        }
+        rule.runOnUiThread { entry.open(from) }
         idle()
         settle("客服半屏已显示") { has(MeTags.CS_SHEET) }
         ports.opened.clear()

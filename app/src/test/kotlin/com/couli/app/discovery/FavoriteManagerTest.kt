@@ -32,6 +32,9 @@ class FavoriteManagerTest {
     private val first = FavoriteKey("jd", "jd:1")
     private val second = FavoriteKey("jd", "jd:2")
     private var serial = 0
+
+    /** 这次使用里知道买不了的商品。 */
+    private val gone = mutableSetOf<FavoriteKey>()
     private lateinit var session: DiscoverySession
     private lateinit var manager: FavoriteManager
     private lateinit var gates: MeGates
@@ -48,7 +51,7 @@ class FavoriteManagerTest {
     private suspend fun TestScope.open(data: JsonObject = mixed()) {
         gates = MeGates(backgroundScope)
         val deps = MeDeps(api, env, gates, newKey = { "request-${++serial}" }, service = this)
-        session = DiscoverySession(deps, env.identity(), emptyList(), DiscoverySource.Favorites)
+        session = DiscoverySession(deps, env.identity(), emptyList(), DiscoverySource.Favorites) { it in gone }
         manager = checkNotNull(session.favorites)
         api.reply = { MeVisualFixtures.ok(data) }
         session.fetch()
@@ -68,6 +71,43 @@ class FavoriteManagerTest {
             FavoriteKey(requireNotNull(ref.value("platform")), requireNotNull(ref.value("product_key")))
         }
     }
+
+    /** 管理时又知道一件买不了：它的卡收起，也不再算选中；已经打开的确认框和进行中的删除照旧核对自己的商品。 */
+    @Test fun aCollapsedProductIsNoLongerSelected() =
+        runTest {
+            open()
+            manager.manage(true)
+            manager.selectAll()
+            gone += first
+            session.collapseUnbuyable()
+            assertEquals(setOf(second), manager.edit.value.selected)
+            assertTrue(manager.edit.value.managing)
+            manager.ask()
+            assertEquals(setOf(second), dialog().keys)
+            manager.confirm(dialog())
+            assertTrue(manager.edit.value.deleting)
+            session.collapseUnbuyable()
+            assertTrue(manager.edit.value.deleting)
+            runCurrent()
+            assertEquals(listOf(second), api.calls.last().keys())
+        }
+
+    @Test fun aDialogAboutACollapsedProductDeletesNothing() =
+        runTest {
+            open()
+            manager.manage(true)
+            manager.selectAll()
+            manager.ask()
+            gone += first
+            session.collapseUnbuyable()
+            val open = dialog()
+            assertEquals(setOf(first, second), open.keys)
+            manager.confirm(open)
+            runCurrent()
+            assertFalse(manager.edit.value.locked)
+            assertEquals(1, api.calls.size)
+            assertEquals(setOf(second), manager.edit.value.selected)
+        }
 
     private fun dialog() = checkNotNull(manager.edit.value.confirmation)
 

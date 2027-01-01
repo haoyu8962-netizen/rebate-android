@@ -34,6 +34,8 @@ class PrivacyVisualA11yTest {
     private fun t(key: String) = AppMeTexts.text(key)
 
     @Test fun privacyCenterReadingOrder() {
+        // 有条目时才有「系统权限」一节（BR-ID-13 细则）：注入一条行为用的条目
+        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
         host.launchPrivacy()
         val nodes = rule.onRoot().fetchSemanticsNode().pvFlatten()
         assertOrder(

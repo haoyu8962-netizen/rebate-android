@@ -3,6 +3,7 @@ package com.couli.app.clipboard
 import android.app.Application
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -11,10 +12,9 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.serialization.json.JsonObject
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,23 +54,27 @@ class ClipboardResultVariantsVisualTest {
         OverlayVisualProbe(rule).assertOutline(action.fetchSemanticsNode(), driver.host.surface.toArgb(), driver.host.border.toArgb())
     }
 
-    @Test fun offShelfKeepsExistingDisabledBuyAndDoesNotAddSimilarSearch() {
-        driver.launch()
-        val source = ClipboardVisualFixtures.card(availability = "off_shelf")
-        driver.parse(ClipboardVisualFixtures.cards(source))
-        assertEquals(source, (driver.host.clipboard.result.value as ClipboardResult.CardList).rows.single().card)
-        rule.onNode(hasText("领券购买") and hasAnyAncestor(isDialog())).assertIsNotEnabled()
-        rule.onNodeWithText("搜相似商品").assertDoesNotExist()
-    }
+    /** 已下架、暂无返利不出卡（BR-PRICE-08 细则「无返利不出卡」、BR-PRICE-14）：整块只有一句话和【搜相似商品】，没有标题、价格和购买。 */
+    @Test fun anOffShelfProductIsOneSentenceWithSimilarSearch() =
+        oneSentence(
+            ClipboardVisualFixtures.card(availability = "off_shelf"),
+            "商品已下架",
+        )
 
-    @Test fun noRebateKeepsExistingBuyAndDoesNotAddSimilarSearch() {
+    @Test fun aProductWithoutRebateIsOneSentenceWithSimilarSearch() = oneSentence(ClipboardVisualFixtures.noRebate(), "这件商品暂无返利")
+
+    private fun oneSentence(
+        source: JsonObject,
+        sentence: String,
+    ) {
         driver.launch()
-        val source = ClipboardVisualFixtures.noRebate()
         driver.parse(ClipboardVisualFixtures.cards(source))
-        assertEquals(source, (driver.host.clipboard.result.value as ClipboardResult.CardList).rows.single().card)
-        // ③本轮不动：BR-TEXT-10 现有列表卡隐藏「暂无返利」，购买仍可用。
-        rule.onNode(hasText("暂无返利") and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertDoesNotExist()
-        rule.onNode(hasText("去购买（无返利）") and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsEnabled()
-        rule.onNodeWithText("搜相似商品").assertDoesNotExist()
+        rule.onNode(hasText(sentence) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertIsDisplayed()
+        rule.onNode(hasText("搜相似商品") and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsEnabled()
+        for (gone in listOf("购买", "¥", ClipboardVisualFixtures.TITLE)) {
+            rule
+                .onAllNodes(hasText(gone, substring = true) and hasAnyAncestor(isDialog()), useUnmergedTree = true)
+                .assertCountEquals(0)
+        }
     }
 }

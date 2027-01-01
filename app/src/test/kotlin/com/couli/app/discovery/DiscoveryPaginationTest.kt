@@ -92,6 +92,28 @@ class DiscoveryPaginationTest {
             assertEquals(1, api.calls.size)
         }
 
+    /** 这次使用里已经知道买不了的商品（BR-PRICE-14）：只收起它的卡；整页都收起就接着读下一页，不算进查不到的收藏。 */
+    @Test fun knownUnbuyableProductsAreCollapsedButNotCountedAsMissing() =
+        runTest {
+            val known = setOf(FavoriteKey("jd", "jd:1"), FavoriteKey("jd", "jd:3"))
+            val knowing = DiscoveryReader(api, setOf("jd"), "user") { it in known }
+            api.reply = {
+                val page =
+                    if (it.query == null) {
+                        JsonObject(favorites(favorite("jd:1")) + ("next_cursor" to JsonPrimitive("a")))
+                    } else {
+                        favorites(favorite("jd:2"), favorite("jd:3"), favorite("jd:4", invalid = true))
+                    }
+                MeVisualFixtures.ok(page)
+            }
+            val page = knowing.read(saved, owner)
+            assertEquals(listOf(null, "cursor=a"), api.calls.map { it.query })
+            assertEquals(listOf("jd:2"), page.products.map { it.card.value("product_key") })
+            assertEquals(known, page.collapsed)
+            assertEquals("【清除】删不到收起的商品", setOf(FavoriteKey("jd", "jd:4")), page.unavailable)
+            assertEquals(1, page.unseen)
+        }
+
     @Test fun rankWithOnlyHiddenProductsResumesWithoutRenumberingTheNextPage() =
         runTest {
             api.reply = {

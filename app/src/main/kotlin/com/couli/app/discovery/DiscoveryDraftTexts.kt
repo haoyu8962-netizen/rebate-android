@@ -6,7 +6,7 @@ import com.couli.app.search.SearchDraftTexts
 internal object DiscoveryDraftTexts {
     val DRAFTS =
         mapOf(
-            "discovery.hot" to "平台热销榜",
+            "discovery.hot" to "热销榜",
             "discovery.all" to "全部",
             "discovery.back" to "返回",
             "discovery.loading" to "正在加载…",

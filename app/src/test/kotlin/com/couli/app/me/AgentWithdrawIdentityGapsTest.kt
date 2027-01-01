@@ -6,14 +6,18 @@ import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.CallSiteIdentityPin
 import com.couli.app.CallSiteServer
-import com.couli.app.agent.AgentWithdrawSettingsRow
 import com.couli.app.agent.AppAgent
+import com.couli.app.routing.RouteDestination
+import com.couli.app.shell.shellRoutePages
 import com.couli.core.agent.AgentController
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.ApiAgentContractPort
@@ -35,7 +39,7 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * 任务书第 3 处；03 §4.2 第二条：「同意记录不发时界面提示稍后重试，不在本地当作已记录」。
- * 真实设置页组件 AgentWithdrawSettingsRow → AppAgent → ApiClient → MockWebServer；采用已有通用失败键 error.50001。
+ * 真实设置页【撤回 AI 服务同意】→ AppAgent → ApiClient → MockWebServer；采用已有通用失败键 error.50001。
  * 沿用 ConsentCallSiteIdentityPinTest 的游客界面 + 本机旧会话读不出装配，让拒绝实际经过网络层身份未知判定。
  */
 @RunWith(AndroidJUnit4::class)
@@ -46,6 +50,7 @@ class AgentWithdrawIdentityGapsTest {
     private lateinit var server: MockWebServer
     private lateinit var world: IdentityGapsConsentSupport
     private lateinit var agent: AppAgent
+    private lateinit var me: AppMe
     private val logs: MutableList<String> = Collections.synchronizedList(mutableListOf())
     private val service = CallSiteServer { "null" }
     private val failedText get() = AgentController.errorText(50001, "")
@@ -102,6 +107,7 @@ class AgentWithdrawIdentityGapsTest {
         val main = Handler(Looper.getMainLooper())
         val port = ApiAgentContractPort(world.client, { runnable -> main.post(runnable) }, allowed = { agent.requestsAllowed() })
         rule.runOnUiThread {
+            me = world.me()
             agent =
                 AppAgent(
                     client = world.client,
@@ -119,8 +125,19 @@ class AgentWithdrawIdentityGapsTest {
                     log = { logs += it },
                 ).also { it.connect() }
         }
-        rule.setContent { CouliTheme { AgentWithdrawSettingsRow(agent) } }
+        // 结果提示用设置页的页面级提示，所以渲染整个设置页
+        rule.setContent {
+            CouliTheme {
+                val pages = shellRoutePages(world.routing, world.privacy, rememberNavController(), {}, me = me, agent = agent)
+                pages.getValue("Settings")(RouteDestination("Settings", "{}", readonly = false))
+            }
+        }
         rule.waitForIdle()
+        // 这一行出不出由一次查询定（BR-AI-13 细则）；这里的三种情形都应出，等它出来再点
+        CallSiteIdentityPin.idleUntil {
+            rule.waitForIdle()
+            rule.onAllNodesWithTag(AgentTags.WITHDRAW_ROW).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun assertRejectedAndRetryable() {
@@ -145,7 +162,7 @@ class AgentWithdrawIdentityGapsTest {
     }
 
     private fun confirmWithdrawal() {
-        rule.onNodeWithTag(AgentTags.WITHDRAW_ROW).performClick()
+        rule.onNodeWithTag(AgentTags.WITHDRAW_ROW).performScrollTo().performClick()
         rule.onNodeWithTag(AgentTags.WITHDRAW_CONFIRM).performClick()
     }
 

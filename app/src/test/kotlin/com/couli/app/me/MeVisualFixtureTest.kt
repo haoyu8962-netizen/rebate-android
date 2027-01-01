@@ -40,11 +40,14 @@ class MeVisualFixtureTest {
      * 第 5 批只改第 119 行的宫格顺序注释，冻结范围不变。
      * 第 6 批加了铃铛的未读请求，进入、回前台和下拉时独立读取。冻结范围仍截止到切换金额显隐的同一行。
      * 通知引导看服务类推送开关（BR-ID-13）：加了 4 行，截止位置不变；刷新、身份隔离、【提现】和各入口的去处没有变。旧值 4f1ee152…b49c。
+     * 余额卡（BR-TEXT-10 细则「金额缺失」、BR-TEXT-01、BR-WDR-05）：读到资料后再取一次钱包摘要，余额与预估各自重试，打开提现页没走成时可以再点，真正跳转前再核对一次余额卡还让不让提现；
+     * 会话受限或强更时先丢掉手上的摘要，提现前置读取在网络线程只核对本次点击与已发布的身份。
+     * 截止位置还是原来那一行，冻结范围顺延到前 342 行；刷新、身份隔离和宫格入口的去处没有变。旧值 fd08158f…bf54。
      */
-    @Test fun gm18ExecutorFirst230LinesAreExactlyFrozen() {
+    @Test fun gm18ExecutorFirst342LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
-        val prefix = source.lineSequence().take(230).joinToString("\n") + "\n"
-        assertEquals("fd08158ffe93d3b379af454f1781068ec0a8973146dd1531c0d55272b888bf54", sha(prefix.toByteArray()))
+        val prefix = source.lineSequence().take(342).joinToString("\n") + "\n"
+        assertEquals("70f382da3a9559944197ed61dfe23f3062ef6dc9121ff24f801c2b12b81b4f81", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -55,17 +58,22 @@ class MeVisualFixtureTest {
                 // 旧值 c2c17ef3…6d8d
                 // 第 6 批保留同一身份的上次未读结果，换代时与资料一起清空，避免跨账号显示。
                 // 换代时一并丢掉旧账号的服务类推送开关（BR-ID-13）。旧值 93cb7d78…6eb8
+                // 资料里的余额字段允许缺失（MeJson.page），任何页面读到资料都让旧摘要作废、再通知本页取新的，整页失败的标题与说明按原因分；
+                // 换代时摘要一起清空。限流、身份隔离没有变。旧值 9f2b714d…410f
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "9f2b714dee684c42a022a80f703f0b0b46d55c76c9e4151233f4e03459a0410f",
+                    "adb80535ce3f081c7607e91e73774658635c42cc0de5b46f09a2ed4852ad2367",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
+                // 隐私中心：撤回确认框与卡片说明按情形取句（BR-TEXT-14 表 D），「系统权限」没有条目时整节不显示（BR-ID-13 细则）；「我的」与设置没有变。旧值 28b8a4ed…a971
+                // 余额取不到时为空，由页面按「取不到」显示；多给一个「余额卡可以画」；宫格和入口规则没有变。旧值 28b8a4ed…a971
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "dc4d244cd9bf25dd4c8906332238f6d9e0984b4e6b3b00999c362e9a1ccdddd2",
+                    "2da3f1bb903288fe9cd39ae21f51d7211670c63929b34cafcb2486c359e17d57",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
-                "core/me/src/main/kotlin/com/couli/core/me/MeJson.kt" to "4d78c450a6f63d3d1657532fb46bfaa432ff954ad06289e9faa0565595e841a5",
+                // 加 page：余额字段缺失按「取不到」读，类型不对仍是坏数据；parse 的严格口径没有变。旧值 4d78c450…41a5
+                "core/me/src/main/kotlin/com/couli/core/me/MeJson.kt" to "51e93be0221c5d1d1bf03ed7c35b175b085e3844e1d657da5ab32bbfc0d1c3e0",
                 // 钉值随锁升级更新：FU-X-CTA-KEY-DRIFT 锁 a89c1ec3a（D10-857，#24）
                 // modify_existing（#24）re-pin ruling D10-1670：锁 d47f660e5（FU-AND-STEPUP-SUMMARY）
                 // modify_existing（#24）re-pin：锁 6c97062（FU-AND-CONTRACT-LOCK-6c97062，D10-2888；旧 0ef8f287…2b75）
@@ -82,8 +90,10 @@ class MeVisualFixtureTest {
                 // 数字格加「取不到」取值，余额主卡加可选的加载失败（failure），问号加可选的焦点目标（helpFocus）；「我的」页都不传，画面不变。
                 // 旧值 5233247a…e798
                 // 余额主卡右侧的按钮放不下一行时换行，「我的」页只有【提现】一个按钮，画面不变。旧值 2a6d7c78…fd54
+                // 余额主卡加可选的不能提现原因（withdrawReason）和失败时保留下半块（bottomOnFailure），默认都不变；加预估几行 WalletEstimateLines 与一块取不到的说法
+                // WalletBlockFailure，钱包页预估卡改用前者，画面不变。旧值 a985844f…76fb
                 "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt" to
-                    "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb",
+                    "bb79ffc9176d995ed4f6aa926a77747c9c011e02c3f0010cfe85608175df6b8c",
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb
@@ -94,11 +104,16 @@ class MeVisualFixtureTest {
                 // 首页「我的返利」：多持有一个只读的订单读取（HomeOrderFeed），身份变化时跟着清掉；其余没有变。旧值 28f1821e…661f
                 // 「更多服务」：接上缓存归属、站内网页的可信来源核对、取图和不合格上报；换代时删掉它的本机缓存，图标下载在换代、撤回、退出登录、切环境时取消。
                 // 撤回、退出的顺序没有变。旧值 f1249f04…fddf
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "4db93bd68c710481bc092e2d466bc4e5424cfd26b19b255bc147e46d6dae0eee",
+                // 客服出口多一个「帮助中心现在打不开」的判断（封禁、强更）；10006 的落点条件和顺序没有变，只多记封禁结论（不管哪里读到的），身份、封禁、强更变了客服半屏跟着收起或换按钮。旧值 4db93bd6…0eee
+                // 【提现】交给钱包打开时带上余额卡此刻让不让提现（openWhile），等实名查询的那次据此作废；会话受限、强更、收到 10006 时
+                // 丢掉余额卡的钱包摘要（BR-ID-01、BR-ID-31）。落到 RiskNotice 的条件和其他入口没有变。旧值 4db93bd6…0eee
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "7dd247e1f9387e5e0115156553e5ae2505a75898c026072d4e5f0cb2a8849f25",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "cb12917190f3c8471842a71cc35adaf75d07b76214cb6c13c7bfe3dd4d1e50e1",
+                // 【撤回 AI 服务同意】该不该出由 agentRow 现给，不出时整组不画（BR-AI-13 细则），结果提示由 settingsNotice 交给设置页的页面级提示；其他页面没有变。
+                // 旧值 cb129171…50e1
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "d7d0533dc564d5c7acef7e2b71fd168a89b27bb63080936b4f66a0032bf47e4b",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 // 「更多服务」：多一个取图端口，转给商品图加载器并核对摘要；清除缓存没有变。旧值 784c786d…352c
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to

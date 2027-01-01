@@ -34,6 +34,8 @@ data class ParseNotice(
     val text: String,
     val detail: String? = null,
     val action: ParseNoticeAction? = null,
+    /** 没认出来，换一段链接或口令可能就好了；商品本身的事（暂无返利、已下架、转不了链）、平台的事和没查成都不算。 */
+    val unrecognized: Boolean = false,
 )
 
 /**
@@ -71,9 +73,9 @@ object ParseNotices {
         if (code == ParseResultAction.RATE_LIMITED) return notice("error.$code", subject, ParseNoticeAction.RETRY)
         if (subject.platformUnsupported) return notice(PLATFORM_KEY, subject, null)
         if (code == ParseResultAction.OFF_SHELF || (code == null && offShelf(subject.card))) {
-            return notice("error.${ParseResultAction.OFF_SHELF}", subject, similar(subject))
+            return notice("error.${ParseResultAction.OFF_SHELF}", subject, similar(subject.title))
         }
-        if (code == NOT_PROMOTED || (code == null && noRebate(subject))) return notice(NO_REBATE_KEY, subject, similar(subject))
+        if (code == NOT_PROMOTED || (code == null && noRebate(subject))) return notice(NO_REBATE_KEY, subject, similar(subject.title))
         if (code == null) return if (subject.card == null) notice(GENERIC_KEY, subject, ParseNoticeAction.RETRY) else null
         return failed(code, subject)
     }
@@ -96,7 +98,7 @@ object ParseNotices {
         if (code == ParseResultAction.UNRECOGNIZED &&
             pddWithoutId(subject)
         ) {
-            return notice(PDD_KEY, subject, ParseNoticeAction.SEARCH_BY_NAME)
+            return notice(PDD_KEY, subject, ParseNoticeAction.SEARCH_BY_NAME).copy(unrecognized = true)
         }
         val key = "error.$code".takeIf { DefaultTexts.text(it) != null } ?: GENERIC_KEY
         val action =
@@ -105,11 +107,13 @@ object ParseNotices {
                 in BUSINESS_MIN until SERVER_ERROR_MIN -> ParseNoticeAction.SEARCH_BY_NAME
                 else -> ParseNoticeAction.RETRY
             }
-        return notice(key, subject, action, traced = code >= SERVER_ERROR_MIN)
+        val said = notice(key, subject, action, traced = code >= SERVER_ERROR_MIN)
+        return said.copy(unrecognized = action == ParseNoticeAction.SEARCH_BY_NAME)
     }
 
-    private fun similar(subject: ParseSubject): ParseNoticeAction =
-        if (subject.title.isNullOrBlank()) ParseNoticeAction.SEARCH_BY_NAME else ParseNoticeAction.SEARCH_SIMILAR
+    /** [notice] 说的是这件商品买不了（[PRODUCT_CODES]）时的错误码；平台的事、没认出来、没查成都为 null。 */
+    fun productCode(notice: ParseNotice): Int? =
+        if (notice.textKey == NO_REBATE_KEY) NOT_PROMOTED else PRODUCT_CODES.find { notice.textKey == "error.$it" }
 
     /** 链接里带着商品编号仍识别不了，不是「抽不出编号」，照 30132 说。 */
     private fun pddWithoutId(subject: ParseSubject): Boolean {
@@ -144,3 +148,7 @@ object ParseNotices {
         return if (PLACEHOLDER.containsMatchIn(text)) DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "") else text
     }
 }
+
+/** 没有标题就搜不了相似，改用商品名搜索。 */
+private fun similar(title: String?): ParseNoticeAction =
+    if (title.isNullOrBlank()) ParseNoticeAction.SEARCH_BY_NAME else ParseNoticeAction.SEARCH_SIMILAR
