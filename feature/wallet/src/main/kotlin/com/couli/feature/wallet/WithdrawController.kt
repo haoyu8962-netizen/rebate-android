@@ -49,6 +49,20 @@ sealed interface EstimateUi {
     ) : EstimateUi
 }
 
+/** 收款账号这一次读取到哪一步（BR-WDR-02 细则）：没读到不当成没绑定。 */
+enum class PayoutRead {
+    LOADING,
+    BOUND,
+
+    /** 读到了，没有绑定。 */
+    UNBOUND,
+    FAILED,
+    ;
+
+    /** 读到了结论；没有结论之前不能提交，也不说时效。 */
+    val settled: Boolean get() = this == BOUND || this == UNBOUND
+}
+
 /** 提现页的一次状态快照。[version] 每次换 rules 数据加 1：按钮回调带渲染时的版本，执行时核对仍是它。 */
 data class WithdrawSnapshot(
     val phase: String = LOADING,
@@ -57,19 +71,20 @@ data class WithdrawSnapshot(
     val amountText: String = "",
     val estimate: EstimateUi = EstimateUi.Hidden,
     val payout: PayoutAccountDisplay? = null,
+    val payoutRead: PayoutRead = PayoutRead.LOADING,
     val helpTarget: HelpLink.Target? = null,
     val slaText: String? = null,
     val version: Long = 0,
-    /** 页内读取（估算、收款账号）失败的提示：42901、5xxxx + trace6（APP-09 共性第 3 条）；整页已有内容时不换成错误态。 */
+    /** 页内读取（页头、估算）失败的提示：42901、5xxxx + trace6（APP-09 共性第 3 条）；整页已有内容时不换成错误态。 */
     val readError: Notice? = null,
-    /** 收款账号行读取失败的提示（与 rules 的 [readError] 分开保存）。 */
+    /** 收款账号读取失败的说明，显示在收款账号那一格里（与 rules 的 [readError] 分开保存）；没有可说的错误时为 null。 */
     val payoutError: Notice? = null,
     /** 提交得到 30306 后本页记下的服务端阻断（共性第 10 条）：只有之后成功取得、明确允许的 rules 才解除。 */
     val serverBlocked: Boolean = false,
     /** 本表单已成功或恢复了在途标记：即使导航被拒或已受理，提交回调也一直不可用。 */
     val successPending: Boolean = false,
-    /** 成功结果已登记，但替换发起页的导航尚未受理。 */
-    val navigationRejected: Boolean = false,
+    /** 换页被拒、仍停在本页，「已提交」由本页卡片说。放弃时才知道上一笔已受理的不算（不是这次提交，只有中性提示）。 */
+    val submittedShown: Boolean = false,
 ) {
     val inputFen: Long? get() = WithdrawAmountInput.parse(amountText)
 
@@ -124,6 +139,11 @@ class WithdrawController(
     initialUnknownKey: String? = null,
 ) : FlowHost {
     private var left = false
+
+    init {
+        // 新表单：上一张表单没被取走的「已提交」到此为止
+        deps.submitted.clear()
+    }
 
     /** 页面实例（去前置页再回来仍是同一实例；关闭后再进来是新实例）。 */
     val pageInstance: String = UUID.randomUUID().toString()
@@ -195,8 +215,7 @@ class WithdrawController(
     /** 读取因身份中止：可重试的错误态（没有页头的进加载失败态，已有页头的页内提示）。 */
     private fun identityHeld() {
         identityAborted = true
-        val error = WalletErrors.of(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE))
-        val notice = Notice(error.textKey, nextId(), null, false)
+        val notice = loadFailedNotice(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE), nextId())
         update { if (it.rules == null) it.copy(phase = WithdrawSnapshot.ERROR, loadError = notice) else it.copy(readError = notice) }
     }
 
@@ -222,6 +241,7 @@ class WithdrawController(
 
             IdentityVerdict.SAME -> {
                 if (identityAborted) start()
+                openDeferredSuccess(identity)
             }
 
             IdentityVerdict.UNKNOWN -> {
@@ -370,12 +390,12 @@ class WithdrawController(
                 update {
                     it.copy(
                         phase = WithdrawSnapshot.ERROR,
-                        loadError = Notice(error.textKey, nextId(), error.traceId, error.showTrace6),
+                        loadError = loadFailedNotice(result, nextId(), error),
                     )
                 }
             } else if (request > appliedSeq) {
                 // 已有页头时读取失败：页头不变，页内提示（42901 / 5xxxx 带 trace6）；读取失败不恢复被阻断的【提交】
-                update { it.copy(readError = Notice(error.textKey, nextId(), error.traceId, error.showTrace6)) }
+                update { it.copy(readError = loadFailedNotice(result, nextId(), error)) }
             }
             if (amount != null && estimateOwned(request, account, amount)) update { it.copy(estimate = EstimateUi.Hidden) }
             return
@@ -525,11 +545,11 @@ class WithdrawController(
         }
         payoutOwner = null
         // 重读开始即让旧账号行失效（共性第 44 条）：只有这一轮取得的账号才算当前；待确认说明在此期间用 fallback
-        update { it.copy(payout = null) }
+        update { it.copy(payout = null, payoutRead = PayoutRead.LOADING) }
         if (!deps.env.loggedIn()) return
         if (deps.gates.read.active) {
             // 本地限流拦下：旧账号行已清，给 42901 与【重试】
-            update { it.copy(payoutError = Notice("error.42901", nextId())) }
+            update { it.copy(payoutRead = PayoutRead.FAILED, payoutError = Notice("error.42901", nextId())) }
             return
         }
         // 收款账号读取绑定本表单的固定身份（共性第 65 条）：不读取执行时的当前会话，网络层按 expectedAccount 核对账号
@@ -547,9 +567,15 @@ class WithdrawController(
         scope.launch {
             val result = deps.api.send(ApiCall(PAYOUT_OPERATION, ownership = owner, expectedAccount = form.account))
             owners -= owner
-            if (left || deps.env.sessionEpoch() != sendEpoch || payoutSeq != request) return@launch
+            if (left || payoutSeq != request) return@launch
+            if (deps.env.sessionEpoch() != sendEpoch) {
+                // 仍是最新一次而本进程登录世代已变（换代还没确认）：结果不用，按没取到结算，不停在加载中
+                update { it.copy(payoutRead = PayoutRead.FAILED, payoutError = null) }
+                return@launch
+            }
             val account = (result as? ApiResult.Success)?.let { WalletJson.payoutAccount(it.data) }
-            // 未绑定或取不到：不显示收款账号行（待确认句用 fallback）；读取错误统一处理（共性第 3 条），30304 由 rules 引导，不另提示
+            // 未绑定：不显示收款账号行（待确认句用 fallback）；没取到：那一格写加载失败（BR-WDR-02 细则）。读取错误统一处理（共性第 3 条），
+            // 30304 由 rules 引导，不另提示
             val error = if (account == null) WalletErrors.of(result) else null
             if (error?.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
             if (error?.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
@@ -557,14 +583,21 @@ class WithdrawController(
             val gated = probe.gated(error)
             val notify =
                 error != null && (error.kind != WalletError.CANCELLED || gated) && (result as? ApiResult.Failure)?.code != REALNAME_REQUIRED
+            val bound = account?.let(PayoutAccountView::view)?.takeIf { view -> view.bound }
             update {
                 it.copy(
-                    payout = account?.let(PayoutAccountView::view)?.takeIf { view -> view.bound },
+                    payout = bound,
+                    payoutRead =
+                        when {
+                            account == null -> PayoutRead.FAILED
+                            bound == null -> PayoutRead.UNBOUND
+                            else -> PayoutRead.BOUND
+                        },
                     // 收款账号读取错误单独保存（共性第 30 条）：rules 成功不清掉它，只有收款账号的下一次成功读取才清
                     payoutError =
                         when {
                             gated -> Notice("error.42901", nextId())
-                            notify -> Notice(error.textKey, nextId(), error.traceId, error.showTrace6)
+                            notify -> loadFailedNotice(result, nextId(), error)
                             else -> null
                         },
                 )
@@ -577,6 +610,7 @@ class WithdrawController(
     /**
      * 【提交】：先收起键盘；用当前合法金额生成新键（结局要求沿用的除外）提交。按钮回调带渲染时的版本与表单身份（[owner]，共性第 52 条）：
      * 身份不是当前会话的（会话已换、清空通知还没执行）由 [SensitiveFlow.submit] 在生成键、读取 token 前拦下，不发。
+     * 收款账号没有读到结论（还在读、没取到）时不发（BR-WDR-02 细则）。
      * [shownFen] 是画这个按钮时屏幕上的金额：界面卡住时最后一次输入可能还没画出来，与此刻的金额不同就不发，等画出来由用户再点。
      */
     @Suppress("ReturnCount")
@@ -590,16 +624,21 @@ class WithdrawController(
         val fen = snapshot.inputFen ?: return
         if (fen != shownFen) return
         if (!display.submitEnabled || snapshot.serverBlocked || snapshot.successPending) return
+        if (!snapshot.payoutRead.settled) return
         events.tryEmit(WithdrawEvent.HideKeyboard)
         val body = JsonObject(mapOf(AMOUNT_FEN to JsonPrimitive(fen))).toString()
         flow.submit(body, body, owner)
     }
 
-    /** block_code 引导按钮（用户点了才打开前置页，不自动跳；G05）。 */
+    /** 「现在不能提」的去处按钮（用户点了才去，不自动跳；G05，BR-TEXT-14 表 B、表 C）：前置页、统一客服出口或首页。 */
     fun openGuide(version: Long) {
         val guide = current(version)?.guide() ?: return
-        val route = guide.route ?: return
-        deps.env.open(route, EMPTY)
+        when (guide.exit) {
+            WithdrawBlockGuide.Exit.ROUTE -> guide.route?.let { deps.env.open(it, EMPTY) }
+            WithdrawBlockGuide.Exit.CUSTOMER_SERVICE -> deps.env.contactService(WalletRoutes.WITHDRAW)
+            WithdrawBlockGuide.Exit.HOME -> deps.env.open(WalletRoutes.HOME, EMPTY)
+            WithdrawBlockGuide.Exit.NONE -> Unit
+        }
     }
 
     fun retry() {
@@ -666,15 +705,34 @@ class WithdrawController(
         if (resolved) update { it.copy(successPending = false) }
     }
 
-    /** 提交成功时页面不在栈顶可见：替换为提现记录的导航留到页面回到可见时再做（APP-09 共性第 37、41 条）。 */
-    private var deferredSuccess: Pair<JsonObject?, Boolean>? = null
+    /** 延后的换页：[form] 是这次提交所属的表单身份。 */
+    private class DeferredSuccess(
+        val form: FormOwner,
+        val data: JsonObject?,
+        val alreadyDone: Boolean,
+    )
+
+    /**
+     * 提交成功时页面不在栈顶可见（或换页没有被受理）：替换为提现记录的导航留到页面回到可见时再做（APP-09 共性第 37、41 条），届时仍是同一张表单、同一次
+     * 登录才执行。
+     */
+    private var deferredSuccess: DeferredSuccess? = null
 
     /** 页面可见性（ON_RESUME / ON_PAUSE）。 */
     fun onVisibility(shown: Boolean) {
         flow.onVisibility(shown)
-        if (!shown || left) return
-        val (data, done) = deferredSuccess ?: return
-        navigateSucceeded(data, done)
+        if (shown) openDeferredSuccess(deps.env.identitySnapshot())
+    }
+
+    /** 补上延后的换页：页面可见且 [identity] 确认仍是提交时那次登录才换；暂时读不出就留着，等恢复（[onIdentity]）或下次回到可见。 */
+    private fun openDeferredSuccess(identity: SessionIdentity) {
+        val success = deferredSuccess ?: return
+        if (left || !flow.visibleNow) return
+        when (if (success.form == flow.owner) success.form.verdict(identity) else IdentityVerdict.CHANGED) {
+            IdentityVerdict.SAME -> navigateSucceeded(success.data, success.alreadyDone)
+            IdentityVerdict.UNKNOWN -> Unit
+            IdentityVerdict.ADOPT, IdentityVerdict.CHANGED -> deferredSuccess = null
+        }
     }
 
     /** 共享结算（不看页面是否还在）：钱包摘要需要刷新（G19、共性第 40 条）。 */
@@ -691,25 +749,29 @@ class WithdrawController(
         data: JsonObject?,
         alreadyDone: Boolean,
     ) {
-        deferredSuccess = data to alreadyDone
+        deferredSuccess = DeferredSuccess(flow.owner, data, alreadyDone)
         succeeded = true
         update { it.copy(successPending = true) }
         onSuccessRecorded(data)
         if (flow.visibleNow) navigateSucceeded(data, alreadyDone)
     }
 
+    /**
+     * 换到提现记录。「已提交」两页合起来只说一次：正常由提现记录页说（[SubmittedSignal]）；换页曾被拒、本页的卡片已经写过的，不再带过去；
+     * [alreadyDone]（放弃时才知道上一笔已受理）不是这次提交，也不说。
+     */
     private fun navigateSucceeded(
         data: JsonObject?,
         alreadyDone: Boolean,
     ) {
         val id = (data?.get(WalletRoutes.WITHDRAWAL_ID) as? JsonPrimitive)?.takeIf { it.isString }?.content
         val params = id?.let { JsonObject(mapOf(WalletRoutes.WITHDRAWAL_ID to JsonPrimitive(it))) } ?: EMPTY
+        if (!alreadyDone && !s.submittedShown) deps.submitted.arm(flow.owner, id)
         if (deps.env.replaceTopAccepted(WalletRoutes.WITHDRAW_RECORDS, params, entryId)) {
             deferredSuccess = null
-            update { it.copy(navigationRejected = false) }
-            if (!alreadyDone) events.tryEmit(WithdrawEvent.Announce(SUBMITTED_KEY))
         } else {
-            update { it.copy(navigationRejected = true) }
+            deps.submitted.clear()
+            if (!alreadyDone) update { it.copy(submittedShown = true) }
         }
     }
 
@@ -815,7 +877,6 @@ class WithdrawController(
         const val AMOUNT_FEN = "amount_fen"
         const val SLA_KEY = "withdraw.sla_text"
         const val HELP_LINKS = "help_links"
-        const val SUBMITTED_KEY = "withdraw.submitted_spoken"
         const val QUICK_SPOKEN_KEY = "withdraw.spoken.quick"
         const val ESTIMATE_DEBOUNCE_MILLIS = 500L
         private const val FEATURE_OFF = 30_306

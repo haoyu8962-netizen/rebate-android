@@ -139,19 +139,21 @@ class LaborRemoteBackendTest {
         assertTrue("勾选后【同意并签署】可用", controller.signEnabled)
     }
 
-    @Test fun needSignFalseFollowsControllerCurrentRule() {
+    @Test fun signedCurrentVersionShowsTheTextButCannotBeSignedAgain() {
         getReply = { LaborResults.ok(LaborContract.signed) }
         val controller = controller(backend())
         val state = controller.state.value
-        // 控制器现口径：不看 need_sign，照常展示全文、可勾选可签（是否进本页由提现守卫决定）
+        // 契约样例 signed：need_sign=false 且 signed_version 就是当前版本（design/specs/app-labor-agreement.md 第 1 节「已签署」、BR-WDR-31 每个版本各签一次）
         assertEquals(LaborSnapshot.CONTENT, state.phase)
         assertEquals(LaborContract.signed.text("version"), state.version)
         assertEquals(LaborContract.TEXT, state.text)
         assertEquals(LaborContract.signed.text("text_sha256"), state.sha256)
         assertEquals("取文核对的是这次响应给的摘要", listOf(LaborContract.signed.text("text_sha256")), expectedShas)
         controller.toggle()
-        assertTrue(controller.signEnabled)
-        assertTrue("need_sign=false 不自动签署", signs().isEmpty())
+        assertFalse("已签当前版本：不能再勾选", controller.state.value.checked)
+        assertFalse("【同意并签署】不可用", controller.signEnabled)
+        controller.sign()
+        assertTrue("零签署请求", signs().isEmpty())
     }
 
     @Test fun textUnavailableIsNotContentAndRetryLoads() {

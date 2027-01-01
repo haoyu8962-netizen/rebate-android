@@ -78,8 +78,12 @@ class MeVisualFixtureTest {
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b
                 // 「更多服务」：宫格一格加可选的下发图 image 和徽标 badge，默认都没有；钱包页等不传，画面不变。旧值 0a5cf654…6983
+                // 余额主卡加【提现】的等待状态（withdrawLoading，默认关），「我的」页不传，画面不变。旧值 0a5cf654…6983
+                // 数字格加「取不到」取值，余额主卡加可选的加载失败（failure），问号加可选的焦点目标（helpFocus）；「我的」页都不传，画面不变。
+                // 旧值 5233247a…e798
+                // 余额主卡右侧的按钮放不下一行时换行，「我的」页只有【提现】一个按钮，画面不变。旧值 2a6d7c78…fd54
                 "core/designsystem/src/main/kotlin/com/couli/core/designsystem/WalletComponents.kt" to
-                    "b48ebdff62d851ccb8763dbe082d26a807e32dd80cdba05694b0f7892709d48d",
+                    "a985844f724649cb581f5aa1ab39ee31127128d7e2f2279299acf5214a8d76fb",
                 // modify_existing（#24）re-pin ruling D10-1709：FU-AND-STEPUP-SUMMARY 身份未知补单，隐私撤回按请求体声明照发（03 §4.2）
                 // 第 4 批（B4 第三部分）：只加了一个端口 moreServicesEnabled（「更多服务」读运营配置的开关）。旧值 bbdac05c…eb72
                 // 第 4 批（B4 第四部分）：分享赚、补填邀请码、分享商品三个页面加进「退出登录时要关掉」的名单 LOGIN_ONLY；别的没有变。 旧值 5921b469…99fb

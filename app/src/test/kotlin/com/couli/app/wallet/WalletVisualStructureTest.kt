@@ -91,15 +91,32 @@ class WalletVisualStructureTest {
         assertEquals(600, style.fontWeight?.weight)
     }
 
-    @Test fun w9EstimateAndMonthUseTwoColumnsWithReceivedUnderLeft() {
+    // test-change WAL-01（规格 app-wallet §1「预估收益」）：标签与金额一行、金额 17；月份改成金额下面的小字。
+    @Test fun w9EstimateIsOneLineWithReceivedAndMonthAsSmallLinesBelow() {
         host.launch()
+        val label = rule.walletText("预估收益")
         val estimate = rule.walletText("¥56.78")
-        val month = rule.walletText("10 月结算")
         val received = rule.walletText("其中已收货 ¥34.56")
-        assertEquals(estimate.walletBounds().top, month.walletBounds().top, 2 * estimate.walletDp())
-        assertTrue(month.walletBounds().left > estimate.walletBounds().right)
+        val month = rule.walletText("最早预计 10 月结算")
+        assertEquals("标签与金额同一行", label.walletBounds().center.y, estimate.walletBounds().center.y, 2 * estimate.walletDp())
+        assertTrue(estimate.walletBounds().left > label.walletBounds().right)
         assertTrue(received.walletBounds().top >= estimate.walletBounds().bottom)
-        assertEquals(estimate.walletBounds().left, received.walletBounds().left, 2 * estimate.walletDp())
+        assertTrue(month.walletBounds().top >= received.walletBounds().bottom)
+        listOf(received, month).forEach {
+            assertEquals("小字与标签左对齐", label.walletBounds().left, it.walletBounds().left, 2 * estimate.walletDp())
+            assertEquals(
+                12f,
+                it
+                    .walletTextLayout()
+                    .layoutInput.style.fontSize.value,
+            )
+            assertEquals(
+                host.secondary,
+                it
+                    .walletTextLayout()
+                    .layoutInput.style.color,
+            )
+        }
         assertEquals(
             host.rebate,
             estimate
@@ -107,44 +124,26 @@ class WalletVisualStructureTest {
                 .layoutInput.style.color,
         )
         assertEquals(
-            host.primary,
-            month
-                .walletTextLayout()
-                .layoutInput.style.color,
-        )
-        assertEquals(
-            22f,
+            17f,
             estimate
-                .walletTextLayout()
-                .layoutInput.style.fontSize.value,
-        )
-        assertEquals(
-            22f,
-            month
-                .walletTextLayout()
-                .layoutInput.style.fontSize.value,
-        )
-        assertEquals(
-            12f,
-            received
                 .walletTextLayout()
                 .layoutInput.style.fontSize.value,
         )
     }
 
-    @Test fun w10OverdueOccupiesRightProgressColumn() {
+    // test-change WAL-02（规格 app-wallet §1 `est-mixed`）：「入账核对中」是自己的一行小字，不再占右列、没有「结算进度」标签。
+    @Test fun w10OverdueIsItsOwnSmallLineBelowTheEstimate() {
         host.launch("overdue")
         val estimate = rule.walletText("¥56.78")
         val overdue = rule.walletText("入账核对中")
-        rule.walletText("结算进度").assertExists()
+        assertEquals(0, rule.walletTextCount("结算进度"))
         assertEquals(
-            22f,
+            12f,
             overdue
                 .walletTextLayout()
                 .layoutInput.style.fontSize.value,
         )
-        assertEquals(estimate.walletBounds().top, overdue.walletBounds().top, 2 * estimate.walletDp())
-        assertTrue(overdue.walletBounds().left > estimate.walletBounds().right)
+        assertTrue(overdue.walletBounds().top >= estimate.walletBounds().bottom)
         assertEquals(0, rule.walletTextCount("月结算"))
     }
 
@@ -157,12 +156,13 @@ class WalletVisualStructureTest {
         assertEquals(0, rule.walletTextCount("暂缓入账"))
     }
 
-    @Test fun w12HelpLabelRowStays18DpAndHelpFollowsActualTextEnd() {
+    // test-change WAL-01：标签字号由 12 改 14，行高随之 18 → 21；触控区不撑高这一行的规则不变。
+    @Test fun w12HelpLabelRowStays21DpAndHelpFollowsActualTextEnd() {
         host.launch()
         val label = rule.walletText("预估收益")
         val help = rule.onNodeWithContentDescription("预估收益说明", useUnmergedTree = true)
         val row = outerBounds(commonLayout(label.fetchSemanticsNode().layoutInfo, help.fetchSemanticsNode().layoutInfo))
-        assertEquals("48dp触控范围不撑高18dp视觉行", 18f, row.height / label.walletDp(), 2f)
+        assertEquals("48dp触控范围不撑高21dp视觉行", 21f, row.height / label.walletDp(), 2f)
         val glyph = label.walletLastGlyph()
         val helpIconLeft = help.walletBounds().center.x - 7 * label.walletDp()
         assertTrue("问号紧随文字末端，不随填充盒推到列尾", (helpIconLeft - glyph.right) / label.walletDp() in 0f..8f)

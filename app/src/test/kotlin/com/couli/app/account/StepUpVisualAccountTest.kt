@@ -82,6 +82,7 @@ class StepUpVisualAccountTest : AccountHarness() {
     }
 
     private fun openPhoneChangeSheet() {
+        serverState.maskedPhones[USER_A] = MASKED_JSON
         launch()
         openPhoneChange()
         passStep1()
@@ -93,6 +94,7 @@ class StepUpVisualAccountTest : AccountHarness() {
     }
 
     private fun openDeletionSheet() {
+        serverState.maskedPhones[USER_A] = MASKED_JSON
         launch()
         openDeleteFromSettings()
         checkWaiverAndSubmit()
@@ -109,7 +111,7 @@ class StepUpVisualAccountTest : AccountHarness() {
         assertTrue("先正：有说明句", count(sent) > 0)
         assertEquals("说明在标题区，不在中段（W65）", 0, count(sent and middle))
         assertEquals("「验证码」只作读屏标签（W66）", 0, count(textMatcher(CODE_LABEL) and sheet))
-        assertFalse("不显示号码（G16）", count(textMatcher(PHONE_OLD.takeLast(4), substring = true) and sheet) > 0)
+        assertEquals("只显示脱敏号码，不显示完整号码（BR-ID-33）", 0, count(textMatcher(PHONE_OLD, substring = true) and sheet))
     }
 
     private fun count(matcher: SemanticsMatcher): Int = composeRule.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().size
@@ -117,5 +119,6 @@ class StepUpVisualAccountTest : AccountHarness() {
 
 private const val SHEET_MIDDLE = "sheet_middle"
 private const val COUNTDOWN_TAIL = "秒后可重新获取"
-private const val SENT = "验证码已发送至你绑定的手机号"
+private const val SENT = "验证码将发送至 138****5678"
+private const val MASKED_JSON = "\"138****5678\""
 private const val CODE_LABEL = "验证码"

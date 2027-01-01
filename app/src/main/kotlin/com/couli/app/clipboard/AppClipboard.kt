@@ -276,7 +276,7 @@ class AppClipboard(
             scope,
             parser,
             ready = { homeRoot() && pasteAllowed() },
-            limit = { block(it ?: DEFAULT_BLOCK_MS) },
+            limit = ::onRateLimited,
             open = ::openDetail,
             similar = { card ->
                 val params = OpenPurchaseController.similarParams(card)
@@ -294,7 +294,7 @@ class AppClipboard(
         owner,
         parser,
         ready = { currentRoute() == "ShareHub" && pasteAllowed() },
-        limit = { block(it ?: DEFAULT_BLOCK_MS) },
+        limit = ::onRateLimited,
         open = open,
         similar = { false },
         atSource = { currentRoute() == "ShareHub" },
@@ -953,6 +953,9 @@ class AppClipboard(
             PrivacyState.BASIC_MODE -> ClipboardConsentRaw.BASIC
             PrivacyState.NOT_DECIDED -> ClipboardConsentRaw.OUTDATED
         }
+
+    /** 此刻有敏感浮层或外壳的其他弹窗（更新提示、补同意）盖着当前页。主线程用。 */
+    internal fun covered(): Boolean = !overlayClear() || otherDialogShowing()
 
     /** 当前没有敏感浮层（首启弹窗、强更、AuthSheet、auth_jump、第三方授权等）。 */
     private fun overlayClear(): Boolean = currentOverlay() !in ClipboardSensitive.overlays
@@ -2055,6 +2058,9 @@ class AppClipboard(
         consumeResult(result)
         searchByName(result.origin, result.title)
     }
+
+    /** 自己发 parse 的识别入口（首页查返利、分享选品、第三方页）收到 42901：进入共享禁用期；没给时长的按默认。 */
+    internal fun onRateLimited(disableMs: Long?) = block(disableMs ?: DEFAULT_BLOCK_MS)
 
     private fun block(millis: Long) {
         gate.start(millis)

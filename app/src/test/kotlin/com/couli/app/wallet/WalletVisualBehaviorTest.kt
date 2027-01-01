@@ -2,12 +2,12 @@ package com.couli.app.wallet
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.wallet.AccountRisk
 import com.couli.feature.wallet.WalletTags
 import kotlinx.serialization.json.JsonObject
 import org.junit.After
@@ -29,23 +29,28 @@ class WalletVisualBehaviorTest {
 
     @After fun close() = host.close()
 
+    // test-change WAL-06（BR-WDR-05 细则、规格 app-wallet §2、§4）：进页仍不预取 rules，点【提现】先问一次；冻结留本页由 WalletWithdrawTapTest 覆盖。
     @Test fun w16RiskWithdrawNavigatesOnceWithNoWalletRulesPrefetchOrWrites() {
         host.launch("risk")
+        host.assertSummaryReads(1)
         rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsEnabled().performClick()
         rule.waitForIdle()
         assertEquals(listOf("Withdraw" to JsonObject(emptyMap())), host.env.opened)
-        host.assertSummaryReads(1)
+        host.assertSummaryReads(1, rules = 1)
         rule.walletTag(WalletTags.TOAST).assertDoesNotExist()
     }
 
     @Test fun normalWithdrawKeepsSameEmptyParamsAndReadCount() {
         host.launch()
         rule.walletTag(WalletTags.WALLET_WITHDRAW).performClick()
+        rule.waitForIdle()
         assertEquals(listOf("Withdraw" to JsonObject(emptyMap())), host.env.opened)
-        host.assertSummaryReads(1)
+        host.assertSummaryReads(1, rules = 1)
     }
 
+    // test-change WAL-08（BR-TEXT-23 细则、BR-TEXT-14 表 C wallet.risk_paused.sub）：只有账号冻结时可点，这里给出账号冻结但类别没有。
     @Test fun w7RiskTextDoesNotInventReasonOrExpiryAndTapKeepsRiskNoticeRoute() {
+        host.env.risk = { AccountRisk("frozen") }
         host.launch("risk")
         rule.walletText("提现已暂停").assertExists()
         assertEquals(0, rule.walletTextCount("fixture_unlisted_reason"))
@@ -78,18 +83,21 @@ class WalletVisualBehaviorTest {
         assertEquals(0, rule.walletTextCount("收益看板"))
     }
 
-    @Test fun staleTapCannotNavigateAndSuccessfulRefreshRestoresOriginalBalance() {
+    // test-change WAL-05（规格 app-wallet §1「断网显示上次数据」2026-12-06）：旧数据时【提现】照常可点，进提现页由它显示自己的断网态。
+    @Test fun staleTapOpensWithdrawAndSuccessfulRefreshRestoresOriginalBalance() {
         host.seedCache()
         host.api.answer = WalletVisualFixtures.offline()
         host.launch()
-        rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsNotEnabled().performClick()
-        assertTrue(host.env.opened.isEmpty())
-        host.assertSummaryReads(1)
+        host.api.rules = WalletVisualFixtures.offline()
+        rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Withdraw" to JsonObject(emptyMap())), host.env.opened)
+        host.assertSummaryReads(1, rules = 1)
         host.refresh(WalletVisualFixtures.ok())
         rule.walletTag(WalletTags.WALLET_STALE).assertDoesNotExist()
         rule.walletTag(WalletTags.WALLET_WITHDRAW).assertIsEnabled()
         rule.walletText("¥12.34").assertExists()
-        host.assertSummaryReads(2)
+        host.assertSummaryReads(2, rules = 1)
     }
 
     @Test fun w17EyeHidesEveryAmountWithoutRequestAndRestoresServerValues() {

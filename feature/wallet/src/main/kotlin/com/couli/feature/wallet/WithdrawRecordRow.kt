@@ -1,6 +1,5 @@
 package com.couli.feature.wallet
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,31 +14,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliDivider
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTag
-import com.couli.core.designsystem.CouliTextStyles
-import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.Skeleton
-import com.couli.core.designsystem.TrailingWrapRow
-import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
-import com.couli.core.wallet.Withdrawal
 
-/** 一段（一个 Lazy 项）：月份标题（12 次文字、缩进 4）+ 若干块；相邻收起行共用一张月卡，展开项单独成卡（W19 / W20，G-W08）。 */
+/** 一段（一个 Lazy 项）：月份标题（12 次文字、缩进 4）+ 每笔一张卡（W19 / W20，G-W08）。 */
 @Composable
 internal fun RecordSectionItem(
     section: RecordSection,
@@ -60,67 +50,8 @@ internal fun RecordSectionItem(
                 )
             }
         }
-        recordBlocks(section.items, ctx.state.expanded).forEach { block ->
-            val first = block.first()
-            if (first.withdrawalId in ctx.state.expanded) {
-                ExpandedRecordCard(RecordRowView(first, ctx), ctx)
-            } else {
-                CollapsedRecordCard(block, ctx)
-            }
-        }
+        section.items.forEach { RecordCard(RecordRowView(it, ctx), ctx) }
     }
-}
-
-/** 月卡：白卡、左右内边距 16，行间 1 分隔线（W20）。 */
-@Composable
-private fun CollapsedRecordCard(
-    items: List<Withdrawal>,
-    ctx: RecordRenderContext,
-) {
-    Column(modifier = Modifier.fillMaxWidth().couliCard()) {
-        items.forEachIndexed { index, item ->
-            if (index > 0) CouliDivider(modifier = Modifier.padding(horizontal = CouliSpacing.space4))
-            CollapsedRecordRow(RecordRowView(item, ctx), ctx)
-        }
-    }
-}
-
-/**
- * 收起行（W21 / W22）：「提现 ¥x」17/600 等宽 + 状态胶囊；时间 · 账号 12 次文字；只画副文案首句（14 主文字）；右侧 20 箭头。
- * 整行一个目标：展开 / 收起（读屏名「展开详情」），读屏描述含完整副文案。
- */
-@Composable
-private fun CollapsedRecordRow(
-    view: RecordRowView,
-    ctx: RecordRenderContext,
-) {
-    val id = view.item.withdrawalId
-    val version = view.version
-    ForgetRecordOnDispose(ctx.keeper, id)
-    // 判据 1：金额、渠道行的脱敏号、副文案经共用整段数字件整段不断；数字串在箭头旁放不下时箭头让位，先独占整行，仍放不下才横滑
-    TrailingWrapRow(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .trackRecord(ctx.keeper, id)
-                .testTag(WalletTags.RECORD_PREFIX + id)
-                .clickable(role = Role.Button, onClickLabel = view.toggleLabel) { ctx.controller.toggle(version, id) }
-                .semantics(mergeDescendants = true) {
-                    stateDescription = view.toggleLabel
-                    contentDescription = view.description
-                }.padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
-        lead = { WholeNumberText(text = view.title, style = CouliTextStyles.bodySemibold.tabular(), color = CouliColors.textPrimary) },
-        badge = { RecordStatusPill(view) },
-        body = {
-            Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-                WholeNumberText(text = view.channel, style = CouliTextStyles.captionAmount, color = CouliColors.textSecondary)
-                recordVisibleSubLines(view.lines, expanded = false).forEach {
-                    WholeNumberText(text = it, style = CouliTypography.footnote.tabular(), color = CouliColors.textPrimary)
-                }
-            }
-        },
-        trailing = { RecordArrow(id, expanded = false) },
-    )
 }
 
 /** 状态胶囊（W21）：色调与图标由 [withdrawalStatusTone] / [withdrawalStatusIcon] 决定，文字取字典。 */
@@ -130,21 +61,17 @@ internal fun RecordStatusPill(view: RecordRowView) {
     CouliTag(text = view.status, tone = withdrawalStatusTone(status), icon = withdrawalStatusIcon(status))
 }
 
-/** 展开箭头（W22）：20、次文字色；展开时翻转朝上。装饰图标，只挂测试标签、不单独播报。 */
+/** 展开箭头（W22）：20、次文字色；收起朝右，展开朝下。装饰图标，只挂测试标签、不单独播报。 */
 @Composable
 internal fun RecordArrow(
     id: String,
     expanded: Boolean,
 ) {
     Icon(
-        imageVector = CouliIcons.chevronDown,
+        imageVector = if (expanded) CouliIcons.chevronDown else CouliIcons.chevron,
         contentDescription = null,
         tint = CouliColors.textSecondary,
-        modifier =
-            Modifier
-                .size(CouliSizes.iconMedium)
-                .rotate(if (expanded) FLIPPED else 0f)
-                .testTag(RECORD_ARROW_PREFIX + id),
+        modifier = Modifier.size(CouliSizes.iconMedium).testTag(RECORD_ARROW_PREFIX + id),
     )
 }
 
@@ -199,8 +126,6 @@ internal fun RecordSkeletonCard(
 internal const val RECORD_ARROW_PREFIX = "record_arrow_"
 internal const val RECORDS_LOADING_TAG = "records_loading"
 internal const val RECORDS_LOADING_MORE_TAG = "records_loading_more"
-
-private const val FLIPPED = 180f
 
 // 骨架尺寸（dp）：行高 98 = 12 + 22 + 8 + 18 + 8 + 18 + 12；无画板精确尺寸，按收起行结构推导
 private const val SKELETON_ROW_HEIGHT = 98

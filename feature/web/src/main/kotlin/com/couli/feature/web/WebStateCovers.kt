@@ -41,7 +41,7 @@ private fun text(key: String): String = DefaultTexts.text(key).orEmpty()
 
 /** 盖满内容区的状态画面：不透明，触摸不落到下面的网页。 */
 @Composable
-private fun Cover(
+internal fun Cover(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {

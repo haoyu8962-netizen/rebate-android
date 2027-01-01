@@ -60,7 +60,9 @@ import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.routing.WebTargets
 import com.couli.app.search.AppSearch
 import com.couli.app.search.SearchDraftTexts
+import com.couli.app.share.AndroidSharePanel
 import com.couli.app.share.AppShare
+import com.couli.app.share.BridgeShare
 import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppProductImages
@@ -1465,6 +1467,22 @@ object AppModule {
         images: AppProductImages,
     ): GallerySaver = GallerySaver(galleryAlbum(context), images::loadOriginal, discard = images::dropBroken)
 
+    /** 桥 share.open 的系统分享：从当前主页面弹面板，图片下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun bridgeShare(
+        @ApplicationContext context: Context,
+        images: AppProductImages,
+        browser: CustomTabAuthBrowserLauncher,
+    ): BridgeShare =
+        BridgeShare(
+            context = context,
+            panel = AndroidSharePanel { browser.activity },
+            discard = images::dropBroken,
+            apps = AndroidInstalledAppProbe(context),
+            download = images::loadOriginal,
+        )
+
     /** 活着的 BridgeHost（APP-04）：撤回同意、切换环境时作废在途桥调用。 */
     @Provides
     @Singleton
@@ -1491,6 +1509,7 @@ object AppModule {
         webAuth: TrustedWebAuth,
         me: Provider<AppMe>,
         gallery: GallerySaver,
+        share: BridgeShare,
     ): AppWeb =
         AppWeb(
             context,
@@ -1509,6 +1528,7 @@ object AppModule {
             webAuth,
             customerService = { me.get().cs },
             gallery = gallery,
+            share = share,
         )
 
     /** 可信 WebView 的切号协调器（F-X-25）：全 App 一份，建好即读持久待清标记（有则补清，冷启动可信页先等补清）。 */

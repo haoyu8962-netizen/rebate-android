@@ -18,13 +18,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialog
-import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.ErrorState
+import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.me.AppealView
@@ -37,6 +37,7 @@ import com.couli.core.me.RiskStanding
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.wallet.MoneySlot
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletError
 import com.couli.core.wallet.WalletJson
@@ -51,7 +52,8 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** 进行中的一笔提现（G16）：金额与提现记录页同一份显示结论（WithdrawalText.of：BR-TEXT-06 状态标题 + 副文案；共性第 36 条）。 */
 data class PendingWithdrawalRow(
-    val amountFen: Long,
+    /** 申请金额；取不到为 null，写「—」（BR-TEXT-10 细则「金额缺失」）。 */
+    val amountFen: Long?,
     val display: WithdrawalDisplay,
 )
 
@@ -301,7 +303,7 @@ class RiskNoticeController(
             val rows =
                 list.items
                     .filter { it.status in PendingWithdrawals.STATUSES }
-                    .map { PendingWithdrawalRow(it.amountFen, WithdrawalText.of(it, sla)) }
+                    .map { PendingWithdrawalRow(it.amountFen, WithdrawalText.of(it, sla, nowMillis = deps.clock())) }
             update { it.copy(withdrawals = rows, withdrawalsError = null, version = it.version + 1) }
         }
     }
@@ -597,15 +599,21 @@ private fun RiskBlocks(
         }
     }
     state.withdrawals.forEach { row ->
-        val value =
-            texts.format(
-                "risk.withdrawal_row",
-                mapOf("amount" to CouliFormat.money(row.amountFen), "status" to WalletDraftTexts.text(row.display.titleKey)),
-            )
+        val amount = MoneySlot.of(row.amountFen, WalletDraftTexts)
+        val status = WalletDraftTexts.text(row.display.titleKey)
+        val value = texts.format("risk.withdrawal_row", mapOf("amount" to amount.shown, "status" to status))
         // 共性第 36 条：值 + 与提现记录页同源的副文案（WithdrawalText.render，同一份 WalletDraftTexts）；整行仍一个合并节点、不可点
         val sublines = WithdrawalText.render(row.display, WalletDraftTexts)
+        val label = texts.text("risk.withdrawals")
+        // 金额取不到时整行另给读法，不念「—」；取得到时照读画面上的字
+        val spoken =
+            if (row.amountFen == null) {
+                (listOf(label, amount.spoken, status) + sublines).joinToString(PriceTerms.SPOKEN_PAUSE)
+            } else {
+                null
+            }
         rows += {
-            RiskInfoRow(texts.text("risk.withdrawals"), value, MeTags.RISK_WITHDRAWALS) { WithdrawalValue(value, sublines) }
+            RiskInfoRow(label, value, MeTags.RISK_WITHDRAWALS, spoken) { WithdrawalValue(value, sublines) }
         }
     }
     if (rows.isNotEmpty()) RiskInfoCard(rows)

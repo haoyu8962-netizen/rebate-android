@@ -469,11 +469,8 @@ class WebContainersInstrumentedTest {
             blocked.countDown()
         }
 
-        override fun onProductIntent(
-            url: String,
-            platform: String?,
-        ) {
-            productIntent = url to platform
+        override fun onProductIntent(intent: ProductIntent) {
+            productIntent = intent.url to intent.platform
             product.countDown()
         }
 

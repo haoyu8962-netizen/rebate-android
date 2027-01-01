@@ -1,6 +1,7 @@
 package com.couli.app.wallet.visual
 
 import java.io.File
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -9,11 +10,17 @@ class WithdrawVisualSourceContractTest {
     @Test fun w53SubmitCallbackAndEnableExpressionStayLiteral() {
         val source = views()
         assertTrue(source.contains("onClick = { controller.submit(version, owner, shownFen) }.tapped(WalletTags.WITHDRAW_SUBMIT)"))
-        assertTrue(
-            source.contains(
-                "enabled = display.submitEnabled && flow.canSubmit && !submitBlocked && !state.serverBlocked && !state.successPending",
-            ),
-        )
+        // BR-WDR-02、规格 app-withdraw「收款账号取不到，【提交】置灰」：可以再加条件，原有五个一个不能少，也不能改成「或」
+        val enable =
+            Regex("""enabled\s*=\s*([^,]*display\.submitEnabled[^,]*),""")
+                .findAll(source)
+                .single()
+                .groupValues[1]
+        val terms = enable.split("&&").map { it.trim() }
+        listOf("display.submitEnabled", "flow.canSubmit", "!submitBlocked", "!state.serverBlocked", "!state.successPending").forEach {
+            assertTrue("【提交】的可用条件缺了 $it：$enable", it in terms)
+        }
+        assertFalse("【提交】的条件只能加严：$enable", enable.contains("||"))
         assertTrue(source.contains(".imePadding()"))
     }
 
@@ -29,7 +36,9 @@ class WithdrawVisualSourceContractTest {
 
     @Test fun w45WithdrawHelpUsesExistingTextAndExplicitOutlinedButton() {
         val source = views()
-        assertTrue(source.contains("\"fee_tax\""))
+        // BR-TEXT-14 表 C withdraw.net_note.*：提现页用自己的一组说明文字
+        listOf("title", "body", "footer").forEach { assertTrue(source.contains("\"withdraw.net_note.$it\"")) }
+        assertFalse(source.contains("\"fee_tax\""))
         assertTrue("提现说明显式给描边，不改变共用默认", source.contains("okVariant = CouliButtonVariant.SECONDARY"))
     }
 

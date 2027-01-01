@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -67,6 +68,8 @@ data class AmountCell(
     val amount: AmountValue? = null,
     /** 金额隐藏时说明行的独立读屏名称；null（默认）= 隐藏时说明行不读（旧行为）。 */
     val hiddenNoteSpoken: String? = null,
+    /** 挂在问号按钮上：说明半屏关闭后把焦点还给它（[CouliSheet] 的 restoreFocusTo）。 */
+    val helpFocus: FocusRequester? = null,
 ) {
     /** 不可拆分的显示段：区间「¥a」「–¥b」只在破折号处折行；手写文字的格按空格分段。 */
     fun segments(masked: Boolean): List<String> = amount?.takeUnless { masked }?.segments() ?: value.split(' ')
@@ -99,6 +102,7 @@ data class AmountCell(
             onHelp: (() -> Unit)? = null,
             hiddenNote: String? = null,
             hiddenNoteSpoken: String? = null,
+            helpFocus: FocusRequester? = null,
         ): AmountCell =
             AmountCell(
                 label = label,
@@ -113,6 +117,7 @@ data class AmountCell(
                 hiddenNote = hiddenNote,
                 amount = value,
                 hiddenNoteSpoken = hiddenNoteSpoken,
+                helpFocus = helpFocus,
             )
     }
 }
@@ -139,6 +144,15 @@ sealed interface AmountValue {
         val text: String,
     ) : AmountValue
 
+    /** 接口没给这一项（BR-TEXT-10 细则「金额缺失」）：显示 [TEXT]，读 [spokenText]（「暂时取不到」，调用方从字典给），不读符号；隐藏时与金额一样写遮罩。 */
+    data class Missing(
+        val spokenText: String,
+    ) : AmountValue {
+        companion object {
+            const val TEXT = "—"
+        }
+    }
+
     /** 不可拆分的显示段。 */
     fun segments(): List<String> =
         when (this) {
@@ -156,6 +170,10 @@ sealed interface AmountValue {
 
             is Text -> {
                 listOf(text)
+            }
+
+            is Missing -> {
+                listOf(Missing.TEXT)
             }
         }
 
@@ -176,15 +194,19 @@ sealed interface AmountValue {
             is Text -> {
                 text
             }
+
+            is Missing -> {
+                spokenText
+            }
         }
 
-    /** 可显示的正金额：单值 > 0；区间合法且上限 > 0。0、负数、异常区间与纯文字都不是。 */
+    /** 可显示的正金额：单值 > 0；区间合法且上限 > 0。0、负数、异常区间、缺失与纯文字都不是。 */
     val isPositiveAmount: Boolean
         get() =
             when (this) {
                 is Amount -> fen > 0
                 is Range -> validRange()
-                is Text -> false
+                is Text, is Missing -> false
             }
 
     private fun Range.validRange(): Boolean = minFen in 0..maxFen && maxFen > 0
@@ -370,7 +392,7 @@ private fun AmountCellView(
                             Modifier.size(CouliSizes.iconTiny).wrapContentSize(unbounded = true)
                         } else {
                             Modifier.offset(x = -CouliSpacing.space3)
-                        },
+                        }.helpTarget(cell.helpFocus),
                 )
             }
         }
@@ -380,6 +402,9 @@ private fun AmountCellView(
         }
     }
 }
+
+/** 问号按钮的焦点目标；没给就不挂。 */
+private fun Modifier.helpTarget(focus: FocusRequester?): Modifier = if (focus != null) couliFocusTarget(focus) else this
 
 /** 标签色与数值色：实底全白；返利强调色只给正金额（[AmountCell.usesRebateAccent]）。 */
 @Composable
@@ -408,8 +433,15 @@ private fun AmountCellValue(
             segments.forEach { AmountText(text = it, style = style, color = color) }
         }
     } else {
-        // 判据 1：单值金额经共用整段数字件（放不下框内横滑）；读屏仍由格名称读，数值本身不进无障碍树
-        WholeNumberText(text = cell.value, style = style, color = color, modifier = Modifier.clearAndSetSemantics { })
+        // 判据 1：单值金额经共用整段数字件（放不下框内横滑）；读屏仍由格名称读，数值本身不进无障碍树（占位符号连文字节点也不留）
+        val placeholder = !masked && cell.amount is AmountValue.Missing
+        WholeNumberText(
+            text = cell.value,
+            style = style,
+            color = color,
+            modifier = Modifier.clearAndSetSemantics { },
+            textModifier = if (placeholder) Modifier.clearAndSetSemantics { } else Modifier,
+        )
     }
 }
 
@@ -452,6 +484,14 @@ data class WalletHeroTexts(
     val hiddenSpoken: String? = null,
 )
 
+/** 主卡的余额取不到（BR-TEXT-10 细则「金额缺失」）：标题、说明与【重试】，文案由调用方从字典给。 */
+@Immutable
+data class WalletHeroFailure(
+    val title: String,
+    val message: String,
+    val retry: StateAction,
+)
+
 /**
  * 可提现余额主卡（GUIDE §7.2，03 §10.2 WalletHeroCard）：狸橙实底、圆角 16、内边距 20；第一行「可提现余额 + 眼睛」与
  * 「提现记录 ›」（放不下整块换行）；白色大字金额 34/700；白底【提现】。卡内白字不小于 14。金额隐藏时显示 [hiddenMask]。
@@ -465,7 +505,7 @@ fun WalletHeroCard(
     hiddenMask: String = "",
     onToggleHidden: (() -> Unit)? = null,
     onRecords: (() -> Unit)? = null,
-    /** 【提现】可点（APP-09 G11：withdraw_enabled=false、待抵扣、风控暂停、断网缓存时置灰）。 */
+    /** 【提现】可点（何时置灰由页面判断）。 */
     withdrawEnabled: Boolean = true,
     /** 【提现】的测试标记（APP-09）。 */
     withdrawModifier: Modifier = Modifier,
@@ -478,6 +518,11 @@ fun WalletHeroCard(
     compactHeader: Boolean = false,
     /** 个人中心使用带弧线的主卡，钱包详情仍可独立选择。 */
     decorated: Boolean = false,
+    /** 【提现】等待中：显示加载圈、不可点，读屏读 [withdrawLoadingLabel]。 */
+    withdrawLoading: Boolean = false,
+    withdrawLoadingLabel: String? = null,
+    /** 非 null：金额换成加载失败加【重试】，不画卡底内容；首行与【提现】照留（置灰仍由 [withdrawEnabled] 给）。 */
+    failure: WalletHeroFailure? = null,
     bottom: @Composable () -> Unit = {},
 ) {
     Column(
@@ -500,6 +545,10 @@ fun WalletHeroCard(
             horizontalGap = CouliSpacing.space3,
             verticalGap = CouliSpacing.space3,
             start = {
+                if (failure != null) {
+                    HeroFailureText(failure)
+                    return@EndWrapRow
+                }
                 // 大字金额经共用整段数字件：放不下时整块换到【提现】上方独占一行（EndWrapRow），独占一行仍放不下才框内横滑（D10-1265）
                 WholeNumberText(
                     text = if (amountHidden) hiddenMask else texts.amount,
@@ -513,20 +562,48 @@ fun WalletHeroCard(
                 )
             },
             end = {
-                CouliButton(
-                    text = texts.withdraw,
-                    onClick = onWithdraw,
-                    variant = CouliButtonVariant.ON_SOLID,
-                    enabled = withdrawEnabled,
-                    modifier = withdrawModifier.heightIn(min = CouliSizes.touchTarget),
-                    pill = decorated,
-                )
+                // 放不下一行时整个按钮换行，靠右对齐
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+                ) {
+                    if (failure != null) {
+                        CouliButton(
+                            text = failure.retry.label,
+                            onClick = failure.retry.onClick,
+                            variant = CouliButtonVariant.ON_SOLID,
+                            enabled = failure.retry.enabled,
+                            modifier = Modifier.heightIn(min = CouliSizes.touchTarget),
+                            pill = decorated,
+                        )
+                    }
+                    CouliButton(
+                        text = texts.withdraw,
+                        onClick = onWithdraw,
+                        variant = CouliButtonVariant.ON_SOLID,
+                        enabled = withdrawEnabled,
+                        loading = withdrawLoading,
+                        loadingDescription = withdrawLoadingLabel,
+                        modifier = withdrawModifier.heightIn(min = CouliSizes.touchTarget),
+                        pill = decorated,
+                    )
+                }
             },
         )
+        if (failure != null) return@Column
         if (decorated) {
             androidx.compose.material3.HorizontalDivider(color = CouliColors.rebateSolidText.copy(alpha = HERO_LINE_OPACITY))
         }
         bottom()
+    }
+}
+
+/** 主卡里的加载失败：标题与一句说明，都是卡内白字。 */
+@Composable
+private fun HeroFailureText(failure: WalletHeroFailure) {
+    Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1 / 2)) {
+        Text(text = failure.title, style = CouliTextStyles.bodySemibold, color = CouliColors.rebateSolidText)
+        Text(text = failure.message, style = CouliTypography.footnote, color = CouliColors.rebateSolidText)
     }
 }
 
@@ -777,6 +854,8 @@ fun InfoStrip(
      * （条不裁剪，溢出落在外层卡片内边距 / 块间距里）。默认关，仍按旧做法放 48 的问号按钮。
      */
     compactHelp: Boolean = false,
+    /** 同 [AmountCell.helpFocus]。 */
+    helpFocus: FocusRequester? = null,
 ) {
     val help: (@Composable () -> Unit)? =
         if (helpLabel != null && onHelp != null) {
@@ -787,7 +866,9 @@ fun InfoStrip(
                     onClick = onHelp,
                     tint = CouliColors.textSecondary,
                     iconSize = if (compactHelp) CouliSizes.iconTiny else CouliSizes.iconSmall,
-                    modifier = if (compactHelp) Modifier.size(CouliSizes.iconTiny).wrapContentSize(unbounded = true) else Modifier,
+                    modifier =
+                        (if (compactHelp) Modifier.size(CouliSizes.iconTiny).wrapContentSize(unbounded = true) else Modifier)
+                            .helpTarget(helpFocus),
                 )
             }
         } else {

@@ -136,12 +136,25 @@ class WalletVectorTest {
         for (row in rows) {
             val label = "$group.${row.text("name")}"
             try {
-                match(evaluate(group, row, label), row.obj("expect"), label)
+                match(evaluate(group, row, label), expectation(group, row), label)
             } catch (_: Exception) {
                 // 不把解析库或生产函数异常中的原始输入写入报告。
                 throw AssertionError("$label：接线或类型错误")
             }
         }
+    }
+
+    /**
+     * withdrawalText 旧组的单没有契约必填的 sub_text_branch，副文案一栏已由 visualWithdrawSubText 组（按服务端分支选句，BR-WDR-25）取代；
+     * 旧组仍核对标题、【修改收款账号】与到账标签，不认识的状态、不认识的渠道两行仍整行核对。
+     */
+    private fun expectation(
+        group: String,
+        row: JsonObject,
+    ): JsonObject {
+        val expect = row.obj("expect")
+        val whole = setOf("G08_unknown_status_no_subtitle", "G08_unknown_channel_only_channel_and_mask")
+        return if (group == "withdrawalText" && row.text("name") !in whole) JsonObject(expect - "subLines") else expect
     }
 
     private fun evaluate(

@@ -27,14 +27,13 @@ class WithdrawRecordsV2TargetsTest {
 
     @After fun close() = host.close()
 
-    @Test fun serviceVisualRowIs44AndTargetDoesNotRaiseItTo48() {
+    @Test fun serviceButtonFillsTheCardWidthAndKeeps48() {
         host.launch("pending", focus = "PENDING")
-        val hint = rule.recordText(host.texts.text("withdraw.irrevocable"), "PENDING").fetchSemanticsNode()
         val button = rule.onNodeWithTag(WalletTags.RECORD_CS).fetchSemanticsNode()
-        val row = outerBounds(commonLayout(hint.layoutInfo, button.layoutInfo))
+        val card = rule.record("PENDING").fetchSemanticsNode().boundsInRoot
         val d = button.layoutInfo.density.density
-        assertEquals("客服视觉行按画板44dp，命中扩展不得参与父行测量", 44f, row.height / d, 1f)
-        assertEquals("联系客服视觉按钮44dp", 44f, button.recordUnclippedBounds().height / d, 1f)
+        assertEquals("联系客服占满卡片内容宽", card.width / d - 32f, button.boundsInRoot.width / d, 1f)
+        assertTrue("按钮本身就有 48dp 高", button.recordUnclippedBounds().height / d >= 48f)
         assertTargetSeparated(WalletTags.RECORD_CS)
     }
 
@@ -66,8 +65,9 @@ class WithdrawRecordsV2TargetsTest {
             rule.touchRecordEdge(WalletTags.RECORD_COPY, edge)
             assertEquals(List(edge + 1) { "20260928200040011100" }, host.env.copies)
             assertEquals("复制边缘不得点中客服", edge, host.env.contacts.size)
-            assertTargetSeparated(WalletTags.RECORD_CS)
-            rule.touchRecordEdge(WalletTags.RECORD_CS, edge)
+            val card = if (edge % 2 == 0) "PAID" else "FAILED"
+            assertTargetSeparated(WalletTags.RECORD_CS, card)
+            rule.touchRecordEdge(WalletTags.RECORD_CS, edge, card)
             assertEquals(List(edge + 1) { "WithdrawRecords" }, host.env.contacts)
             assertEquals("客服边缘不得点中复制", edge + 1, host.env.copies.size)
             assertEquals("不能抢到收起动作", setOf("PAID", "FAILED"), host.controller.state.value.expanded)
@@ -91,8 +91,11 @@ class WithdrawRecordsV2TargetsTest {
         }
     }
 
-    private fun assertTargetSeparated(tag: String) {
-        val target = rule.onNodeWithTag(tag, useUnmergedTree = true).performScrollTo().fetchSemanticsNode()
+    private fun assertTargetSeparated(
+        tag: String,
+        id: String? = null,
+    ) {
+        val target = rule.recordTarget(tag, id).performScrollTo().fetchSemanticsNode()
         val bounds = target.touchBoundsInRoot
         val d = target.layoutInfo.density.density
         assertTrue("$tag 真实命中区≥48×48dp", bounds.width >= 48 * d && bounds.height >= 48 * d)

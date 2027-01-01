@@ -5,12 +5,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.couli.app.product.commonLayout
-import com.couli.app.product.outerBounds
 import com.couli.app.product.productPixels
 import com.couli.app.product.textLayout
 import com.couli.core.wallet.WalletDraftTexts
@@ -78,21 +79,19 @@ class WithdrawRecordsVisualStructureTest {
         )
     }
 
-    @Test fun w20SameMonthRowsShareOneSurfaceWithoutTwelveDpCanvasGaps() {
+    @Test fun w20EachRecordIsItsOwnCardTwelveDpApartUnderOneMonthTitle() {
         host.launch("same_month")
         val a = rule.record("PENDING").fetchSemanticsNode()
         val b = rule.record("FAILED").fetchSemanticsNode()
-        val common = commonLayout(a.layoutInfo, b.layoutInfo)
-        val list = rule.onNodeWithTag(WalletTags.RECORDS_LIST).fetchSemanticsNode()
-        assertTrue("同月必须有列表以内的共同卡片", outerBounds(common).height < list.boundsInRoot.height)
+        assertEquals("同月只写一次月份", 1, rule.drawnTexts().count { it == "2026 年 10 月" })
         val d = a.layoutInfo.density.density
-        assertTrue("收起行间只能有分隔线", b.boundsInRoot.top - a.boundsInRoot.bottom <= 2 * d)
+        assertEquals("每笔一张卡，卡间留白 12", 12f, (b.boundsInRoot.top - a.boundsInRoot.bottom) / d, 1f)
         val title = rule.recordText("提现 ¥10", "PENDING").fetchSemanticsNode()
         assertEquals("收起行上留白12", 12f, (title.boundsInRoot.top - a.boundsInRoot.top) / d, 1f)
         val x = a.boundsInRoot.left + 20 * d
-        val gap = Rect(x, a.boundsInRoot.bottom - d, x + 30 * d, b.boundsInRoot.top + d)
-        val pixels = rule.productPixels()
-        assertEquals("连接处不能露出画布色", 0, pixels.recordColorCount(gap, host.colors.getValue("background.canvas").toArgb()))
+        val gap = Rect(x, a.boundsInRoot.bottom, x + 30 * d, b.boundsInRoot.top)
+        val canvas = rule.productPixels().recordColorCount(gap, host.colors.getValue("background.canvas").toArgb())
+        assertTrue("两张卡之间露出画布色", canvas > gap.width * gap.height * .5f)
     }
 
     @Test fun w20MonthBoundaryIsShanghaiAndRowsHaveUniqueIds() {
@@ -108,7 +107,6 @@ class WithdrawRecordsVisualStructureTest {
 
     @Test fun w22CollapsedOnlyFirstLineButSpokenNameRetainsFrozenAmount() {
         host.launch("pending")
-        val first = WalletDraftTexts.text("withdraw.sla_default")
         val item =
             host.controller.state.value.items
                 .single()
@@ -116,20 +114,24 @@ class WithdrawRecordsVisualStructureTest {
             com.couli.core.wallet.WithdrawalText
                 .render(
                     com.couli.core.wallet.WithdrawalText
-                        .of(item, null),
+                        .of(item, null, WalletDraftTexts, WithdrawRecordsVisualFixtures.now),
                     WalletDraftTexts,
                 )
+        assertEquals("预计 10-15 10:00 前完成审核", lines.first())
         rule.recordText(lines.first(), "PENDING").assertIsDisplayed()
-        assertTrue("冻结句只进读屏或展开", rule.drawnTexts().none { it == lines[1] })
-        listOf(false, true).forEach { unmerged ->
-            val names =
-                rule
-                    .onAllNodes(
-                        androidx.compose.ui.test
-                            .hasContentDescription(lines[1], substring = true),
-                        unmerged,
-                    ).fetchSemanticsNodes()
-            assertEquals("整行完整读屏且不重复：$first", 1, names.size)
+        listOf(WalletDraftTexts.text("withdraw.sla_default"), "¥10 已冻结").forEach { note ->
+            assertTrue("前置：$note 仍在完整副文案里", note in lines)
+            assertTrue("$note 只进读屏或展开", rule.drawnTexts().none { it.contains(note) })
+            listOf(false, true).forEach { unmerged ->
+                val names =
+                    rule
+                        .onAllNodes(
+                            androidx.compose.ui.test
+                                .hasContentDescription(note, substring = true),
+                            unmerged,
+                        ).fetchSemanticsNodes()
+                assertEquals("整行完整读屏且不重复：$note", 1, names.size)
+            }
         }
     }
 
@@ -147,48 +149,28 @@ class WithdrawRecordsVisualStructureTest {
         )
     }
 
-    @Test fun w23ExpandedItemLeavesMonthSurfaceAndHasSeparateLargeHeader() {
+    @Test fun w23ExpandedHeaderKeepsTheCollapsedTitleAndNeverRepeatsTheAmount() {
         host.launch("same_month")
+        val before =
+            rule
+                .recordText("提现 ¥8", "FAILED")
+                .textLayout()
+                .layoutInput.style
         host.toggle("FAILED")
         val card = rule.record("FAILED").fetchSemanticsNode()
         val previous = rule.record("PENDING").fetchSemanticsNode()
         val d = card.layoutInfo.density.density
-        assertTrue("展开卡与上一个收起区隔开", card.boundsInRoot.top - previous.boundsInRoot.bottom >= 10 * d)
-        val values =
-            rule.onAllNodes(
-                androidx.compose.ui.test
-                    .hasText("¥8") and
-                    androidx.compose.ui.test
-                        .hasAnyAncestor(
-                            androidx.compose.ui.test
-                                .hasTestTag(WalletTags.RECORD_PREFIX + "FAILED"),
-                        ),
-                true,
-            )
-        assertTrue("金额头独立，不能仍拼申请金额", values.fetchSemanticsNodes().size >= 2)
-        val style = values[0].textLayout().layoutInput.style
-        assertEquals(28f, style.fontSize.value, .01f)
-        assertEquals(700, style.fontWeight?.weight)
-        assertTrue(style.fontFeatureSettings.orEmpty().contains("tnum"))
-        val labels =
-            rule.onAllNodes(
-                androidx.compose.ui.test
-                    .hasText("申请金额") and
-                    androidx.compose.ui.test
-                        .hasAnyAncestor(
-                            androidx.compose.ui.test
-                                .hasTestTag("record_FAILED"),
-                        ),
-                true,
-            )
-        assertEquals(
-            "头部标签仍为12sp",
-            12f,
-            labels[0]
-                .textLayout()
-                .layoutInput.style.fontSize.value,
-            .01f,
-        )
+        assertEquals("展开后仍与上一张卡隔 12", 12f, (card.boundsInRoot.top - previous.boundsInRoot.bottom) / d, 1f)
+        val title = rule.recordText("提现 ¥8", "FAILED")
+        assertEquals("展开不换标题样式", before, title.textLayout().layoutInput.style)
+        assertTrue(before.fontFeatureSettings.orEmpty().contains("tnum"))
+        rule.recordText("申请金额", "FAILED").assertDoesNotExist()
+        rule.recordText("¥8", "FAILED").assertDoesNotExist()
+        // 三步进度里没成功的一步也写状态标题；这里只看卡头那一个
+        val inProgress = hasAnyAncestor(hasTestTag("record_progress"))
+        val inCard = hasAnyAncestor(hasTestTag(WalletTags.RECORD_PREFIX + "FAILED"))
+        val pill = rule.onNode(hasText("打款未成功") and inCard and !inProgress, useUnmergedTree = true)
+        assertEquals("状态标签紧跟在金额后面", title.fetchSemanticsNode().boundsInRoot.right, pill.fetchSemanticsNode().boundsInRoot.left, 40 * d)
     }
 
     @Test fun w30EndLabelIsCenteredInList() {

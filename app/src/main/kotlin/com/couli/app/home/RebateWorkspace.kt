@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,51 +26,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
-import com.couli.app.clipboard.ClipboardDraftTexts
 import com.couli.app.clipboard.RebateLookup
 import com.couli.app.clipboard.RebatePage
-import com.couli.app.clipboard.canViewProduct
-import com.couli.app.search.SearchDraftTexts
 import com.couli.core.clipboard.ClipboardRules
-import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliDivider
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.ErrorAnnouncement
+import com.couli.core.designsystem.ListRow
 import com.couli.core.designsystem.NavBar
-import com.couli.core.designsystem.PriceTagMain
-import com.couli.core.designsystem.ProductCardMapper
-import com.couli.core.designsystem.RebateKind
-import com.couli.core.designsystem.RebateTag
+import com.couli.core.designsystem.NoticeBar
 import com.couli.core.designsystem.couliCard
-import com.couli.core.network.ResultSignals
 import com.couli.generated.DefaultTexts
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 private val workspaceWidth = 600.dp
-private const val NO_REBATE_KEY = "no_rebate.notice"
-private const val SIMILAR_KEY = "btn.search_similar"
-private const val LINK_LIMIT_KEY = "agent.notice.link_limit"
-private const val OFF_SHELF_KEY = "error.30141"
-private const val OFF_SHELF = "off_shelf"
 
 @Composable
 internal fun RebateWorkspace(
     board: AppClipboard,
-    onSearch: () -> Unit,
+    onSearch: (String?) -> Unit,
     onHelp: () -> Unit,
     onOrders: (() -> Unit)? = null,
     onLedger: (() -> Unit)? = null,
@@ -142,37 +133,73 @@ private fun RebateLookup.savePosition(
 @Composable
 private fun RebateInput(
     board: AppClipboard,
-    onSearch: () -> Unit,
+    onSearch: (String?) -> Unit,
 ) {
     val desk = board.rebateLookup
     val blocked by board.blocked.collectAsStateWithLifecycle()
-    val busy by board.busy.collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
-    val available = desk.input.isNotBlank() && !busy && !blocked
+    // 平台购买状态变了要重新判断这一条出不出卡
+    val items = version.let { desk.items() }
+    val batch = desk.entries.size > 1 && desk.response != null
+    // 有商品时先收起原文，让商品靠上；一件都没查到就摊开，方便直接改
+    var open by remember(desk.response) { mutableStateOf(items.none { it.notice == null }) }
+    Column(
+        Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        if (batch) BatchSummary(desk, open, { open = !open }, onSearch)
+        if (!batch || open) RebateForm(board, blocked, titled = !batch)
+    }
+    if (desk.loading) return
+    if (desk.pastedNothing) PastedNothing()
+    when {
+        items.size > 1 || (batch && items.any { it.notice == null }) -> LookupList(board, items, blocked, onSearch)
+        items.isNotEmpty() -> LookupResult(board, items.single(), blocked, onSearch)
+        blocked -> Text(DefaultTexts.text(BUSY_KEY).orEmpty(), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        desk.input.isBlank() -> LookupLinks(desk) { onSearch(null) }
+    }
+}
+
+/** 剪贴板里没有文字，下面的结果还在：只说这一句，读屏也读一遍。 */
+@Composable
+private fun PastedNothing() {
+    val text = DefaultTexts.text(UNRECOGNIZED_KEY).orEmpty()
+    ErrorAnnouncement(text, actionFocus = null)
+    NoticeBar(text)
+}
+
+@Composable
+private fun RebateForm(
+    board: AppClipboard,
+    blocked: Boolean,
+    titled: Boolean,
+) {
+    val desk = board.rebateLookup
+    val busy by board.busy.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
+    val empty = desk.input.isBlank()
+    if (titled) {
+        val title =
+            desk.platform?.let { ClipboardRules.displayNameOf(it) + RebateCopy.PLATFORM_LINK }
+                ?: if (empty) RebateCopy.PASTE_HERE else RebateCopy.SOURCE
+        Text(title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+    }
     RebateField(board, !busy && !blocked && !desk.loading)
+    val asked = !empty && (desk.response != null || desk.messageKey != null)
     CouliButton(
-        if (desk.response == null && desk.messageKey == null) RebateCopy.CHECK else RebateCopy.AGAIN,
+        if (asked) RebateCopy.AGAIN else RebateCopy.CHECK,
         {
             // 收起键盘，结果才不会被挡在键盘后面
             focus.clearFocus()
             desk.submit()
         },
         Modifier.fillMaxWidth().testTag("rebate.submit"),
-        enabled = available,
+        // 查过以后，主按钮让给结果里的下一步
+        variant = if (asked) CouliButtonVariant.SECONDARY else CouliButtonVariant.PRIMARY,
+        enabled = !empty && !busy && !blocked,
         loading = desk.loading,
         loadingDescription = RebateCopy.PROGRESS,
     )
-    if (!desk.loading) {
-        RebateStatus(desk, blocked)
-        key(version) { RebateResults(board) }
-        CouliButton(
-            ClipboardDraftTexts.text("clipboard.search_by_name"),
-            onSearch,
-            Modifier.fillMaxWidth(),
-            variant = CouliButtonVariant.TEXT,
-        )
-    }
 }
 
 @Composable
@@ -181,148 +208,42 @@ private fun RebateField(
     canPaste: Boolean,
 ) {
     val desk = board.rebateLookup
-    var emptyClip by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        val title = desk.platform?.let { ClipboardRules.displayNameOf(it) + RebateCopy.PLATFORM_LINK } ?: RebateCopy.SOURCE
-        Text(title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
-        CouliTextField(
-            value = desk.input,
-            onValueChange = {
-                emptyClip = false
-                desk.edit(it)
-            },
-            modifier = Modifier.fillMaxWidth().testTag("rebate.input"),
-            placeholder = RebateCopy.INPUT,
-            clearLabel = RebateCopy.CLEAR,
-            singleLine = false,
-            multilineMinLines = 3,
-            mutedSurface = true,
-            trailing = {
-                CouliButton(
-                    RebateCopy.PASTE,
-                    {
-                        val value = board.pasteForRebate()
-                        emptyClip = value == null
-                        if (value != null) desk.edit(value)
-                    },
-                    Modifier.testTag("rebate.paste"),
-                    variant = CouliButtonVariant.TEXT,
-                    size = CouliButtonSize.COMPACT,
-                    enabled = canPaste,
-                    leadingIcon = CouliIcons.copy,
-                    leadingIconSize = CouliSizes.iconSmall,
-                )
-            },
-        )
-        if (emptyClip) Text(RebateCopy.EMPTY_CLIP, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-    }
-}
-
-@Composable
-private fun RebateStatus(
-    desk: RebateLookup,
-    blocked: Boolean,
-) {
-    val action = desk.response
-    val error = if (blocked) "error.42901" else desk.messageKey ?: action?.textKey
-    val label =
-        when {
-            error != null -> {
-                val message = ClipboardDraftTexts.text(error).ifBlank { RebateCopy.FAILED }
-                if (action?.showTrace6 == true) ResultSignals.withTrace6(message, action.traceId) else message
-            }
-
-            action == null -> {
-                RebateCopy.LOOKUP_HELP
-            }
-
-            else -> {
-                RebateCopy.summary(desk.submittedCount, desk.rows().size, desk.duplicateCount)
-            }
-        }
-    Text(label, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-    if (desk.truncated && error == null) {
-        Text(
-            DefaultTexts.text(LINK_LIMIT_KEY).orEmpty(),
-            Modifier.testTag("rebate.limit"),
-            style = CouliTypography.footnote,
-            color = CouliColors.textSecondary,
-        )
-    }
-}
-
-@Composable
-private fun RebateResults(board: AppClipboard) {
-    board.rebateLookup.rows().forEachIndexed { index, row ->
-        val card = row.card
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .testTag("rebate.row.$index")
-                .couliCard()
-                .padding(CouliSpacing.space4),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        ) {
-            if (board.rebateLookup.submittedCount > 1) {
-                Text(RebateCopy.resultNumber(index + 1), style = CouliTextStyles.footnoteSemibold, color = CouliColors.textSecondary)
-            }
-            if (card == null || row.errorCode != null) {
-                val message = ClipboardDraftTexts.text("error.${row.errorCode}").ifBlank { RebateCopy.FAILED }
-                Text(message, style = CouliTypography.body, color = CouliColors.textSecondary)
-            } else {
-                RebateQuote(board, card)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RebateQuote(
-    board: AppClipboard,
-    card: JsonObject,
-) {
-    val mapped = ProductCardMapper.map(card, SearchDraftTexts, purchaseStatus = board.purchaseStatusOf(card))
-    val data = mapped.data
-    if ((card["availability"] as? JsonPrimitive)?.content == OFF_SHELF) {
-        // 下架卡不显示价格与返利，只留标题、「商品已下架」和【搜相似商品】（BR-PRICE-14 细则）；下架优先于「暂无返利」
-        BadgedTitle(data.platformName, data.title, style = CouliTextStyles.bodySemibold)
-        Text(DefaultTexts.text(OFF_SHELF_KEY).orEmpty(), style = CouliTypography.body, color = CouliColors.textSecondary)
-        CouliButton(
-            DefaultTexts.text(SIMILAR_KEY).orEmpty(),
-            { board.rebateLookup.searchSimilar(card) },
-            Modifier.testTag("rebate.similar"),
-            size = CouliButtonSize.COMPACT,
-            variant = CouliButtonVariant.SECONDARY,
-        )
-        return
-    }
-    if (data.rebate.kind == RebateKind.NONE) {
-        Text(DefaultTexts.text(NO_REBATE_KEY).orEmpty(), style = CouliTypography.body, color = CouliColors.textSecondary)
-        CouliButton(
-            DefaultTexts.text(SIMILAR_KEY).orEmpty(),
-            { board.rebateLookup.searchSimilar(card) },
-            Modifier.testTag("rebate.similar"),
-            size = CouliButtonSize.COMPACT,
-            variant = CouliButtonVariant.SECONDARY,
-        )
-        return
-    }
-    BadgedTitle(data.platformName, data.title, style = CouliTextStyles.bodySemibold)
-    if (mapped.priceUnavailable) {
-        Text(data.priceUnavailableText.orEmpty(), style = CouliTypography.body, color = CouliColors.textSecondary)
-    } else {
-        data.price?.let { PriceTagMain(it) }
-        RebateTag(data.rebate)
-        data.staleNote?.let { Text(it, style = CouliTypography.footnote, color = CouliColors.textSecondary) }
-    }
-    CouliButton(
-        RebateCopy.DETAIL,
-        { board.rebateLookup.viewCard(card) },
-        size = CouliButtonSize.COMPACT,
-        variant = CouliButtonVariant.SECONDARY,
-        enabled = board.canViewProduct(card),
+    CouliTextField(
+        value = desk.input,
+        onValueChange = desk::edit,
+        modifier = Modifier.fillMaxWidth().testTag("rebate.input"),
+        placeholder = RebateCopy.INPUT,
+        clearLabel = RebateCopy.CLEAR,
+        singleLine = false,
+        multilineMinLines = 3,
+        mutedSurface = true,
+        trailing = {
+            CouliButton(
+                RebateCopy.PASTE,
+                { board.pasteForRebate()?.let(desk::edit) ?: desk.nothingToPaste() },
+                Modifier.testTag("rebate.paste"),
+                variant = CouliButtonVariant.TEXT,
+                size = CouliButtonSize.COMPACT,
+                enabled = canPaste,
+                leadingIcon = CouliIcons.copy,
+                leadingIconSize = CouliSizes.iconSmall,
+            )
+        },
     )
 }
+
+/** 还没输入时的两个去处。 */
+@Composable
+private fun LookupLinks(
+    desk: RebateLookup,
+    onSearch: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().couliCard().clip(RoundedCornerShape(CouliRadius.card))) {
+        ListRow(RebateCopy.BY_NAME, Modifier.testTag("rebate.link.search"), onClick = onSearch)
+        CouliDivider(inset = CouliSpacing.space4)
+        ListRow(RebateCopy.HOW_TO_READ, Modifier.testTag("rebate.link.guide"), onClick = { desk.show(RebatePage.GUIDE) })
+    }
+}
+
+private const val BUSY_KEY = "error.42901"
+private const val UNRECOGNIZED_KEY = "error.30132"

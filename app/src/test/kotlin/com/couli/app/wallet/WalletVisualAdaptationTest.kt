@@ -80,9 +80,9 @@ class WalletVisualAdaptationTest {
                 .layoutInput.style.color,
         )
         assertEquals(
-            host.primary,
+            host.secondary,
             rule
-                .walletText("10 月结算")
+                .walletText("最早预计 10 月结算")
                 .walletTextLayout()
                 .layoutInput.style.color,
         )
@@ -97,8 +97,8 @@ class WalletVisualAdaptationTest {
         // 同一视口里取两格坐标；不要分别滚动后比较两个不同滚动偏移。
         assertTrue("200% 主卡底部两格纵排", withdrawn.walletBounds().top > frozenTop)
         rule.walletTag(WalletTags.WALLET_ESTIMATED).performScrollTo()
-        assertTrue("200% 预估与月份纵排", rule.walletText("最早预计").walletBounds().top > rule.walletText("¥56.78").walletBounds().top)
-        listOf("¥12.34", "提现", "提现记录", "¥56.78", "10 月结算", "其中已收货 ¥34.56", "订单", "余额流水").forEach {
+        assertTrue("200% 预估与月份纵排", rule.walletText("最早预计 10 月结算").walletBounds().top > rule.walletText("¥56.78").walletBounds().top)
+        listOf("¥12.34", "提现", "提现记录", "¥56.78", "最早预计 10 月结算", "其中已收货 ¥34.56", "订单", "余额流水").forEach {
             rule.walletText(it).performScrollTo().assertWalletTextWhole()
         }
         host.assertSummaryReads(1)

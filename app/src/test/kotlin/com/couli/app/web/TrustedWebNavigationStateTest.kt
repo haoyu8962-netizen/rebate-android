@@ -21,6 +21,9 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasClickAction
@@ -491,7 +494,66 @@ class TrustedWebNavigationStateTest {
         assertEquals("也不卡住切号", true, settled)
     }
 
+    // ---------------------------------------------------------------- 大图
+
+    /** 大图是旧网页打开的（可能是邀请海报），旧网页不在了就一起收起；新网页可以再打开自己的。 */
+    @Test
+    fun aNewDocumentClosesThePictureTheOldOneOpened() {
+        start()
+        loaded()
+        openPicture()
+        client { onPageStarted(it, NEXT, null) }
+        assertEquals("大图随旧网页收起", 0, pictureCount())
+        openPicture()
+    }
+
+    @Test
+    fun switchingAccountClosesThePictureBeforeTheNewPageShows() = pictureClosesOn { it.observe(WebAuthIdentity(true, NEW_ACCOUNT, 2L)) }
+
+    @Test
+    fun loggingOutClosesThePictureBeforeTheNewPageShows() = pictureClosesOn { it.sessionCleared("logout") }
+
+    private fun pictureClosesOn(change: (TrustedAuthSync) -> Unit) {
+        val coordinator = switchable()
+        start(coordinator)
+        loaded()
+        openPicture()
+        val old = webView()
+        onUi { change(coordinator) }
+        settle()
+        onUi { shadowOf(old).webViewClient.onPageFinished(old, BLANK) }
+        settle()
+        assertNotSame("前提：已换成新页面，它还没有内容", old, webView())
+        assertTrue("前提：新页面还在加载", overlay())
+        assertEquals("上一个账号的大图不留给下一个人看", 0, pictureCount())
+        loaded()
+        assertEquals(0, pictureCount())
+    }
+
+    /** 旧网页一直拆不掉：到时限显示加载失败，大图同样不留着。 */
+    @Test
+    fun thePictureIsGoneEvenWhenTheAccountSwitchCannotFinish() {
+        val coordinator = switchable()
+        start(coordinator)
+        loaded()
+        openPicture()
+        onUi { coordinator.observe(WebAuthIdentity(true, NEW_ACCOUNT, 2L)) }
+        settle()
+        idleFor(TimeUnit.MILLISECONDS.toSeconds(SYNC_TIMEOUT_MS) + 1)
+        assertEquals("前提：切号没换成，显示加载失败", 1, failedCount())
+        assertEquals(0, pictureCount())
+    }
+
     // ---------------------------------------------------------------- 辅助
+
+    /** 网页打开大图（media.previewImage），停在第 2 张。 */
+    private fun openPicture() {
+        onUi { checkNotNull(ui).previewImages(List(PICTURES) { "https://img.example.test/poster-$it.png" }, 1) }
+        settle()
+        assertEquals("前提：大图开着", 1, pictureCount())
+    }
+
+    private fun pictureCount(): Int = composeRule.onAllNodes(PICTURE_POSITION).fetchSemanticsNodes().size
 
     private fun switchable(): TrustedAuthSync {
         val coordinator = TrustedAuthSync(scope, Journal(), Owner(), Store(), SYNC_TIMEOUT_MS).also { sync = it }
@@ -707,6 +769,17 @@ class TrustedWebNavigationStateTest {
         const val OLD_TITLE = "old-account-title"
         const val OLD_BAR = "old-account-bar"
         const val SETTLE_ROUNDS = 5
+        const val PICTURES = 3
+
+        /** 大图上的「2 / 3」。 */
+        val PICTURE_POSITION =
+            SemanticsMatcher("2 / $PICTURES") { node ->
+                val position = Regex("""2\s*/\s*$PICTURES""")
+                node.config
+                    .getOrNull(SemanticsProperties.Text)
+                    .orEmpty()
+                    .any { position.matches(it.text) }
+            }
         const val SYNC_TIMEOUT_MS = 60_000L
         val LOADING = DefaultTexts.text("state.loading").orEmpty()
         val FAILED = DefaultTexts.text("h5.load_failed").orEmpty()

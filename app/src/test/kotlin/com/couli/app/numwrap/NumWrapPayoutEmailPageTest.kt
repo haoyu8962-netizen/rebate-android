@@ -15,9 +15,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.wallet.visual.PayoutIdentityPage
 import com.couli.app.wallet.visual.PayoutIdentityVisualFixtures
 import com.couli.app.wallet.visual.PayoutIdentityVisualHost
-import com.couli.core.designsystem.CouliTextStyles
+import com.couli.core.designsystem.CouliTypography
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.feature.wallet.WalletTags
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,8 +34,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * D10-1513 页面用例（测试 r7，按 D10-1521 退路调整）：收款账号页绑定后的当前账号（PayoutAccountScreen BoundCard，`payout_bound`），w320 × 200%。
  * 退路口径：WholeNumberText 回到 r6（最长不可断段放不下就整段横滑）；只在这个绘制点，不含任何数字的账号串改用普通可换行 Text。
- * - 夹具 boundStress 的脱敏邮箱（不含数字）：换行成多行、不横滑（没有 AmountOverflow，或有也三项 false；没有横滑范围）、不裁切（每个字符都在可视窗口内）、
- *   读屏整串（文字节点是完整串；合并树里读得到原串或「星号」读法）、不缩字（amountTitle 令牌、真 200%）。先核前提：最长不可断段宽于视口（走 r6 共用件必横滑）。
+ * - 夹具 boundStress 换成更长的脱敏邮箱（不含数字）：换行成多行、不横滑（没有 AmountOverflow，或有也三项 false；没有横滑范围）、不裁切（每个字符都在可视窗口内）、
+ *   读屏整串（文字节点是完整串；合并树里读得到原串或「星号」读法）、不缩字（footnote 令牌、真 200%）。先核前提：最长不可断段宽于视口（走 r6 共用件必横滑）。
  * - 夹具 boundAlipay 的 138****5678（含数字）：照旧走共用整段数字件（AmountOverflow 语义存在），整段不断、不缩字、首尾可达、读屏完整。
  * 不改 PayoutIdentityVisualAdaptationTest。
  */
@@ -82,7 +84,7 @@ class NumWrapPayoutEmailPageTest {
                     box.bottom <= ys.endInclusive + 1f,
             )
         }
-        assertEquals("$where：缩字（字号须是 amountTitle 令牌）", CouliTextStyles.amountTitle.fontSize, result.layoutInput.style.fontSize)
+        assertEquals("$where：缩字（字号须是 footnote 令牌）", CouliTypography.footnote.fontSize, result.layoutInput.style.fontSize)
         assertEquals("$where：须真 200%", FONT_SCALE, result.layoutInput.density.fontScale, 0.01f)
     }
 
@@ -103,7 +105,9 @@ class NumWrapPayoutEmailPageTest {
     }
 
     private fun launch(fixture: String) {
-        host.api.payout = PayoutIdentityVisualFixtures.ok(PayoutIdentityVisualFixtures.payout(fixture))
+        val saved = PayoutIdentityVisualFixtures.payout(fixture)
+        val shown = if (fixture == "boundStress") JsonObject(saved + ("masked_account" to JsonPrimitive(EMAIL))) else saved
+        host.api.payout = PayoutIdentityVisualFixtures.ok(shown)
         host.launch(PayoutIdentityPage.PAYOUT, fontScale = FONT_SCALE)
         rule.onNodeWithTag(WalletTags.PAYOUT_BOUND, useUnmergedTree = true).performScrollTo()
     }
@@ -143,11 +147,11 @@ class NumWrapPayoutEmailPageTest {
     private companion object {
         const val FONT_SCALE = 2f
 
-        /** 夹具 boundStress 的脱敏邮箱（specs/wallet-vectors.json visualPayout.payout.boundStress.masked_account）。 */
-        const val EMAIL = "zhangsan.payout.visual.stress***@example-mail.com"
+        /** 比夹具 boundStress 的脱敏邮箱域名更长：明细行 14 号字下，最长不可断段仍宽于视口。 */
+        const val EMAIL = "zhangsan.payout.visual.stress***@examplevisualstress-mail.com"
 
         /** 夹具 boundAlipay 的脱敏手机号。 */
         const val MASKED = "138****5678"
-        val TOKEN = NumToken(CouliTextStyles.amountTitle.fontSize, FONT_SCALE)
+        val TOKEN = NumToken(CouliTypography.footnote.fontSize, FONT_SCALE)
     }
 }

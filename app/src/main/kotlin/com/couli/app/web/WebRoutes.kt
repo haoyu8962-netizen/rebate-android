@@ -42,7 +42,7 @@ fun WebPageRoute(
     onClose: () -> Unit,
 ) {
     val url = page.param("url").orEmpty()
-    TrustedRoute(url, web, routing, onClose) { url }
+    TrustedRoute(RouteNames.WEB_PAGE, url, web, routing, onClose) { url }
 }
 
 /**
@@ -62,6 +62,7 @@ fun H5RoutePage(
 ) {
     val url = remember(page.paramsJson, spec, web) { web.h5Url(spec, page.paramsJson).orEmpty() }
     TrustedRoute(
+        route = spec.name,
         url = url,
         web = web,
         routing = routing,
@@ -71,9 +72,13 @@ fun H5RoutePage(
     ) { web.h5Url(spec, page.paramsJson).orEmpty() }
 }
 
-/** 可信容器（WebPage 与 H5 路由共用）。[defaultTitle]、[underMaintenance] 只有 H5 路由有。[freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。 */
+/**
+ * 可信容器（WebPage 与 H5 路由共用）。[route] 是打开的路由名（网页报的事件记它）。[defaultTitle]、[underMaintenance] 只有 H5 路由有。
+ * [freshUrl] 在【重试】时按生效配置重新生成地址（可信配置同时重新读取）。
+ */
 @Composable
 private fun TrustedRoute(
+    route: String,
     url: String,
     web: AppWeb,
     routing: AppRouting,
@@ -93,7 +98,7 @@ private fun TrustedRoute(
         url = url,
         config = config,
         // 宿主用容器实例自己的作用域：被盖住不取消，出栈时随容器拆除取消
-        hostFactory = { ui, scope -> web.newHost(ui, scope, entryId = entryId) },
+        hostFactory = { ui, scope -> web.newHost(ui, scope, entryId = entryId, page = route) },
         onOpenExternal = { url -> openExternal(routing, url) },
         onClose = onClose,
         retarget = { TrustedWebTarget(freshUrl(), web.trustedConfig()) },
@@ -122,6 +127,8 @@ fun ExternalPageRoute(
 ) {
     val context = LocalContext.current
     val routing = web.routing
+    val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
+    val products = remember(web, entryId) { web.externalProducts(entryId) }
     ExternalWebScreen(
         url = page.param("url").orEmpty(),
         // 路由参数 title、nav_style 传进容器（第 24 条）：副标题与标题栏配色
@@ -132,7 +139,7 @@ fun ExternalPageRoute(
         flags = web::externalFlags,
         track = web::track,
         appVersion = web.appVersion,
-        onProductIntent = { url, platform, showUnresolved -> if (!productIntent(routing, url, platform)) showUnresolved() },
+        products = products,
         onOpenBrowser = { target -> openInBrowser(context, target) },
         onSearch = { openSearch(routing) },
         onClose = onClose,
@@ -146,27 +153,6 @@ internal fun openSearch(routing: AppRouting) {
 }
 
 private const val SEARCH = "Search"
-
-/**
- * 商品回流（APP-04 三端共性第 8 条，03 §5.1）：取消原导航后向 Router 发出 ProductDetail 意图，item_ref 是去掉片段的商品页 URL
- * （BR-PROD-11 原样透传）。product_key 只能由服务端识别给出（TODO(APP-08)：先调识别接口再带上 product_key）；识别接入前 Router
- * 按参数不合 schema 拒绝，返回 false，由容器提示 external_page.product_unresolved（留在原页，不只写日志）。
- */
-internal fun productIntent(
-    routing: AppRouting,
-    url: String,
-    platform: String?,
-): Boolean {
-    val params =
-        buildMap {
-            platform?.let { put("platform", JsonPrimitive(it)) }
-            put("item_ref", JsonPrimitive(url.take(ITEM_REF_MAX)))
-        }
-    return routing.router.open(RouteRequest(PRODUCT_DETAIL, JsonObject(params), RouteSource.IN_APP.raw)).opensPage
-}
-
-private const val PRODUCT_DETAIL = "ProductDetail"
-private const val ITEM_REF_MAX = 1024
 
 /** 本机有没有能确定是浏览器的 App：与点击时用同一套解析（[BrowserExit]）。没有就不显示【在浏览器打开】。 */
 private fun browserAvailable(context: Context): Boolean = BrowserExit.intentFor(context.packageManager, BrowserExit.PROBE_URL) != null

@@ -29,9 +29,10 @@ class WalletVisualSourceContractTest {
         assertFalse("W14 收益入口不再用折线", wallet.contains("CouliIcons.trend"))
     }
 
-    @Test fun w8OfflineUsesWifiOffAndW9EstimateHasClock() {
+    // test-change WAL-01：预估标签前不再有钟表图标。
+    @Test fun w8OfflineUsesWifiOffAndW9EstimateHasNoClock() {
         assertTrue("W8 断网图标", wallet.contains("CouliIcons.wifiOff"))
-        assertTrue("W9 预估标签钟表", wallet.contains("CouliIcons.clock"))
+        assertFalse("W9 预估标签没有钟表", wallet.contains("CouliIcons.clock"))
     }
 
     @Test fun w15SharedHelpKeepsOldBodyAndButtonDefaultsAndWalletOptsIntoNewStyle() {

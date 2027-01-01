@@ -103,7 +103,7 @@ class AppAccount(
     private val tokens: SessionTokens,
     private val routing: AppRouting,
     private val me: AppMe,
-    wallet: AppWallet?,
+    private val wallet: AppWallet?,
     private val login: AppLogin?,
     private val stepUpPhone: (String) -> String?,
     /**
@@ -141,6 +141,18 @@ class AppAccount(
 
     /** 已交接的来源：回退栈条目 id → 来源（配置重建沿用；出栈清掉）。 */
     private val sources = mutableMapOf<String, String>()
+
+    /**
+     * 登录世代 [epoch] 里最近一次换绑（含首次绑定）成功时「我的」快照的号码 [before]。[reread]：那一刻已发出新的读取（更早的读取随之作废）；没发出时
+     * 「我的」之后读到的号码分不清先后，本次登录不再用。
+     */
+    private class ReplacedPhone(
+        val epoch: Long,
+        val before: String?,
+        val reread: Boolean,
+    )
+
+    private var replacedPhone: ReplacedPhone? = null
 
     /** 强更页游客点「注销账号」：受限登录成功后打开 DeleteAccount 一次（03 §4.1）。 */
     private var openAfterLogin = false
@@ -186,12 +198,18 @@ class AppAccount(
                     account: String,
                     epoch: Long,
                 ) {
+                    wallet?.phoneReplaced()
                     val current = me.computeIdentity()
                     if (current.account != account || current.epoch != epoch) return
-                    me.deps.repo.refresh(current, MeReader { true })
+                    val before =
+                        me.deps.repo
+                            .meOf(current)
+                            ?.maskedPhone
+                    replacedPhone = ReplacedPhone(epoch, before, reread = me.deps.repo.refresh(current, MeReader { true }))
                 }
             }
         login?.bindPhone?.shared = shared
+        wallet?.maskedPhoneSource = ::maskedPhone
         // 强更页游客：受限登录成功后打开 DeleteAccount 一次（登录完成的已有出口上串接）
         login?.let { appLogin ->
             val previous = appLogin.onLoginCompleted
@@ -263,6 +281,31 @@ class AppAccount(
         mutableIdentity.value = computeIdentity()
         refreshForceUpdateLabel()
     }
+
+    /**
+     * 二次验证面板写的脱敏手机号（BR-TEXT-14 表 C step_up.sms.sent_to；收款账号、换手机号、注销共用）：只用当前会话的 GET /v1/me masked_phone——
+     * 先取「我的」的快照，它还没取到或仍是换绑前的那一份时，用钱包自己取的（[AppWallet.ownMaskedPhone]，按换绑世代接收）。都没有时为 null，面板不出这一行。
+     * 只用于展示。
+     */
+    fun maskedPhone(account: String): String? {
+        val current = me.computeIdentity()
+        if (current.account != account) return null
+        val snapshot = me.deps.repo.meOf(current)
+        return if (snapshot == null || beforeReplacement(current.epoch, snapshot.maskedPhone)) {
+            wallet?.ownMaskedPhone(account)
+        } else {
+            snapshot.maskedPhone
+        }
+    }
+
+    /**
+     * 「我的」快照里的号码 [masked] 是不是换绑之前读到的：看是不是当时那个对象，不比较文字（新旧号码的脱敏写法可能相同）。每次读取都解析出新的对象，
+     * 本地改昵称、隐藏推广入口只复制快照、对象不变。
+     */
+    private fun beforeReplacement(
+        epoch: Long,
+        masked: String?,
+    ): Boolean = replacedPhone?.takeIf { it.epoch == epoch }?.let { !it.reread || masked === it.before } == true
 
     // ---------------------------------------------------------------- 导航
 
@@ -379,6 +422,8 @@ class AppAccount(
         override fun stepUpPhone(account: String): String? = this@AppAccount.stepUpPhone(account)
 
         override fun stepUpPhoneBound(account: String): Boolean? = this@AppAccount.phoneBound(account) ?: super.stepUpPhoneBound(account)
+
+        override fun stepUpMaskedPhone(account: String): String? = maskedPhone(account)
 
         override fun forceUpdate() = serverForced()
 

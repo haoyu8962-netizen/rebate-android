@@ -14,18 +14,23 @@ class AndroidInstalledAppProbe(
     context: Context,
     /** source_sdk → android_package（来自 apps.json sdk_queries；当前为空）。 */
     private val packages: Map<String, List<String>> = SDK_QUERY_PACKAGES,
+    private val manager: PackageManager = context.applicationContext.packageManager,
+    /** 向系统查一个包；没装时系统抛 [PackageManager.NameNotFoundException]。 */
+    private val query: (String) -> Unit = { manager.getPackageInfo(it, 0) },
 ) : InstalledAppProbe {
-    private val manager: PackageManager = context.applicationContext.packageManager
-
     override fun installed(sourceSdk: String): Boolean? {
         val candidates = packages[sourceSdk].orEmpty()
         if (candidates.isEmpty()) return null
-        return runCatching {
-            candidates.any { name ->
-                runCatching { manager.getPackageInfo(name, 0) }.isSuccess
-            }
-        }.getOrNull()
+        val answers = candidates.map(::lookup)
+        return if (true in answers) true else false.takeIf { null !in answers }
     }
+
+    /** 系统明说没有这个包才是没装；别的失败（没有权限、系统服务异常）是未知。 */
+    private fun lookup(name: String): Boolean? =
+        runCatching { query(name) }.fold(
+            onSuccess = { true },
+            onFailure = { if (it is PackageManager.NameNotFoundException) false else null },
+        )
 
     companion object {
         /** apps.json sdk_queries（contract.lock 9cd1e6f）：空表。CT-05 生成后从生成物读取。 */

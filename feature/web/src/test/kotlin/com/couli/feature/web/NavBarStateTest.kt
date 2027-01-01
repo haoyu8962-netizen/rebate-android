@@ -10,7 +10,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** APP-04 三端共性第 23 条：ui.setNavBar 按契约的全部参数生效；本端做不到的参数（bg_image）整次不生效并返回失败。 */
+/** APP-04 三端共性第 23 条：ui.setNavBar 按契约的全部参数生效；本端做不到的参数（bg_image）返回失败、不假装成功，其余参数照常生效。 */
 class NavBarStateTest {
     private fun params(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -41,11 +41,22 @@ class NavBarStateTest {
     }
 
     @Test
-    fun unsupportedBackgroundImageFailsAndChangesNothing() {
+    fun unsupportedBackgroundImageIsReportedButTheRestStillApplies() {
         val state = NavBarState()
-        assertFalse(state.apply(params("""{"title":"Changed","bg_image":"https://img.example.test/a.png"}""")))
+        val mixed = """{"title":"Changed","hide_close":true,"text_color":"#FFFFFF","bg_image":"https://img.example.test/a.png"}"""
+        assertFalse("背景图没有画出来，不能说成功", state.apply(params(mixed)))
+        assertEquals("Changed", state.title)
+        assertTrue(state.hideClose)
+        assertEquals(Color.White, state.textColor)
+        assertTrue("没提到的参数不变", state.visible)
+        assertTrue(state.background.isEmpty())
+    }
+
+    @Test
+    fun aBadValueNextToABackgroundImageStillChangesNothing() {
+        val state = NavBarState()
+        assertFalse(state.apply(params("""{"title":"Changed","bg_color":"red","bg_image":"https://img.example.test/a.png"}""")))
         assertNull(state.title)
-        assertTrue(state.visible)
     }
 
     @Test

@@ -56,67 +56,67 @@ class Fu0730RecordsDisplayTest {
 
     // ------------------------------------------------------------------ K1 明细字段表
 
-    /** K1-1（先红）：已到账、手续费 0、个税 0 → 申请金额 / 实际到账 / 收款账号 / 申请时间，没有「手续费」。 */
+    /** K1-1（先红）：已到账、手续费 0、个税 0 → 实际到账 / 收款账号 / 申请时间 / 到账时间，没有「手续费」。 */
     @Test fun k1PaidFeeZeroOmitsFeeRow() {
         val json = custom("paid", "K1_PAID_FEE0", fee = 0, tax = 0)
         open(json)
-        assertRows(json, listOf(AMOUNT, NET_ACTUAL, PAYOUT, CREATED))
+        assertRows(json, listOf(NET_ACTUAL, PAYOUT, CREATED, PAID_AT))
     }
 
-    /** K1-2（回归）：已到账、手续费 >0、个税 0 → 手续费照写，位置在申请金额之后。 */
+    /** K1-2（回归）：已到账、手续费 >0、个税 0 → 手续费照写，位置在最前。 */
     @Test fun k1PaidFeePositiveKeepsFeeRow() {
         val json = custom("paid", "K1_PAID_FEE", fee = 123, tax = 0, net = 377)
         open(json)
-        assertRows(json, listOf(AMOUNT, FEE, NET_ACTUAL, PAYOUT, CREATED))
+        assertRows(json, listOf(FEE, NET_ACTUAL, PAYOUT, CREATED, PAID_AT))
     }
 
     /** K1-3（先红）：已到账、手续费 0、个税 >0（tax 样例）→ 个税照写，手续费不写。 */
     @Test fun k1PaidTaxOnlyOmitsFeeKeepsTax() {
         val json = WithdrawRecordsVisualFixtures.detail("tax")
         open(json)
-        assertRows(json, listOf(AMOUNT, TAX, NET_ACTUAL, PAYOUT, CREATED))
+        assertRows(json, listOf(TAX, NET_ACTUAL, PAYOUT, CREATED, PAID_AT))
     }
 
-    /** K1-4（回归）：手续费、个税都 >0（independent 样例）→ 六行全写，顺序：申请金额、手续费、代扣个税、实际到账、收款账号、申请时间。 */
+    /** K1-4（回归）：手续费、个税都 >0（independent 样例）→ 六行全写，顺序：手续费、代扣个税、实际到账、收款账号、申请时间、到账时间。 */
     @Test fun k1FeeAndTaxPositiveKeepAllRowsInOrder() {
         val json = WithdrawRecordsVisualFixtures.detail("independent")
         open(json)
-        assertRows(json, listOf(AMOUNT, FEE, TAX, NET_ACTUAL, PAYOUT, CREATED))
+        assertRows(json, listOf(FEE, TAX, NET_ACTUAL, PAYOUT, CREATED, PAID_AT))
     }
 
     /** K1-5（先红）：审核中（预计到账）、手续费 0 → 不写手续费，到账行标签取「预计到账」。 */
     @Test fun k1PendingFeeZeroOmitsFeeRow() {
         val json = WithdrawRecordsVisualFixtures.detail("pending")
         open(json)
-        assertRows(json, listOf(AMOUNT, NET_EXPECTED, PAYOUT, CREATED))
+        assertRows(json, listOf(NET_EXPECTED, PAYOUT, CREATED))
     }
 
     /** K1-6（先红）：打款中（预计到账）、手续费 0、个税 >0 → 个税照写，手续费不写。 */
     @Test fun k1PayingFeeZeroTaxPositive() {
         val json = custom("paying", "K1_PAYING_TAX", fee = 0, tax = 80, net = 920)
         open(json)
-        assertRows(json, listOf(AMOUNT, TAX, NET_EXPECTED, PAYOUT, CREATED))
+        assertRows(json, listOf(TAX, NET_EXPECTED, PAYOUT, CREATED))
     }
 
     /** K1-7（先红）：人工打款（银行卡，PAID_MANUAL）手续费 0 → 不写；收款账号「招商银行 尾号 1234」原样。 */
     @Test fun k1ManualFeeZeroOmitsFeeRow() {
         val json = WithdrawRecordsVisualFixtures.detail("manual")
         open(json)
-        assertRows(json, listOf(AMOUNT, NET_ACTUAL, PAYOUT, CREATED))
+        assertRows(json, listOf(NET_ACTUAL, PAYOUT, CREATED, PAID_AT))
     }
 
     /** K1-8（回归）：没有到账行的打款未成功，手续费 >0 也不写（Android 现行条件，任务书 K1「其余不变」）；个税 0 不写。 */
     @Test fun k1FailedWithoutNetRowNeverWritesFee() {
         val json = custom("failed_other", "K1_FAILED_FEE", fee = 123, tax = 0)
         open(json)
-        assertRows(json, listOf(AMOUNT, PAYOUT, CREATED))
+        assertRows(json, listOf(PAYOUT, CREATED))
     }
 
-    /** K1-9（回归）：未通过（没有到账行），手续费 0、个税 >0 → 申请金额、代扣个税、收款账号、申请时间。 */
+    /** K1-9（回归）：未通过（没有到账行），手续费 0、个税 >0 → 代扣个税、收款账号、申请时间。 */
     @Test fun k1RejectedTaxPositiveWithoutNetRow() {
         val json = custom("rejected", "K1_REJECTED_TAX", fee = 0, tax = 50)
         open(json)
-        assertRows(json, listOf(AMOUNT, TAX, PAYOUT, CREATED))
+        assertRows(json, listOf(TAX, PAYOUT, CREATED))
     }
 
     // ------------------------------------------------------------------ K2 客服行
@@ -185,7 +185,10 @@ class Fu0730RecordsDisplayTest {
         assertNoService("K2_WECHAT_REJECTED", "wechat REJECTED")
     }
 
-    /** K2-5（回归）：其余状态的现行为逐项不变——审核中 / 已审核 → withdraw.irrevocable；打款中 / 打款未成功 → withdraw_detail.doubt；已到账、未知状态、微信零钱 → 无。 */
+    /**
+     * K2-5（回归）：审核中 / 已审核 → withdraw.irrevocable；打款中 / 打款未成功 / 已到账 → withdraw_detail.doubt
+     * （已到账见 BR-TEXT-18 细则提现对账例）；未知状态、微信零钱 → 无。
+     */
     @Test fun k2OtherStatusesKeepCurrentServiceRow() {
         val expected =
             linkedMapOf(
@@ -198,9 +201,9 @@ class Fu0730RecordsDisplayTest {
                 "failed" to "withdraw_detail.doubt",
                 "failed_other" to "withdraw_detail.doubt",
                 "fail_payee_not_exist" to "withdraw_detail.doubt",
-                "paid" to null,
-                "tax" to null,
-                "manual" to null,
+                "paid" to "withdraw_detail.doubt",
+                "tax" to "withdraw_detail.doubt",
+                "manual" to "withdraw_detail.doubt",
                 "unknown" to null,
                 "wechat" to null,
             )
@@ -279,6 +282,13 @@ class Fu0730RecordsDisplayTest {
         val actual = nodes.map { it.row() }
         val expected = rows.map { expectedRow(json, it) }
         assertEquals("$id 明细行（标签 / 显示值 / 读屏值，按位置自上而下）", expected, actual)
+        // 申请金额只在卡头「提现 ¥x」（提现记录规格 §2）
+        val title =
+            host.texts.format(
+                "withdraw_records.item",
+                mapOf("amount" to CouliFormat.money(json.getValue("amount_fen").jsonPrimitive.long)),
+            )
+        rule.recordText(title, id).assertExists()
         if (FEE !in rows) {
             val fee = host.texts.text("withdraw_detail.fee")
             assertTrue(
@@ -303,10 +313,6 @@ class Fu0730RecordsDisplayTest {
             return Triple(host.texts.text(key), CouliFormat.money(fen), CouliFormat.moneySpoken(fen))
         }
         return when (row) {
-            AMOUNT -> {
-                money("withdraw_detail.amount", "amount_fen")
-            }
-
             FEE -> {
                 money("withdraw_detail.fee", "fee_fen")
             }
@@ -327,6 +333,11 @@ class Fu0730RecordsDisplayTest {
                 val account = json.str("payout_channel_name") + " " + json.str("masked_account")
                 val star = host.texts.text("wallet.star_spoken")
                 Triple(host.texts.text("withdraw_detail.payout"), account, if (star.isEmpty()) account else account.replace("*", star))
+            }
+
+            PAID_AT -> {
+                val time = CouliFormat.timeMinute(OffsetDateTime.parse(json.str("paid_at")).toInstant().toEpochMilli())
+                Triple("到账时间", time, time)
             }
 
             else -> {
@@ -437,12 +448,12 @@ class Fu0730RecordsDisplayTest {
     private fun JsonObject.str(name: String): String = getValue(name).jsonPrimitive.content
 
     private companion object {
-        const val AMOUNT = "amount"
         const val FEE = "fee"
         const val TAX = "tax"
         const val NET_ACTUAL = "net_actual"
         const val NET_EXPECTED = "net_expected"
         const val PAYOUT = "payout"
         const val CREATED = "created"
+        const val PAID_AT = "paid_at"
     }
 }

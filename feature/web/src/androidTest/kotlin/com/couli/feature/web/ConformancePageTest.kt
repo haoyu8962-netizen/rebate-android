@@ -412,6 +412,12 @@ class ConformancePageTest {
             validity: BridgeCallValidity,
         ) = answer()
 
+        override suspend fun share(
+            channel: String?,
+            content: JsonObject,
+            validity: BridgeCallValidity,
+        ) = answer(BridgeOutcome.Ok(buildJsonObject { put("shared", true) }))
+
         override fun track(
             name: String,
             props: JsonObject,

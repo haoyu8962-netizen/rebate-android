@@ -1,21 +1,20 @@
 package com.couli.feature.wallet
 
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -23,33 +22,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDivider
-import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliFilterChip
 import com.couli.core.designsystem.CouliLoading
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
-import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.LoadingSize
-import com.couli.core.designsystem.WholeNumberText
+import com.couli.core.designsystem.PriceTerms
+import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusRing
 import com.couli.core.designsystem.focusRingVisible
+import com.couli.core.wallet.WalletTexts
 
 // 提现页（APP-09v-c W36–W55）的私有视觉件。只画样式、只接调用方给的回调：回调由 WithdrawScreen 在渲染时捕获版本 / 表单身份并 `.tapped(tag)` 登记后传入，
 // 这里不读任何可观察状态，不改提交 / 估算 / 引导的可用条件（共性第 4、59、63、64 条）。
@@ -60,50 +61,29 @@ internal fun Modifier.withdrawCard(): Modifier = couliCard()
 /** 可点的白卡（收款账号行，W51）：同 [withdrawCard]，并按卡片圆角裁切按下水波纹。 */
 internal fun Modifier.withdrawClickableCard(): Modifier = couliCard().clip(RoundedCornerShape(CouliRadius.card))
 
-/** 收款账号行的账号文字：14 主文字、靠右（W51）。 */
-internal val WITHDRAW_PAYOUT_LINE_STYLE: TextStyle = CouliTypography.footnote.copy(textAlign = TextAlign.End)
-
 /** 30309（未成年人受限）引导框里的【查看提现规则】（G-W15）：键与页底「提现规则」去向相同，只在下发了 help_links.withdraw_rules 时出现。 */
 internal const val GUIDE_RULES_TEXT_KEY = "error.30309"
-internal const val GUIDE_RULES_LABEL_KEY = "withdraw.guide.rules"
+internal const val GUIDE_RULES_LABEL_KEY = "withdraw.go_rules"
 internal const val WITHDRAW_GUIDE_RULES_TAG = "withdraw_guide_rules"
 
-/**
- * 快捷档位胶囊（W41）：视觉高 32、全圆角、浅边、14 等宽；不带选中语义（不用 FilterChip）。视觉不被命中区撑高：可点区由 Compose 的最小触控尺寸向上下各扩到 48，
- * 胶囊最小宽 48，横向不扩；调用方把行距设为 16，相邻行的扩展区不重叠。禁用灰底 + 次文字（W54）。
- */
+/** 快捷档位：组件库的筛选胶囊，输入框里正好是这一档时是选中的样子（[selected]）；读屏读 [label]。 */
+@Suppress("LongParameterList")
 @Composable
 internal fun QuickChip(
     text: String,
     label: String,
+    selected: Boolean,
     enabled: Boolean,
     tag: String,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(CouliRadius.pill)
-    val interaction = remember { MutableInteractionSource() }
-    Box(
-        modifier =
-            Modifier
-                .heightIn(min = CouliSpacing.space8)
-                .widthIn(min = CouliSizes.touchTarget)
-                .couliFocusRing(focusRingVisible(interaction), CouliRadius.pill)
-                .clip(shape)
-                .background(if (enabled) CouliColors.backgroundSurface else CouliColors.backgroundMuted)
-                .border(CouliSizes.hairline, CouliColors.borderSubtle, shape)
-                .clickable(
-                    interactionSource = interaction,
-                    indication = LocalIndication.current,
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics { contentDescription = label }
-                .testTag(tag)
-                .padding(horizontal = CouliSpacing.space4),
-        contentAlignment = Alignment.Center,
-    ) {
-        WholeNumberText(text = text, style = QUICK_STYLE, color = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary)
-    }
+    CouliFilterChip(
+        label = text,
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = label }.testTag(tag),
+    )
 }
 
 /** 估算区上方的 1 分隔线（W42）：只随估算行（计算中 / 结果）一起出现，估算隐藏时一起消失（W44）。 */
@@ -164,27 +144,89 @@ internal fun GuideButton(
     }
 }
 
-/** 时效提示条（W52）：INFO 灰底、20 信息图标次文字色、14 主文字；`WITHDRAW_SLA` 挂在文字上。 */
+/** 两句时效说明：时效句（[tag] 挂在它上面）与「不能自行撤销」，同一种小灰字，上下两行，只写文字。 */
 @Composable
-internal fun SlaNote(
-    text: String,
+internal fun TimingNotes(
+    sla: String,
     tag: String,
+    irrevocable: String,
 ) {
+    Column(
+        modifier = Modifier.padding(start = CouliSpacing.space1),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+    ) {
+        Text(text = sla, style = CouliTypography.caption, color = CouliColors.textSecondary, modifier = Modifier.testTag(tag))
+        Text(text = irrevocable, style = CouliTypography.caption, color = CouliColors.textSecondary)
+    }
+}
+
+/** 收款账号还在读：与读到时同高的一格。 */
+@Composable
+internal fun PayoutCellSkeleton(texts: WalletTexts) {
+    val spoken = texts.text("withdraw.payout_label") + PriceTerms.SPOKEN_PAUSE + texts.text("state.loading")
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CouliSizes.touchTarget)
+                .withdrawCard()
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
+                .clearAndSetSemantics { contentDescription = spoken },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_HALF).height(CouliSpacing.space5))
+    }
+}
+
+/** 收款账号没取到（BR-WDR-02 细则）：原位置写加载失败（断网写网络不可用）加【重试】，标题与说明的取法同整页读取失败（[loadFailedText]）。 */
+@Composable
+internal fun PayoutCellFailed(
+    error: Notice?,
+    texts: WalletTexts,
+    retryEnabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    val failed = loadFailedText(error, texts)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(CouliColors.backgroundMuted, RoundedCornerShape(CouliRadius.button))
-                .padding(CouliSpacing.space3),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+                .withdrawCard()
+                .padding(start = CouliSpacing.space4, top = CouliSpacing.space2, bottom = CouliSpacing.space2, end = CouliSpacing.space1)
+                .testTag(WalletTags.WITHDRAW_PAYOUT_ERROR),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(CouliIcons.info, contentDescription = null, tint = CouliColors.textSecondary, modifier = Modifier.size(CouliSizes.iconMedium))
-        Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary, modifier = Modifier.weight(1f).testTag(tag))
+        Column(
+            modifier = Modifier.weight(1f).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            // 大字号放不下时标题整块换到标签下面，不拆字
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = texts.text("withdraw.payout_label"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+                Text(text = failed.title, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+            }
+            Text(text = failed.message, style = CouliTypography.caption, color = CouliColors.textSecondary)
+        }
+        CouliButton(
+            text = texts.text("state.retry"),
+            onClick = onRetry,
+            enabled = retryEnabled,
+            variant = CouliButtonVariant.TEXT,
+            size = CouliButtonSize.COMPACT,
+            modifier = Modifier.testTag(WalletTags.WITHDRAW_PAYOUT_ERROR + RETRY_SUFFIX),
+        )
     }
 }
 
-private val QUICK_STYLE: TextStyle = CouliTypography.footnote.tabular()
+internal const val WITHDRAW_LOADING_TAG = "withdraw_loading"
+
+/** 骨架条占整行的比例：标签、金额、一整句。 */
+internal const val WITHDRAW_BAR_SHORT = 0.25f
+internal const val WITHDRAW_BAR_HALF = 0.5f
+internal const val WITHDRAW_BAR_LONG = 0.7f
 
 private val ESTIMATE_AMOUNT_SPAN =
     SpanStyle(fontSize = CouliTypography.body.fontSize, fontWeight = FontWeight.SemiBold)

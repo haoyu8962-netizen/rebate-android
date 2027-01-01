@@ -11,8 +11,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /**
  * 可信容器标题栏的状态（ui.setNavBar，契约 bridge.schema.json 的全部参数；APP-04 三端共性第 23 条）：
  * visible、title、bg_color、bg_gradient、text_color、status_bar_style、immersive、hide_close、hide_bottom_safe_area、bounce
- * 都在界面上生效（TrustedWebScreen 读取）；bg_image 需要原生拉取并绘制远程图片，本端还没有图片加载能力，[apply] 整次不生效、
- * 返回 false（桥回 90001，不假装成功）。参数已由协议层按 schema 校验；这里再防一次，任何一项解析不了也整次不生效。
+ * 都在界面上生效（TrustedWebScreen 读取）；bg_image 本端还不支持：它不生效，同一次里的其余参数照常生效，[apply] 返回 false
+ * （桥回 90001，不假装成功）。参数已由协议层按 schema 校验；这里再防一次，任何一项解析不了或不认识时整次不生效。
  */
 class NavBarState {
     var visible by mutableStateOf(true)
@@ -38,10 +38,10 @@ class NavBarState {
     var bounce by mutableStateOf<Boolean?>(null)
         private set
 
-    /** 应用一次 ui.setNavBar；有本端不支持的参数或参数解析不了时什么都不改，返回 false。 */
+    /** 应用一次 ui.setNavBar，全部生效返回 true；带 bg_image 时其余生效、返回 false；参数不认识或解析不了时什么都不改，返回 false。 */
     @Suppress("CyclomaticComplexMethod", "ReturnCount") // 逐个参数解析
     fun apply(params: JsonObject): Boolean {
-        if (params.keys.any { it !in SUPPORTED }) return false
+        if (params.keys.any { it !in SUPPORTED && it != BG_IMAGE }) return false
         val newVisible = if ("visible" in params) params.bool("visible") ?: return false else visible
         val newTitle = if ("title" in params) params.text("title") ?: return false else title
         val solid = params["bg_color"]?.let { parseColor((it as? JsonPrimitive)?.content) ?: return false }
@@ -70,7 +70,7 @@ class NavBarState {
         flags["hide_close"]?.let { hideClose = it }
         flags["hide_bottom_safe_area"]?.let { hideBottomSafeArea = it }
         flags["bounce"]?.let { bounce = it }
-        return true
+        return BG_IMAGE !in params
     }
 
     /** 设置标题栏的那份文档已不在（切号、重建、进入维护）：全部回到缺省，不留给下一份文档。 */
@@ -94,6 +94,7 @@ class NavBarState {
         const val BYTE_BITS = 8
         const val ALPHA_SHIFT = 24
         const val OPAQUE = 0xFFL
+        const val BG_IMAGE = "bg_image"
         val STYLES = setOf("light", "dark")
         val BOOLEAN_KEYS = listOf("immersive", "hide_close", "hide_bottom_safe_area", "bounce")
         val SUPPORTED =

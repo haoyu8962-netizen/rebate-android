@@ -10,10 +10,14 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** 一次 parse 的结局：[action] 交页面执行；[dropped] = 归属已失效或本地拒绝（迟到、作废），页面什么都不做。 */
+/**
+ * 一次 parse 的结局：[action] 交页面执行；[dropped] = 归属已失效或本地拒绝（迟到、作废），页面什么都不做；
+ * [failure] 只在传输失败时有，说明是断网还是超时。
+ */
 data class ParseOutcome(
     val action: ParseAction?,
     val dropped: Boolean = false,
+    val failure: ParseFailure? = null,
 )
 
 /**
@@ -71,7 +75,8 @@ class ParseInputService(
             }
 
             is ApiResult.TransportFailure -> {
-                ParseOutcome(ParseAction(ParseResultAction.ERROR, textKey = NETWORK_TEXT_KEY, showTrace6 = false))
+                val failure = if (result.kind == KIND_DISCONNECT) ParseFailure.OFFLINE else ParseFailure.TIMEOUT
+                ParseOutcome(ParseAction(ParseResultAction.ERROR, textKey = NETWORK_TEXT_KEY, showTrace6 = false), failure = failure)
             }
 
             else -> {
@@ -89,5 +94,8 @@ class ParseInputService(
 
         /** 传输失败：通用错误文案（没有 trace_id，不带编号）。 */
         const val NETWORK_TEXT_KEY = "error.50001"
+
+        /** [ApiResult.TransportFailure.kind] 的断网取值。 */
+        private const val KIND_DISCONNECT = "disconnect"
     }
 }

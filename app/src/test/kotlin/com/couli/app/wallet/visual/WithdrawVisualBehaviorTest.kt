@@ -136,7 +136,8 @@ class WithdrawVisualBehaviorTest {
         )
         assertEquals(1, host.api.writes().size)
         assertEquals(0, host.api.confirms.size)
-        rule.onNodeWithTag(WalletTags.WITHDRAW_SUBMIT).assertIsNotEnabled()
+        // 稿 cashForm.pending：待确认时【提交】不画
+        rule.onNodeWithTag(WalletTags.WITHDRAW_SUBMIT).assertDoesNotExist()
         rule.onNodeWithTag(WalletTags.PENDING_CONFIRM).performScrollTo().performClick()
         assertEquals(listOf(original), host.api.confirms.map { it.key })
         assertEquals(1, host.keys)

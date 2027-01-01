@@ -35,6 +35,7 @@ import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.shell.AppShell
 import com.couli.app.update.AppUpdate
 import com.couli.app.update.StoreAccess
+import com.couli.app.wallet.AppWallet
 import com.couli.core.clientcore.ConfigReply
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.config.EnvironmentGate
@@ -68,6 +69,7 @@ import com.couli.feature.login.LegalVersions
 import com.couli.feature.login.PendingInviteCode
 import com.couli.feature.me.AccountTags
 import com.couli.feature.me.MeTags
+import com.couli.feature.wallet.ApiClientWalletApi
 import java.net.URLDecoder
 import java.time.OffsetDateTime
 import java.util.concurrent.TimeUnit
@@ -112,6 +114,9 @@ abstract class AccountHarness {
     protected lateinit var api: ApiClient
     protected lateinit var me: AppMe
     protected lateinit var account: AppAccount
+
+    /** 钱包（[launch] 的 withWallet = true 才有，与 AppModule 同一套接线）。 */
+    protected var wallet: AppWallet? = null
     protected lateinit var privacy: AppPrivacy
     protected lateinit var tokens: MemorySessionTokens
     protected lateinit var update: AppUpdate
@@ -159,6 +164,9 @@ abstract class AccountHarness {
         @Volatile var negativeFen: Long = 0
 
         @Volatile var phoneBound: Boolean = true
+
+        /** 账号 → Me.masked_phone 的原始 JSON（带引号的串或 null）；没有登记的账号不下发这个字段。 */
+        val maskedPhones: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
 
         /** Me.risk.state（banned 时 RiskNotice 封禁态底部有「注销账号」）。 */
         @Volatile var risk: String = "normal"
@@ -364,11 +372,12 @@ abstract class AccountHarness {
         risk: String,
     ): String {
         val reason = if (risk == "normal") "null" else "\"malicious_rights\""
+        val masked = serverState.maskedPhones[user]?.let { ""","masked_phone":$it""" }.orEmpty()
         return """{"user_id":"$user","nickname":"凑狸用户","avatar_url":"","invite_code":null,"inviter_bound":true,""" +
             """"invite_backfill":{"eligible":false,"deadline_at":null},"identity_level":"normal","phone_bound":$phoneBound,""" +
             """"balance":{"available_fen":1234,"withdrawable_fen":1234,"estimated_total_fen":5678},"union_bindings":[],""" +
             """"realname_status":"verified","need_reconsent":false,"risk":{"state":"$risk","reason_category":$reason,""" +
-            """"frozen_until":null}}"""
+            """"frozen_until":null}$masked}"""
     }
 
     // ---------------------------------------------------------------- 搭建
@@ -473,6 +482,7 @@ abstract class AccountHarness {
         scope: String = "full",
         forced: Boolean = false,
         decision: String = "consented",
+        withWallet: Boolean = false,
     ) {
         val gate =
             PrivacyGate(MemoryStore(decision), clock = { now }, bundledPolicyVersion = "3").apply {
@@ -547,6 +557,7 @@ abstract class AccountHarness {
                     lastLoginMethod = lastLoginMethod,
                 )
             login.syncSession()
+            wallet = if (withWallet) appWallet(store) else null
             me =
                 AppMe(
                     client = api,
@@ -566,13 +577,15 @@ abstract class AccountHarness {
                     notify = null,
                     clock = { now },
                 ).also { it.connect { listener -> update.onRouterUpdate(listener) } }
+            wallet?.let { it.customerService = me.cs::open }
+            wallet?.let(me::connectWallet)
             account =
                 AppAccount(
                     client = api,
                     tokens = tokens,
                     routing = routing,
                     me = me,
-                    wallet = null,
+                    wallet = wallet,
                     login = login,
                     stepUpPhone = { ownedPhone },
                     updateCheck = { update.routerUpdate },
@@ -599,12 +612,35 @@ abstract class AccountHarness {
                     navController = navController,
                     update = update,
                     login = login,
+                    wallet = wallet,
                     me = me,
                 )
             }
         }
         settle()
     }
+
+    /** 与 AppModule.appWallet 同一套接线（实名、劳务后端本底座用不到，不接）。 */
+    private fun appWallet(store: ConfigStore): AppWallet =
+        AppWallet(
+            api = ApiClientWalletApi(api),
+            store = store,
+            routing = routing,
+            sessionEpoch = { tokens.loginEpoch },
+            account = { api.activeUserId() },
+            writer = { false },
+            forceUpdate = { update.onServerForced() },
+            cache = null,
+            mask = null,
+            realname = null,
+            labor = null,
+            stepUpPhone = { ownedPhone },
+            phoneBound = { account -> login.phoneBound(account) },
+            clock = { now },
+            meRead = { login.meReadGate },
+            sessionScope = { api.activeSessionScope() ?: "full" },
+            identity = api::sessionIdentity,
+        ).also { it.connectSession() }
 
     private val main = android.os.Handler(Looper.getMainLooper())
 
@@ -943,6 +979,7 @@ abstract class AccountHarness {
             if (user == null) tokens.clear() else tokens.save("access-$user", "refresh-$user", scope, user)
             login.syncSession()
             me.syncIdentity()
+            wallet?.onSessionChanged()
         }
         settle()
     }

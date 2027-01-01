@@ -1,6 +1,5 @@
 package com.couli.app.wallet
 
-import android.annotation.SuppressLint
 import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,12 +18,15 @@ import com.couli.core.clientcore.ClientEvent
 import com.couli.core.clientcore.ClientEvents
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.RouteParamsDroppedRoute
+import com.couli.core.me.MeJson
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.router.EntryGuard
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
+import com.couli.core.wallet.AccountRisk
 import com.couli.core.wallet.FundRouteParams
 import com.couli.core.wallet.StepUpTokenCache
 import com.couli.core.wallet.WalletError
@@ -63,6 +65,8 @@ import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -147,6 +151,9 @@ class AppWallet(
     /** 回退栈条目 id → 该页的统一恢复入口（F-X-19 补充三；FU-AND-0717 第 3 轮：每次身份已知的检查都交那一份快照，登记了它的不再调 [sessions]）。 */
     private val identities = mutableMapOf<String, (com.couli.core.network.SessionIdentity, Boolean) -> Unit>()
 
+    /** 回退栈条目 id → 该提现记录页此刻是不是空的（规格 app-withdraw-records「从空记录页提现成功」）。 */
+    private val emptyRecords = mutableMapOf<String, () -> Boolean>()
+
     /** 会话变化对账（F-X-17 补充、F-X-19 及补充二、三；与订单同一实现）。 */
     private val reconciler =
         com.couli.app.SessionCacheReconciler(
@@ -161,6 +168,24 @@ class AppWallet(
 
     /** 实名状态：(会话世代, 已实名)；不是当前世代的按「不知道」。 */
     private var realnameState: Pair<Long, Boolean>? = null
+
+    /** 最近一次 GET /v1/me 的脱敏手机号：(会话世代, 号码)；没下发、没绑定或格式不对时号码为 null。不是当前世代的不用。 */
+    private var meMaskedPhone: Pair<Long, String?>? = null
+
+    /** 换绑世代：换绑（含首次绑定）手机号成功一次加 1；之前发出的 GET /v1/me 带回的号码不收。 */
+    private var phoneGeneration = 0L
+
+    /** 二次验证面板写的脱敏手机号（BR-TEXT-14 表 C step_up.sms.sent_to）。缺省用钱包自己取的 Me；AppAccount 接上「我的」的 Me 快照与换号后的作废。 */
+    var maskedPhoneSource: (String) -> String? = ::ownMaskedPhone
+
+    /** 钱包自己取到的 Me 里的脱敏手机号；只给当前会话的当前账号。 */
+    fun ownMaskedPhone(account: String): String? = meMaskedPhone?.takeIf { it.first == sessionEpoch() && account() == account }?.second
+
+    /** 手机号刚换绑或绑定成功：钱包手上的号码与在途查询的号码都作废（实名结论不受影响）。 */
+    fun phoneReplaced() {
+        phoneGeneration += 1
+        meMaskedPhone = null
+    }
 
     val env: WalletEnv =
         object : WalletEnv {
@@ -195,7 +220,7 @@ class AppWallet(
                 replaceTopAccepted(route, params, entryId)
             }
 
-            @Suppress("ReturnCount") // 未接导航、发起页不在栈顶、出栈失败分别拒绝；实际替换后才受理
+            @Suppress("ReturnCount") // 未接导航、发起页不在栈顶、守卫不放行、出栈失败分别拒绝；实际替换后才受理
             override fun replaceTopAccepted(
                 route: String,
                 params: JsonObject,
@@ -204,7 +229,13 @@ class AppWallet(
                 // 只替换发起页这一个导航实例（共性第 50 条）：它不在栈顶就不动
                 val controller = navController ?: return false
                 if (entryId != null && controller.currentBackStackEntry?.id != entryId) return false
+                // 守卫此刻不放行目标页（低于最低版本等）：不受理，发起页留着；不能先弹掉它再被拦下
+                if (!opens(route, params)) return false
+                // 紧挨着的下面一页是空的提现记录：和发起页一起换掉，返回时不再回到空页。没取到、还在取、有内容的都留着
+                val below = controller.previousBackStackEntry?.id
+                val emptyBelow = route == WalletRoutes.WITHDRAW_RECORDS && emptyRecords[below]?.invoke() == true
                 if (!controller.popBackStack()) return false
+                if (emptyBelow && controller.currentBackStackEntry?.id == below) controller.popBackStack()
                 open(route, params)
                 return true
             }
@@ -218,6 +249,10 @@ class AppWallet(
             override fun stepUpPhone(account: String): String? = this@AppWallet.stepUpPhone(account)
 
             override fun stepUpPhoneBound(account: String): Boolean? = this@AppWallet.phoneBound(account) ?: super.stepUpPhoneBound(account)
+
+            override suspend fun accountRisk(owner: FormOwner): AccountRisk? = readAccountRisk(owner)
+
+            override fun stepUpMaskedPhone(account: String): String? = maskedPhoneSource(account)
 
             override fun realnameChanged() = refreshRealname()
 
@@ -235,7 +270,7 @@ class AppWallet(
                 epoch: Long,
             ) = deps.walletDirty.notify(account, epoch)
 
-            override fun payoutSaved(entryId: String?): Boolean = popPayoutIfFromWithdraw(entryId)
+            override fun payoutSaved(entryId: String?): Boolean = popSavedPayout(entryId)
 
             override fun sensitiveOverlay(showing: Boolean) {
                 if (showing) onOverlay()
@@ -303,6 +338,12 @@ class AppWallet(
         routing.router.open(RouteRequest(route, params, RouteSource.IN_APP))
     }
 
+    /** 按此刻的守卫，应用内打开 [route] 会不会真的进那一页（只判断，不打开、不登记）。 */
+    private fun opens(
+        route: String,
+        params: JsonObject,
+    ): Boolean = EntryGuard.decide(RouteRequest(route, params, RouteSource.IN_APP), routing.guardState()).opensPage
+
     /** 用户点的、要先查实名状态的一次打开（[origin] 发起页的回退栈条目，[nav] 点击时的导航世代）。 */
     private class OpenIntent(
         val route: String,
@@ -357,6 +398,34 @@ class AppWallet(
         openErrors.value -= entryId
     }
 
+    /**
+     * 账号风控状态（GET /v1/me 的 risk，契约 RiskInfo）：只给 [owner] 这次登录用，会话已换、读取失败、字段不完整都返回 null，由页面少说一句，不另出错误提示。
+     * 与实名查询一样受读取闸门和共享 Me 读取截止时间约束，收到 42901 两份都写入。
+     */
+    @Suppress("ReturnCount") // 会话已换、读取失败、读到了
+    private suspend fun readAccountRisk(owner: FormOwner): AccountRisk? {
+        if (!owner.current(env)) return null
+        val probe = gates.read.probe()
+        val meGate = meRead()
+        val meProbe = meGate?.probe()
+        val call =
+            CallOwnership(api.epochs(), sendAllowed = { probe.allowed() && meProbe?.allowed() != false }) { sessionEpoch() == owner.epoch }
+        val result = api.send(ApiCall(GET_ME, ownership = call, expectedAccount = owner.account))
+        if (!owner.current(env)) return null
+        if (result is ApiResult.Success) return riskOf(result)
+        val error = WalletErrors.of(result)
+        if (error.kind == WalletError.RETRY_AFTER) gates.read.start(error.disableMillis)
+        if (meGate != null) MeReadLimit.settle(result, call, api::epochs, meGate::start)
+        if (error.kind == WalletError.FORCE_UPDATE) forceUpdate()
+        return null
+    }
+
+    private fun riskOf(result: ApiResult.Success): AccountRisk? {
+        val risk = (result.data as? JsonObject)?.get("risk") as? JsonObject
+        val text = { key: String -> (risk?.get(key) as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull }
+        return text("state")?.let { AccountRisk(it, text("reason_category"), text("frozen_until")) }
+    }
+
     /** 取 GET /v1/me 的 realname_status（只认 verified；查不到按未实名，由页面与服务端再核对）。 */
     fun refreshRealname() = refreshRealname(null)
 
@@ -364,6 +433,7 @@ class AppWallet(
     private fun refreshRealname(intent: OpenIntent?) {
         // 共享请求世代（APP-09 共性第 9 条）：只接收最新一次查询的结论，旧查询不得覆盖实名完成后的结论；换代与新查询都作废旧请求
         val epoch = sessionEpoch()
+        val phones = phoneGeneration
         val request = ++realnameSeq
         realnameOwner?.let(api::cancelOwned)
         // 本次查询的发送前限流闸门（共性第 62 条）：被它拦下时记下原因，回调按原因结算
@@ -385,9 +455,13 @@ class AppWallet(
                 }
             // 被更新的查询取代或会话换代：结论与打开动作都交给最新那次，这次的 continuation 不执行（共性第 21 条）
             if (realnameSeq != request || sessionEpoch() != epoch) return@launch
-            val status = ((result as? ApiResult.Success)?.data as? JsonObject)?.get("realname_status") as? JsonPrimitive
+            val data = (result as? ApiResult.Success)?.data as? JsonObject
+            val status = data?.get("realname_status") as? JsonPrimitive
             if (result is ApiResult.Success) {
                 realnameState = epoch to (status?.content == VERIFIED)
+                if (phoneGeneration == phones) {
+                    meMaskedPhone = epoch to data?.let { MeJson.maskedPhone(it, phoneBound = it.isTrue("phone_bound")) }
+                }
                 if (intent != null && mayNavigate(intent)) {
                     routing.router.open(RouteRequest(intent.route, intent.params, RouteSource.IN_APP))
                 }
@@ -432,21 +506,16 @@ class AppWallet(
     private var navGeneration = 0L
     private var lastStackIds: Set<String> = emptySet()
 
-    /** 收款账号保存成功：它下面是 Withdraw（从提现页进来补办）就出栈回发起页；从别处进来的停在本页（brief §2.7）。 */
-    @SuppressLint("RestrictedApi") // 完整回退栈只有 currentBackStack 给得出（只读）
-    @Suppress("ReturnCount") // 没有导航、不是发起实例、不是从提现页进来逐项
-    private fun popPayoutIfFromWithdraw(entryId: String?): Boolean {
+    /** 收款账号保存成功：返回上一页（提现、钱包、提现记录、首页等，不论从哪里进来）；它不在栈顶、或下面没有页面时不动。 */
+    @Suppress("ReturnCount") // 没有导航、不是发起实例、栈顶不是收款账号或下面没有页面逐项
+    private fun popSavedPayout(entryId: String?): Boolean {
         val controller = navController ?: return false
-        // 只出栈发起的那个收款账号页实例（共性第 50 条），不按路由名
-        if (entryId != null && controller.currentBackStackEntry?.id != entryId) return false
-        val routes =
-            controller.currentBackStack.value.mapNotNull { entry ->
-                runCatching { entry.toRoute<RouteDestination>().name }.getOrNull()
-            }
-        val fromWithdraw =
-            routes.size >= 2 && routes.last() == WalletRoutes.PAYOUT_ACCOUNT && routes[routes.size - 2] == WalletRoutes.WITHDRAW
-        if (fromWithdraw) controller.popBackStack()
-        return fromWithdraw
+        val top = controller.currentBackStackEntry ?: return false
+        // 只出栈发起的那个收款账号页实例（共性第 50 条）
+        if (entryId != null && top.id != entryId) return false
+        val route = runCatching { top.toRoute<RouteDestination>().name }.getOrNull()
+        if (route != WalletRoutes.PAYOUT_ACCOUNT || controller.previousBackStackEntry == null) return false
+        return controller.popBackStack()
     }
 
     /** 页面配置（[entryId] 为回退栈条目）。 */
@@ -465,6 +534,7 @@ class AppWallet(
                     bindLeave = { leave -> if (entryId != null) leaves[entryId] = leave },
                     bindSession = { handler -> if (entryId != null) sessions[entryId] = handler },
                     bindIdentity = { handler -> if (entryId != null) identities[entryId] = handler },
+                    bindEmptyRecords = { isEmpty -> if (entryId != null) emptyRecords[entryId] = isEmpty },
                 ),
             params = params(destination),
         )
@@ -483,6 +553,7 @@ class AppWallet(
         leaves.keys.filter { it !in ids }.forEach { id -> leaves.remove(id)?.invoke() }
         sessions.keys.retainAll(ids)
         identities.keys.retainAll(ids)
+        emptyRecords.keys.retainAll(ids)
         if (openErrors.value.keys.any { it !in ids }) openErrors.value = openErrors.value.filterKeys { it in ids }
     }
 
@@ -503,6 +574,7 @@ class AppWallet(
         tokens.onSessionChanged()
         deps.sms.clear()
         realnameState = null
+        meMaskedPhone = null
         openErrors.value = emptyMap()
         // 按这份快照重新绑定（页面不另读一次身份）；没登记统一入口的页面（旧接线）走原会话入口
         val identified = identities.toMap()
@@ -555,6 +627,8 @@ class AppWallet(
         fun cacheRoot(context: Context): File = File(context.applicationContext.noBackupFilesDir, CACHE_DIR)
     }
 }
+
+private fun JsonObject.isTrue(key: String): Boolean = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
 
 private fun SessionState.loggedIn(): Boolean = this == SessionState.LOGGED_IN || this == SessionState.PHONE_BOUND
 

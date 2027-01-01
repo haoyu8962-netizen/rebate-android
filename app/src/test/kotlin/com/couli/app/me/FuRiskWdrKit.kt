@@ -105,6 +105,7 @@ internal object FuRiskWdr {
         channel: String = "alipay",
         channelName: String = "支付宝",
         masked: String = "138****0000",
+        branch: String = "processing",
         extra: Map<String, JsonElement> = emptyMap(),
     ): JsonObject =
         JsonObject(
@@ -122,18 +123,25 @@ internal object FuRiskWdr {
                 "reason_code" to JsonNull,
                 "fail_action" to JsonNull,
                 "created_at" to JsonPrimitive("2026-11-05T09:00:00+08:00"),
+                "sub_text_branch" to JsonPrimitive(branch),
             ) + extra,
         )
 
     fun list(items: List<JsonObject>): JsonObject = JsonObject(mapOf("items" to JsonArray(items), "next_cursor" to JsonNull))
 
+    /** 人工审核中、服务端给了预计完成时间的一笔。 */
+    val reviewing: JsonObject by lazy {
+        val deadline = mapOf("review_deadline" to JsonPrimitive("2026-11-06T10:00:00+08:00"))
+        item("m1", "PENDING_REVIEW", "manual", 1_000, branch = "manual_review_pending", extra = deadline)
+    }
+
     /** 在途五态（manual / auto / PAYING / 不认识的通道 / review_mode=null）+ 终态与表外状态各一（不应显示）。 */
     val mixed: List<JsonObject> by lazy {
         listOf(
-            item("m1", "PENDING_REVIEW", "manual", 1_000),
-            item("m2", "APPROVED", "auto", 2_000, "bank_card", "银行卡", "6222****0000"),
-            item("m3", "PAYING", "manual", 3_000),
-            item("m4", "PENDING_REVIEW", "manual", 4_000, "wechat", "微信", "wx****0000"),
+            reviewing,
+            item("m2", "APPROVED", "auto", 2_000, "bank_card", "银行卡", "6222****0000", "auto_expected_soon"),
+            item("m3", "PAYING", "manual", 3_000, branch = "channel_processing"),
+            item("m4", "PENDING_REVIEW", "manual", 4_000, "future_channel", "其他渠道", "no****0000", "manual_review_pending"),
             item("m5", "APPROVED", null, 5_000),
             item("t1", "PAID_MANUAL", "manual", 6_000),
             item("t2", "REJECTED", "manual", 7_000),
@@ -157,7 +165,10 @@ internal object FuRiskWdr {
     fun sublines(
         item: JsonObject,
         sla: String?,
-    ): List<String> = WithdrawalText.render(WithdrawalText.of(requireNotNull(WalletJson.withdrawal(item)), sla), WalletDraftTexts)
+    ): List<String> {
+        val display = WithdrawalText.of(requireNotNull(WalletJson.withdrawal(item)), sla, nowMillis = RiskVisualFixtures.now)
+        return WithdrawalText.render(display, WalletDraftTexts)
+    }
 
     /** 值文字「¥10 · 审核中」（risk.withdrawal_row，与现视图同一取法）。 */
     fun value(item: JsonObject): String {

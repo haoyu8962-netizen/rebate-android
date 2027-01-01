@@ -16,7 +16,8 @@ import kotlinx.serialization.json.intOrNull
  * - 签署：POST /v1/me/labor-agreement/sign（signLaborAgreement，signed + idempotent），请求体 {version: 整数, text_sha256, agreed: true}。
  *
  * 契约与 [LaborAgreementController] 的差异在这里转换（控制器不改）：契约 data.version 是整数 → 交给控制器的是版本文字；契约只给全文地址 text_url →
- * 按地址经 [fetchText] 取一次全文，放进 data.text；签署时把控制器回传的版本文字还原成整数，text_sha256 原样回传服务端给的值。
+ * 按地址经 [fetchText] 取一次全文，放进 data.text；data.signed_version（上次签的版本）同样转成版本文字，缺失、null 或类型不对都当从未签过、不带；
+ * 签署时把控制器回传的版本文字还原成整数，text_sha256 原样回传服务端给的值。
  *
  * 全文核对显式化：[fetchText] 的第二个参数是服务端给的 text_sha256（expectedSha256）。生产实现（App 的 LaborTextFetcher）按取回的原始字节算
  * sha256（小写 hex），与它相等才交出正文，否则返回 null；返回 null、空白或抛错都按加载失败（不进可签正文态）。
@@ -51,6 +52,7 @@ class RemoteLaborBackend(
                 FIELD_SHA to JsonPrimitive(sha),
             )
         data.boolean(FIELD_NEED_SIGN)?.let { adapted[FIELD_NEED_SIGN] = JsonPrimitive(it) }
+        data.integer(FIELD_SIGNED_VERSION)?.let { adapted[FIELD_SIGNED_VERSION] = JsonPrimitive(it.toString()) }
         return result.copy(data = JsonObject(adapted))
     }
 
@@ -118,6 +120,7 @@ class RemoteLaborBackend(
         const val FIELD_TEXT_URL = "text_url"
         const val FIELD_SHA = "text_sha256"
         const val FIELD_NEED_SIGN = "need_sign"
+        const val FIELD_SIGNED_VERSION = "signed_version"
         const val FIELD_AGREED = "agreed"
         const val REASON_TEXT_UNAVAILABLE = "labor_text_unavailable"
         const val REASON_BAD_VERSION = "labor_version_invalid"

@@ -384,10 +384,12 @@ fun WithdrawScreen(config: WalletPageConfig) {
         if (state.successPending) {
             // 成功锁卡与内容区同一套页边距（上 8、左右 16），不贴屏幕两侧
             WalletCard(modifier = Modifier.padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2)) {
+                // 换页被拒、仍停在本页时由这里说「已提交」（唯一一次，读屏跟着读）；恢复出来的表单、放弃时才知道已受理的只有中性提示
                 Text(
-                    text = texts.text(if (state.navigationRejected) "withdraw.submitted_opening_records" else "withdraw.submission_locked"),
+                    text = texts.text(if (state.submittedShown) "withdraw_detail.submitted" else "withdraw.submission_locked"),
                     style = CouliTypography.footnote,
                     color = CouliColors.textSecondary,
+                    modifier = if (state.submittedShown) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
                 )
                 CouliButton(
                     text = texts.text("pending_confirm.withdraw.records"),
@@ -400,7 +402,12 @@ fun WithdrawScreen(config: WalletPageConfig) {
         when (state.phase) {
             WithdrawSnapshot.CONTENT -> {
                 val display = state.display()
-                if (display != null) {
+                if (flowState.pending != null) {
+                    WithdrawScrollPage(Modifier.weight(1f)) {
+                        WithdrawPendingSection(controller, state, flowState, texts, submitBlocked)
+                        WithdrawFlowNotices(controller, flowState, texts, skipAmount = false)
+                    }
+                } else if (display != null) {
                     WithdrawContent(model, state, flowState, display, texts, submitBlocked, submitFocus, Modifier.weight(1f)) {
                         help = true
                     }
@@ -408,32 +415,54 @@ fun WithdrawScreen(config: WalletPageConfig) {
             }
 
             WithdrawSnapshot.ERROR -> {
-                Box(
-                    modifier = Modifier.padding(CouliSpacing.space4),
-                ) { WithdrawPendingSection(controller, state, flowState, texts, submitBlocked) }
-                Box(modifier = Modifier.fillMaxWidth().testTag(WalletTags.WITHDRAW_LOAD_ERROR)) {
-                    ErrorState(
-                        title = texts.text("withdraw.load_failed"),
-                        message = state.loadError?.message(texts),
-                        retry = StateAction(texts.text("wallet.retry"), enabled = !readBlocked) { controller.retry() },
-                    )
+                WithdrawScrollPage(Modifier.weight(1f)) {
+                    WithdrawPendingSection(controller, state, flowState, texts, submitBlocked)
+                    // 规则没读到时也能确认或放弃上一笔：结果与要补办的前置在这里说，不吞掉
+                    WithdrawFlowNotices(controller, flowState, texts, skipAmount = false)
+                    val failed = loadFailedText(state.loadError, texts)
+                    Box(modifier = Modifier.fillMaxWidth().testTag(WalletTags.WITHDRAW_LOAD_ERROR)) {
+                        ErrorState(
+                            title = failed.title,
+                            message = failed.message,
+                            retry = StateAction(texts.text("state.retry"), enabled = !readBlocked) { controller.retry() },
+                        )
+                    }
                 }
             }
 
             else -> {
-                Column(modifier = Modifier.padding(CouliSpacing.space4), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+                // 有待确认的一笔时不画【提交】，与规则读到之后一致；没有底栏时由滚动区避开系统导航栏
+                val bar = flowState.pending == null
+                WithdrawScrollPage(Modifier.weight(1f), aboveBar = bar) {
                     WithdrawPendingSection(controller, state, flowState, texts, submitBlocked)
-                    Skeleton(Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space8))
-                    Skeleton(Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space12))
+                    WithdrawFlowNotices(controller, flowState, texts, skipAmount = false)
+                    WithdrawSkeleton(texts)
+                }
+                if (bar) {
+                    WithdrawBottomBar {
+                        CouliButton(
+                            text = texts.text("withdraw.submit"),
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
         }
     }
-    // W45：正文维持 wallet.help.fee_tax（G-W27），按 WithdrawNoteNet 给 14/21 正文与描边【知道了】（共用默认不变）
+    // W45：按 WithdrawNoteNet 给 14/21 正文与描边【知道了】；文字用提现页自己的一组键（BR-TEXT-14 表 C withdraw.net_note.*）
     if (help) {
-        HelpSheet(texts, "fee_tax", helpOrigin, bodyStyle = CouliTypography.footnote, okVariant = CouliButtonVariant.SECONDARY) {
-            help = false
-        }
+        HelpSheet(
+            texts,
+            "net_note",
+            helpOrigin,
+            bodyStyle = CouliTypography.footnote,
+            okVariant = CouliButtonVariant.SECONDARY,
+            titleKey = "withdraw.net_note.title",
+            bodyKey = "withdraw.net_note.body",
+            footerKey = "withdraw.net_note.footer",
+        ) { help = false }
     }
     stepUp?.let { StepUpSheet(controller.flow.stepUp, it, texts, smsBlocked, verifyBlocked, submitFocus) }
     flowState.riskDialog?.let { dialog ->
@@ -512,10 +541,59 @@ private fun pendingAmount(pending: PendingView?): Long? =
         }.getOrNull()
     }
 
+/** 可滚动的一列：上 8、左右 16、块间 12。待确认、整页加载失败、加载骨架用。[aboveBar]：下面还有底栏，系统导航栏由底栏避开。 */
+@Composable
+private fun WithdrawScrollPage(
+    modifier: Modifier,
+    aboveBar: Boolean = false,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .then(if (aboveBar) Modifier else Modifier.navigationBarsPadding())
+                .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2, bottom = CouliSpacing.space4),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+        content = content,
+    )
+}
+
+/** 提交 / 确认 / 放弃被拦下的错误条与手动入口。[skipAmount]：金额类的错误已显示在金额框下（G-W13），这里不重复。 */
+@Composable
+private fun WithdrawFlowNotices(
+    controller: WithdrawController,
+    flow: FlowState,
+    texts: WalletTexts,
+    skipAmount: Boolean,
+) {
+    flow.error?.takeUnless { skipAmount && isWithdrawAmountError(it.key) }?.let { ErrorBar(it, texts, WalletTags.WITHDRAW_ERROR) }
+    flow.guideRoute?.let { route ->
+        GuideEntry(route, texts, WalletTags.FLOW_GUIDE, errorKey = (flow.error ?: flow.pendingNotice)?.key) { controller.flow.openGuide() }
+    }
+}
+
+/** 底部主操作：随键盘上移（AdaptKeyboardWithdraw）；读屏顺序排在内容之后。W53 / W55：无底色（透出页面画布色）。 */
+@Composable
+private fun WithdrawBottomBar(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = content,
+    )
+}
+
 /**
- * 内容区（W36–W55）：上 8、左右 16、下 0、块间 12。待确认卡 → 页顶错误条（金额类提交错误改在金额框下，G-W13）→ 余额卡 → 金额卡（金额框、上限、档位、
- * 分隔线 + 估算、block 引导）→ 不能提现时隐藏的三块（收款账号行、时效条、不可撤销句，G-W14）。底栏无底色。
- * 【提交】的回调与可用条件一字不改（G-W12 不做）；所有回调仍在这里按渲染时的版本 / 表单身份捕获。
+ * 可填写的表单：上 8、左右 16、下 0、块间 12。页顶错误条（金额类提交错误改在金额框下，G-W13）→ 余额卡 →「现在不能提」的原因与去处 → 收款账号 →
+ * 金额卡（金额框、上限、档位、分隔线 + 估算）→ 两句时效说明。不能提现时不出收款账号与时效说明（G-W14）；收款账号没读到时不出时效说明、【提交】置灰。
+ * 有待确认的一笔时不画这一页（见 [WithdrawPendingSection]）。所有回调在这里按渲染时的版本 / 表单身份捕获。
  */
 @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // 页面各区块的显示条件逐项
 @Composable
@@ -539,6 +617,7 @@ private fun WithdrawContent(
     val guide = state.guide()
     val pending = flow.pending != null || flow.pendingUnreadable
     val editable = display.amountEditable && !pending && flow.phase == FlowState.EDITING
+    val readBlocked = controller.readBlocked.collectAsStateWithLifecycle().value
     // G-W13：只读错误键决定显示位置；金额类业务错误挪到金额框下，页顶不再重复
     val amountError = flow.error?.takeIf { isWithdrawAmountError(it.key) }
     // G-W14：rules 明确不能提现时隐藏收款账号行、时效条、不可撤销句（不读 submitEnabled，空金额时照常显示）
@@ -553,11 +632,8 @@ private fun WithdrawContent(
                 .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, top = CouliSpacing.space2),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
-        WithdrawPendingSection(controller, state, flow, texts, submitBlocked)
-        flow.error?.takeIf { amountError == null }?.let { ErrorBar(it, texts, WalletTags.WITHDRAW_ERROR) }
-        flow.guideRoute?.let { route -> GuideEntry(route, texts, WalletTags.FLOW_GUIDE) { controller.flow.openGuide() } }
-        (state.readError ?: state.payoutError)?.let {
-            val readBlocked = controller.readBlocked.collectAsStateWithLifecycle().value
+        WithdrawFlowNotices(controller, flow, texts, skipAmount = true)
+        state.readError?.let {
             RetryErrorBar(it, texts, WalletTags.WITHDRAW_READ_ERROR, retryEnabled = !readBlocked) { controller.retry() }
         }
         // W37：标签 14 次文字 → 34/700 等宽大数（间距 4）→ 次数 12（间距 8）；标签与金额合成一个读屏元素（WITHDRAW_BALANCE）
@@ -591,81 +667,34 @@ private fun WithdrawContent(
                 modifier = Modifier.testTag(WalletTags.WITHDRAW_REMAINING),
             )
         }
+        // 进页就能判断的原因紧跟余额卡；去处是用户点了才去（openGuide 捕获渲染时版本）
+        if (guide.actionRaw != WithdrawBlockGuide.NONE) GuideBox(guide, texts, guideRules) { controller.openGuide(version) }
+        if (canWithdraw) {
+            PayoutCell(
+                state = state,
+                texts = texts,
+                enabled = flow.phase == FlowState.EDITING,
+                retryEnabled = !readBlocked,
+                onOpen = controller::openPayout,
+                onRetry = controller::retry,
+            )
+        }
         WalletCard {
             AmountField(model, state, display, texts, editable, flow, amountError)
             EstimateRow(state, texts, onHelp)
-            // W46：引导框进金额卡、在金额框（与估算）之下；按钮仍是用户点了才打开（openGuide 捕获渲染时版本）
-            if (guide.actionRaw != WithdrawBlockGuide.NONE) GuideBox(guide, texts, guideRules) { controller.openGuide(version) }
         }
-        if (canWithdraw) {
-            // W51：白卡、左「收款账号」右脱敏账号 + 20 箭头；读屏与 openPayout 不变
-            state.payout?.line(texts)?.let { line ->
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = CouliSizes.touchTarget)
-                            .withdrawClickableCard()
-                            .clickable(role = Role.Button, onClick = controller::openPayout)
-                            .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
-                            .semantics(mergeDescendants = true) {
-                                contentDescription =
-                                    texts.text("withdraw.payout_label") + PriceTerms.SPOKEN_PAUSE + spokenMask(texts, line)
-                            }.testTag(WalletTags.WITHDRAW_PAYOUT),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-                ) {
-                    // 判据 1：脱敏账号整段不断；右侧放不下时整行改上下排（标签在上、账号在下）
-                    com.couli.core.designsystem.KeyValueRow(
-                        modifier = Modifier.weight(1f),
-                        gap = CouliSpacing.space2,
-                        centerVertically = true,
-                    ) {
-                        Text(
-                            text = texts.text("withdraw.payout_label"),
-                            style = CouliTypography.footnote,
-                            color = CouliColors.textSecondary,
-                        )
-                        com.couli.core.designsystem.WholeNumberText(
-                            text = line,
-                            style = WITHDRAW_PAYOUT_LINE_STYLE,
-                            color = CouliColors.textPrimary,
-                        )
-                    }
-                    Icon(
-                        CouliIcons.chevron,
-                        contentDescription = null,
-                        tint = CouliColors.textSecondary,
-                        modifier = Modifier.size(CouliSizes.iconMedium),
-                    )
-                }
-            }
-            // W52：时效 INFO 条 + 不可撤销句 12 次文字缩进 4
-            SlaNote(display.slaText, WalletTags.WITHDRAW_SLA)
-            Text(
-                text = texts.text("withdraw.irrevocable"),
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.padding(start = CouliSpacing.space1),
-            )
+        if (canWithdraw && state.payoutRead.settled) {
+            TimingNotes(display.slaText, WalletTags.WITHDRAW_SLA, texts.text("withdraw.irrevocable"))
         }
     }
-    // 底部主操作：随键盘上移（AdaptKeyboardWithdraw）；读屏顺序排在内容之后。W53 / W55：无底色（透出页面画布色）
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    WithdrawBottomBar {
         val submitting = flow.phase == FlowState.SUBMITTING
         CouliButton(
             text = texts.text(if (submitting) "withdraw.submitting" else "withdraw.submit"),
             onClick = { controller.submit(version, owner, shownFen) }.tapped(WalletTags.WITHDRAW_SUBMIT),
-            enabled = display.submitEnabled && flow.canSubmit && !submitBlocked && !state.serverBlocked && !state.successPending,
+            enabled =
+                display.submitEnabled && flow.canSubmit && !submitBlocked && !state.serverBlocked && !state.successPending &&
+                    state.payoutRead.settled,
             loading = submitting,
             loadingDescription = texts.text("withdraw.submitting"),
             modifier = Modifier.fillMaxWidth().couliFocusTarget(submitFocus).testTag(WalletTags.WITHDRAW_SUBMIT),
@@ -673,6 +702,95 @@ private fun WithdrawContent(
         if (state.helpTarget != null) {
             // r1 S2-2：视觉 21、命中 48 分离（页面私有件，不改共用按钮 48 最小高）
             WithdrawRulesLink(texts.text("withdraw.rules_link"), WalletTags.WITHDRAW_RULES_LINK, controller::openRules)
+        }
+    }
+}
+
+/**
+ * 收款账号那一格（BR-WDR-02 细则、规格 app-withdraw §2）：读到了是「收款账号 + 脱敏账号 + 箭头」，点了进收款账号页；还在读是同高的骨架；没取到写加载失败加
+ * 【重试】，不写成未绑定；读到没有绑定时不画，由服务端的 30305 引导。[enabled] 为 false（提交中）时这一行点不了。
+ */
+@Suppress("LongParameterList")
+@Composable
+private fun PayoutCell(
+    state: WithdrawSnapshot,
+    texts: WalletTexts,
+    enabled: Boolean,
+    retryEnabled: Boolean,
+    onOpen: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    when (state.payoutRead) {
+        PayoutRead.UNBOUND -> Unit
+        PayoutRead.LOADING -> PayoutCellSkeleton(texts)
+        PayoutRead.FAILED -> PayoutCellFailed(state.payoutError, texts, retryEnabled, onRetry)
+        PayoutRead.BOUND -> state.payout?.line(texts)?.let { PayoutCellBound(it, texts, enabled, onOpen) }
+    }
+}
+
+@Composable
+private fun PayoutCellBound(
+    line: String,
+    texts: WalletTexts,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CouliSizes.touchTarget)
+                .withdrawClickableCard()
+                .clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = texts.text("withdraw.payout_label") + PriceTerms.SPOKEN_PAUSE + spokenMask(texts, line)
+                }.testTag(WalletTags.WITHDRAW_PAYOUT),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+    ) {
+        // 判据 1：脱敏账号整段不断；标签右侧放不下时整行改上下排（标签在上、账号在下）
+        com.couli.core.designsystem.KeyValueRow(modifier = Modifier.weight(1f), gap = CouliSpacing.space2, centerVertically = true) {
+            Text(text = texts.text("withdraw.payout_label"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            com.couli.core.designsystem
+                .WholeNumberText(text = line, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+        }
+        Icon(
+            CouliIcons.chevron,
+            contentDescription = null,
+            tint = CouliColors.textSecondary,
+            modifier = Modifier.size(CouliSizes.iconMedium),
+        )
+    }
+}
+
+/** 进页还没取到时的骨架，按真实布局摆：余额卡、收款账号行、金额卡；整块一个读屏元素，出现时读一次「加载中」。 */
+@Composable
+private fun WithdrawSkeleton(texts: WalletTexts) {
+    val loading = texts.text("state.loading")
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .testTag(WITHDRAW_LOADING_TAG)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = loading
+                    liveRegion = LiveRegionMode.Polite
+                },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        WalletCard(spacing = CouliSpacing.space2) {
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_SHORT).heightIn(min = CouliSpacing.space5))
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_HALF).heightIn(min = CouliSpacing.space10))
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_HALF).heightIn(min = CouliSpacing.space4))
+        }
+        WalletCard {
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_LONG).heightIn(min = CouliSpacing.space5))
+        }
+        WalletCard {
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_SHORT).heightIn(min = CouliSpacing.space5))
+            Skeleton(Modifier.fillMaxWidth().heightIn(min = CouliSizes.touchTarget + CouliSpacing.space2))
+            Skeleton(Modifier.fillMaxWidth(WITHDRAW_BAR_HALF).heightIn(min = CouliSpacing.space4))
         }
     }
 }
@@ -741,15 +859,13 @@ private fun AmountField(
         )
     }
     if (display.quick.isNotEmpty()) {
-        // 行距 16：胶囊视觉 32、命中区上下各扩 8，换行后相邻两行的命中区不重叠
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
-        ) {
+        // 胶囊视觉高 32、自带 48 高的可点区，换行后两行的可点区相接、不重叠
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
             display.quick.forEach { fen ->
                 QuickChip(
                     text = CouliFormat.money(fen),
                     label = texts.format("withdraw.spoken.amount", mapOf("amount" to CouliFormat.moneySpoken(fen))),
+                    selected = state.inputFen == fen,
                     enabled = editable,
                     tag = WalletTags.WITHDRAW_QUICK_PREFIX + fen,
                     onClick = { model.fillQuick(version, fen, owner) }.tapped(WalletTags.WITHDRAW_QUICK_PREFIX + fen),
@@ -761,7 +877,7 @@ private fun AmountField(
 
 /**
  * 估算行（W42–W44）：1 分隔线 + 估算，估算隐藏时分隔线一起隐藏。「计算中…」带 16 转圈、不播报（G-W20）；结果只读服务端 est_*，仍是一个 polite 文字节点，
- * 只把到账金额加粗到 17/600；问号 14、命中 48（不撑高行），打开「手续费 / 税费」说明（wallet.help.fee_tax）。
+ * 只把到账金额加粗到 17/600；问号 14、命中 48（不撑高行），打开「预计到账」说明（withdraw.net_note.*）。
  */
 @Composable
 private fun EstimateRow(
@@ -830,8 +946,8 @@ private fun EstimateRow(
 }
 
 /**
- * block_code 引导（W46–W48；G03、G28：其余 block_code 套用 WithdrawRealName 的版式）：在金额卡内，警告底 + 20 图标 + 14/500 警告字色；按钮在文字下方、描边
- * 14/500（用户点了才打开）。纯提示码无按钮；30309 有 [rules] 时加【查看提现规则】。
+ * 「现在不能提」的原因（W46–W48；G03、G28：其余 block_code 套用 WithdrawRealName 的版式）：余额卡下面，警告底 + 20 图标 + 14/500 警告字色；去处按钮在文字
+ * 下方、描边 14/500（用户点了才去）。纯提示码无按钮；30309 有 [rules] 时加【查看提现规则】。
  */
 @Composable
 private fun GuideBox(

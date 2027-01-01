@@ -104,22 +104,18 @@ class WalletLogicTest {
 
     @Test
     fun withdrawalLinesJoinReasonAndReturnWithSemicolon() {
+        val json =
+            """{"withdrawal_id":"w1","status":"FAILED","review_mode":"manual","amount_fen":800,"fee_fen":0,"tax_fen":0,"net_fen":800,""" +
+                """"payout_channel":"alipay","payout_channel_name":"支付宝","masked_account":"138****5678",""" +
+                """"reason_code":"PAYEE_ACCOUNT_STATUS_ERROR","fail_action":"change_payout_account",""" +
+                """"created_at":"2026-10-08T11:30:00+08:00","review_deadline":null,"executed_at":null,"first_attempt_at":null,""" +
+                """"paid_at":null,"channel_state":null,"confirm_deadline":null,"sub_text_branch":"failed_account","hold_days":null}"""
         val item =
-            Withdrawal(
-                "w1",
-                "FAILED",
-                "manual",
-                800,
-                0,
-                0,
-                800,
-                "alipay",
-                "支付宝",
-                "138****5678",
-                "PAYEE_ACCOUNT_STATUS_ERROR",
-                "change_payout_account",
-                "2026-10-08T11:30:00+08:00",
-                0L,
+            checkNotNull(
+                WalletJson.withdrawal(
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(json),
+                ),
             )
         val lines = WithdrawalText.render(WithdrawalText.of(item, null), WalletDraftTexts)
         assertEquals(listOf("收款支付宝账号状态异常；¥8 已退回可提现余额，可修改收款账号后重新提现"), lines)

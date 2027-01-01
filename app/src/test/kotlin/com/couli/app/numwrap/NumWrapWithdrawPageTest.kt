@@ -32,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
  * - 提现页头：stress 场景（¥999999999.99），字段容器 `withdraw_balance` 之下恰好 1 处，amountDisplay 令牌。
  * - 提现页收款账号行（`withdraw_payout`，WithdrawScreen.kt:612）与收款账号页当前账号（`payout_bound`，PayoutAccountScreen.kt:358）：脱敏账号不断。
  * - 放弃上一笔确认弹窗（WalletUi.kt:964 DetailBlock，`abandon_dialog`）：金额与收款账号不断。
- * - 记录详情：DetailRows 是 private，经单条记录的展开卡走真实页面；金额、手续费、个税、到账、脱敏账号在 `record_detail_STRESS` 之下各恰好 1 处，footnote 令牌。
+ * - 记录详情：DetailRows 是 private，经单条记录的展开卡走真实页面；手续费、个税、到账、脱敏账号在 `record_detail_STRESS` 之下各恰好 1 处，footnote 令牌。
  * - 流水号：自然单行宽放得下整行就必须一行；放不下才允许独占整行后按字符折行（左右与整行对齐、不与【复制】重叠、每个字符可见）。
  */
 @RunWith(AndroidJUnit4::class)
@@ -156,15 +156,18 @@ class NumWrapWithdrawPageTest {
         host.launch(payout = true, dark = dark, fontScale = FONT_SCALE, shell = true)
         rule.onNodeWithTag(WalletTags.PAYOUT_BOUND, useUnmergedTree = true).performScrollTo()
         val where = "收款账号页当前账号（${mode(dark)}）"
-        val token = NumToken(CouliTextStyles.amountTitle.fontSize, FONT_SCALE)
-        NumWrap.assertField(rule, NumField(MASKED, where, NumWrap.within(WalletTags.PAYOUT_BOUND), token))
+        NumWrap.assertField(rule, NumField(MASKED, where, NumWrap.within(WalletTags.PAYOUT_BOUND), FOOTNOTE))
     }
 
     private fun detailRowsCase(dark: Boolean) {
         launchRecord(SERIAL_32, dark)
         val scope = NumWrap.within(WalletTags.RECORD_DETAIL_PREFIX + STRESS)
         val where = "记录详情明细（${mode(dark)}）"
-        listOf(AMOUNT_FEN, FEE_FEN, TAX_FEN, NET_FEN).forEach { fen ->
+        // 申请金额只在卡头「提现 ¥x」，不在明细里重复（提现记录规格 §2）
+        val card = NumWrap.within(WalletTags.RECORD_PREFIX + STRESS)
+        val title = NumToken(CouliTextStyles.bodySemibold.fontSize, FONT_SCALE)
+        NumWrap.assertField(rule, NumField(CouliFormat.money(AMOUNT_FEN), "记录卡头（${mode(dark)}）", card, title))
+        listOf(FEE_FEN, TAX_FEN, NET_FEN).forEach { fen ->
             NumWrap.assertField(rule, NumField(CouliFormat.money(fen), where, scope, FOOTNOTE, exact = true))
         }
         NumWrap.assertField(rule, NumField(MASKED, where, scope, FOOTNOTE))

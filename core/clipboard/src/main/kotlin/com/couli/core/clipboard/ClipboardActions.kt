@@ -36,6 +36,8 @@ data class ParseAction(
     val rows: List<ParseRow> = emptyList(),
     val errorCode: Int? = null,
     val traceId: String? = null,
+    /** 只返回一条时那一条的原链接或口令；没带、或整次报错时为 null。多条的在各行上。 */
+    val hitRaw: String? = null,
 )
 
 object ParseResultAction {
@@ -87,11 +89,11 @@ object ParseResultAction {
 
             rows[0].card != null -> {
                 val card = rows[0].card
-                ParseAction(OPEN_DETAIL, linkId = card?.text("link_id"), card = card, traceId = trace)
+                ParseAction(OPEN_DETAIL, linkId = card?.text("link_id"), card = card, traceId = trace, hitRaw = rows[0].hitRaw)
             }
 
             else -> {
-                failure(rows[0].errorCode ?: SERVER_ERROR_MIN, retryAfter, trace, rows[0].hitRaw)
+                failure(rows[0].errorCode ?: SERVER_ERROR_MIN, retryAfter, trace, rows[0].hitRaw).copy(hitRaw = rows[0].hitRaw)
             }
         }
     }

@@ -39,7 +39,7 @@ class WithdrawRecordsV4AnchorTest {
 
     private fun refreshCollapsedRow(grows: Boolean) {
         val shortRows = rows(source = "paying")
-        val stateFields = setOf("status", "reason_code", "fail_action")
+        val stateFields = setOf("status", "reason_code", "fail_action", "sub_text_branch")
         val failure = WithdrawRecordsVisualFixtures.detail("failed").filterKeys { it in stateFields }
         val longRows = shortRows.mapIndexed { index, row -> if (index == 2) JsonObject(row + failure) else row }
         // 只换一条的状态相关字段；时间、月份、ID、顺序、金额、账号和其余 19 条完全不变。
@@ -98,7 +98,7 @@ class WithdrawRecordsV4AnchorTest {
         val item =
             host.controller.state.value.items
                 .single { it.withdrawalId == id(2) }
-        val text = WithdrawalText.render(WithdrawalText.of(item, null, host.texts), host.texts).single()
+        val text = WithdrawalText.render(WithdrawalText.of(item, null, host.texts, WithdrawRecordsVisualFixtures.now), host.texts).single()
         val bounds = rule.record(id(2)).fetchSemanticsNode().recordUnclippedBounds()
         assertTrue("前置条件：变化记录仍在当前可见记录上方、屏外", bounds.bottom < scroll.viewport.top)
         return CollapsedMetrics(bounds.height / scroll.density, rule.recordText(text, id(2)).textLayout().lineCount)

@@ -261,7 +261,7 @@ internal class DebugFakeWallet(
                 null,
             ),
             record("W2026092700002", "PAID_API", "auto", 500, "2026-09-27T15:20:00+08:00", null, null, "20260928200040011100"),
-            record("W2026092500001", "REJECTED", "manual", 600, "2026-09-25T10:00:00+08:00", null, null, null),
+            record("W2026092500001", "REJECTED", "manual", 600, "2026-09-25T10:00:00+08:00", "PAYEE_INFO_INVALID", null, null),
         )
 
     private fun list(
@@ -318,8 +318,27 @@ internal class DebugFakeWallet(
                 "fail_action" to (failAction?.let(::JsonPrimitive) ?: JsonNull),
                 "created_at" to JsonPrimitive(createdAt),
                 "channel_order_id" to (channelOrderId?.let(::JsonPrimitive) ?: JsonNull),
+                "review_deadline" to if (status == "PENDING_REVIEW") JsonPrimitive("2026-10-13T10:00:00+08:00") else JsonNull,
+                "paid_at" to if (status.startsWith("PAID_")) JsonPrimitive("2026-09-28T09:12:00+08:00") else JsonNull,
+                "channel_state" to JsonNull,
+                "confirm_deadline" to JsonNull,
+                "sub_text_branch" to JsonPrimitive(subTextBranch(status, failAction)),
+                "hold_days" to JsonNull,
             ),
         )
+
+    /** 样例单的说明句分支：真实数据由服务端给，这里只为调试页面造一份。 */
+    private fun subTextBranch(
+        status: String,
+        failAction: String?,
+    ): String =
+        when (status) {
+            "PENDING_REVIEW" -> "manual_review_pending"
+            "PAID_API" -> "paid_api"
+            "REJECTED" -> "rejected"
+            "FAILED" -> if (failAction == "change_payout_account") "failed_account" else "failed_other"
+            else -> "processing"
+        }
 
     // ---------------------------------------------------------------- 收款账号
 

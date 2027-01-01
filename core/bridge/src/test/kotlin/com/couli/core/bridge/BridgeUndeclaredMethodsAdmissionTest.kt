@@ -59,7 +59,7 @@ class BridgeUndeclaredMethodsAdmissionTest {
                 ui = ui,
                 awaitUpdate = { BridgeUpdateState.SUPPORTED },
                 scope = scope,
-                unavailable = setOf(SAVE_IMAGE),
+                unavailable = UNAVAILABLE,
             )
         assertTrue("${case.id}：前提是没有声明给 H5", case.method !in host.declaredMethods)
         val raw = """{"v":1,"id":"id-1","method":"${case.method}","params":${case.params}}"""
@@ -74,8 +74,8 @@ class BridgeUndeclaredMethodsAdmissionTest {
 
     @Test
     fun undeclaredMethodsAreStillJudgedByTheContractWhenTheyReachNative() {
-        // media.saveImage 本端已实现，这里按「这台设备做不了」（Android 8、9）判：准入照旧，通过后也是 90001
-        assertEquals("名单里的每个方法都有用例", BridgeHost.NOT_IMPLEMENTED_TASKS.keys + SAVE_IMAGE, CASES.map { it.method }.toSet())
+        // UNAVAILABLE 里的方法这里按「这台设备做不了」判：准入照旧，通过后也是 90001
+        assertEquals("名单里的每个方法都有用例", BridgeHost.NOT_IMPLEMENTED_TASKS.keys + UNAVAILABLE, CASES.map { it.method }.toSet())
         assertEquals("用例 id 不重复", CASES.size, CASES.map { it.id }.toSet().size)
         assertEquals(CASES.associate { it.id to it.code }, CASES.associate { it.id to answer(it) })
         assertEquals("被拒的每一次都记 bridge_call", CASES.map { it.method to it.code }, rejected)
@@ -83,7 +83,7 @@ class BridgeUndeclaredMethodsAdmissionTest {
 
     private companion object {
         const val ORIGIN = "https://h5.example.test"
-        const val SAVE_IMAGE = "media.saveImage"
+        val UNAVAILABLE = setOf("media.saveImage", "media.previewImage", "share.open", "trade.openProduct")
         const val SHARE_DOMAIN = "s.example.test"
         const val PRODUCT = """{"platform":"taobao","product_key":"conformance-probe"}"""
         const val AUTHORIZE = """{"platform":"taobao"}"""

@@ -1,6 +1,7 @@
 package com.couli.core.wallet
 
 import com.couli.generated.DefaultTexts
+import com.couli.generated.WithdrawConditionReason
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -248,8 +249,9 @@ object WithdrawConditionText {
 
 /**
  * rules 的 block_code 引导表（G03、G04、G28、G29）：30304 → RealName；30305 / 30307 / 30308 → PayoutAccount；10004 → LaborAgreement（rules 不给
- * consent_type，一律按劳务协议）；30306 → 提现按钮置灰；30301 / 30302 / 30309 / 10006 / 44001 → 只提示；30303 按 [WithdrawConditionText]。
- * 表外的码只显示 error.<code>，键缺失时回落 error.30303，不引导、不显示码值。按钮由用户点了才打开前置页（G05，不自动跳）。
+ * consent_type，一律按劳务协议）；30306 → 提现按钮置灰；30301 / 30302 / 30309 / 10006 / 44001 → 只提示；30303 按 [WithdrawConditionText]，
+ * 其中 account_frozen 给【联系客服】、self_purchase_required 给【去首页逛逛】（[Exit]，BR-TEXT-14 表 B）。
+ * 表外的码只显示 error.<code>，键缺失时回落 error.30303，不引导、不显示码值。按钮由用户点了才打开（G05，不自动跳），字取 BR-TEXT-14 表 C withdraw.go_* 一行。
  */
 object WithdrawBlockGuide {
     const val NONE = "none"
@@ -257,13 +259,22 @@ object WithdrawBlockGuide {
     const val DISABLE = "disable"
     const val NOTICE = "notice"
 
+    /** 原因句下面那个按钮去哪：[ROUTE] 打开 [View.route]，[CUSTOMER_SERVICE] 走统一客服出口，[HOME] 去首页，[NONE] 没有按钮。 */
+    enum class Exit {
+        NONE,
+        ROUTE,
+        CUSTOMER_SERVICE,
+        HOME,
+    }
+
     data class View(
         val actionRaw: String,
         val route: String? = null,
         val textKey: String = "",
         val fallbackUsed: Boolean? = null,
-        /** 引导按钮的文案键（只有 [ROUTE]）。 */
+        /** 去处按钮的文案键；没有按钮为 null。 */
         val buttonKey: String? = null,
+        val exit: Exit = if (route != null) Exit.ROUTE else Exit.NONE,
     )
 
     @Suppress("MagicNumber", "CyclomaticComplexMethod") // 错误码是契约取值，逐码一个分支
@@ -273,14 +284,49 @@ object WithdrawBlockGuide {
     ): View =
         when (blockCode) {
             null -> View(NONE)
-            30304 -> View(ROUTE, WalletRoutes.REAL_NAME, "error.30304", buttonKey = "withdraw.guide.realname")
-            30305, 30307, 30308 -> View(ROUTE, WalletRoutes.PAYOUT_ACCOUNT, "error.$blockCode", buttonKey = "withdraw.guide.payout")
-            10004 -> View(ROUTE, WalletRoutes.LABOR_AGREEMENT, "error.10004", buttonKey = "withdraw.guide.labor")
+            30304 -> View(ROUTE, WalletRoutes.REAL_NAME, "error.30304", buttonKey = REAL_NAME_LABEL_KEY)
+            30305, 30308 -> View(ROUTE, WalletRoutes.PAYOUT_ACCOUNT, "error.$blockCode", buttonKey = PAYOUT_LABEL_KEY)
+            30307 -> View(ROUTE, WalletRoutes.PAYOUT_ACCOUNT, NAME_MISMATCH_KEY, buttonKey = CHANGE_ACCOUNT_LABEL_KEY)
+            10004 -> View(ROUTE, WalletRoutes.LABOR_AGREEMENT, "error.10004", buttonKey = LABOR_LABEL_KEY)
             30306 -> View(DISABLE, textKey = "error.30306")
             30301, 30302, 30309, 10006, 44001 -> View(NOTICE, textKey = "error.$blockCode")
-            30303 -> WithdrawConditionText.view(blockReason).let { View(NOTICE, textKey = it.textKey, fallbackUsed = it.useFallback) }
+            30303 -> condition(blockReason)
             else -> fallback(blockCode)
         }
+
+    /** 30303：只有这两个原因带去处，其余只提示。 */
+    private fun condition(reason: String?): View {
+        val text = WithdrawConditionText.view(reason)
+        val notice = View(NOTICE, textKey = text.textKey, fallbackUsed = text.useFallback)
+        return when (reason) {
+            WithdrawConditionReason.ACCOUNT_FROZEN.raw -> notice.copy(buttonKey = CONTACT_LABEL_KEY, exit = Exit.CUSTOMER_SERVICE)
+            WithdrawConditionReason.SELF_PURCHASE_REQUIRED.raw -> notice.copy(buttonKey = HOME_LABEL_KEY, exit = Exit.HOME)
+            else -> notice
+        }
+    }
+
+    /**
+     * 提交后被服务端拦下、没有自动打开前置页时的手动入口的文案键：去收款账号页的，姓名不一致（[errorKey] 为 30307）写【修改收款账号】，其余写
+     * 【去绑定收款账号】；不是提现前置页的路由返回 null。
+     */
+    fun entryLabelKey(
+        route: String,
+        errorKey: String?,
+    ): String? =
+        when (route) {
+            WalletRoutes.REAL_NAME -> REAL_NAME_LABEL_KEY
+            WalletRoutes.PAYOUT_ACCOUNT -> if (errorKey == NAME_MISMATCH_KEY) CHANGE_ACCOUNT_LABEL_KEY else PAYOUT_LABEL_KEY
+            WalletRoutes.LABOR_AGREEMENT -> LABOR_LABEL_KEY
+            else -> null
+        }
+
+    private const val REAL_NAME_LABEL_KEY = "withdraw.go_real_name"
+    private const val PAYOUT_LABEL_KEY = "withdraw.go_payout_account"
+    private const val LABOR_LABEL_KEY = "withdraw.go_labor_agreement"
+    private const val CHANGE_ACCOUNT_LABEL_KEY = "withdraw_detail.change_account"
+    private const val CONTACT_LABEL_KEY = "withdraw_detail.cs"
+    private const val HOME_LABEL_KEY = "favorites.go_home"
+    private const val NAME_MISMATCH_KEY = "error.30307"
 
     private fun fallback(code: Int): View {
         val key = "error.$code"
@@ -319,5 +365,6 @@ object WalletRoutes {
     const val BIND_PHONE = "BindPhone"
     const val ORDER_LIST = "OrderList"
     const val LOGIN = "Login"
+    const val HOME = "Home"
     const val WITHDRAWAL_ID = "withdrawal_id"
 }

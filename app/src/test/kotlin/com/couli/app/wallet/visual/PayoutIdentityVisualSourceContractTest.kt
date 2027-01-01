@@ -37,12 +37,16 @@ class PayoutIdentityVisualSourceContractTest {
             "enabled = state.consentChecked",
             "controller::declineConsent",
             "{ controller.toggleConsent(owner) }",
-            "{ controller.toggle(owner) }",
-            "onClick = { controller.sign(owner) }.tapped(WalletTags.LABOR_SIGN)",
             "enabled = controller.signEnabled && !blocked",
             "controller.onNameChange(it, owner)",
             "controller.onIdChange(it, owner)",
         ).forEach { assertTrue("实名 / 劳务票据 / 门槛原样：$it", source.containsCode(it)) }
+        // 劳务协议的勾选、签署回调先带渲染时的身份，后面可以再带画出时那份协议的票据；迟到回调的行为由 LaborResignPageTest 验
+        val code = squash(source)
+        listOf(
+            Regex("""\{controller\.toggle\(owner(,[A-Za-z0-9_.=,]+)?\)\}\.tapped\(WalletTags\.LABOR_CHECK\)"""),
+            Regex("""onClick=\{controller\.sign\(owner(,[A-Za-z0-9_.=,]+)?\)\}\.tapped\(WalletTags\.LABOR_SIGN\)"""),
+        ).forEach { assertTrue("劳务协议票据原样：$it", it.containsMatchIn(code)) }
         assertFalse("G-W24：视觉任务不切真实接口（不引用 recordConsent / signLaborAgreement）", source.contains("recordConsent"))
         assertFalse(source.contains("signLaborAgreement"))
     }

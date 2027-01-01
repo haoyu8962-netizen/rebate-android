@@ -71,20 +71,17 @@ interface ExternalWebCallbacks {
         frame: NavFrame,
     )
 
-    /**
-     * 商品页交原生识别（Router 意图；识别成功后 ProductDetail 压在容器之上）。[url] 已去掉片段；[platform] 是命中规则的平台。
-     * 发不出去或识别不了时由外层给出明确的失败提示（不能只写日志）。
-     */
-    fun onProductIntent(
-        url: String,
-        platform: String?,
-    )
+    /** 商品页交服务端识别（识别成功后 ProductDetail 压在容器之上）；识别不了时由外层给出明确的失败提示（不能只写日志）。 */
+    fun onProductIntent(intent: ProductIntent)
 
     /** 主框架完成一次导航：标题栏显示 [host]，[canOpenInBrowser] 决定是否显示【在浏览器打开】。 */
     fun onMainFrameChanged(
         host: String,
         canOpenInBrowser: Boolean,
     )
+
+    /** 主框架换了一份文档（片段、pushState 这类页内跳转不算）。 */
+    fun onDocumentStarted() = Unit
 
     fun onLoadFailed()
 
@@ -125,6 +122,8 @@ class ExternalWebViewController(
     appVersion: String,
     /** external_page_nav_host 的抽样骰子：0 until 10000（测试可注入）。 */
     private val roll: () -> Int = { Random.nextInt(NavHostSample.ROLL_BOUND) },
+    /** 命中的那一刻取识别入口（[ExternalProducts.pin]）；在命中所在的线程上调，可能是后台线程。 */
+    private val pinProducts: () -> ExternalProducts? = { null },
 ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -155,8 +154,8 @@ class ExternalWebViewController(
             callbacks.onUnavailable()
             return
         }
-        val decision = onDocument(url, NavFrame.INITIAL)
-        if (decision.actionRaw == ExternalNavAction.LOAD) webView.loadUrl(url) else apply(decision, url, NavFrame.INITIAL)
+        val hit = onDocument(url, NavFrame.INITIAL)
+        if (hit.loads) webView.loadUrl(url) else apply(hit, url, NavFrame.INITIAL)
     }
 
     fun reload() = webView.reload()
@@ -226,14 +225,27 @@ class ExternalWebViewController(
      * 上报 external_page_nav_host——初始地址、点击与脚本发起的跳转、服务器重定向的每一跳、子框架文档（含 iframe.src 自动加载）、
      * 新窗口，不看是否有用户手势。同一次导航可能先后经过 shouldOverrideUrlLoading 与 shouldInterceptRequest（主框架），用
      * [firstSighting] 去重；普通子资源不经这里（只按规则拦，不上报）。
+     *
+     * 命中商品页的，先记下是谁、在哪一页，再上报：上报要读账号、写磁盘，期间登录可能已经变了。记的办法是 [entry]；新窗口
+     * 取到地址时就记好了，当时没有入口的就是没有，轮到处理时不再重取。
      */
     private fun onDocument(
         url: String,
         frame: NavFrame,
-    ): ExternalNavDecision {
+        entry: () -> ExternalProducts? = pinProducts,
+    ): DocumentHit {
         val decision = decide(url, frame)
+        val products = if (decision.actionRaw == ExternalNavAction.TO_NATIVE_PRODUCT) entry() else null
         if (firstSighting(url, frame)) sampleNavHost(url, frame, decision)
-        return decision
+        return DocumentHit(decision, products)
+    }
+
+    /** 一次文档导航的判定；[products] 是命中那一刻的识别入口，只有去商品页时才用。 */
+    private class DocumentHit(
+        val decision: ExternalNavDecision,
+        val products: ExternalProducts?,
+    ) {
+        val loads get() = decision.actionRaw == ExternalNavAction.LOAD
     }
 
     /** 同一框架层（主框架类：初始、主框架、新窗口；子框架）同一地址在 [DEDUPE_MS] 内只算一次文档导航。 */
@@ -267,12 +279,22 @@ class ExternalWebViewController(
         track(ClientEvents.externalPageNavHost(PAGE, domain, eventFrame, hit = decision.hit))
     }
 
-    /** 不加载时的处理（主线程）。 */
-    private fun apply(
-        decision: ExternalNavDecision,
+    /** 后台线程上的命中：排到主线程处理。 */
+    private fun applyLater(
+        hit: DocumentHit,
         url: String,
         frame: NavFrame,
     ) {
+        main.post { apply(hit, url, frame) }
+    }
+
+    /** 不加载时的处理（主线程）。 */
+    private fun apply(
+        hit: DocumentHit,
+        url: String,
+        frame: NavFrame,
+    ) {
+        val decision = hit.decision
         if (decision.reason == ExternalNavPolicy.RULES_UNAVAILABLE) {
             // 规则表在运行中变空或变坏（APP-04 三端共性第 27 条）：「没有匹配」不当放行——停止加载，整个容器换成降级页
             webView.stopLoading()
@@ -285,21 +307,29 @@ class ExternalWebViewController(
             }
 
             ExternalNavAction.TO_NATIVE_PRODUCT -> {
-                reportUnionHost(decision, frame)
-                callbacks.onProductIntent(ProductIntentUrl.withoutFragment(url), decision.match?.platform)
+                // 交识别的结果（parse_ok / parse_failed）等识别有了结论再记
+                val report = { opened: Boolean ->
+                    val outcome = if (opened) ExternalPageUnionHostOutcome.PARSE_OK else ExternalPageUnionHostOutcome.PARSE_FAILED
+                    reportUnionHost(decision, frame, outcome)
+                }
+                val target = ProductIntentUrl.withoutFragment(url)
+                callbacks.onProductIntent(ProductIntent(target, decision.match?.platform, frame, hit.products, report))
             }
 
             ExternalNavAction.BLOCK -> {
-                reportUnionHost(decision, frame)
+                reportUnionHost(decision, frame, ExternalPageUnionHostOutcome.BLOCK)
                 callbacks.onBlocked(decision, frame)
             }
         }
     }
 
-    /** 新窗口请求的目标（主线程）：按 NEW_WINDOW 判定；放行的在当前容器加载，不另开窗口。 */
-    private fun onNewWindow(url: String) {
-        val decision = onDocument(url, NavFrame.NEW_WINDOW)
-        if (decision.actionRaw == ExternalNavAction.LOAD) webView.loadUrl(url) else apply(decision, url, NavFrame.NEW_WINDOW)
+    /** 新窗口请求的目标（主线程）：按 NEW_WINDOW 判定；放行的在当前容器加载，不另开窗口。[products] 是取到地址那一刻的识别入口。 */
+    private fun onNewWindow(
+        url: String,
+        products: ExternalProducts?,
+    ) {
+        val hit = onDocument(url, NavFrame.NEW_WINDOW) { products }
+        if (hit.loads) webView.loadUrl(url) else apply(hit, url, NavFrame.NEW_WINDOW)
     }
 
     private fun onDownload() {
@@ -320,15 +350,13 @@ class ExternalWebViewController(
     private fun reportUnionHost(
         decision: ExternalNavDecision,
         frame: NavFrame,
+        outcome: ExternalPageUnionHostOutcome,
     ) {
         val match = decision.match ?: return
         val platform = ExternalPageUnionHostUnionPlatform.entries.firstOrNull { it.raw == match.platform } ?: return
         val category = ExternalPageUnionHostCategory.entries.firstOrNull { it.raw == match.category } ?: return
         val eventFrame = ExternalPageUnionHostFrame.entries.first { it.raw == frame.raw }
-        // 交识别的结果（parse_ok / parse_failed）由识别流程另记；这里只记拦下
-        if (decision.actionRaw == ExternalNavAction.BLOCK) {
-            track(ClientEvents.externalPageUnionHost(PAGE, platform, category, eventFrame, ExternalPageUnionHostOutcome.BLOCK))
-        }
+        track(ClientEvents.externalPageUnionHost(PAGE, platform, category, eventFrame, outcome))
     }
 
     /** 新窗口请求：不建可见窗口，交给探针取目标地址（[NewWindowProbe]）；视频全屏交外层（第 25 条）。 */
@@ -363,8 +391,9 @@ class ExternalWebViewController(
             val finish = { if (finished.compareAndSet(false, true)) probe.destroy() }
             probe.webViewClient =
                 NewWindowProbe { url ->
+                    val products = pinProducts()
                     main.post {
-                        onNewWindow(url)
+                        onNewWindow(url, products)
                         finish()
                     }
                 }
@@ -436,9 +465,9 @@ class ExternalWebViewController(
             val url = request.url.toString()
             val frame = if (request.isForMainFrame) NavFrame.MAIN else NavFrame.SUBFRAME
             // 点击、脚本跳转、服务器重定向的每一跳都经这里：一律走统一入口（判定 + 抽样），不看手势
-            val decision = onDocument(url, frame)
-            if (decision.actionRaw == ExternalNavAction.LOAD) return false
-            apply(decision, url, frame)
+            val hit = onDocument(url, frame)
+            if (hit.loads) return false
+            apply(hit, url, frame)
             return true
         }
 
@@ -466,17 +495,17 @@ class ExternalWebViewController(
             // 只管网络请求：data: 等非网络加载不经这里发出（页面发起的非 https 导航由 shouldOverrideUrlLoading 取消）
             if (!url.startsWith(HTTP_PREFIX, ignoreCase = true)) return null
             if (request.isForMainFrame) {
-                val decision = onDocument(url, NavFrame.MAIN)
+                val hit = onDocument(url, NavFrame.MAIN)
                 // 主框架 POST（表单提交）一律在第一跳取消（R3-02、共性第 57 条）：POST 不经 shouldOverrideUrlLoading，这里又只看得到
                 // 第一跳，307 / 308 保持 POST 重定向进平台域或授权页时拦不到后续各跳
                 val post = !request.method.equals(METHOD_GET, ignoreCase = true)
-                if (decision.actionRaw == ExternalNavAction.LOAD && !post) return null
-                if (decision.actionRaw != ExternalNavAction.LOAD) main.post { apply(decision, url, NavFrame.MAIN) }
+                if (hit.loads && !post) return null
+                if (!hit.loads) applyLater(hit, url, NavFrame.MAIN)
                 return noContentResponse()
             }
             if (TrustedWebViewController.isDocumentRequest(request.requestHeaders)) {
-                val decision = onDocument(url, NavFrame.SUBFRAME)
-                if (decision.actionRaw != ExternalNavAction.LOAD) main.post { apply(decision, url, NavFrame.SUBFRAME) }
+                val hit = onDocument(url, NavFrame.SUBFRAME)
+                if (!hit.loads) applyLater(hit, url, NavFrame.SUBFRAME)
                 return blockedResponse()
             }
             if (!url.startsWith(HTTPS_PREFIX, ignoreCase = true)) return null
@@ -488,7 +517,10 @@ class ExternalWebViewController(
             view: WebView,
             url: String?,
             favicon: Bitmap?,
-        ) = mainFrameAt(url)
+        ) {
+            mainFrameAt(url)
+            callbacks.onDocumentStarted()
+        }
 
         /**
          * 主框架每次提交历史条目都会回调（R2-04、共性第 48 条）：跨文档导航，也包括 pushState、replaceState、片段导航与历史返回这类

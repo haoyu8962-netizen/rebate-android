@@ -29,6 +29,7 @@ internal class RecordListKeeper {
     private var anchor: RecordScrollAnchor? = null
     private var sectionKeyOf: Map<String, String> = emptyMap()
     private var lazyIndexOf: Map<String, Int> = emptyMap()
+    private var barShown = false
 
     /** 列表当前最后一条记录（组合时更新）。 */
     private var lastId: String? = null
@@ -91,6 +92,20 @@ internal class RecordListKeeper {
         sectionKeyOf = keys
         lazyIndexOf = indices
         return anchor != null
+    }
+
+    /**
+     * 列表停在最顶上时，刷新失败的提示条插在第一段前面：留在顶部让它看得见（Lazy 默认按原来的首段对齐，会把它顶到屏外）。
+     * 列表已往下滚的不动位置。组合后、布局前调用。
+     */
+    fun revealBar(
+        shown: Boolean,
+        state: LazyListState,
+    ) {
+        val appeared = shown && !barShown
+        val atTop = state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+        if (appeared && atTop && !state.isScrollInProgress) state.requestScrollToItem(0)
+        barShown = shown
     }
 
     /** 变化后的下一帧起把锚点记录挪回原偏移；锚点不在已摆的段里时先滚到它所在的段再校正。记录已不存在则交给 Lazy 默认。 */

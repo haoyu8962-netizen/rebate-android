@@ -68,6 +68,7 @@ import com.couli.core.network.UpdateRaw
 import com.couli.core.privacy.PrivacyGate
 import com.couli.core.privacy.PrivacyStore
 import com.couli.core.privacy.RetryScheduler
+import com.couli.core.router.EntryGuard
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.UpdateCheck
@@ -148,6 +149,8 @@ class AppWalletIntegrationTest {
 
     /** 经 LocalCouliAnnouncer 的一次性播报。 */
     private val announced = mutableListOf<String>()
+
+    private val shellGeneration = androidx.compose.runtime.mutableIntStateOf(0)
 
     private fun announcedCount(text: String): Int = synchronized(announced) { announced.count { it == text } }
 
@@ -319,14 +322,17 @@ class AppWalletIntegrationTest {
                     com.couli.core.designsystem
                         .CouliAnnouncer { text -> synchronized(announced) { announced += text } },
             ) {
-                AppShell(
-                    routing = routing,
-                    privacy = privacy,
-                    homeContent = { Box(Modifier.fillMaxSize()) },
-                    navController = navController,
-                    login = login,
-                    wallet = wallet,
-                )
+                // [shellGeneration] 变一次，界面整棵重建一次（导航控制器与各页的 ViewModel 留着，同旋转屏幕）
+                androidx.compose.runtime.key(shellGeneration.intValue) {
+                    AppShell(
+                        routing = routing,
+                        privacy = privacy,
+                        homeContent = { Box(Modifier.fillMaxSize()) },
+                        navController = navController,
+                        login = login,
+                        wallet = wallet,
+                    )
+                }
             }
         }
         composeRule.waitForIdle()
@@ -495,7 +501,14 @@ class AppWalletIntegrationTest {
     private fun texts(substring: String): Int =
         composeRule.onAllNodesWithText(substring, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
 
+    /** 此刻已发起的收款账号读取都有了结论（BR-WDR-02 细则：读到之前不能提交，点【提交】之前先等它）。 */
+    private fun payoutReadSettled() {
+        val isRead: (ApiCall) -> Boolean = { it.operationId == PAYOUT_READ_OPERATION }
+        FlowWait.settled(flows, flows.started(isRead), ::pump, { "请求 ${requestLines()}" }, isRead)
+    }
+
     private fun click(tag: String) {
+        if (tag == WalletTags.WITHDRAW_SUBMIT) payoutReadSettled()
         val node = composeRule.onNodeWithTag(tag, useUnmergedTree = true)
         // 在可滚动内容里的先滚到可见；底部固定操作区里的直接点
         runCatching { node.performScrollTo() }
@@ -557,6 +570,7 @@ class AppWalletIntegrationTest {
         input(WalletTags.WITHDRAW_INPUT, text)
         advance(ESTIMATE_WAIT_MS)
         idleUntil { has(WalletTags.WITHDRAW_ESTIMATE) || !has(WalletTags.WITHDRAW_CALCULATING) }
+        payoutReadSettled()
     }
 
     /**
@@ -564,6 +578,9 @@ class AppWalletIntegrationTest {
      * 只等面板出现就核对发码请求、「已发送」文案，或输码后点【验证并提交】（canVerify 要求 READY，SENDING 时点击不受理），发码晚到时会提前核对或白点。
      */
     private fun stepUpReady(): Boolean = has(WalletTags.STEP_UP_CODE) && texts(STEP_UP_SENDING_TEXT) == 0
+
+    /** 收款账号保存成功直接回上一页（docs/changes/20261229）：收款账号页已出栈。 */
+    private fun savedAndReturned(): Boolean = payoutBound && "PayoutAccount" !in stack()
 
     /** 走完二次验证面板（输入验证码、点【验证并提交】）。 */
     private fun passStepUp(code: String = "123456") {
@@ -631,24 +648,24 @@ class AppWalletIntegrationTest {
                         """"est_net_fen":null,"quick_amounts_fen":[]}""",
                 )
             }
+            answers["/v1/me"] = { envelope(FROZEN_ME) }
         }
         launch()
         open("Wallet")
         idleUntil { has(WalletTags.WALLET_RISK) }
         assertTrue("提示条不显示原因码原文", texts("fixture_unlisted_reason") == 0)
-        assertTrue(texts("提现已暂停") > 0)
-        // G11 更正（R1-11）：风控冻结不置灰，点了进提现页，由 rules 的 30303 account_frozen 提示，不能提交
+        // test-change WAL-07（BR-TEXT-01、BR-TEXT-11、BR-TEXT-23 细则）：账号冻结时写原因类别与到期时间，取自 getMe 的 risk
+        idleUntil { texts("提现已暂停：异常交易，预计 11-15 00:00 恢复") > 0 }
+        // 风控冻结不置灰（BR-WDR-05 细则）
         composeRule.onNodeWithTag(WalletTags.WALLET_WITHDRAW, useUnmergedTree = true).assertIsEnabled()
-        // test-change APP-09v-a W16 / G-W02：新增计数保护；钱包零预取，进入提现页仅原有一次 rules。
+        // test-change APP-09v-a W16 / G-W02：新增计数保护；钱包零预取。
         assertEquals(0, count("GET", RULES_PATH))
+        // test-change WAL-06（BR-WDR-05 细则、规格 app-wallet §1「风控冻结时点【提现】」）：先问一次 rules，冻结留在钱包页出轻提示，不进提现页
         click(WalletTags.WALLET_WITHDRAW)
-        idleUntil { top()?.name == "Withdraw" && has(WalletTags.WITHDRAW_GUIDE) }
+        idleUntil { texts("提现已暂停，如有疑问请联系客服") > 0 }
+        assertEquals("Wallet", top()?.name)
         assertEquals(1, count("GET", RULES_PATH))
-        assertTrue(texts("提现已暂停，如有疑问请联系客服") > 0)
-        composeRule.onNodeWithTag(WalletTags.WITHDRAW_SUBMIT, useUnmergedTree = true).assertIsNotEnabled()
         assertEquals(0, count("POST", WITHDRAW_PATH))
-        composeRule.runOnUiThread { navController.popBackStack() }
-        settle()
         synchronized(answers) { answers.remove(RULES_PATH) }
         // 提示条可点：经 Router 打开 RiskNotice
         click(WalletTags.WALLET_RISK)
@@ -685,7 +702,7 @@ class AppWalletIntegrationTest {
         // G20：flag 为 true，但 Earnings 的 since 三端都为 null → 入口不显示
         assertEquals(0, texts("收益看板"))
         click(WalletTags.WALLET_WITHDRAW)
-        assertEquals("Withdraw", top()?.name)
+        idleUntil { top()?.name == "Withdraw" }
         assertEquals("{}", top()?.paramsJson)
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
@@ -785,7 +802,8 @@ class AppWalletIntegrationTest {
         val sms = body(last("POST", SMS_PATH))
         assertEquals("step_up", sms["purpose"]?.jsonPrimitive?.content)
         assertEquals(com.couli.feature.wallet.PayoutAccountController.ACTION, sms["action"]?.jsonPrimitive?.content)
-        assertTrue(texts(wallet.deps.texts.text("step_up.sent")) > 0)
+        // BR-TEXT-14 表 C step_up.sms.sent_to：这里的 /v1/me 没有 masked_phone，不出号码说明句（有号码的三处宿主见 StepUpMaskedPhoneHostsTest）
+        assertEquals("没有脱敏号码不出这一行", 0, texts("发送至"))
         assertEquals(
             "面板不显示号码",
             0,
@@ -803,7 +821,7 @@ class AppWalletIntegrationTest {
                 .size,
         )
         passStepUp()
-        idleUntil { has(WalletTags.PAYOUT_BOUND) }
+        idleUntil { savedAndReturned() }
         walletCallsSettled()
         val saves = all("PUT", PAYOUT_PATH)
         assertEquals("只多发一次：首发 + 二次验证后的重放", 2, saves.size)
@@ -828,7 +846,8 @@ class AppWalletIntegrationTest {
         idleUntil { has(WalletTags.PENDING_CARD) }
         assertTrue(texts("上一次提交的结果还没有确认") > 0)
         assertTrue("{amount} 取未决记录", texts("上一笔提现 ¥10 还没有收到结果") > 0)
-        composeRule.onNodeWithTag(WalletTags.WITHDRAW_SUBMIT, useUnmergedTree = true).assertIsNotEnabled()
+        // 稿 cashForm.pending：待确认时只有这张卡和它的两个按钮，表单与【提交】都不画
+        assertFalse(has(WalletTags.WITHDRAW_SUBMIT) || has(WalletTags.WITHDRAW_INPUT))
         val first = last("POST", WITHDRAW_PATH)
         // 不自动重发；跨 24 小时、跨午夜都不解除（记录不按时间过期）
         advance(TimeUnit.HOURS.toMillis(25))
@@ -1120,7 +1139,11 @@ class AppWalletIntegrationTest {
         assertNull(header(all("PUT", PAYOUT_PATH).first(), "X-Step-Up-Token"))
         synchronized(answers) { answers.remove(PAYOUT_PATH) }
         click(WalletTags.PAYOUT_SAVE)
-        passStepUpWhenShown { has(WalletTags.PAYOUT_BOUND) }
+        passStepUpWhenShown { savedAndReturned() }
+        idleUntil { savedAndReturned() }
+        // 直接回上一页；再打开收款账号页看保存结果（GET 按服务端的脱敏串回）
+        synchronized(answers) { answers[PAYOUT_PATH] = { envelope(PAYOUT_BANK_SAVED) } }
+        open("PayoutAccount")
         idleUntil { has(WalletTags.PAYOUT_BOUND) }
         assertTrue("只显示服务端的脱敏串", texts("尾号 0009") > 0)
         assertEquals("完整卡号不再显示", 0, texts("6222 0000 0000 0009"))
@@ -1143,18 +1166,27 @@ class AppWalletIntegrationTest {
     // ---------------------------------------------------------------- TECH-20 断网缓存
 
     @Test
-    fun tech20_staleCacheOnlyOnTransportFailureAndWithdrawDisabled() {
+    fun tech20_staleCacheOnlyOnTransportFailureAndWithdrawStaysTappable() {
         launch()
         open("Wallet")
         idleUntil { has(WalletTags.WALLET_HERO) }
         assertNotNull(walletCacheStore(context).read("user-one"))
-        synchronized(answers) { answers[SUMMARY_PATH] = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) } }
+        // test-change W5：断网用「收到请求后断开」模拟；DISCONNECT_AT_START 从应答里给时不断开，客户端收到的是没有统一外壳的空响应，不算断网
+        synchronized(answers) { answers[SUMMARY_PATH] = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) } }
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
         open("Wallet")
         idleUntil { has(WalletTags.WALLET_STALE) }
         assertTrue(texts("网络不可用，以下为") > 0)
-        composeRule.onNodeWithTag(WalletTags.WALLET_WITHDRAW, useUnmergedTree = true).assertIsNotEnabled()
+        // test-change WAL-05（规格 app-wallet §1「断网显示上次数据」2026-12-06）：旧数据时可点，进提现页后由它显示自己的断网态，不能提交
+        composeRule.onNodeWithTag(WalletTags.WALLET_WITHDRAW, useUnmergedTree = true).assertIsEnabled()
+        synchronized(answers) { answers[RULES_PATH] = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) } }
+        click(WalletTags.WALLET_WITHDRAW)
+        idleUntil { top()?.name == "Withdraw" && has(WalletTags.WITHDRAW_LOAD_ERROR) }
+        assertEquals("不拿旧数据提交", 0, count("POST", WITHDRAW_PATH))
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        synchronized(answers) { answers.remove(RULES_PATH) }
         // 5xxxx 不用缓存：错误态带 trace6
         synchronized(answers) { answers[SUMMARY_PATH] = { envelope("null", code = 50001, trace = "trace-zz9876") } }
         composeRule.runOnUiThread { navController.popBackStack() }
@@ -1323,7 +1355,7 @@ class AppWalletIntegrationTest {
         assertTrue("键不结束：面板还在", has(WalletTags.STEP_UP_SHEET))
         assertEquals("仍在收款账号页", "PayoutAccount", top()?.name)
         passStepUp()
-        idleUntil { has(WalletTags.PAYOUT_BOUND) }
+        idleUntil { savedAndReturned() }
         walletCallsSettled()
         val saves = all("PUT", PAYOUT_PATH)
         assertEquals("改输正确码后只多发一次：首发 + 重放", 2, saves.size)
@@ -1385,7 +1417,7 @@ class AppWalletIntegrationTest {
         assertNotNull(third)
         assertTrue("关闭按钮结束本键：下次用新键（不复用已结束的键）", third != first && third != second)
         passStepUp()
-        idleUntil { has(WalletTags.PAYOUT_BOUND) }
+        idleUntil { savedAndReturned() }
         walletCallsSettled()
         val saves = all("PUT", PAYOUT_PATH)
         assertEquals("通过面板只多发一次", 4, saves.size)
@@ -1486,7 +1518,8 @@ class AppWalletIntegrationTest {
         // 在途时离开提现页，再进一个新的提现页
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
-        openWithdraw()
+        // 在途的一笔未决：新页只画待确认卡，不画表单
+        open("Withdraw")
         // 旧页面的迟到结算通知当前页：按本机未决记录进入待确认（不由旧页面直接改新页面）
         idleUntil {
             has(WalletTags.PENDING_CARD) &&
@@ -1541,7 +1574,8 @@ class AppWalletIntegrationTest {
             answers[PAYOUT_PATH] = { envelope("null", code = 42901).setResponseCode(429).setHeader("Retry-After", "30") }
         }
         openWithdraw()
-        idleUntil { has(WalletTags.WITHDRAW_READ_ERROR) }
+        // 规格 app-withdraw「局部取不到」：收款账号那一格换成加载失败加【重试】
+        assertTrue("收款账号那一格写「加载失败」", appears { texts("加载失败") > 0 })
         composeRule.runOnUiThread { assertTrue(wallet.gates.read.active) }
     }
 
@@ -1965,6 +1999,7 @@ class AppWalletIntegrationTest {
         // ① 点【提现】后返回上一页：查询回来不再打开资金页
         val first = flows.started(::isMe)
         click(WalletTags.WALLET_WITHDRAW)
+        idleUntil { flows.started(::isMe) > first }
         composeRule.runOnUiThread { navController.popBackStack() }
         settle()
         val afterPop = stack()
@@ -1977,6 +2012,7 @@ class AppWalletIntegrationTest {
         composeRule.runOnUiThread { wallet.forgetRealname() }
         val second = flows.started(::isMe)
         click(WalletTags.WALLET_WITHDRAW)
+        idleUntil { flows.started(::isMe) > second }
         composeRule.runOnUiThread { wallet.refreshRealname() }
         lateResponsesSettled(second + 2, ::isMe)
         assertEquals("Wallet", top()?.name)
@@ -2138,6 +2174,7 @@ class AppWalletIntegrationTest {
         composeRule.runOnUiThread { wallet.forgetRealname() }
         val paused = flows.started(::isMe)
         click(WalletTags.WALLET_WITHDRAW)
+        idleUntil { flows.started(::isMe) > paused }
         composeRule.runOnUiThread { entry.maxLifecycle = androidx.lifecycle.Lifecycle.State.STARTED }
         lateResponsesSettled(paused + 1, ::isMe)
         assertEquals("后台不打开资金页", "Wallet", top()?.name)
@@ -2149,6 +2186,7 @@ class AppWalletIntegrationTest {
         composeRule.runOnUiThread { wallet.forgetRealname() }
         val resumed = flows.started(::isMe)
         click(WalletTags.WALLET_WITHDRAW)
+        idleUntil { flows.started(::isMe) > resumed }
         composeRule.runOnUiThread {
             entry.maxLifecycle = androidx.lifecycle.Lifecycle.State.STARTED
             entry.maxLifecycle = androidx.lifecycle.Lifecycle.State.RESUMED
@@ -2307,6 +2345,7 @@ class AppWalletIntegrationTest {
     ) {
         composeRule.runOnUiThread { model.onAmountChange(amount, model.controller.flow.owner) }
         advance(ESTIMATE_WAIT_MS)
+        payoutReadSettled()
         composeRule.runOnUiThread {
             val controller = model.controller
             controller.submit(controller.state.value.version, controller.flow.state.value.owner)
@@ -2449,8 +2488,9 @@ class AppWalletIntegrationTest {
         assertTrue("前提：已锁住", model.controller.state.value.successPending)
         val hint = wallet.deps.texts.text("withdraw.submission_locked")
         assertTrue("锁定提示文案非空：「$hint」", hint.isNotBlank())
-        // FU-AND-0719（F-AND-42）同步：导航被拒、页面可见时改为（或另加）中性提示「已提交，正在打开提现记录」也算显示了提示
-        idleUntil { texts(hint) > 0 || texts(SUBMITTED_HINT) > 0 }
+        // FU-AND-0719（F-AND-42）同步：导航被拒、页面可见时改为（或另加）中性提示「已提交」也算显示了提示
+        assertTrue("锁住之后有说法", appears { texts(hint) > 0 || exact(SUBMITTED_HINT) > 0 })
+        assertEquals("不说别的句子", 0, texts(OPENING_RECORDS))
         val entryText = wallet.deps.texts.text("pending_confirm.withdraw.records")
         assertTrue("记录入口文案非空", entryText.isNotBlank())
         composeRule.runOnUiThread { wallet.attach(navController) }
@@ -2681,7 +2721,7 @@ class AppWalletIntegrationTest {
         walletCallsSettled()
         assertEquals("面板弹出本身不发写请求", 1, writes.count())
         passStepUp()
-        idleUntil { has(WalletTags.PAYOUT_BOUND) }
+        idleUntil { savedAndReturned() }
         walletCallsSettled()
         val keys = synchronized(writes.keys) { writes.keys.toList() }
         assertEquals("写请求恰好 2：首发 + 二次验证后的重放", 2, keys.size)
@@ -2906,7 +2946,7 @@ class AppWalletIntegrationTest {
 
     /**
      * F-AND-42 ②：页面可见时成功到达，导航被拒（AppShell 已把 NavController 解绑，生产 replaceTopAccepted「没有导航」一支）——页面仍可见，给中性提示
-     * 「已提交，正在打开提现记录」，不显示错误条；【提现记录】入口在；本页再点不发。
+     * 「已提交」，不显示错误条；【提现记录】入口在；本页再点不发。
      */
     @Test
     fun fand42_aRejectedNavigationWhileVisibleShowsTheNeutralSubmittedHint() {
@@ -2923,7 +2963,8 @@ class AppWalletIntegrationTest {
         lateResponsesSettled(1, ::isSubmit)
         assertEquals("前提：仍在提现页", "Withdraw", top()?.name)
         assertEquals("前提：提现页可见", androidx.lifecycle.Lifecycle.State.RESUMED, entry.lifecycle.currentState)
-        assertTrue("导航被拒、页面可见：显示中性提示「$SUBMITTED_HINT」", appears { texts(SUBMITTED_HINT) > 0 })
+        assertTrue("导航被拒、页面可见：显示中性提示「$SUBMITTED_HINT」", appears { exact(SUBMITTED_HINT) > 0 })
+        assertEquals("不说别的句子", 0, texts(OPENING_RECORDS))
         assertFalse("中性提示，不是错误条", has(WalletTags.WITHDRAW_ERROR))
         assertTrue("有【提现记录】入口", texts(wallet.deps.texts.text("pending_confirm.withdraw.records")) > 0)
         tryResubmit(model)
@@ -2954,7 +2995,8 @@ class AppWalletIntegrationTest {
         assertTrue("前提：走到了 popBackStack()=false 分支（${pop.refused} 次）", pop.refused >= 1)
         assertEquals("出栈失败：不受理，回退栈不动", stackBefore, stack())
         assertEquals("仍在提现页", "Withdraw", top()?.name)
-        assertTrue("导航被拒、页面可见：显示中性提示「$SUBMITTED_HINT」", appears { texts(SUBMITTED_HINT) > 0 })
+        assertTrue("导航被拒、页面可见：显示中性提示「$SUBMITTED_HINT」", appears { exact(SUBMITTED_HINT) > 0 })
+        assertEquals("不说别的句子", 0, texts(OPENING_RECORDS))
         assertFalse("中性提示，不是错误条", has(WalletTags.WITHDRAW_ERROR))
         tryResubmit(model)
         assertEquals("出栈失败后本页再点不发", 1, writes.count())
@@ -2963,9 +3005,13 @@ class AppWalletIntegrationTest {
         hostTo(androidx.lifecycle.Lifecycle.State.RESUMED)
         idleUntil { top()?.name == "WithdrawRecords" }
         assertTrue("消费的是原成功结果", recordsParams().orEmpty().contains(F41_WITHDRAWAL))
+        assertFalse("提现页的卡片已经说过，提现记录页不再弹", appears { has(WalletTags.TOAST) })
         assertFalse("发起页已移除", stack().contains("Withdraw"))
         tryResubmit(model)
         assertEquals("createWithdrawal 总数为 1", 1, writes.count())
+        composeRule.mainClock.advanceTimeBy(TOAST_GONE_MS)
+        settle()
+        assertEquals("提现页的卡片已经说过，提现记录页不再播", 0, announcedCount(SUBMITTED_HINT))
     }
 
     // ---------------------------------------------------------------- 工具
@@ -3051,6 +3097,397 @@ class AppWalletIntegrationTest {
             laborSigned = true
             return ApiResult.Success(JsonObject(emptyMap()), "trace-labor", null)
         }
+    }
+
+    // ---------------------------------------------------------------- 提交成功只说一次（WAL-29、WAL-44）与换栈（WAL-41）
+
+    /*
+     * 依据：BR-TEXT-14 表 C withdraw_detail.submitted（从提现申请提交成功进到提现记录时的轻提示「已提交」）；docs/changes/20261229「提现提交后只出一句『已提交』」；
+     * 规格 app-withdraw-records「刚提交成功进来」「已提交轻提示出现时不得遮住第一行金额和状态字」、从空记录页提现成功后空页与表单一起换掉。
+     */
+
+    /** 整段文字恰好是 [text] 的节点数（[texts] 是包含匹配）。 */
+    private fun exact(text: String): Int = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** 从此刻的页面打开提现页、填 10 元、提交成功并换到提现记录。 */
+    private fun withdrawTenYuan() {
+        openWithdraw()
+        typeAmount("10")
+        click(WalletTags.WITHDRAW_SUBMIT)
+        idleUntil { top()?.name == "WithdrawRecords" && recordsParams().orEmpty().contains(NEW_WITHDRAWAL) }
+        walletCallsSettled()
+        idleUntil { has(WalletTags.RECORDS_LIST) }
+    }
+
+    /** 让停留几秒的轻提示走完（测试时钟）。 */
+    private fun toastRunsOut() {
+        composeRule.mainClock.advanceTimeBy(TOAST_GONE_MS)
+        settle()
+    }
+
+    /** 之后的 [case]：一直等到轻提示本该走完，都没有「已提交」，播报次数停在 [announcedBefore]。 */
+    private fun assertSubmittedNotSaid(
+        case: String,
+        announcedBefore: Int,
+    ) {
+        walletCallsSettled()
+        assertEquals("$case：不出「已提交」", 0, exact(SUBMITTED_HINT))
+        toastRunsOut()
+        assertEquals("$case：不出「已提交」", 0, exact(SUBMITTED_HINT))
+        assertEquals("$case：读屏不再播", announcedBefore, announcedCount(SUBMITTED_HINT))
+    }
+
+    @Test
+    fun wal44_aSuccessfulSubmitSaysSubmittedOnceOnTheRecordsPage() {
+        launch()
+        open("Wallet")
+        withdrawTenYuan()
+        assertTrue("进提现记录后出轻提示「已提交」", appears { exact(SUBMITTED_HINT) == 1 })
+        toastRunsOut()
+        assertEquals("轻提示自己消失", 0, exact(SUBMITTED_HINT))
+        assertEquals("读屏只播一次", 1, announcedCount(SUBMITTED_HINT))
+        val other = synchronized(announced) { announced.filter { it.contains("提现申请") || it.contains("审核中") || it.contains("正在打开") } }
+        assertEquals("不再播别的说法", emptyList<String>(), other)
+        assertEquals(1, count("POST", WITHDRAW_PATH))
+    }
+
+    @Test
+    fun wal44_theSubmittedToastLeavesTheFirstRowReadable() {
+        launch()
+        withdrawTenYuan()
+        assertTrue("前提：轻提示在", appears { exact(SUBMITTED_HINT) == 1 })
+        val toast =
+            composeRule
+                .onAllNodesWithTag(WalletTags.TOAST, useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .ifEmpty { composeRule.onAllNodesWithText(SUBMITTED_HINT, useUnmergedTree = true).fetchSemanticsNodes() }
+                .single()
+                .boundsInRoot
+        listOf("¥10", "审核中").forEach { words ->
+            val first =
+                composeRule
+                    .onAllNodesWithText(words, substring = true, useUnmergedTree = true)
+                    .fetchSemanticsNodes()
+                    .map { it.boundsInRoot }
+                    .minByOrNull { it.top }
+            assertNotNull("前提：第一行有「$words」", first)
+            assertFalse("轻提示 $toast 不得遮住第一行的「$words」$first", toast.overlaps(first!!))
+        }
+    }
+
+    /** 提交先失败、改好再交成功：失败那次不说「已提交」，成功那次说一次。 */
+    @Test
+    fun wal44_aFailedSubmitSaysNothingUntilTheRetrySucceeds() {
+        launch()
+        openWithdraw()
+        typeAmount("10")
+        synchronized(answers) { answers[WITHDRAW_PATH] = { envelope("null", code = 30302) } }
+        click(WalletTags.WITHDRAW_SUBMIT)
+        walletCallsSettled()
+        assertEquals("前提：仍在提现页", "Withdraw", top()?.name)
+        assertEquals(0, exact(SUBMITTED_HINT))
+        assertEquals(0, announcedCount(SUBMITTED_HINT))
+        synchronized(answers) { answers -= WITHDRAW_PATH }
+        typeAmount("9")
+        click(WalletTags.WITHDRAW_SUBMIT)
+        idleUntil { top()?.name == "WithdrawRecords" }
+        assertTrue("成功后出「已提交」", appears { exact(SUBMITTED_HINT) == 1 })
+        toastRunsOut()
+        assertEquals(1, announcedCount(SUBMITTED_HINT))
+    }
+
+    /** 推送和流水都带 withdrawal_id 进同一页，但不是刚提交：不说「已提交」。 */
+    @Test
+    fun wal44_openingARecordFromAPushOrTheLedgerDoesNotSaySubmitted() {
+        launch()
+        val params = JsonObject(mapOf("withdrawal_id" to JsonPrimitive("W2026101200001")))
+        listOf(RouteSource.PUSH, RouteSource.IN_APP).forEach { source ->
+            composeRule.runOnUiThread { routing.router.open(RouteRequest("WithdrawRecords", params, source)) }
+            idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+            assertSubmittedNotSaid("$source 进来", 0)
+            composeRule.runOnUiThread { navController.popBackStack() }
+            settle()
+        }
+    }
+
+    /** 说过之后：盖一页再返回、切后台再回来、界面重建、离开后重新进同一笔，都不再说。 */
+    @Test
+    fun wal44_submittedIsNotRepeatedAfterReturningRecreatingOrReopening() {
+        launch()
+        open("Wallet")
+        withdrawTenYuan()
+        assertTrue("前提：说过一次", appears { exact(SUBMITTED_HINT) == 1 })
+        toastRunsOut()
+        assertEquals(1, announcedCount(SUBMITTED_HINT))
+
+        open("PayoutAccount")
+        idleUntil { top()?.name == "PayoutAccount" }
+        composeRule.runOnUiThread { navController.popBackStack() }
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("盖一页再返回", 1)
+
+        hostTo(androidx.lifecycle.Lifecycle.State.STARTED)
+        hostTo(androidx.lifecycle.Lifecycle.State.RESUMED)
+        assertSubmittedNotSaid("切后台再回来", 1)
+
+        composeRule.runOnUiThread { shellGeneration.intValue += 1 }
+        settle()
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("界面重建", 1)
+
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        open("WithdrawRecords", mapOf("withdrawal_id" to NEW_WITHDRAWAL))
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("重新进同一笔", 1)
+    }
+
+    /** 轻提示还在的时候就盖上别的页、或界面重建：算说过了，回来不从头再说。 */
+    @Test
+    fun wal44_leavingWhileTheToastIsShowingCountsAsSaid() {
+        launch()
+        withdrawTenYuan()
+        assertTrue("前提：轻提示在", appears { exact(SUBMITTED_HINT) == 1 })
+        open("PayoutAccount")
+        idleUntil { top()?.name == "PayoutAccount" }
+        composeRule.runOnUiThread { navController.popBackStack() }
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("盖上又回来", 1)
+    }
+
+    @Test
+    fun wal44_recreatingWhileTheToastIsShowingCountsAsSaid() {
+        launch()
+        withdrawTenYuan()
+        assertTrue("前提：轻提示在", appears { exact(SUBMITTED_HINT) == 1 })
+        composeRule.runOnUiThread { shellGeneration.intValue += 1 }
+        settle()
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("界面重建", 1)
+    }
+
+    /** 上一个账号刚提交成功就换了账号：新账号的提现记录里不说「已提交」。 */
+    @Test
+    fun wal44_theNextAccountDoesNotInheritSubmitted() {
+        launch()
+        withdrawTenYuan()
+        switchSession("user-two")
+        val before = announcedCount(SUBMITTED_HINT)
+        if (top()?.name != "WithdrawRecords") open("WithdrawRecords")
+        idleUntil { top()?.name == "WithdrawRecords" }
+        assertSubmittedNotSaid("换了账号", before)
+    }
+
+    /** 提交断连后待确认，【确认】用原键得到成功：也是提交成功，同样只说一次。 */
+    @Test
+    fun wal44_confirmingThePendingSubmissionSaysSubmittedOnce() {
+        launch()
+        leaveOnePending()
+        synchronized(answers) { answers -= WITHDRAW_PATH }
+        click(WalletTags.PENDING_CONFIRM)
+        idleUntil { top()?.name == "WithdrawRecords" }
+        assertTrue("进提现记录后出轻提示「已提交」", appears { exact(SUBMITTED_HINT) == 1 })
+        toastRunsOut()
+        assertEquals("读屏只播一次", 1, announcedCount(SUBMITTED_HINT))
+    }
+
+    /** 放弃时才知道上一笔已经受理：进的是同一页，但这次不是提交，不说「已提交」。 */
+    @Test
+    fun wal44_abandoningAnAlreadyAcceptedSubmissionDoesNotSaySubmitted() {
+        launch()
+        leaveOnePending(accepted = true)
+        click(WalletTags.PENDING_ABANDON)
+        idleUntil { has(WalletTags.ABANDON_DIALOG) }
+        composeRule.onNodeWithText("确定放弃", useUnmergedTree = true).performClick()
+        idleUntil { top()?.name == "WithdrawRecords" }
+        assertTrue("前提：进的是上一笔", recordsParams().orEmpty().contains(NEW_WITHDRAWAL))
+        assertSubmittedNotSaid("放弃时上一笔已受理", 0)
+    }
+
+    /** 同上，又没能换页：仍停在提现页，也只有「已经处理完成」和中性提示，不说「已提交」。 */
+    @Test
+    fun wal44_abandoningAnAlreadyAcceptedSubmissionWithoutAPageChangeDoesNotSaySubmitted() {
+        launch()
+        leaveOnePending(accepted = true)
+        composeRule.runOnUiThread { wallet.detach(navController) }
+        click(WalletTags.PENDING_ABANDON)
+        idleUntil { has(WalletTags.ABANDON_DIALOG) }
+        composeRule.onNodeWithText("确定放弃", useUnmergedTree = true).performClick()
+        idleUntil { texts(wallet.deps.texts.text("withdraw.submission_locked")) > 0 }
+        assertEquals("前提：仍在提现页", "Withdraw", top()?.name)
+        assertSubmittedNotSaid("放弃时上一笔已受理、没能换页", 0)
+    }
+
+    /** 成功时守卫不放行提现记录：表单留着、由它说「已提交」；放行后从别的入口打开同一笔，不再说一次。 */
+    @Test
+    fun wal44_whenTheGuardHoldsTheRecordsPageTheFormStaysAndNothingIsLeftToSayLater() {
+        launch()
+        openWithdraw()
+        typeAmount("10")
+        val model = withdrawModel(navController.currentBackStackEntry!!)
+        composeRule.runOnUiThread {
+            routing.update.value = UpdateCheck.BELOW_MIN
+            val request = RouteRequest("WithdrawRecords", JsonObject(emptyMap()), RouteSource.IN_APP)
+            assertFalse("前提：守卫此刻不放行提现记录", EntryGuard.decide(request, routing.guardState()).opensPage)
+        }
+        click(WalletTags.WITHDRAW_SUBMIT)
+        assertTrue("由提现页的卡片说", appears { exact(SUBMITTED_HINT) == 1 })
+        assertEquals("表单没有被换掉", "Withdraw", top()?.name)
+        tryResubmit(model)
+        assertEquals("提交锁还在，只发过一次", 1, count("POST", WITHDRAW_PATH))
+        composeRule.runOnUiThread { routing.update.value = UpdateCheck.OK }
+        open("WithdrawRecords", mapOf("withdrawal_id" to NEW_WITHDRAWAL))
+        idleUntil { top()?.name == "WithdrawRecords" && has(WalletTags.RECORDS_LIST) }
+        assertFalse("提现记录页不弹", appears { has(WalletTags.TOAST) })
+        assertSubmittedNotSaid("从别的入口打开同一笔", 0)
+    }
+
+    /** 结果到达时已经离开提现页：不出提示；之后自己打开提现记录也不补说。 */
+    @Test
+    fun wal44_aResultThatArrivesAfterLeavingIsNotAnnouncedLater() {
+        synchronized(answers) {
+            answers[WITHDRAW_PATH] = { request ->
+                val row = RECORDS.first().replace("W2026101200001", NEW_WITHDRAWAL)
+                if (request.method == "POST") {
+                    envelope(row).setBodyDelay(LATE_MS, TimeUnit.MILLISECONDS)
+                } else {
+                    envelope("""{"items":[$row],"next_cursor":null}""")
+                }
+            }
+        }
+        launch()
+        open("Wallet")
+        openWithdraw()
+        typeAmount("10")
+        click(WalletTags.WITHDRAW_SUBMIT)
+        idleUntil { flows.started(::isSubmit) >= 1 }
+        composeRule.runOnUiThread { navController.popBackStack() }
+        lateResponsesSettled(1, ::isSubmit)
+        assertEquals("不弹页面", listOf("Wallet"), stack())
+        assertSubmittedNotSaid("离开后结果才到", 0)
+        open("WithdrawRecords", mapOf("withdrawal_id" to NEW_WITHDRAWAL))
+        idleUntil { has(WalletTags.RECORDS_LIST) }
+        assertSubmittedNotSaid("之后自己打开提现记录", 0)
+    }
+
+    /** 填 10 元提交后断连，停在待确认；[accepted] 为真时服务端其实已受理（放弃会得到 completed）。 */
+    private fun leaveOnePending(accepted: Boolean = false) {
+        openWithdraw()
+        typeAmount("10")
+        synchronized(answers) {
+            answers[WITHDRAW_PATH] = { request ->
+                if (request.method == "POST") {
+                    val row = RECORDS.first().replace("W2026101200001", NEW_WITHDRAWAL)
+                    if (accepted) request.getHeader("Idempotency-Key")?.let { issued[it] = row }
+                    MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                } else {
+                    envelope("""{"items":[${RECORDS.joinToString(",")}],"next_cursor":null}""")
+                }
+            }
+        }
+        click(WalletTags.WITHDRAW_SUBMIT)
+        idleUntil { has(WalletTags.PENDING_CARD) }
+        assertEquals("结果未知不说「已提交」", 0, exact(SUBMITTED_HINT))
+        assertEquals(0, announcedCount(SUBMITTED_HINT))
+    }
+
+    /** 从空的提现记录页去提现，成功后空页和表单一起换掉：返回直接回到再下面那一页。 */
+    @Test
+    fun wal41_successFromAnEmptyRecordsPageReplacesBothPages() {
+        var submitted = false
+        synchronized(answers) {
+            answers[WITHDRAW_PATH] = { request ->
+                if (request.method == "POST") submitted = true
+                val row = RECORDS.first().replace("W2026101200001", NEW_WITHDRAWAL)
+                when {
+                    request.method == "POST" -> envelope(row)
+                    submitted -> envelope("""{"items":[$row],"next_cursor":null}""")
+                    else -> envelope("""{"items":[],"next_cursor":null}""")
+                }
+            }
+        }
+        launch()
+        open("Wallet")
+        open("WithdrawRecords")
+        idleUntil { has(WalletTags.RECORDS_EMPTY) }
+        withdrawTenYuan()
+        assertEquals("空记录页与表单一起换掉", listOf("Wallet", "WithdrawRecords"), stack())
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        assertEquals("返回回到钱包", "Wallet", top()?.name)
+        assertEquals(1, count("POST", WITHDRAW_PATH))
+    }
+
+    /** 下面那页提现记录有内容：只换掉表单，返回仍回到它。 */
+    @Test
+    fun wal41_aRecordsPageWithContentStaysBelow() {
+        launch()
+        open("Wallet")
+        open("WithdrawRecords")
+        idleUntil { has(WalletTags.RECORDS_LIST) && !has(WalletTags.RECORDS_EMPTY) }
+        withdrawTenYuan()
+        assertEquals(listOf("Wallet", "WithdrawRecords", "WithdrawRecords"), stack())
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        assertEquals("WithdrawRecords", top()?.name)
+        assertFalse("回到的是原来那页，不带这一笔", recordsParams().orEmpty().contains(NEW_WITHDRAWAL))
+    }
+
+    /** 下面那页提现记录是没取到，不是空的：不当成空页换掉。 */
+    @Test
+    fun wal41_aRecordsPageThatFailedToLoadIsNotTreatedAsEmpty() {
+        synchronized(answers) {
+            answers[WITHDRAW_PATH] = { request ->
+                if (request.method == "POST") {
+                    envelope(RECORDS.first().replace("W2026101200001", NEW_WITHDRAWAL))
+                } else {
+                    envelope("null", code = 50001).setResponseCode(500)
+                }
+            }
+        }
+        launch()
+        open("Wallet")
+        open("WithdrawRecords")
+        idleUntil { has(WalletTags.RECORDS_ERROR) }
+        openWithdraw()
+        typeAmount("10")
+        click(WalletTags.WITHDRAW_SUBMIT)
+        idleUntil { top()?.name == "WithdrawRecords" && recordsParams().orEmpty().contains(NEW_WITHDRAWAL) }
+        assertEquals(listOf("Wallet", "WithdrawRecords", "WithdrawRecords"), stack())
+    }
+
+    /** 从钱包直接进提现页：只换掉表单，返回回到钱包。 */
+    @Test
+    fun wal41_theDirectPathFromTheWalletIsUnchanged() {
+        launch()
+        open("Wallet")
+        withdrawTenYuan()
+        assertEquals(listOf("Wallet", "WithdrawRecords"), stack())
+        composeRule.runOnUiThread { navController.popBackStack() }
+        settle()
+        assertEquals("Wallet", top()?.name)
+    }
+
+    /** 自购条件不满足时的【去首页逛逛】真的回到首页，不留提现页，也不提交（BR-TEXT-14 表 B 30303.self_purchase_required）。 */
+    @Test
+    fun wal19_goHomeFromTheSelfPurchaseReasonLandsOnHome() {
+        synchronized(answers) {
+            answers[RULES_PATH] = {
+                envelope(
+                    """{"can_withdraw":false,"block_code":30303,"block_reason":"self_purchase_required","max_withdrawable_fen":0,""" +
+                        """"withdrawable_fen":1234,"daily_remaining":1,"monthly_remaining":10,"est_fee_fen":null,"est_tax_fen":null,""" +
+                        """"est_net_fen":null,"quick_amounts_fen":[]}""",
+                )
+            }
+        }
+        launch()
+        open("Wallet")
+        openWithdraw()
+        assertTrue("原因句下面有【去首页逛逛】", appears { exact("去首页逛逛") == 1 })
+        composeRule.onNodeWithText("去首页逛逛", useUnmergedTree = true).performScrollTo().performClick()
+        settle()
+        assertEquals("回到首页", emptyList<String>(), stack())
+        assertEquals(0, count("POST", WITHDRAW_PATH))
     }
 
     // ---------------------------------------------------------------- 假服务（sample-data §12）
@@ -3188,6 +3625,11 @@ class AppWalletIntegrationTest {
         const val STEP_UP_SENDING_TEXT = "正在发送验证码…"
         const val STEP_UP_PATH = "/v1/auth/step-up"
         const val ABANDON_PATH = "/v1/idempotency-keys/abandon"
+
+        /** 账号冻结：getMe 的 risk 带类别与到期时间（契约 RiskInfo）。 */
+        const val FROZEN_ME =
+            """{"user_id":"user-one","phone_bound":true,"realname_status":"verified","risk":{"state":"frozen",""" +
+                """"reason_category":"abnormal_trade","frozen_until":"2026-11-15T00:00:00+08:00","prev_risk_state":null}}"""
         const val POLL_MS = 10L
         const val SETTLE_ROUNDS = 5
         const val PAUSED_FRAMES = 4
@@ -3202,11 +3644,18 @@ class AppWalletIntegrationTest {
         const val PAYOUT_SAVE_OPERATION = com.couli.feature.wallet.PayoutAccountController.OPERATION
         const val PAYOUT_LOGON_FIXTURE = "fixture@example.com"
         const val PAYOUT_PAYEE_FIXTURE = "测试三"
+        const val PAYOUT_BANK_SAVED =
+            """{"payout_method":"bank_card","masked_account":"尾号 0009","bank_name":"示例银行",""" +
+                """"masked_payee_name":"**三","change_remaining_this_month":1}"""
         const val LATE_MS = 800L
         const val FOCUS_WAIT_MS = 300L
 
-        /** F-AND-42：导航被拒、页面仍可见时的中性提示（编排给定文案）。 */
-        const val SUBMITTED_HINT = "已提交，正在打开提现记录"
+        /** 提交成功的说法只有这一句（BR-TEXT-14 表 C withdraw_detail.submitted；docs/changes/20261229）。 */
+        const val SUBMITTED_HINT = "已提交"
+        const val OPENING_RECORDS = "正在打开"
+        const val NEW_WITHDRAWAL = "W2026101200101"
+        const val PAYOUT_READ_OPERATION = "getPayoutAccount"
+        const val TOAST_GONE_MS = 12_000L
 
         /** F-AND-42：等界面条件出现的上限（到上限由调用方的断言判红）。 */
         const val APPEAR_MS = 5_000L
@@ -3242,7 +3691,23 @@ class AppWalletIntegrationTest {
             failAction: String?,
         ) = """{"withdrawal_id":"$id","status":"$status","review_mode":"manual","amount_fen":$amount,"fee_fen":0,"tax_fen":0,""" +
             """"net_fen":$amount,"payout_channel":"alipay","payout_channel_name":"支付宝","masked_account":"138****5678",""" +
-            """"reason_code":${reason ?: "null"},"fail_action":${failAction ?: "null"},"created_at":"$created"}"""
+            """"reason_code":${reason ?: "null"},"fail_action":${failAction ?: "null"},"created_at":"$created",${branchFields(status)}}"""
+
+        /** 契约必填的说明句分支与各时间点（本类只有人工审核中、账号类失败、已到账、未通过四种单）。 */
+        private fun branchFields(status: String): String {
+            val branch =
+                when (status) {
+                    "PENDING_REVIEW" -> "manual_review_pending"
+                    "FAILED" -> "failed_account"
+                    "PAID_API" -> "paid_api"
+                    "REJECTED" -> "rejected"
+                    else -> "processing"
+                }
+            val deadline = if (status == "PENDING_REVIEW") "\"2026-10-15T10:00:00+08:00\"" else "null"
+            val paidAt = if (status == "PAID_API") "\"2026-09-28T09:12:00+08:00\"" else "null"
+            return """"review_deadline":$deadline,"executed_at":null,"first_attempt_at":null,"paid_at":$paidAt,"channel_state":null,""" +
+                """"confirm_deadline":null,"sub_text_branch":"$branch","hold_days":null"""
+        }
 
         const val CONFIG = """{"features":{"flags":{},"platform_status":{"taobao":"on"}}}"""
         const val CONFIG_EARNINGS_ON = """{"features":{"flags":{"earnings.dashboard.visible":true},"platform_status":{"taobao":"on"}}}"""

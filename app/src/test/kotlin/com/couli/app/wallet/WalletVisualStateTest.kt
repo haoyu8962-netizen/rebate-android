@@ -30,17 +30,35 @@ class WalletVisualStateTest {
 
     @After fun close() = host.close()
 
-    @Test fun nullWithdrawableIsAnErrorNotZeroBalance() =
-        invalid(
-            JsonObject(WalletVisualFixtures.summary() + ("withdrawable_fen" to JsonNull)),
-        )
+    /** test-change WAL-08（BR-TEXT-10 细则「金额缺失」、规格 app-wallet §1「金额取不到」）：出错的只是余额卡这一块，预估照常。 */
+    @Test fun nullWithdrawableIsAnErrorNotZeroBalance() {
+        partial(JsonObject(WalletVisualFixtures.summary() + ("withdrawable_fen" to JsonNull)))
+        rule.walletText("加载失败").assertExists()
+        rule.walletText("¥56.78").assertExists()
+        assertEquals("不拿 available_fen 顶上", 0, rule.walletTextCount("¥12.34"))
+    }
 
-    @Test fun nullAvailableDoesNotFallBackToWithdrawable() =
-        invalid(
-            JsonObject(WalletVisualFixtures.summary() + ("available_fen" to JsonNull)),
-        )
+    /** test-change WAL-08（同上）：available_fen 不在本页显示，缺了不影响其他金额，也不互相顶替。 */
+    @Test fun nullAvailableDoesNotFallBackToWithdrawable() {
+        partial(JsonObject(WalletVisualFixtures.summary("frozen") + ("available_fen" to JsonNull)))
+        rule.walletText("¥2.34").assertExists()
+        assertEquals(0, rule.walletTextCount("加载失败"))
+    }
 
-    @Test fun missingFrozenIsAnErrorNotZero() = invalid(JsonObject(WalletVisualFixtures.summary() - "frozen_fen"))
+    /** test-change WAL-08（同上）：只有冻结中那一格写「—」。 */
+    @Test fun missingFrozenIsAnErrorNotZero() {
+        partial(JsonObject(WalletVisualFixtures.summary() - "frozen_fen"))
+        rule.walletText("—").assertExists()
+        rule.walletText("¥12.34").assertExists()
+    }
+
+    private fun partial(summary: JsonObject) {
+        host.api.answer = WalletVisualFixtures.ok(summary)
+        host.launch()
+        rule.walletTag(WalletTags.WALLET_ERROR).assertDoesNotExist()
+        assertEquals("不补 0", 0, rule.walletTextCount("¥0"))
+        host.assertSummaryReads(1)
+    }
 
     @Test fun stringNegativeDoesNotEnableWithdraw() =
         invalid(

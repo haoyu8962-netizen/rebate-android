@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -138,13 +139,14 @@ internal fun RiskInfoCard(rows: List<@Composable () -> Unit>) {
 
 /**
  * 信息卡的一行：标签 14 次文字 + 值 14/500 主文字右对齐（等宽数字，可折行）；视觉 min 44 上下 8、命中 48；整行一个读屏节点。
- * [valueContent] 给了时值位放它（如状态胶囊），否则放 [value] 文字。
+ * [valueContent] 给了时值位放它（如状态胶囊），否则放 [value] 文字。[spoken] 给了时整行读它，否则读画面上的字。
  */
 @Composable
 internal fun RiskInfoRow(
     label: String,
     value: String,
     tag: String = "",
+    spoken: String? = null,
     valueContent: (@Composable () -> Unit)? = null,
 ) {
     // 判据 1 / D10-1265：值（如进行中提现的金额）在标签右侧放不下时整行改上下排，值先独占整行，仍放不下才横滑
@@ -153,7 +155,7 @@ internal fun RiskInfoRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = CouliSizes.touchTarget)
-                .semantics(mergeDescendants = true) {}
+                .semantics(mergeDescendants = true) { spoken?.let { contentDescription = it } }
                 .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
                 .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
         centerVertically = true,

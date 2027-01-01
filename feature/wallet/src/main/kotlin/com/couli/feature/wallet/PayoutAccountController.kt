@@ -40,8 +40,6 @@ data class PayoutSnapshot(
     val localErrorId: Long = 0,
     val loadError: Notice? = null,
     val version: Long = 0,
-    /** 保存成功、停在本页时的轻提示。 */
-    val toast: Notice? = null,
     /** 读取得到 30304 而页面当时不可见：不自动打开实名页，保留目标并给手动入口（APP-09 共性第 51 条）。 */
     val guideRoute: String? = null,
 ) {
@@ -55,8 +53,8 @@ data class PayoutSnapshot(
 /**
  * 收款账号页执行器（PayoutAccount 路由；BR-WDR-02，FUND-03，brief §2.7，G12–G15）：已绑定显示服务端脱敏字段与「本月还能变更 {n} 次」+【更换收款账号】；
  * 未绑定直接显示表单（支付宝 / 本人借记卡，不显示微信零钱）。【保存】经 [SensitiveFlow]（savePayoutAccount、action=payout_account_change，首次绑定也要
- * 二次验证），未决键规则与提现相同；待确认摘要本机按 BR-ID-33 细则脱敏（G15）。成功后显示服务端返回的脱敏串，清空表单与内存中的完整输入，再按
- * App 的判断出栈回发起页（从 Withdraw 进来）或停在本页。只在主线程使用。
+ * 二次验证），未决键规则与提现相同；待确认摘要本机按 BR-ID-33 细则脱敏（G15）。成功后显示服务端返回的脱敏串，清空表单与内存中的完整输入，再
+ * 返回上一页（不论从哪里进来；docs/changes/20261229、app-payout-account.md），不另出保存成功提示。只在主线程使用。
  */
 @Suppress("TooManyFunctions") // 页面每个入口一个函数
 class PayoutAccountController(
@@ -104,9 +102,16 @@ class PayoutAccountController(
 
     private fun identityHeld() {
         identityAborted = true
-        val error = WalletErrors.of(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE))
-        val notice = Notice(error.textKey, ++ids, null, false)
-        update { if (it.account == null) it.copy(phase = PayoutSnapshot.ERROR, loadError = notice) else it.copy(loadError = notice) }
+        val notice = loadFailedNotice(ApiResult.LocalReject(LocalRejectReason.SESSION_UNREADABLE), ++ids)
+        update {
+            if (it.account ==
+                null
+            ) {
+                it.copy(phase = PayoutSnapshot.ERROR, loadError = notice)
+            } else {
+                it.copy(loadError = notice)
+            }
+        }
     }
 
     /**
@@ -208,7 +213,15 @@ class PayoutAccountController(
     /** 本地限流拦下也结算本次读取（共性第 30、45、56 条）：没有内容的进加载失败态；已有账号的保留但不再算当前（独立提示 42901 与【重试】，不能发起更换）。 */
     private fun gatedLoad() {
         val notice = Notice("error.42901", ++ids)
-        update { if (it.account == null) it.copy(phase = PayoutSnapshot.ERROR, loadError = notice) else it.copy(loadError = notice) }
+        update {
+            if (it.account ==
+                null
+            ) {
+                it.copy(phase = PayoutSnapshot.ERROR, loadError = notice)
+            } else {
+                it.copy(loadError = notice)
+            }
+        }
     }
 
     private fun onLoaded(
@@ -253,7 +266,7 @@ class PayoutAccountController(
                 update { it.copy(guideRoute = WalletRoutes.REAL_NAME) }
             }
         }
-        val notice = Notice(error.textKey, ++ids, error.traceId, error.showTrace6)
+        val notice = loadFailedNotice(result, ++ids, error)
         if (s.account == null) {
             update { it.copy(phase = PayoutSnapshot.ERROR, loadError = notice) }
         } else {
@@ -372,22 +385,26 @@ class PayoutAccountController(
         }
         // 需要复查时另起保存之后的新一轮读取
         if (saved == null) load()
-        // 出栈回发起页是导航：页面此刻不在栈顶可见时留到回到可见再做（共性第 37、41 条）
+        // 返回上一页是导航：页面此刻不在栈顶可见时留到回到可见再做（共性第 37、41 条）
         if (!flow.visibleNow) {
-            deferredSaved = alreadyDone
+            deferredSaved = DeferredSaved(flow.owner, alreadyDone)
             return
         }
         afterSaved(alreadyDone)
     }
 
-    /** 保存成功后的出栈或停在本页提示；页面不可见时延后。 */
-    private var deferredSaved: Boolean? = null
+    /** 延后的返回：[form] 是保存所属的表单身份。 */
+    private class DeferredSaved(
+        val form: FormOwner,
+        val alreadyDone: Boolean,
+    )
 
+    /** 保存成功后的返回；页面不可见时延后，回到可见时仍是同一张表单、同一次登录才执行。 */
+    private var deferredSaved: DeferredSaved? = null
+
+    /** 返回上一页；确认上一笔得到「已经处理完成」的停在本页，由该提示说明结果。 */
     private fun afterSaved(alreadyDone: Boolean) {
-        if (!alreadyDone && !deps.env.payoutSaved(entryId)) {
-            // 停在本页：轻提示「收款账号已保存」
-            update { it.copy(toast = Notice(SAVED_KEY, ++ids, assertive = false)) }
-        }
+        if (!alreadyDone) deps.env.payoutSaved(entryId)
     }
 
     private var guideOwner: FormOwner? = null
@@ -409,13 +426,9 @@ class PayoutAccountController(
         visible = shown
         flow.onVisibility(shown)
         if (!shown || left) return
-        val done = deferredSaved ?: return
+        val saved = deferredSaved ?: return
         deferredSaved = null
-        afterSaved(done)
-    }
-
-    fun consumeToast(id: Long) {
-        if (s.toast?.id == id) update { it.copy(toast = null) }
+        if (saved.form == flow.owner && saved.form.current(deps.env)) afterSaved(saved.alreadyDone)
     }
 
     override fun onSettled() {
@@ -472,7 +485,6 @@ class PayoutAccountController(
         const val ACTION = "payout_account_change"
         const val GET_OPERATION = "getPayoutAccount"
         private const val REALNAME_REQUIRED = 30_304
-        const val SAVED_KEY = "payout.saved"
         val EMPTY = JsonObject(emptyMap())
 
         /** 待确认摘要（本机脱敏）的读取。 */

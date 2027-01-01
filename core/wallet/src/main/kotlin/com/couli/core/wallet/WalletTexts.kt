@@ -43,15 +43,22 @@ object WalletDraftTexts : WalletTexts {
             "wallet.earliest_label" to "最早预计",
             "wallet.earliest" to "{month}结算",
             "wallet.overdue" to "入账核对中",
-            // APP-09v G-W07：WalletStates ④ 右列标签「结算进度」（设计稿措辞，08 只规定附「入账核对中」）
-            "wallet.settle_progress" to "结算进度",
             "wallet.paused" to "其中 {amount} 暂缓入账",
             // APP-09v G-W06：主卡下警告条首行（WalletNegative-v2），次行取 error.30302
             "wallet.negative" to "待抵扣 {amount}",
             "wallet.estimate_note" to "按联盟最新预估计算，以联盟结算金额为准",
             "wallet.draft.risk_paused" to "提现已暂停",
             "wallet.draft.risk_paused_reason" to "提现已暂停：{reason}",
-            "wallet.risk_hint" to "浏览、购物照常。点这里查看说明或申诉",
+            // BR-TEXT-01、BR-TEXT-23 细则：账号冻结且有到期时间
+            "wallet.draft.risk_paused_reason_until" to "提现已暂停：{reason}，预计 {frozen_until} 恢复",
+            // BR-TEXT-23 细则的五类原因（与 core:me 的草稿同键同文；契约补键后删）
+            "risk_reason.malicious_rights" to "异常售后维权",
+            "risk_reason.fraud_invite" to "异常邀请行为",
+            "risk_reason.abnormal_trade" to "异常交易",
+            "risk_reason.account_security" to "账户安全核验",
+            "risk_reason.other" to "违反用户协议",
+            // BR-TEXT-14 表 C：新用户各项都是 0 时的预估卡
+            "wallet.estimate.empty_hint" to "下单并付款后，预估收益会显示在这里",
             "wallet.entry.orders" to "订单",
             "wallet.entry.ledger" to "余额流水",
             "wallet.entry.earnings" to "收益看板",
@@ -95,30 +102,20 @@ object WalletDraftTexts : WalletTexts {
             "withdraw.submitting" to "提交中…",
             // BR-TEXT-07 原文（Config texts.withdraw.sla_text 没下发时用）
             "withdraw.sla_default" to "人工审核，工作日 24 小时内处理，节假日顺延",
-            "withdraw.sla_text_auto" to "预计几分钟内到账",
             "withdraw.sla_text" to "{text}",
-            "withdraw.guide.realname" to "去实名认证",
-            // 代拟（G28）：设计稿只画了未实名的引导态
-            "withdraw.guide.payout" to "去绑定收款账号",
-            "withdraw.guide.labor" to "去签署劳务协议",
+            // BR-TEXT-14 表 C withdraw.go_* 一行（契约还没有这个键，补键后删；另外三个键读契约）
+            "withdraw.go_real_name" to "去实名认证",
             "withdraw.guide.help" to "提现规则",
-            // TODO(N-32) APP-09v-c G-W15 / G-W27：30309 引导框按钮，措辞取自设计稿 WithdrawPageStates ⑧（契约无键）
-            "withdraw.guide.rules" to "查看提现规则",
             // BR-TEXT-14 表 C（2026-10-05，措辞取自设计稿 WithdrawBlocked）
             "withdraw.risk_blocked.desc" to "这笔提现没有提交，金额没有冻结，可提现余额不变，已填的金额保留在本页。如有疑问，可以联系客服申诉，客服核实后会帮你登记。",
             "withdraw.risk_blocked.ok" to "知道了",
             "cs.appeal_entry" to "联系客服申诉",
-            // TODO(N-32) 设计稿 A11yAnnounce 标「待商量」
-            "withdraw.submitted_spoken" to "提现申请已提交，审核中",
             // 代拟（FU-AND-0718 R1-01）：成功或在途表单恢复后的中性提示，不推断最终结局。
             "withdraw.submission_locked" to "本页已有提现操作，请到提现记录查看结果",
-            // 代拟（FU-AND-0719 F-AND-42；FU-AND-0720 R1-04 补登记）：成功后等待进入记录页。
-            "withdraw.submitted_opening_records" to "已提交，正在打开提现记录",
             // 代拟（FU-AND-0720 F-AND-45 R1-01）：换代后的上一张表单迟到成功，一次性轻提示。
             "withdraw.previous_submitted" to "上一笔提现已提交，可在提现记录查看",
             "withdraw.spoken.quick" to "提现金额 {amount}，预计到账 {net}",
             "withdraw.spoken.amount" to "提现金额 {amount}",
-            "withdraw.load_failed" to "加载失败",
             // ---- 待确认（契约 pending_confirm.* 以外、设计稿 WithdrawPending* / PayoutAccountPending* 上的几句）
             "pending_confirm.withdraw.records" to "查看提现记录",
             "pending_confirm.withdraw.note" to "结果确认前不能发起新的提现",
@@ -129,10 +126,8 @@ object WalletDraftTexts : WalletTexts {
             "pending_confirm.payout_account.time_label" to "提交时间",
             "pending_confirm.payout_account.note" to "结果确认前不能再次更换收款账号",
             "pending_confirm.payout_account.abandon_note" to "如果上一次提交已经处理完，收款账号会显示为提交的新账号；放弃不会把它改回原账号",
-            // ---- 二次验证面板（设计稿 WithdrawStepUp；G16 不显示号码）
+            // ---- 二次验证面板（设计稿 WithdrawStepUp；脱敏号码一行读契约 step_up.sms.sent_to）
             "step_up.title" to "为保障资金安全，请先完成短信验证",
-            // 代拟（G16）：响应不返回脱敏号码
-            "step_up.sent" to "验证码已发送至你绑定的手机号",
             "step_up.code_label" to "验证码",
             "step_up.resend_in" to "{sec} 秒后重新获取",
             "step_up.resend" to "重新获取",
@@ -154,14 +149,23 @@ object WalletDraftTexts : WalletTexts {
             "withdraw_records.end" to "没有更多记录了",
             "withdraw_records.empty.title" to "还没有提现记录",
             "withdraw_records.empty.desc" to "申请提现后可以在这里查看进度",
-            "withdraw_records.load_more" to "加载更多",
-            "withdraw_detail.amount" to "申请金额",
             "withdraw_detail.fee" to "手续费",
             "withdraw_detail.tax" to "代扣个税",
             "withdraw_detail.net_label.expected" to "预计到账",
             "withdraw_detail.net_label.actual" to "实际到账",
             "withdraw_detail.payout" to "收款账号",
             "withdraw_detail.created" to "申请时间",
+            // BR-TEXT-14 表 C：提现提交成功只说这一句（契约补键后删）
+            "withdraw_detail.submitted" to "已提交",
+            "withdraw_detail.paid_at" to "到账时间",
+            // 三步进度（设计稿 cash.records）；步名下的小字代拟，不让进度只靠颜色和图形
+            "withdraw_detail.step.review" to "审核",
+            "withdraw_detail.step.pay" to "打款",
+            "withdraw_detail.step.arrive" to "到账",
+            "withdraw_detail.step.done" to "已完成",
+            "withdraw_detail.step.current" to "进行中",
+            "withdraw_detail.step.todo" to "未开始",
+            "withdraw_detail.step.stopped" to "已停止",
             "withdraw_detail.cs" to "联系客服",
             "withdraw_detail.doubt" to "对结果有疑问可以联系客服",
             "withdraw_detail.change_account" to "修改收款账号",
@@ -186,27 +190,12 @@ object WalletDraftTexts : WalletTexts {
             "withdrawal_status.REJECTED.label" to "未通过",
             "withdrawal_status.FAILED.label" to "打款未成功",
             "withdrawal_status.UNKNOWN.label" to "处理中",
-            // G08 副文案草稿（金额由 CouliFormat 渲染，模板不加 ¥）
+            // 说明句、驳回与失败原因、代扣个税读契约 withdraw_detail.sub_text.*、withdraw_reject_reason.*、withdraw_fail_reason.*；
+            // 这里只有契约还没有的几行（金额由 CouliFormat 渲染，模板不加 ¥）
             "withdrawal.draft.frozen" to "{amount} 已冻结",
-            "withdrawal.draft.processing" to "处理中，结果会通知你",
-            "withdrawal.draft.paid" to "已转入{payout_channel_name} {masked_account}，到账 {net}",
-            "withdrawal.draft.tax" to "已代扣个税 {tax}",
-            "withdrawal.draft.returned" to "{amount} 已退回可提现余额",
-            "withdrawal.draft.returned.change_account" to "{amount} 已退回可提现余额，可修改收款账号后重新提现",
             "withdrawal.draft.channel" to "{payout_channel_name} {masked_account}",
             "withdrawal.draft.join" to "；",
-            // BR-TEXT-08 驳回原因（编码以 BR-WDR-10 为准）
-            "withdraw_reject_reason.RISK_SUSPECT" to "账户存在异常，需要核实，请联系客服",
-            "withdraw_reject_reason.ORDER_ABNORMAL" to "部分订单状态待核实，请稍后重新申请",
-            "withdraw_reject_reason.PAYEE_INFO_INVALID" to "收款信息有误，请核对后重新申请",
-            "withdraw_reject_reason.USER_REQUEST" to "已按你的要求取消本次提现，金额已退回余额",
-            "withdraw_reject_reason.OTHER" to "其他原因，请联系客服",
-            "withdraw_reject_reason.NEGATIVE_BALANCE" to "有订单被扣回，冻结金额已用于抵扣",
-            // BR-TEXT-08 失败原因（非微信，支付宝错误码待沙箱核实）
-            "withdraw_fail_reason.PAYEE_NOT_EXIST" to "收款支付宝账号不存在",
-            "withdraw_fail_reason.PAYEE_USER_INFO_ERROR" to "收款账号姓名与实名信息不一致",
-            "withdraw_fail_reason.PAYEE_ACCOUNT_STATUS_ERROR" to "收款支付宝账号状态异常",
-            // ---- 实名认证（设计稿 RealName / RealNameConsent；G01）
+            // ---- 实名认证（设计稿 RealName / RealNameConsent；G01；单独同意的标题、要点与按钮读契约 real_name.consent.*）
             "realname.title" to "实名认证",
             "realname.intro" to "提现前需要完成实名认证",
             "realname.intro_desc" to "只支持 18 位居民身份证，用姓名和身份证号核验，不需要刷脸",
@@ -219,15 +208,8 @@ object WalletDraftTexts : WalletTexts {
             "realname.submit" to "提交认证",
             // 代拟（G01）：Release 构建里实名提交接口还没有契约
             "realname.unavailable" to "实名认证暂未开放，请稍后再试",
-            "realname.consent.title" to "实名认证需要你单独同意",
-            "realname.consent.item1" to "会收集你的姓名和身份证号，用于提现前核验身份",
-            "realname.consent.item2" to "核验时，姓名和身份证号会提交给实名核验服务方比对",
-            "realname.consent.item3" to "核验没有通过时，不保存你的姓名和身份证号",
             "realname.consent.body_title" to "同意书正文（待法务提供）",
             "realname.consent.body" to "完整的个人信息处理说明由法务定稿后放在这里",
-            "realname.consent.check" to "我已阅读并同意以上说明",
-            "realname.consent.ok" to "同意并继续",
-            "realname.consent.cancel" to "暂不认证",
             // 代拟：实名完成后的轻提示
             "realname.done" to "实名认证已完成",
             // ---- 劳务协议（设计稿 LaborAgreement；G02）
@@ -238,7 +220,6 @@ object WalletDraftTexts : WalletTexts {
             "labor.fulltext_label" to "协议全文",
             // 代拟（G02）：Release 构建里劳务协议接口还没有契约
             "labor.unavailable" to "协议正文暂未提供",
-            "labor.signed_note" to "签署后可在「我的 → 设置 → 协议」查看已签版本",
             "labor.check" to "我已阅读并同意《劳务协议》",
             "labor.sign" to "同意并签署",
             // 代拟：签署完成后的轻提示
@@ -275,17 +256,13 @@ object WalletDraftTexts : WalletTexts {
             "payout.remaining" to "{n} 次",
             "payout.change" to "更换收款账号",
             "payout.bound_note" to "收款账号不能解绑，只能更换。更换需要短信验证，每月能变更的次数有限",
-            // 设计稿 PayoutAccountBlocked
-            "payout.blocked.desc" to "收款账号没有保存。如有疑问，可以联系客服申诉，客服核实后会帮你登记。",
-            // 代拟：保存成功的轻提示
-            "payout.saved" to "收款账号已保存",
-            "payout.load_failed" to "加载失败",
         )
 
     /** 草稿的 fallback（变量缺失时；BR-TEXT-14 缺变量回退）。 */
     private val DRAFT_FALLBACKS: Map<String, String> =
         mapOf(
             "wallet.draft.risk_paused_reason" to "提现已暂停",
+            "wallet.draft.risk_paused_reason_until" to "提现已暂停",
             "withdraw.sla_text" to "人工审核，工作日 24 小时内处理，节假日顺延",
         )
 

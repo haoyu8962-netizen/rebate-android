@@ -3,6 +3,7 @@ package com.couli.app.me
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Context
+import android.os.Handler
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -122,6 +123,16 @@ class MeWithdrawDirectAppTest {
 
     @Volatile private var rules = RULES_OK
 
+    /** getWithdrawRules 的错误码；0 为成功，答复 [rules]。 */
+    @Volatile private var rulesCode = 0
+
+    /** GET /v1/me 的账号风控状态。 */
+    @Volatile private var risk = """{"state":"normal","reason_category":null,"frozen_until":null}"""
+
+    /** true：封禁落点先攒在 [landings]，由用例放行。 */
+    @Volatile private var holdLanding = false
+    private val landings = mutableListOf<() -> Unit>()
+
     private class MemoryStore : PrivacyStore {
         override var decisionRaw: String = "consented"
         override var consentedVersion: String? = "3"
@@ -188,7 +199,7 @@ class MeWithdrawDirectAppTest {
                         }
 
                         RULES_PATH -> {
-                            envelope(rules)
+                            if (rulesCode == 0) envelope(rules) else envelope("null", code = rulesCode)
                         }
 
                         PAYOUT_PATH -> {
@@ -242,7 +253,11 @@ class MeWithdrawDirectAppTest {
                 device = Device,
                 tokens = tokens,
                 pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { NOW },
-                hooks = NetworkHooks(navigationTicket = { routing.navTickets.ticket() }),
+                hooks =
+                    NetworkHooks(
+                        navigationTicket = { routing.navTickets.ticket() },
+                        onRiskNotice = { ticket, valid -> land { me.on10006(ticket, valid) } },
+                    ),
                 inFlight = InFlightCalls(),
                 sleeper = {},
             )
@@ -340,6 +355,11 @@ class MeWithdrawDirectAppTest {
                 }
             }
         return bound
+    }
+
+    /** 封禁落点切到主线程执行（照 AppModule）。 */
+    private fun land(action: () -> Unit) {
+        if (holdLanding) synchronized(landings) { landings += action } else Handler(Looper.getMainLooper()).post(action)
     }
 
     // ---------------------------------------------------------------- 工具
@@ -506,12 +526,15 @@ class MeWithdrawDirectAppTest {
     }
 
     /**
-     * 提现页 rules 前置的 1 条集成断言（不重写提现页已有测试）：rules 给 30303 account_frozen 时，从「我的」进入与从钱包进入的拦截结果一致
-     * （引导区文字、【提交】置灰、各自只取一次 rules）。
+     * 提现页 rules 前置的 1 条集成断言（不重写提现页已有测试）：rules 拦下提现时，从「我的」进入与从钱包进入的拦截结果一致
+     * （引导区文字、【提交】置灰）。
+     *
+     * test-change WAL-06（BR-WDR-05 细则、规格 app-wallet §2）：钱包点【提现】先问一次 rules，account_frozen 留在钱包页，所以两边一致改用
+     * 当日次数用完（30303 daily_count）比；钱包一侧共两次 rules（钱包问一次、提现页自己取一次）。
      */
     @Test
     fun rulesBlockFromMeMatchesRulesBlockFromWallet() {
-        rules = RULES_FROZEN
+        rules = RULES_DAILY_COUNT
         launch()
         openMe()
         val fromMeBefore = count(RULES_PATH)
@@ -531,9 +554,77 @@ class MeWithdrawDirectAppTest {
         idleUntil { top() == WalletRoutes.WITHDRAW && has(WalletTags.WITHDRAW_GUIDE) && has(WalletTags.WITHDRAW_SUBMIT) }
         val fromWallet = withdrawVerdict()
         assertEquals("rules 拦截结果与从钱包进入一致", fromWallet, fromMe)
-        assertEquals("各自只取一次 rules（「我的」不预取）", count(RULES_PATH) - fromWalletBefore, fromMeRules)
+        assertEquals("「我的」不预取：只有提现页自己那一次", 1, fromMeRules)
+        assertEquals("钱包先问一次，提现页自己再取一次", 2, count(RULES_PATH) - fromWalletBefore)
         assertTrue("引导区有文字", fromMe.size > 1)
-        assertEquals("冻结时【提交】置灰", "submit_enabled=false", fromMe.last())
+        assertEquals("拦下时【提交】置灰", "submit_enabled=false", fromMe.last())
+    }
+
+    /** 账号冻结时从「我的」进提现页：引导区有文字、【提交】置灰、只有提现页自己那一次 rules（原来与钱包一侧写在同一条里）。 */
+    @Test
+    fun frozenRulesFromMeStillBlockSubmit() {
+        rules = RULES_FROZEN
+        launch()
+        openMe()
+        val reads = count(RULES_PATH)
+        val before = outcome()
+        tapMeWithdraw()
+        idleUntil { outcome() !== before }
+        idleUntil { top() == WalletRoutes.WITHDRAW && has(WalletTags.WITHDRAW_GUIDE) && has(WalletTags.WITHDRAW_SUBMIT) }
+        val verdict = withdrawVerdict()
+        assertTrue("引导区有文字", verdict.size > 1)
+        assertEquals("冻结时【提交】置灰", "submit_enabled=false", verdict.last())
+        assertEquals(1, count(RULES_PATH) - reads)
+    }
+
+    /** 钱包点【提现】得到封禁（10006，BR-ID-31）：落在封禁说明页，不进提现页。 */
+    @Test
+    fun bannedAnswerToTheWalletTapLandsOnRiskNotice() {
+        tapWalletWithdrawWhileBanned()
+        assertLandedOnRiskNotice()
+    }
+
+    /** 同上，落点排在钱包页处理完答复之后才执行：结果一样。 */
+    @Test
+    fun bannedAnswerStillLandsOnRiskNoticeWhenTheLandingRunsLast() {
+        holdLanding = true
+        tapWalletWithdrawWhileBanned()
+        idleUntil { synchronized(landings) { landings.isNotEmpty() } }
+        settle()
+        assertEquals("等落点时停在钱包页，不先进提现页", WalletRoutes.WALLET, top())
+        composeRule.runOnUiThread { synchronized(landings) { landings.toList() }.forEach { it() } }
+        assertLandedOnRiskNotice()
+    }
+
+    /** 对照：普通读取失败（50001）照常进提现页，由它显示自己的错误。 */
+    @Test
+    fun failedRulesReadFromTheWalletStillOpensWithdraw() {
+        rulesCode = SERVER_ERROR
+        launch()
+        tapWalletWithdraw()
+        idleUntil { top() == WalletRoutes.WITHDRAW && has(WalletTags.WITHDRAW_LOAD_ERROR) }
+    }
+
+    private fun tapWalletWithdrawWhileBanned() {
+        launch()
+        risk = """{"state":"banned","reason_category":"malicious_rights","frozen_until":null}"""
+        rulesCode = BANNED
+        tapWalletWithdraw()
+    }
+
+    private fun tapWalletWithdraw() {
+        open(WalletRoutes.WALLET)
+        idleUntil { has(WalletTags.WALLET_WITHDRAW) }
+        val reads = count(RULES_PATH)
+        composeRule.onNodeWithTag(WalletTags.WALLET_WITHDRAW, useUnmergedTree = true).performClick()
+        idleUntil { count(RULES_PATH) > reads }
+    }
+
+    private fun assertLandedOnRiskNotice() {
+        settle()
+        assertEquals("停在封禁说明页，栈里没有提现页", listOf(WalletRoutes.RISK_NOTICE), stack())
+        idleUntil { has(MeTags.RISK_REASON) }
+        assertEquals("只有钱包问的那一次", 1, count(RULES_PATH))
     }
 
     private fun meJson(): String =
@@ -542,7 +633,7 @@ class MeWithdrawDirectAppTest {
             """"identity_level":"normal","phone_bound":true,""" +
             """"balance":{"available_fen":1234,"withdrawable_fen":1234,"estimated_total_fen":5678},"union_bindings":[],""" +
             """"realname_status":"$realname","need_reconsent":false,""" +
-            """"risk":{"state":"normal","reason_category":null,"frozen_until":null}}"""
+            """"risk":$risk}"""
 
     private fun envelope(
         data: String,
@@ -561,6 +652,7 @@ class MeWithdrawDirectAppTest {
         const val LATE_MS = 2_000L
         const val COLD_START_QUERIES = 2
         const val SERVER_ERROR = 50001
+        const val BANNED = 10006
         const val ME_ROUTE = "Me"
         const val ME_PATH = "/v1/me"
         const val SUMMARY_PATH = "/v1/wallet/summary"
@@ -587,6 +679,12 @@ class MeWithdrawDirectAppTest {
             """{"can_withdraw":true,"block_code":null,"block_reason":null,"max_withdrawable_fen":1200,""" +
                 """"withdrawable_fen":1234,"daily_remaining":1,"monthly_remaining":10,""" +
                 """"est_fee_fen":null,"est_tax_fen":null,"est_net_fen":null,"quick_amounts_fen":[500,1000]}"""
+
+        /** 当日次数用完：rules 给 can_withdraw=false、block_code=30303（daily_count）。 */
+        const val RULES_DAILY_COUNT =
+            """{"can_withdraw":false,"block_code":30303,"block_reason":"daily_count","max_withdrawable_fen":0,""" +
+                """"withdrawable_fen":1234,"daily_remaining":0,"monthly_remaining":10,"est_fee_fen":null,"est_tax_fen":null,""" +
+                """"est_net_fen":null,"quick_amounts_fen":[]}"""
 
         /** 风控冻结：rules 给 can_withdraw=false、block_code=30303（account_frozen）。 */
         const val RULES_FROZEN =

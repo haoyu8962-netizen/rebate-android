@@ -45,7 +45,7 @@ data class StepUpUiState(
     val smsLimited: Boolean = false,
     /**
      * 本次发码落在「发送失败、可重新获取」（D10-1790 / 1792）：结果回来时身份核对判不过（stale，结果不消费）、打开即判不过、等到的结果判不过，
-     * 或网络边界本地拒绝（一条没发，call_cancelled 除外）。只用于隐藏标题下「验证码已发送至…」说明位；普通发码失败、验证码输错不置它。
+     * 或网络边界本地拒绝（一条没发，call_cancelled 除外）。只用于隐藏标题下「验证码将发送至…」说明位；普通发码失败、验证码输错不置它。
      */
     val sendFailed: Boolean = false,
 ) {
@@ -129,6 +129,14 @@ class StepUpController(
     /** 受限会话（deletion_only）只接受 account_deletion 的发码与验证（BR-ID-01 细则「受限会话」、StepUpTokenPolicy 的 scope_denied）。 */
     private fun scopeAllows(action: String): Boolean =
         deps.env.sessionScope() != StepUpEnv.SCOPE_DELETION_ONLY || action == ACCOUNT_DELETION
+
+    /**
+     * 本面板账号的脱敏手机号（[StepUpEnv.stepUpMaskedPhone]，只用于「验证码将发送至 …」一行）：按面板的身份取，会话已换（清空通知还没执行）时为 null。
+     */
+    internal fun maskedPhone(shown: StepUpUiState): String? =
+        shown.owner.account
+            ?.takeIf { shown.owner.epoch == deps.env.sessionEpoch() }
+            ?.let(deps.env::stepUpMaskedPhone)
 
     /** 面板上的回调都带渲染时面板的身份（共性第 60 条）：不是这个面板的、或已不是当前会话的不受理。 */
     private fun owns(

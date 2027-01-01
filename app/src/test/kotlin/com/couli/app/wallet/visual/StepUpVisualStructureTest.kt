@@ -127,7 +127,7 @@ class StepUpVisualStructureTest {
         assertSameColor("说明用次文字色", kit.tokens().secondary, style.color)
     }
 
-    @Test fun w65NoBusinessSummaryAndNoPhoneDigitsInTheSheet() {
+    @Test fun w65NoBusinessSummaryAndOnlyTheMaskedPhoneInTheSheet() {
         kit.open()
         val texts =
             rule
@@ -136,7 +136,8 @@ class StepUpVisualStructureTest {
                 .map { it.drawnText() }
         assertTrue("先正：半屏有文字", texts.isNotEmpty())
         texts.forEach {
-            assertFalse("不显示号码（G16）：$it", it.contains("138") || it.contains("5678") || it.contains("****"))
+            val others = it.replace(StepUpVisualKit.SENT_TO, "")
+            assertFalse("号码只在「发送至」那一句、只写脱敏形式：$it", others.contains("138") || others.contains("5678") || others.contains("****"))
             assertFalse("不做业务摘要（G-W19 / CT-26c）：$it", it.contains("¥") || it.contains("收款账号") || it.contains("提现 "))
         }
     }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -85,17 +86,22 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.LoadingSize
 import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.designsystem.NavBar
 import com.couli.core.designsystem.NumberLine
+import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusTarget
+import com.couli.core.network.ApiResult
 import com.couli.core.wallet.SensitiveOutcome
+import com.couli.core.wallet.WalletError
 import com.couli.core.wallet.WalletErrors
 import com.couli.core.wallet.WalletTexts
+import com.couli.core.wallet.WithdrawBlockGuide
 import kotlinx.coroutines.delay
 
 /** 钱包类页面共用的组件。文案一律经 [WalletTexts] 取键（BR-TEXT-12）。 */
@@ -201,16 +207,113 @@ internal fun RetryErrorBar(
     }
 }
 
-/** 被拦下的前置引导的手动入口（APP-09 共性第 51 条）：按目标路由给【去实名认证】等文字按钮。 */
+/** 读取失败、没有旧数据可显示时的标题与说明（BR-TEXT-14 表 C）。 */
+internal class LoadFailedText(
+    val title: String,
+    val message: String,
+)
+
+/**
+ * 断网与加载失败分开说：断网标题「网络不可用」，其余标题「加载失败」；说明句有错误码的用那个码的文案（5xxxx 带 trace6），没有的用通用的一句。
+ * [error] 由 [loadFailedNotice] 给。整页与页内一格共用。
+ */
+internal fun loadFailedText(
+    error: Notice?,
+    texts: WalletTexts,
+): LoadFailedText {
+    if (error?.key == WalletErrors.NETWORK_KEY) {
+        return LoadFailedText(texts.text("net.unavailable"), texts.text("net.unavailable.desc"))
+    }
+    val message = error?.message(texts).orEmpty().ifEmpty { texts.text(LOAD_FAILED_DESC_KEY) }
+    return LoadFailedText(texts.text(LOAD_FAILED_KEY), message)
+}
+
+/**
+ * 整页读取失败、没有旧数据可显示（BR-TEXT-14 表 C，钱包类页面共用）：断网与加载失败分开说——断网标题「网络不可用」，其余标题「加载失败」；
+ * 说明句有错误码的用那个码的文案（5xxxx 带 trace6），见 [loadFailedText]。
+ */
+@Composable
+internal fun LoadFailed(
+    error: Notice?,
+    texts: WalletTexts,
+    tag: String,
+    retryEnabled: Boolean,
+    onRetry: () -> Unit,
+) {
+    val failed = loadFailedText(error, texts)
+    Box(modifier = Modifier.fillMaxWidth().testTag(tag)) {
+        ErrorState(
+            title = failed.title,
+            message = failed.message,
+            retry = StateAction(texts.text("state.retry"), enabled = retryEnabled, onClick = onRetry),
+        )
+    }
+}
+
+/**
+ * 读取失败的说明键（BR-TEXT-14 表 C net.unavailable、state.timeout、state.load_failed.*），钱包类页面只在这里判断：只有断网说网络不可用，超时说网络
+ * 不稳定；没有统一外壳的响应、坏数据、本机没发出的说没有加载出来；有错误码的用那个码的文案。只换展示，不改错误分类与重试条件。
+ */
+private fun loadFailedKey(
+    result: ApiResult,
+    error: WalletError,
+): String =
+    when {
+        result is ApiResult.TransportFailure && result.kind == TRANSPORT_TIMEOUT -> TIMEOUT_KEY
+        result is ApiResult.TransportFailure && result.kind != TRANSPORT_DISCONNECT -> LOAD_FAILED_DESC_KEY
+        result is ApiResult.Success -> LOAD_FAILED_DESC_KEY
+        result is ApiResult.LocalReject && error.textKey == WalletErrors.NETWORK_KEY -> LOAD_FAILED_DESC_KEY
+        else -> error.textKey
+    }
+
+/** 读取失败的提示；说明换成了通用句的，不带错误码才有的 trace6。 */
+internal fun loadFailedNotice(
+    result: ApiResult,
+    id: Long,
+    error: WalletError = WalletErrors.of(result),
+): Notice {
+    val key = loadFailedKey(result, error)
+    return Notice(key, id, error.traceId, error.showTrace6 && key == error.textKey)
+}
+
+/**
+ * 写请求（签署、实名）没有成功时的说明键：发出后没有拿到统一外壳的（断网除外）结果未知，说网络不稳定（BR-TEXT-14 表 C state.timeout）；其余用
+ * [error] 自己的文案。
+ */
+internal fun writeFailedKey(
+    result: ApiResult,
+    error: WalletError,
+): String = if (result is ApiResult.TransportFailure && result.kind != TRANSPORT_DISCONNECT) TIMEOUT_KEY else error.textKey
+
+/**
+ * 读取失败而页面上有旧数据时，是否标成「网络不可用，以下为…的数据」（net.stale_data）：断网与读请求超时（BR-TEXT-14 表 C state.timeout：有缓存的
+ * 页面改为显示旧数据并附它）；其余用错误条。
+ */
+internal fun marksStaleData(result: ApiResult): Boolean =
+    result is ApiResult.TransportFailure && (result.kind == TRANSPORT_DISCONNECT || result.kind == TRANSPORT_TIMEOUT)
+
+/** [ApiResult.TransportFailure] 的 kind；第三种是没有统一外壳的响应（网关错误页等）。 */
+private const val TRANSPORT_TIMEOUT = "timeout"
+private const val TRANSPORT_DISCONNECT = "disconnect"
+
+private const val TIMEOUT_KEY = "state.timeout"
+internal const val LOAD_FAILED_KEY = "state.load_failed.title"
+internal const val LOAD_FAILED_DESC_KEY = "state.load_failed.desc"
+
+/**
+ * 被拦下的前置引导的手动入口（APP-09 共性第 51 条）：按目标路由给【去实名认证】等文字按钮。[errorKey] 是拦下这一次的错误文案键，姓名不一致时按钮写
+ * 【修改收款账号】（见 [WithdrawBlockGuide.entryLabelKey]）。
+ */
 @Composable
 internal fun GuideEntry(
     route: String,
     texts: WalletTexts,
     tag: String,
+    errorKey: String? = null,
     onClick: () -> Unit,
 ) {
     CouliButton(
-        text = texts.text(guideLabelKey(route)),
+        text = texts.text(guideLabelKey(route, errorKey)),
         onClick = onClick,
         variant = CouliButtonVariant.TEXT,
         size = CouliButtonSize.COMPACT,
@@ -218,14 +321,12 @@ internal fun GuideEntry(
     )
 }
 
-internal fun guideLabelKey(route: String): String =
-    when (route) {
-        com.couli.core.wallet.WalletRoutes.REAL_NAME -> "withdraw.guide.realname"
-        com.couli.core.wallet.WalletRoutes.PAYOUT_ACCOUNT -> "withdraw.guide.payout"
-        com.couli.core.wallet.WalletRoutes.LABOR_AGREEMENT -> "withdraw.guide.labor"
-        com.couli.core.wallet.WalletRoutes.BIND_PHONE -> "wallet.guide.bind_phone"
-        else -> "wallet.guide.login"
-    }
+internal fun guideLabelKey(
+    route: String,
+    errorKey: String? = null,
+): String =
+    WithdrawBlockGuide.entryLabelKey(route, errorKey)
+        ?: if (route == com.couli.core.wallet.WalletRoutes.BIND_PHONE) "wallet.guide.bind_phone" else "wallet.guide.login"
 
 /** [RetryErrorBar] 的【重试】标记 = 错误条标记 + 这个后缀。 */
 const val RETRY_SUFFIX = "_retry"
@@ -332,6 +433,8 @@ private val BAR_ICON_TOP = CouliSizes.hairline / 2
 /**
  * 警告提示条（钱包 Wallet* 画板：警告浅底、圆角 12、内边距 12；20 图标 + 两行文字都是警告字色，首行 [textStyle]、次行 14 常规）：
  * 风控暂停（可点，右侧 20 的 ›）、断网缓存（[icon] 给断网图标）、待抵扣、提现关闭。[onClick] 为 null 时是不可点形态（无 ›、无点击动作）。
+ * [action] 给了就在右侧放一个文字按钮（断网黄条的【重试】），整条仍不可点，按钮单独聚焦；放不下时换到下一行靠右。按钮自带 48 命中区，条的上下
+ * 内边距收到 4。
  * [spoken] 给了就作为首行的读屏（金额隐藏时首行可见文字是遮罩）。[live] 为 true 时 role=status 礼貌播报（断网、风控）；
  * 待抵扣、提现关闭是页面常驻说明，不播报。
  */
@@ -347,6 +450,7 @@ internal fun StatusBar(
     textStyle: TextStyle = CouliTextStyles.footnoteSemibold,
     spoken: String? = null,
     live: Boolean = true,
+    action: StateAction? = null,
 ) {
     val tint = CouliColors.statusWarningText
     NumberLine(
@@ -361,21 +465,36 @@ internal fun StatusBar(
                     } else {
                         Modifier
                     },
-                ).padding(CouliSpacing.space3)
-                .semantics(mergeDescendants = true) { if (live) liveRegion = LiveRegionMode.Polite }
+                ).padding(horizontal = CouliSpacing.space3, vertical = if (action == null) CouliSpacing.space3 else CouliSpacing.space1)
+                .semantics(mergeDescendants = action == null) { if (live) liveRegion = LiveRegionMode.Polite }
                 .testTag(tag),
         gap = CouliSpacing.space2,
         fill = true,
-        centerVertically = false,
+        centerVertically = action != null,
         leading = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(CouliSizes.iconMedium)) },
         trailing =
             if (onClick != null) {
                 { Icon(CouliIcons.chevron, contentDescription = null, tint = tint, modifier = Modifier.size(CouliSizes.iconMedium)) }
+            } else if (action != null) {
+                {
+                    CouliButton(
+                        text = action.label,
+                        onClick = action.onClick,
+                        enabled = action.enabled,
+                        variant = CouliButtonVariant.TEXT,
+                        size = CouliButtonSize.COMPACT,
+                        modifier = Modifier.testTag(tag + RETRY_SUFFIX),
+                    )
+                }
             } else {
                 null
             },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1 / 2)) {
+        Column(
+            // 有按钮时由按钮撑高单行条；大字号折成多行后上下仍留够 12
+            modifier = if (action != null) Modifier.padding(vertical = CouliSpacing.space2) else Modifier,
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1 / 2),
+        ) {
             // 判据 1：「待抵扣 {amount}」等句子里的金额经共用整段数字件；放不下时两侧图标让行，句子先独占整行
             WholeNumberText(
                 text = text,
@@ -390,7 +509,7 @@ internal fun StatusBar(
 
 /**
  * 轻提示（页顶，2 秒）：同一句再提示时 [id] 不同，重新播报。[info] 为 true（「上一次提交已经处理完成」，W62）时用次文字色信息图标，其余仍是成功色对勾；
- * 位置不变（G-W18）。
+ * 位置不变（G-W18）。[lower] 为 true 时放在屏幕下半部、避开导航条，不挡页面第一行。
  */
 @Composable
 internal fun WalletToast(
@@ -398,6 +517,7 @@ internal fun WalletToast(
     id: Long,
     error: Boolean,
     info: Boolean = false,
+    lower: Boolean = false,
     onDone: () -> Unit,
 ) {
     LaunchedEffect(id) {
@@ -405,8 +525,13 @@ internal fun WalletToast(
         onDone()
     }
     Box(
-        modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = CouliSpacing.space12),
-        contentAlignment = Alignment.TopCenter,
+        modifier =
+            if (lower) {
+                Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space8)
+            } else {
+                Modifier.fillMaxWidth().statusBarsPadding().padding(top = CouliSpacing.space12)
+            },
+        contentAlignment = if (lower) Alignment.BottomCenter else Alignment.TopCenter,
     ) {
         CouliToast(
             message = message,
@@ -706,10 +831,14 @@ internal fun HelpSheet(
     restore: FocusRequester?,
     bodyStyle: TextStyle = CouliTypography.body,
     okVariant: CouliButtonVariant = CouliButtonVariant.PRIMARY,
+    /** 不用 wallet.help.<help> 那一组键时，直接给标题、正文、末句的键（提现页「预计到账」说明）。 */
+    titleKey: String = "wallet.help.${help}_title",
+    bodyKey: String = "wallet.help.$help",
+    footerKey: String? = null,
     onDismiss: () -> Unit,
 ) {
     CouliSheet(
-        title = texts.text("wallet.help.${help}_title"),
+        title = texts.text(titleKey),
         onDismissRequest = onDismiss,
         restoreFocusTo = restore,
         closeLabel = texts.text("wallet.help.close"),
@@ -722,12 +851,15 @@ internal fun HelpSheet(
             )
         },
     ) {
-        Text(
-            text = texts.text("wallet.help.$help"),
-            style = bodyStyle,
-            color = CouliColors.textPrimary,
-            modifier = Modifier.testTag(WalletTags.HELP_SHEET),
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            Text(
+                text = texts.text(bodyKey),
+                style = bodyStyle,
+                color = CouliColors.textPrimary,
+                modifier = Modifier.testTag(WalletTags.HELP_SHEET),
+            )
+            if (footerKey != null) Text(text = texts.text(footerKey), style = bodyStyle, color = CouliColors.textSecondary)
+        }
     }
 }
 
@@ -807,11 +939,11 @@ internal fun RiskBlockedDialog(
 }
 
 /**
- * 待确认卡片（WithdrawPendingConfirm / Busy / Still 与 PayoutAccountPending* 一族，W56–W59，G-W17）：白卡 → 警告提示块（20 图标、标题 14/600、说明 14，
- * 警告字色，整块一个 assertive 元素）→ 灰底明细（标签左、值右，有才显示）→ 两等宽按钮（【放弃】描边、【确认】主）→ 在途时转圈状态行「正在处理，请稍候」
- * （role=status，两按钮置灰）→ 40901 / retry_later / cannot_confirm 等提示为警告提示块（polite）→ 卡底一行：左注释 12、右「查看提现记录 ›」（有 [link] 才有）。
+ * 待确认的一笔（提现、收款账号共用）：白卡里是加粗标题 + 一段说明（整段一个 assertive 元素）、灰底明细（有才显示）、在途时的转圈状态行
+ * 「正在处理，请稍候」（role=status，两按钮置灰）、40901 / retry_later / cannot_confirm 等提示（polite）；卡外上下两个占满宽的按钮，【确认】主按钮在上、
+ * 【放弃】浅品牌色在下；再下面一行是注释与「查看提现记录 ›」（有 [link] 才有）。
  *
- * 只改结构：[onAbandon] / [onConfirm] 由调用方在渲染时捕获未决键与表单身份后传入，签名与 `.tapped(PENDING_*)` 不变；在途判定只读 `pending.inFlight`。
+ * [onAbandon] / [onConfirm] 由调用方在渲染时捕获未决键与表单身份后传入，这里只 `.tapped(PENDING_*)` 登记；在途判定只读 `pending.inFlight`。
  */
 @Suppress("LongParameterList")
 @Composable
@@ -830,53 +962,45 @@ internal fun PendingCard(
 ) {
     val pending = flow.pending ?: return
     val busy = pending.inFlight || blocked
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .couliCard()
-                .padding(CouliSpacing.space4)
-                .testTag(WalletTags.PENDING_CARD),
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        PendingWarningBlock(
-            title = texts.text("pending_confirm.title"),
-            text = desc,
-            modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+        WalletCard(modifier = Modifier.testTag(WalletTags.PENDING_CARD)) {
+            Column(
+                modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
+                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            ) {
+                Text(
+                    text = texts.text("pending_confirm.title"),
+                    style = CouliTextStyles.bodySemibold,
+                    color = CouliColors.textPrimary,
+                )
+                // 判据 1：「上一笔提现 {amount} … 收款账号 {payout_account}」里的金额、脱敏账号经共用整段数字件
+                WholeNumberText(text = desc, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            }
+            if (details.isNotEmpty()) DetailBlock(details)
+            if (pending.inFlight) PendingBusyRow(texts.text(PENDING_BUSY_KEY))
+            // 在途时控制器给的「正在处理」由上面的转圈状态行表达，不再重复一块同文的提示
+            flow.pendingNotice?.takeUnless { pending.inFlight && it.key == PENDING_BUSY_KEY }?.let { PendingNoticeBlock(it.message(texts)) }
+        }
+        CouliButton(
+            text = confirmLabel,
+            onClick = onConfirm.tapped(WalletTags.PENDING_CONFIRM),
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().testTag(WalletTags.PENDING_CONFIRM),
         )
-        if (details.isNotEmpty()) DetailBlock(details)
-        Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
-            CouliButton(
-                text = abandonLabel,
-                onClick = onAbandon.tapped(WalletTags.PENDING_ABANDON),
-                enabled = !busy,
-                variant = CouliButtonVariant.SECONDARY,
-                // 两等宽按钮 17/600（画板）：用紧凑款的 16 横向内边距，七个字的按钮名在 390 宽下一行放得下；命中高仍 ≥48
-                size = CouliButtonSize.COMPACT,
-                textStyle = CouliTextStyles.bodySemibold,
-                modifier = Modifier.weight(1f).testTag(WalletTags.PENDING_ABANDON),
-            )
-            CouliButton(
-                text = confirmLabel,
-                onClick = onConfirm.tapped(WalletTags.PENDING_CONFIRM),
-                enabled = !busy,
-                size = CouliButtonSize.COMPACT,
-                textStyle = CouliTextStyles.bodySemibold,
-                modifier = Modifier.weight(1f).testTag(WalletTags.PENDING_CONFIRM),
-            )
-        }
-        if (pending.inFlight) PendingBusyRow(texts.text(PENDING_BUSY_KEY))
-        // 在途时控制器给的「正在处理」由上面的转圈状态行表达，不再重复一块同文的提示
-        flow.pendingNotice?.takeUnless { pending.inFlight && it.key == PENDING_BUSY_KEY }?.let { notice ->
-            PendingWarningBlock(
-                title = null,
-                text = notice.message(texts),
-                modifier =
-                    Modifier
-                        .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
-                        .testTag(WalletTags.PENDING_NOTICE),
-            )
-        }
+        CouliButton(
+            text = abandonLabel,
+            onClick = onAbandon.tapped(WalletTags.PENDING_ABANDON),
+            enabled = !busy,
+            variant = CouliButtonVariant.TEXT,
+            textStyle = CouliTextStyles.bodySemibold,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (busy) CouliColors.buttonPrimaryDisabledBackground else CouliColors.brandSubtle,
+                        RoundedCornerShape(CouliRadius.button),
+                    ).testTag(WalletTags.PENDING_ABANDON),
+        )
         PendingFooter(note, link)
     }
 }
@@ -884,36 +1008,19 @@ internal fun PendingCard(
 /** 在途状态与 40901 共用的文案键（契约 error.40901「正在处理，请稍候」，与 SensitiveFlow 在途提示同键）。 */
 private const val PENDING_BUSY_KEY = "error.40901"
 
-/** 警告提示块：警告浅底、圆角 12、内边距 12；20 三角 + 文字列（[title] 14/600、[text] 14，均警告字色）。 */
+/** 确认或放弃之后仍没有结论的那一句：卡内一块警告浅底文字，礼貌播报。 */
 @Composable
-private fun PendingWarningBlock(
-    title: String?,
-    text: String,
-    modifier: Modifier,
-) {
-    // 判据 1：「上一笔提现 {amount} … 收款账号 {payout_account}」里的金额、脱敏账号经共用整段数字件；放不下时图标让行
-    NumberLine(
+private fun PendingNoticeBlock(text: String) {
+    Box(
         modifier =
-            modifier
+            Modifier
                 .fillMaxWidth()
                 .background(CouliColors.statusWarningBackground, RoundedCornerShape(CouliRadius.button))
-                .padding(CouliSpacing.space3),
-        gap = CouliSpacing.space2,
-        fill = true,
-        centerVertically = false,
-        leading = {
-            Icon(
-                CouliIcons.alert,
-                contentDescription = null,
-                tint = CouliColors.statusWarningText,
-                modifier = Modifier.size(CouliSizes.iconMedium),
-            )
-        },
+                .padding(CouliSpacing.space3)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .testTag(WalletTags.PENDING_NOTICE),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1 / 2)) {
-            if (title != null) Text(text = title, style = CouliTextStyles.footnoteSemibold, color = CouliColors.statusWarningText)
-            WholeNumberText(text = text, style = CouliTypography.footnote, color = CouliColors.statusWarningText)
-        }
+        WholeNumberText(text = text, style = CouliTypography.footnote, color = CouliColors.statusWarningText)
     }
 }
 
@@ -931,7 +1038,7 @@ private fun PendingBusyRow(text: String) {
 }
 
 /**
- * 卡底一行（W57）：左注释 12 次文字、右「查看提现记录 ›」14/500 链接色；放不下（大字号 / 窄屏）时链接整块换到下一行。链接视觉行高 = 文字 + 上下 4，
+ * 按钮下面一行（W57）：左注释 12 次文字、右「查看提现记录 ›」14/500 链接色；放不下（大字号 / 窄屏）时链接整块换到下一行。链接视觉行高 = 文字 + 上下 4，
  * 可点区由最小触控尺寸扩到 48（上下各扩约 8.5，不越过与按钮行之间的 12 间距）。
  */
 @Composable
