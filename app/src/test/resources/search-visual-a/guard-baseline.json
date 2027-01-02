@@ -3,7 +3,7 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "74323c0a0529a008fe3de2210a02b05e515f2e06e96e2a43a3a14afd35e9b312"
+      "h": "ef5887d2110514f59b267684abd17e7a6e7c739743b042c6634d24c9e3696f6a"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardConversation.kt",
@@ -559,7 +559,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "c801fec5fdd875986391959aa060a6bbc745747b9badb17e3b5ea751a06f9ddb"
+      "h": "678d35f5d55eac96206e969be807f40f89dfe30b22aaee6167e2fcb231aa0bb2"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",

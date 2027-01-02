@@ -19,6 +19,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.couliCard
+import kotlinx.coroutines.flow.collectLatest
 
 /** 空对话：固定欢迎语和后台配置的示例一起滚动，公示和输入区留在屏幕上。 */
 @Composable
@@ -51,11 +53,13 @@ internal fun Welcome(
     controller: AgentController,
     ui: AgentPageUi,
 ) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(scroll, ui.scrollToTop) { ui.scrollToTop.collectLatest { scroll.animateScrollTo(0) } }
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {

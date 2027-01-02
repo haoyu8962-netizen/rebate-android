@@ -1759,6 +1759,33 @@ class AppClipboardIntegrationTest {
     }
 
     /**
+     * 整批都没认出来：名字只取这次唯一上传的那一条自己的（BR-TEXT-14 表 A 30132）；上传了几件、或名字写在没上传的那条旁边时留空。搜索框提交同一个口径。
+     */
+    @Test
+    fun aWholeBatchFailureOnlyPrefillsTheNameOfTheOneSourceSent() {
+        parseAnswer = { envelope(UNRECOGNIZED, "null") }
+        launchForManualPaste()
+        val other = "https://e.tb.cn/h.GhIjKl?tk=Zw34"
+        val outside = "https://shop.example.com/item/1"
+        val cases =
+            listOf(
+                "$LINK 「全脂纯牛奶」\n$other 「儿童保温杯」" to null,
+                "$LINK\n$other 「儿童保温杯」" to null,
+                "$LINK 「全脂纯牛奶」\n$LINK 「全脂纯牛奶」" to "全脂纯牛奶",
+                "$outside 「儿童保温杯」\n$LINK 「全脂纯牛奶」" to "全脂纯牛奶",
+                "$outside 「儿童保温杯」\n$LINK" to null,
+            )
+        for ((text, name) in cases) {
+            copy(text)
+            val before = clipboard.result.value?.id
+            pasteHome()
+            idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != before } }
+            assertEquals(text, name, (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+            assertEquals("搜索框提交：$text", name, clipboard.searchSubmitCandidate(text)?.title)
+        }
+    }
+
+    /**
      * 第 32 条：多卡弹层的商品卡应用平台购买状态（与搜索卡同一映射）：not_launched 隐藏返利金额、显示「X返利即将开放」且购买不可点；
      * 50301 覆盖变成 maintenance 时按当前结果重新映射（金额回来、购买「稍后再试」不可点）；结果编号不变。
      */

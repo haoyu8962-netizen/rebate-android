@@ -925,6 +925,93 @@ class AppAgentIntegrationTest {
         )
     }
 
+    /**
+     * 游客点的商品登录后才知道买不了（BR-PRICE-14、BR-PRICE-08）：那张卡在游客的对话里，会员的新对话什么都不多，原因用说明框说；共用的记录照记。
+     */
+    @Test
+    fun anOffShelfAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30141, "商品已下架")
+
+    @Test
+    fun anUnsupportedAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30121, "京东这个商品暂不支持返利")
+
+    @Test
+    fun aNotPromotedAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30148, "这件商品暂无返利")
+
+    private fun assertExplainedOutsideTheNewConversation(
+        code: Int,
+        sentence: String,
+    ) {
+        val answer = signInDuringPurchase(code)
+        assertEquals(AgentPhase.READY, agent.controller.value!!.currentPhase)
+        send("会员自己问的")
+        push(fixtureLines("normal"))
+        val feed = {
+            agent.controller.value!!
+                .snapshot.value.feed
+        }
+        val before = feed()
+        assertEquals("前提：新对话里只有会员自己的一轮", 1, before.size)
+        answer()
+        assertEquals("$code 新对话没有多东西", before.map { it.key }, feed().map { it.key })
+        assertFalse(has(AgentTags.GONE))
+        assertSaidInDialog(sentence)
+        assertEquals("$code 照样记下", code, agent.trade!!.unbuyable.code("jd", "jd:demo-0001"))
+    }
+
+    /** 对话此刻没有显示（没加载出来）：同样退回说明框，标题就是那一句。 */
+    @Test
+    fun withoutAConversationAnUnsupportedProductIsExplainedInADialog() = assertExplainedWithoutAConversation(30121, "京东这个商品暂不支持返利")
+
+    @Test
+    fun withoutAConversationAProductNotPromotedIsExplainedInADialog() = assertExplainedWithoutAConversation(30148, "这件商品暂无返利")
+
+    private fun assertExplainedWithoutAConversation(
+        code: Int,
+        sentence: String,
+    ) {
+        val answer =
+            signInDuringPurchase(code) {
+                port.current = AgentHttpResult(false, 500, 50001, "error", JsonObject(emptyMap()), "trace", null)
+            }
+        assertNotEquals("前提：对话没加载出来", AgentPhase.READY, agent.controller.value!!.currentPhase)
+        answer()
+        assertSaidInDialog(sentence)
+    }
+
+    /** 游客点购买 → 去登录 → 登录后按原键续买，答复先扣着。返回的函数放出 [code]，等执行器处理完。 */
+    private fun signInDuringPurchase(
+        code: Int,
+        beforeSigningIn: () -> Unit = {},
+    ): () -> Unit {
+        launch(user = null, withTrade = true)
+        openReply = { json("""{"code":10001,"msg":"","data":{},"trace_id":"trace-000125"}""") }
+        buyFirstProduct()
+        assertEquals("Login", topRoute())
+        val held = CountDownLatch(1)
+        openReply = {
+            held.await(HELD_SECONDS, TimeUnit.SECONDS)
+            json("""{"code":$code,"msg":"","data":{},"trace_id":"trace-000126"}""")
+        }
+        beforeSigningIn()
+        composeRule.runOnUiThread {
+            tokens.save("access-b", "refresh-b", "full", "user-b")
+            routing.updateSession(SessionState.PHONE_BOUND, resumePending = true)
+        }
+        settle()
+        open("AgentChat")
+        idleUntil { openRequests.size >= 2 }
+        assertEquals("原来的链接、原来的键", openRequests[0], openRequests[1])
+        return {
+            held.countDown()
+            quiet { replayAnswered() }
+        }
+    }
+
+    private fun assertSaidInDialog(sentence: String) {
+        composeRule.onNode(hasText(sentence) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("搜相似商品") and hasClickAction() and hasAnyAncestor(isDialog())).assertExists()
+    }
+
     @Test
     fun r1_03_timeoutBannerRetriesWithTheSameIdempotencyKey() {
         launch(withTrade = true)
@@ -1029,48 +1116,39 @@ class AppAgentIntegrationTest {
         assertNotEquals(k1, k4)
         assertNotEquals(k2, k4)
         timeoutNow()
-        // ⑤ 点 P2 得到 30141：只有第二轮的 P2 回写为下架，第一轮同编号的 P1 不动
+        // ⑤ 点 P2 得到 30141：两张历史卡都不动，末尾说明是哪一件（BR-PRICE-14）
         openReply = { json("""{"code":30141,"msg":"","data":{},"trace_id":"trace-000127"}""") }
         clickBuyIn(1)
         idleUntil { openRequests.size >= 5 }
         assertTrue(openRequests[4].first.contains(LINK_2))
         assertNotEquals(k2, openRequests[4].second)
         idleUntil {
-            agent
-                .purchaseController()
-                ?.state
-                ?.value
-                ?.phase != PurchasePhase.LOADING
+            agent.controller.value!!
+                .snapshot.value.gone
+                .isNotEmpty()
         }
         settle()
         val after =
             agent.controller.value!!
-                .snapshot.value.turns
+                .snapshot.value
         assertEquals(
-            "off_shelf",
-            availabilityOf(
-                after[1]
-                    .cards
-                    .first()
-                    .products
-                    .first()
-                    .json,
-            ),
+            listOf("ok", "ok"),
+            after.turns.map {
+                availabilityOf(
+                    it.cards
+                        .first()
+                        .products
+                        .first()
+                        .json,
+                )
+            },
         )
-        assertEquals(
-            "ok",
-            availabilityOf(
-                after[0]
-                    .cards
-                    .first()
-                    .products
-                    .first()
-                    .json,
-            ),
-        )
+        val said = after.gone.single()
+        assertEquals("商品已下架" to after.turns.size, said.text to said.after)
+        assertEquals("说的是 P2", (p2.json["title"] as JsonPrimitive).content, said.title)
     }
 
-    /** 京东这个商品暂不支持返利（30121）：原因留在弹框里，能去【搜相似商品】；对话里的卡不改。 */
+    /** 京东这个商品暂不支持返利（30121）：不弹框，对话末尾说明原因，能【换一批】或【搜相似商品】；对话里的卡不改。再点同一件不再发请求。 */
     @Test
     fun anUnsupportedProductKeepsItsReasonAndItsCard() {
         launch(withTrade = true)
@@ -1095,16 +1173,26 @@ class AppAgentIntegrationTest {
         }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
         settle()
-        composeRule.onNode(hasText("京东这个商品暂不支持返利") and hasAnyAncestor(isDialog())).assertExists()
+        assertEquals("不弹框", 0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        val inGone = hasAnyAncestor(hasTestTag(AgentTags.GONE))
+        composeRule.onNode(hasText("京东这个商品暂不支持返利") and inGone, useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("仍去购买", substring = true)).assertDoesNotExist()
+        composeRule.onNodeWithTag(AgentTags.GONE_REFRESH).assertExists()
         assertEquals("历史卡不改", before, products())
-        composeRule.onNode(hasText("搜相似商品") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        clickBuy()
+        assertEquals("已经知道买不了，不再发请求", 1, openRequests.size)
+        assertEquals(
+            "末尾已经是这一件，不重复加",
+            1,
+            agent.controller.value!!
+                .snapshot.value.gone.size,
+        )
+        composeRule.onNodeWithTag(AgentTags.GONE_SEARCH).performClick()
         settle()
         assertEquals("Search", topRoute())
-        assertEquals(1, openRequests.size)
     }
 
-    /** 用户已经取消，30121 晚到：不弹框，对话里的卡不改。 */
+    /** 用户已经取消，30121 晚到：不弹框、末尾也不说，对话里的卡不改。 */
     @Test
     fun anUnsupportedProductAnsweredAfterCancellingSaysNothing() {
         launch(withTrade = true)

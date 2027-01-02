@@ -25,7 +25,9 @@ import java.io.File
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -47,6 +49,7 @@ internal class AgentUiKit {
     val mask = MutableStateFlow(false)
     val opens = mutableListOf<RouteRequest>()
     val toasts = mutableListOf<String>()
+    val searches = mutableListOf<JsonObject>()
     var identity: AgentIdentity = AgentIdentity("test", AgentIdentity.MEMBER, "user-a", 1, CallEpochs(0, 0), 0, 1)
     var examples: List<String> = listOf("帮我找 500 元以内的降噪耳机", "这个链接有返利吗")
     var filing: String = "生成式人工智能服务已备案（示例）"
@@ -66,6 +69,7 @@ internal class AgentUiKit {
                 open = { opens += it },
                 recordConsent = { consentReply },
                 toast = { toasts += it },
+                searchGone = { product, _ -> searches += product },
                 examples = { examples },
                 filingText = { filing },
                 // 与 App 同口径：发送 / 读取 / 动作三组闸门分开（APP-10b G24）
@@ -84,6 +88,7 @@ internal class AgentUiKit {
     fun ui(
         memory: AgentPageMemory = AgentPageMemory(),
         reader: Boolean = false,
+        scrollToTop: Flow<Unit> = emptyFlow(),
     ): AgentPageUi =
         AgentPageUi(
             mapCard = { ProductCardMapper.map(it, CARD_TEXTS, nowMillis = now, purchaseStatus = "on") },
@@ -94,6 +99,7 @@ internal class AgentUiKit {
                 PASTED
             },
             openSearch = {},
+            scrollToTop = scrollToTop,
         )
 
     /** 发一条消息，并把 fixture 全部按 SSE 下发（[upTo] 行之后停住）。 */

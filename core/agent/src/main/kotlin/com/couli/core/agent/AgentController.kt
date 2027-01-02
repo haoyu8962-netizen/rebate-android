@@ -55,6 +55,8 @@ class AgentDeps(
     val cancelPurchase: () -> Unit = {},
     /** 本机查返利的一块（[AgentProductRef.run]）要换内容：只作废从它里面发起、还没走完的购买。 */
     val cancelClipPurchase: (run: String) -> Unit = {},
+    /** 买不了的提示上的【搜相似商品】【用商品名搜索】：按这件商品的标题搜，没有标题时用 word（没有就留空），平台是它原来的。 */
+    val searchGone: (product: JsonObject, word: String?) -> Unit = { _, _ -> },
     /** 当前会员是否已绑手机（额度用完时已绑手机不再引导绑定，鸿蒙 H10；未知为 null，按未验证处理）。 */
     val phoneBound: () -> Boolean? = { null },
     /** 只写事件名与结果，不写 data、金额。 */
@@ -205,7 +207,7 @@ class AgentController(
     private var runSeq = 0L
     private var sessionId: String? = null
 
-    /** 本机查返利的结果块（BR-AI-15 细则）：随对话清空，不进发给 AI 的请求。 */
+    /** 本机查返利的结果块（BR-AI-15 细则）与买不了的提示（BR-PRICE-14）：随对话清空，不进发给 AI 的请求。 */
     private val clips = AgentClips()
     private var turns: List<Turn> = emptyList()
         set(value) {
@@ -2579,7 +2581,7 @@ class AgentController(
 
     /**
      * 购买结果对卡片的更新（PurchaseEnv.updateCard）：只替换这一张卡（以 card_id 定位、渲染票据比较）；离开 Agent 页后到达的 open 响应只更新卡片，
-     * 控制器已作废、【停止】过时什么都不改。
+     * 控制器已作废、【停止】过时什么都不改。点购买才知道已下架的，卡一个字段都不改（BR-PRICE-14），由 [cannotBuy] 在末尾说。
      */
     @Suppress("ReturnCount") // 票据、卡片、商品依次判定
     fun updateProduct(
@@ -2593,8 +2595,56 @@ class AgentController(
         val turn = cardTurnOf(ref.controller, ref.conversation, ref.run, ref.epoch) ?: return
         val card = cardIn(turn, ref.cardId) ?: return
         val p = productsOf(turn, card).firstOrNull { AgentJson.stringOf(it["card_id"]) == ref.itemCardId } ?: return
-        turn.products["${ref.cardId}#${ref.itemCardId}"] = requoted(p, transform(p))
+        val next = transform(p)
+        if (offShelf(next)) return
+        turn.products["${ref.cardId}#${ref.itemCardId}"] = requoted(p, next)
         publish()
+    }
+
+    private fun offShelf(product: JsonObject): Boolean = AgentJson.stringOf(product["availability"]) == AVAILABILITY_OFF_SHELF
+
+    /**
+     * 点购买时知道 [product] 买不了（BR-PRICE-14、BR-PRICE-08）：历史里的卡不动，在对话末尾追加一条提示。[ref]：从哪张卡点的；认不出是哪张
+     * （为 null）就不算这段对话里的。不在这段对话里、对话此刻没有显示时返回 false，由调用方另说。
+     */
+    @Suppress("ReturnCount") // 对话已换或没有显示、已经说过
+    fun cannotBuy(
+        ref: AgentProductRef?,
+        product: JsonObject,
+        code: Int,
+    ): Boolean {
+        if (ref == null || ref.controller != serial || ref.conversation != conversation) return false
+        if (!alive() || phase != AgentPhase.READY) return false
+        val clip =
+            AgentClips
+                .idOf(ref.run)
+                ?.let(clips::find)
+                ?.items
+                ?.getOrNull(ref.itemCardId.toIntOrNull() ?: -1)
+        val known = AgentJson.stringOf(product["title"])?.isNotBlank() == true
+        val title = if (known) null else clip?.title?.takeIf(String::isNotBlank)
+        clips.refuse(
+            anchor = turns.lastOrNull(),
+            product = title?.let { JsonObject(product + ("title" to JsonPrimitive(it))) } ?: product,
+            word = clip?.prefill,
+            code = code,
+            recommended = recommended(ref),
+        )
+        publish()
+        return true
+    }
+
+    /** 这张卡是 AI 找来的商品（用户粘贴链接查返利得到的不是）。 */
+    private fun recommended(ref: AgentProductRef): Boolean {
+        val turn = turns.firstOrNull { it.run.run == ref.run } ?: return false
+        return cardIn(turn, ref.cardId)?.type == AgentCardType.PRODUCT_LIST
+    }
+
+    /** 买不了的提示上的【搜相似商品】或【用商品名搜索】。 */
+    fun goneSearch(t: AgentGoneTap) {
+        val here = t.controller == serial && t.conversation == conversation
+        val gone = clips.gone.firstOrNull { it.id == t.gone }?.takeIf { here && visible && alive() } ?: return
+        deps.searchGone(gone.product, gone.word)
     }
 
     /** 换成新报价后，旧报价的 age_sec 不再成立：不留着让卡片继续说价格是早先取的。 */
@@ -2681,8 +2731,9 @@ class AgentController(
     ) {
         val (clip, product) = clipCard(ref) ?: return
         val shown = JsonObject(product + (AgentClipViews.CARD_ID to JsonPrimitive(ref.itemCardId)))
-        val next = requoted(shown, transform(shown))
-        clips.update(clip, ref.itemCardId.toInt(), JsonObject(next - AgentClipViews.CARD_ID))
+        val next = transform(shown)
+        if (offShelf(next)) return
+        clips.update(clip, ref.itemCardId.toInt(), JsonObject(requoted(shown, next) - AgentClipViews.CARD_ID))
         publish()
     }
 
@@ -2941,6 +2992,11 @@ class AgentController(
             clips =
                 clips.all.map { clip ->
                     AgentClipViews.of(clip, after = turns.indexOfFirst { it === clip.anchor } + 1, page, cardEpoch)
+                },
+            gone =
+                clips.gone.map { gone ->
+                    val refresh = refreshTap().takeUnless { readOnly }
+                    gone.view(after = turns.indexOfFirst { it === gone.anchor } + 1, page, refresh, deps.platformName)
                 },
         )
     }
@@ -3345,12 +3401,14 @@ class AgentController(
                 .stringOf(
                     p["link_id"],
                 )?.let { AgentBuyTap(run.controller, run.conversation, run.run, cardId, itemId, it, p, cardEpoch) }
-        val refreshText = AgentDraftTexts.text("agent.refresh_batch")
-        val refresh =
-            AgentChipTap(serial, conversation, refreshText, refreshText, cardEpoch).takeIf {
-                recommended && (availability == AVAILABILITY_OFF_SHELF || couponGone)
-            }
+        val refresh = refreshTap().takeIf { recommended && (availability == AVAILABILITY_OFF_SHELF || couponGone) }
         return view(detail, buy, refresh)
+    }
+
+    /** 【换一批】：等于发出「换一批」。 */
+    private fun refreshTap(): AgentChipTap {
+        val text = AgentDraftTexts.text("agent.refresh_batch")
+        return AgentChipTap(serial, conversation, text, text, cardEpoch)
     }
 
     private fun publish() {

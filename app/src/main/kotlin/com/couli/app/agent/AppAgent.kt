@@ -39,6 +39,7 @@ import com.couli.core.agent.toAgentResult
 import com.couli.core.clientcore.ClientEvent
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clipboard.ManualPasteAction
+import com.couli.core.clipboard.ParseNotices
 import com.couli.core.me.shanghaiIso
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiClient
@@ -443,6 +444,7 @@ class AppAgent(
                 // Android R1-02：同步释放绑定这个控制器的购买执行器（加载、确认框、授权、续执行、待办一并作废），下次点购买按新世代重建
                 cancelPurchase = { built?.let { b -> if (purchase?.serial == b.serial) releasePurchase() } },
                 cancelClipPurchase = ::cancelClipPurchase,
+                searchGone = ::searchGone,
                 // 额度用完时已绑手机的会员不再引导绑定（鸿蒙 H10）
                 phoneBound = { if (routing.session.value == SessionState.PHONE_BOUND) true else null },
                 log = log,
@@ -703,14 +705,27 @@ class AppAgent(
             merge: (current: JsonObject, fresh: JsonObject) -> JsonObject,
         ) = Unit
 
-        /** 对话里的历史卡不移走：下架的由卡片自己置灰并标出，平台不支持返利的弹框说明。 */
+        /**
+         * 这件商品买不了（BR-PRICE-14、BR-PRICE-08）：记下来，这次运行里各处都按它显示；对话里的历史卡不改，在末尾追加一条提示。不是这段对话里的卡
+         * （登录后续买，对话已经换成会员的）、对话此刻没有显示时弹框说明。[silent]（用户已取消或离开）时只记。
+         */
         override fun cannotBuy(
             card: JsonObject,
             code: Int,
             silent: Boolean,
         ) {
-            if (!silent && code != OFF_SHELF_CODE) controller.sayCannotBuy(code)
+            val platform = AgentJson.stringOf(card["platform"])
+            val key = goodsKey(card)
+            if (platform != null && key != null) owner.unbuyable.record(platform, key, code)
+            if (silent) return
+            val talk = mutableController.value?.takeIf { it.serial == serial }
+            if (talk?.cannotBuy(refOf(card), card, code) != true) controller.sayCannotBuy(code)
         }
+
+        /** 联盟答不在推广（30148）也在末尾说（BR-PRICE-08 细则「搜相似商品」第 5 种）。 */
+        override fun refuses(code: Int): Boolean = code in ParseNotices.PRODUCT_CODES
+
+        override fun unbuyable(card: JsonObject): Boolean = unbuyableCode(card) != null
 
         fun release() {
             forget()
@@ -823,10 +838,35 @@ class AppAgent(
         return PurchasePage(t, ref.controller, ref.epoch).also { purchase = it }
     }
 
+    /** 这次运行里已经知道这件商品买不了时的错误码（与搜索、详情、识别同一份记录）；没记过为 null。 */
+    private fun unbuyableCode(card: JsonObject): Int? {
+        val platform = AgentJson.stringOf(card["platform"]) ?: return null
+        return goodsKey(card)?.let { trade?.unbuyable?.code(platform, it) }
+    }
+
+    /** 买不了的记录按商品键认；没有商品键的卡（拼多多直链）按它的链接认。 */
+    private fun goodsKey(card: JsonObject): String? = AgentJson.stringOf(card["product_key"]) ?: AgentJson.stringOf(card["link_id"])
+
+    /** 买不了的提示上的【搜相似商品】【用商品名搜索】（BR-PRICE-08 细则「搜相似商品」）。 */
+    private fun searchGone(
+        product: JsonObject,
+        word: String?,
+    ) {
+        val named = if (AgentJson.stringOf(product["title"]).isNullOrBlank()) word?.take(SEARCH_Q_MAX)?.takeIf(String::isNotBlank) else null
+        val params = JsonObject(OpenPurchaseController.similarParams(product) + listOfNotNull(named?.let { "q" to JsonPrimitive(it) }))
+        routing.similarOrigins.put(product, params)
+        routing.router.open(RouteRequest(AppSearch.SEARCH_ROUTE, params, RouteSource.IN_APP))
+    }
+
+    @Suppress("ReturnCount") // 已经知道买不了、没有购买、超时重试、新购买四个出口
     private fun buy(
         product: JsonObject,
         ref: AgentProductRef,
     ) {
+        // 已经知道买不了的不再发请求，直接在末尾说
+        unbuyableCode(product)?.let { code ->
+            if (mutableController.value?.cannotBuy(ref, product, code) == true) return
+        }
         val page = pageFor(ref) ?: return
         val controller = page.controller
         // 超时之后再点「这次购买尝试所属的那张逻辑卡片」= 超时条上的【重试】：同一执行器、原尝试、原幂等键（BR-PRICE-13、03 §7.4，Android R1-03）。
@@ -1154,8 +1194,8 @@ class AppAgent(
         private const val BUY_SPM = "AgentChat.card.buy"
         private const val CARD_ID = "card_id"
 
-        /** 30141 商品已下架。 */
-        private const val OFF_SHELF_CODE = 30141
+        /** 搜索词的上限（与剪贴板的预填一致）。 */
+        private const val SEARCH_Q_MAX = 100
 
         /** 逻辑卡片编号前缀（只在本机执行器内部使用，不进请求，Android R2-01）。 */
         private const val LOGICAL_PREFIX = "agent-card-"

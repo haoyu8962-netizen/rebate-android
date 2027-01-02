@@ -54,7 +54,7 @@ class AgentVectorTest {
         "sse", "ndjson", "frames", "cards", "streams", "text",
         "pageGuideTap", "earningsView", "ticket", "ticketCompare",
         "sendErrors", "streamErrors", "duplicate", "consent",
-        "matchMark", "quotedTime", "disclaimers", "authCard",
+        "matchMark", "quotedTime", "disclaimers", "authCard", "goneNotice",
     )
     private val root: File by lazy {
         val start = File(System.getProperty("user.dir") ?: error("缺少 user.dir")).canonicalFile
@@ -233,6 +233,9 @@ class AgentVectorTest {
         }
         "authCard" -> AgentAuthCardText.of(row.text("reason") == "bind_phone", row.text("fallbackText")).let {
             AgentJson.obj("titleKey" to it.titleKey, "body" to it.body)
+        }
+        "goneNotice" -> AgentGoneNotice.of(row.number("code"), row.bool("recommended"), row.bool("titled")).let {
+            AgentJson.obj("textKey" to it.textKey, "refresh" to it.refresh, "actionKey" to it.action.textKey)
         }
         else -> error("未接线组 $group")
     }

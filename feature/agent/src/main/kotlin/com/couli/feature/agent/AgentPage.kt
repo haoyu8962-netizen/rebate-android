@@ -3,13 +3,16 @@ package com.couli.feature.agent
 import androidx.compose.runtime.Composable
 import com.couli.core.agent.AgentClipView
 import com.couli.core.agent.AgentDraftTexts
+import com.couli.core.agent.AgentGoneView
 import com.couli.core.agent.AgentPageTicket
 import com.couli.core.agent.AgentProductView
 import com.couli.core.agent.AgentTexts
 import com.couli.core.designsystem.BuyButtonOverride
 import com.couli.core.designsystem.MappedProductCard
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.serialization.json.JsonObject
 
 /** 测试与读屏用的标记（不是文案）。 */
@@ -28,6 +31,11 @@ object AgentTags {
 
     /** 本机查返利的一块（来源行加结果，不是 Agent 消息）：一次粘贴或识别一个节点。 */
     const val CLIP = "agent_clip"
+
+    /** 点购买时买不了、追加在对话末尾的一条，与它的两个按钮。 */
+    const val GONE = "agent_gone"
+    const val GONE_REFRESH = "agent_gone_refresh"
+    const val GONE_SEARCH = "agent_gone_search"
 
     /** 顶部常驻的佣金披露（BR-AI-10）。 */
     const val COMMISSION = "agent_commission"
@@ -200,6 +208,15 @@ class AgentPageMemory {
     /** 第一次见到 [clip] 这一块（用户自己点出来的要滚到它，只滚一次）。 */
     fun clipArrived(clip: Long): Boolean = (clip > seenClip).also { if (it) seenClip = clip }
 
+    private var heardGone: Long = 0
+
+    /** [gone] 里刚说的那些（同一条再说一次也算）；记下，离开再回来不重复。 */
+    fun newlyGone(gone: List<AgentGoneView>): List<AgentGoneView> {
+        val fresh = gone.filter { it.told > heardGone }
+        heardGone = maxOf(heardGone, fresh.maxOfOrNull { it.told } ?: 0)
+        return fresh
+    }
+
     /** [clips] 里刚出结果的那些（块编号加版本没见过的，不限最后一块）；记下，离开再回来不重复。 */
     fun newlyFinished(clips: List<AgentClipView>): List<AgentClipView> {
         finishedClips.keys.retainAll(clips.mapTo(mutableSetOf()) { it.id })
@@ -239,6 +256,7 @@ data class AgentToast(
  * - [paste]：【粘贴查返利】：读一次剪贴板并直接识别，结果以 [AgentSnapshot.clips] 出在对话里（不填输入框、不发给 AI，BR-ID-16）；[pasteReady]：
  *   识别此刻能用（不在限流期、没有在途的识别），不能用时胶囊与结果块里的【重试】置灰；
  * - [visible] / [blocked] / [screenReader]：同步更新过的页面可见性、阻挡层、读屏状态（APP-11 第 18、20–22 条）；
+ * - [scrollToTop]：已经在本页时又点了一次底栏的 AI，对话回到最上面；
  * - [toast] / [consumeToast]：轻提示；[memory]：草稿与滚动位置（只在内存）；[readonly]：只读打开（不发起写请求或授权）。
  */
 @Suppress("LongParameterList") // 页面的外部能力逐项注入
@@ -262,4 +280,5 @@ class AgentPageUi(
     val openOrderHelp: (() -> Unit)? = null,
     /** 「未开放」时的【去搜索】；App 没接时为 null，不显示按钮。 */
     val openSearch: (() -> Unit)? = null,
+    val scrollToTop: Flow<Unit> = emptyFlow(),
 )

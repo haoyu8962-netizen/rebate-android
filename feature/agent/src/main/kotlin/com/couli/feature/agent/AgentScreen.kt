@@ -90,6 +90,7 @@ import com.couli.core.designsystem.LocalCouliAnnouncer
 import com.couli.core.designsystem.PageTitleBar
 import com.couli.core.designsystem.StateAction
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -327,8 +328,14 @@ private fun MessageList(
         // 用户自己点出来的一块要看得见：上滑着也滚到底
         if (newest != null && ui.memory.clipArrived(newest.id) && newest.manual) follow = true
         val finished = ui.memory.newlyFinished(s.clips)
+        // 刚点了购买却买不了：那一条在末尾，要带到眼前
+        val gone = ui.memory.newlyGone(s.gone)
+        if (gone.isNotEmpty()) follow = true
         if (reader) {
-            finished.map(::clipAnnouncement).forEach { announcer?.announce(it) ?: view.announceForAccessibility(it) }
+            (finished.map(::clipAnnouncement) + gone.map(::goneAnnouncement)).forEach {
+                announcer?.announce(it)
+                    ?: view.announceForAccessibility(it)
+            }
             if (s.announcement.isNotEmpty() && s.announcement != announcedText) {
                 announcedText = s.announcement
                 announcer?.announce(s.announcement) ?: view.announceForAccessibility(s.announcement)
@@ -336,6 +343,14 @@ private fun MessageList(
             return@LaunchedEffect
         }
         if (follow && s.feed.isNotEmpty()) list.scrollToBottom(s.feed.lastIndex, animated = false)
+    }
+    // 再点一次底栏的 AI：和用户自己上滑一样停止跟随，之后的新内容不把页面拉回底部
+    LaunchedEffect(list, ui.scrollToTop) {
+        ui.scrollToTop.collectLatest {
+            if (!list.canScrollBackward) return@collectLatest
+            follow = false
+            list.animateScrollToItem(0)
+        }
     }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -351,6 +366,7 @@ private fun MessageList(
                 when (item) {
                     is AgentFeedItem.Turn -> AgentTurnItem(item.turn, s, controller, ui)
                     is AgentFeedItem.Clip -> ClipBlock(item.clip, s, controller, ui)
+                    is AgentFeedItem.Gone -> GoneBlock(item.gone, s, controller, ui)
                 }
             }
         }

@@ -165,7 +165,7 @@ sealed interface ClipboardResult {
 }
 
 /**
- * 搜索框提交的识别上传（[AppClipboard.searchSubmitCandidate]）：[upload] 是本地抽出的最小候选，[title] 是最小化后的「」标题（30132 预填用）。
+ * 搜索框提交的识别上传（[AppClipboard.searchSubmitCandidate]）：[upload] 是本地抽出的最小候选，[title] 是唯一上传的那一条的最小化标题（30132 预填用）。
  * [blocked]：此刻在 42901 共享禁用期中——输入是候选，但这次提交应停止（不发识别、不改走关键词，评审 S1-3），与「不是候选」（null）区分。
  */
 data class SearchSubmitCandidate(
@@ -1155,15 +1155,16 @@ class AppClipboard(
         val title = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
         val upload = product.uploadText ?: return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
         val sources = sourcesFor(text, product.candidates, title, rules, domains)
+        val name = onlyName(product.candidates, sources)
         val talk = conversationOf(task.pageInstanceId)?.current()
         val approved =
             if (view == null) {
-                Approved(upload, title, product.candidates, rulesRev, sources = sources, conversation = talk)
+                Approved(upload, name, product.candidates, rulesRev, sources = sources, conversation = talk)
             } else {
                 // G07：候选摘要（按提取顺序去重、换行连接，不含标题与包装）的持久盐 HMAC；24 小时内同一摘要只自动识别一次
                 val summary = view.fingerprint.hash(CandidateExtractor.summaryInput(product.candidates))
                 if (records.productSeenWithin24h(view.fingerprint, summary)) return ImportCandidateResult(ImportCandidateResult.KIND_DEDUP)
-                Approved(upload, title, product.candidates, rulesRev, view.fingerprint, summary, sources, talk)
+                Approved(upload, name, product.candidates, rulesRev, view.fingerprint, summary, sources, talk)
             }
         approvals[task.requestId] = approved
         return ImportCandidateResult(ImportCandidateResult.KIND_CANDIDATES, product.candidates.map { it.raw })
@@ -1218,6 +1219,12 @@ class AppClipboard(
         val name = title.takeIf { singleProduct(text, domains) }
         return sources.map { it.copy(title = it.title ?: name, prefill = it.prefill ?: name) }
     }
+
+    /** 整批都没认出来时【用商品名搜索】带过去的名字：只取这次唯一上传的那一条自己的，上传了几件或取不到时为 null（BR-TEXT-14 表 A 30132）。 */
+    private fun onlyName(
+        sent: List<ClipboardCandidate>,
+        sources: List<LookupSource>,
+    ): String? = if (sent.distinctBy { it.raw }.size == 1) sources.distinct().singleOrNull()?.title else null
 
     /** 原文里总共只有一件商品：重复的算一件；没轮到上传的、平台关着的、认不出的链接也各算一件。 */
     private fun singleProduct(
@@ -2269,7 +2276,7 @@ class AppClipboard(
         val upload = product.uploadText ?: return null
         val title = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
         val sources = sourcesFor(text, product.candidates, title, rules, domains)
-        return SearchSubmitCandidate(upload, title, blocked = gate.active, sources = sources)
+        return SearchSubmitCandidate(upload, onlyName(product.candidates, sources), blocked = gate.active, sources = sources)
     }
 
     // ---------------------------------------------------------------- 搜索框识别提交的归属（FU-AND-SEARCH-LINK-OWNER，D10-768）

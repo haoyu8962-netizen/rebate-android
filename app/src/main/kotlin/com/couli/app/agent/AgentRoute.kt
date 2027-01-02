@@ -15,9 +15,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.InviteConfirmInline
 import com.couli.app.search.SearchDraftTexts
+import com.couli.app.shell.LocalTabAgain
+import com.couli.app.shell.ShellTab
 import com.couli.app.trade.TradeDraftTexts
 import com.couli.core.agent.AgentDraftTexts
 import com.couli.core.agent.AgentJson
+import com.couli.core.clipboard.ParseNotices
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.SnackbarAnchor
@@ -28,8 +31,12 @@ import com.couli.feature.agent.AgentWithdrawRow
 import com.couli.feature.me.SettingsNotice
 import com.couli.feature.trade.PurchaseOverlay
 import com.couli.feature.trade.PurchaseTimeoutBanner
+import com.couli.feature.trade.TradeTexts
 import com.couli.feature.trade.searchPurchaseButton
+import com.couli.generated.DefaultTexts
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 /**
  * AgentChat Tab 根（APP-10）：按此刻的身份取（没有就建）Agent 控制器并渲染。控制器按身份重建时整块按控制器编号重建，旧回调随旧节点销毁（打到的是已作废的
@@ -48,9 +55,10 @@ fun AgentRoute(
     // 渲染时取出的普通不可变值（APP-09 第 63 条）：按钮、弹层、超时条只操作这一份执行器
     val purchase = purchaseNow
     val trade = agent.trade
-    val texts = trade?.texts ?: TradeDraftTexts
+    val texts = remember(trade) { AgentTradeTexts(trade?.texts ?: TradeDraftTexts) }
+    val again = LocalTabAgain.current
     val ui =
-        remember(agent, purchase, readonly) {
+        remember(agent, purchase, readonly, again) {
             // 购买提示放在输入区上方
             val toastAnchor = SnackbarAnchor()
             AgentPageUi(
@@ -90,9 +98,25 @@ fun AgentRoute(
                 readonly = readonly,
                 openOrderHelp = agent::openOrderHelp,
                 openSearch = agent::openSearch,
+                scrollToTop = again.filter { it == ShellTab.AGENT }.map { },
             )
         }
     key(controller.serial) { AgentScreen(controller, ui) }
+}
+
+/** 购买弹层在本页的文字：这里还会收到不在推广（30148，BR-TEXT-14 表 A），契约字典还没有这个键时用同一句话的 no_rebate.notice。 */
+private class AgentTradeTexts(
+    private val base: TradeTexts,
+) : TradeTexts {
+    override fun text(key: String): String = base.text(said(key))
+
+    override fun format(
+        key: String,
+        vars: Map<String, String>,
+    ): String = base.format(said(key), vars)
+
+    private fun said(key: String): String =
+        if (key == "error.${ParseNotices.NOT_PROMOTED}" && DefaultTexts.text(key) == null) "no_rebate.notice" else key
 }
 
 /** 设置页此刻出不出【撤回 AI 服务同意】（[AppAgent.withdrawRow]，BR-AI-13 细则）；为 false 时整组不画。页面在时登记，进来时查一次。 */

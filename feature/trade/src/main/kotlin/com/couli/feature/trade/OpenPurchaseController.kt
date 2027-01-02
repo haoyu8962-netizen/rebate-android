@@ -228,6 +228,9 @@ interface PurchaseEnv {
         silent: Boolean,
     ) = Unit
 
+    /** 服务端答这个错误码就是这件商品买不了，由发起页自己说明（[cannotBuy]）。缺省是下架与京东转不了链。 */
+    fun refuses(code: Int): Boolean = code == OpenPurchaseController.CODE_OFF_SHELF || code == OpenPurchaseController.CODE_UNSUPPORTED
+
     /** 这次运行里任何一页已经知道这件商品买不了（[cannotBuy]）：不再发 open、不再外跳。缺省 false。 */
     fun unbuyable(card: JsonObject): Boolean = false
 
@@ -744,7 +747,7 @@ class OpenPurchaseController(
     /** 结果说的是这件商品买不了（下架、京东不支持返利）时的错误码。 */
     private fun refusalOf(result: ApiResult): Int? =
         when (result) {
-            is ApiResult.Failure -> result.code.takeIf { it == CODE_OFF_SHELF || it == CODE_UNSUPPORTED }
+            is ApiResult.Failure -> result.code.takeIf(env::refuses)
             is ApiResult.Success -> CODE_OFF_SHELF.takeIf { (result.data as? JsonObject)?.text("availability") == BuyBlock.OFF_SHELF }
             else -> null
         }
@@ -862,7 +865,7 @@ class OpenPurchaseController(
                     }
 
                     // 平台不支持给这件商品返利（BR-PRICE-08）：结论交给发起页，不弹框、不给无返利购买
-                    failure.code == CODE_UNSUPPORTED -> {
+                    env.refuses(failure.code) -> {
                         cannotBuy(attempt, failure.code)
                     }
 
@@ -2141,8 +2144,8 @@ class OpenPurchaseController(
         const val CANCELLED_PRICE_KEY = "buy.cancelled.price_updated"
 
         /** 买不了的商品：下架、平台不支持给它返利（error-codes.yaml）。 */
-        private const val CODE_OFF_SHELF = 30141
-        private const val CODE_UNSUPPORTED = 30121
+        internal const val CODE_OFF_SHELF = 30141
+        internal const val CODE_UNSUPPORTED = 30121
 
         /** 待办里的归属字段（本页 + 这次尝试，共性第 44 条；不是令牌，不上送）。 */
         internal const val OWNER = "client_owner"
