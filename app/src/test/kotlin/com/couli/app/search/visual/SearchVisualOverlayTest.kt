@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
@@ -40,7 +41,7 @@ class SearchVisualOverlayTest {
 
     @Test fun priceLabelsStayAbovePopulatedInputsAndCloseIsTopRight() {
         host.launch("price")
-        listOf("最低价" to SearchTags.PRICE_MIN, "最高价" to SearchTags.PRICE_MAX).forEach { (label, tag) ->
+        listOf("价格下限" to SearchTags.PRICE_MIN, "价格上限" to SearchTags.PRICE_MAX).forEach { (label, tag) ->
             val text = rule.onNodeWithText(label, useUnmergedTree = true)
             text.assertIsDisplayed().assertSearchFont(12f)
             val input = rule.onNodeWithTag(tag)
@@ -65,7 +66,7 @@ class SearchVisualOverlayTest {
 
     @Test fun invalidPriceStaysInSheetAndResetDoesNotRequest() {
         host.launch("price_invalid")
-        rule.onNodeWithText("请输入 0.01–100000 元，最低价不能高于最高价").assertIsDisplayed()
+        rule.onNodeWithText("价格下限不能高于价格上限").assertIsDisplayed()
         assertEquals(1, host.api.calls.size)
         rule.onNodeWithTag(SearchTags.PRICE_RESET).performClick()
         assertEquals(
@@ -83,6 +84,31 @@ class SearchVisualOverlayTest {
                 .layoutInput.text.text,
         )
         assertEquals(1, host.api.calls.size)
+    }
+
+    /** 半屏开着时被系统回收，回来时那个平台已经不能搜：换了平台，半屏不再打开。 */
+    @Test fun restoredPriceSheetIsDroppedWhenItsPlatformIsGone() = assertRestoredSheet(platform = "vip", open = false)
+
+    @Test fun restoredPriceSheetKeepsWhatWasTyped() = assertRestoredSheet(platform = "taobao", open = true)
+
+    private fun assertRestoredSheet(
+        platform: String,
+        open: Boolean,
+    ) {
+        SearchVisualR1Host(rule).use { restored ->
+            restored.restore()
+            restored.saved["search.platform"] = platform
+            restored.saved["search.price_sheet_open"] = true
+            restored.saved["search.price_draft_min"] = "15"
+            restored.launch(scale = 1f)
+            assertEquals("taobao", restored.model.state.value.platform)
+            if (open) {
+                rule.onNodeWithTag(SearchTags.PRICE_MIN).assert(textMatcher("15"))
+            } else {
+                rule.onNodeWithTag(SearchTags.PRICE_MIN).assertDoesNotExist()
+                assertEquals("", restored.model.priceDraft.value.min)
+            }
+        }
     }
 
     @Test fun disclaimerIsSheetWithCloseAndOutlinedFullWidthActionThenReturnsToSameInfo() {

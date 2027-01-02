@@ -66,14 +66,13 @@ class SearchScreenReviewR1Test {
     }
 
     @Test
-    fun r1_05_priceAndRebateDisclaimerIsVisibleOnEveryScreen() {
+    fun r1_05_priceAndRebateDisclaimerIsShownOnceAtTheEndOfTheList() {
         show(pageConfig(ScriptedApi { success(page(0 until ITEMS)) }))
         rule.waitForIdle()
-        rule.onNodeWithText(PriceTerms.PRICE_BASIS).assertIsDisplayed()
-        rule.onNodeWithText(PriceTerms.REBATE_ESTIMATE).assertIsDisplayed()
-        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToIndex(MIDDLE)
+        rule.onNodeWithText(PriceTerms.PRICE_BASIS).assertDoesNotExist()
+        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToIndex(ITEMS + 1)
         rule.waitForIdle()
-        rule.onNodeWithTag(SearchTags.CARD_PREFIX + "tb:$MIDDLE").assertIsDisplayed()
+        rule.onNodeWithTag(SearchTags.END).assertExists()
         rule.onNodeWithText(PriceTerms.PRICE_BASIS).assertIsDisplayed()
         rule.onNodeWithText(PriceTerms.REBATE_ESTIMATE).assertIsDisplayed()
     }
@@ -122,7 +121,7 @@ class SearchScreenReviewR1Test {
         rule.onNodeWithTag(SearchTags.RETRY).assertIsNotFocused()
         rule.mainClock.advanceTimeBy(ErrorStateFocus.MAX_MILLIS)
         rule.onNodeWithTag(SearchTags.RETRY).assertIsFocused()
-        assertEquals(listOf("出了点问题，请稍后再试（000123）"), spoken)
+        assertEquals(listOf("加载失败，出了点问题，请稍后再试（000123）"), spoken)
     }
 
     @Test
@@ -139,7 +138,7 @@ class SearchScreenReviewR1Test {
         rule.onNodeWithTag(SearchTags.LOAD_MORE_ERROR).assertExists()
         rule.mainClock.advanceTimeBy(ErrorStateFocus.MAX_MILLIS)
         rule.onNodeWithTag(SearchTags.RETRY).assertIsFocused()
-        assertTrue(spoken.contains("出了点问题，请稍后再试（000123）"))
+        assertTrue(spoken.contains("加载失败"))
     }
 
     @Test
@@ -149,7 +148,7 @@ class SearchScreenReviewR1Test {
         rule.mainClock.advanceTimeByFrame()
         rule.mainClock.advanceTimeBy(ErrorStateFocus.MAX_MILLIS)
         rule.onNodeWithTag(SearchTags.RETRY).assertIsNotEnabled()
-        assertEquals(listOf("操作太频繁，请稍后再试（000123）"), spoken)
+        assertEquals(listOf("加载失败，操作太频繁，请稍后再试（000123）"), spoken)
     }
 
     // ---- 本地假服务
@@ -183,9 +182,9 @@ class SearchScreenReviewR1Test {
             mapOf(
                 "platform.taobao" to "淘宝",
                 "external_page.retry" to "重试",
-                "search.filter.price" to "价格区间",
-                "search.filter.sheet.min" to "最低价",
-                "search.filter.sheet.max" to "最高价",
+                "search.filter.price" to "价格",
+                "search.price.min_label" to "价格下限",
+                "search.price.max_label" to "价格上限",
                 "search.filter.sheet.confirm" to "确定",
                 "search.filter.sheet.reset" to "重置",
             )

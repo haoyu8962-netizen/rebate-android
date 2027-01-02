@@ -2,17 +2,21 @@ package com.couli.feature.search
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -23,17 +27,18 @@ import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
-import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EmptyState
 import com.couli.core.designsystem.ErrorAnnouncement
 import com.couli.core.designsystem.ErrorState
+import com.couli.core.designsystem.NoticeBar
 import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.SkeletonProductCard
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliFocusTarget
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.network.ResultSignals
 
 @Composable
@@ -44,28 +49,24 @@ internal fun SearchBody(
     infoFocus: MutableMap<String, FocusRequester>,
     results: SearchResults,
 ) {
+    val skipping = state.skippingEmptyPages()
+    LaunchedEffect(skipping, state.shownSeq) { if (skipping) model.controller.loadMore() }
+    val loading = state.phase == SearchPhase.LOADING || skipping
+    val skeleton = rememberSkeletonVisible(loading)
+    if (loading || skeleton) {
+        SearchLoading(model, state, texts, skeleton)
+        return
+    }
     when (state.phase) {
         SearchPhase.IDLE -> {}
 
-        SearchPhase.LOADING -> {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4),
-                verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-            ) {
-                Notices(state, texts)
-                DisabledPasteSlot(model, state)
-                repeat(SKELETONS) { SkeletonProductCard(description = texts.text(SearchKeys.LOADING)) }
-            }
-        }
-
         SearchPhase.ERROR -> {
-            Column(modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4)) {
-                Notices(state, texts)
-                DisabledPasteSlot(model, state)
-                // SearchError（Q12）：组件库错误态（96 占位 → 17/600 一句 → 实心【重试】min 160×48）；trace6、立即播报一次后焦点到【重试】、
-                // 42901 期间置灰均原样（ErrorState 内同一个 ErrorAnnouncement）
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CouliSpacing.space4)) {
+                Notices(model, state, texts)
+                // 标题说没加载出来，说明句说原因（错误码的句子附追踪号）；立即播报一次后焦点到【重试】，42901 期间置灰（ErrorState）
                 ErrorState(
-                    title = errorText(state.error, state.platform, texts),
+                    title = texts.text(state.error?.titleKey ?: SearchKeys.LOAD_FAILED),
+                    message = errorText(state.error, state.platform, texts),
                     retry =
                         StateAction(
                             label = texts.text(SearchKeys.RETRY),
@@ -80,22 +81,42 @@ internal fun SearchBody(
         }
 
         SearchPhase.UNAVAILABLE -> {
-            // SearchDisabled（Q10）：头部只有返回；居中 96 占位 + error.50304.search_disabled（三家都关，平台名回落「该平台」）+ 粘贴入口；无【重试】
-            Column(modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4)) {
-                Notices(state, texts)
+            // 三家都关：头部只有返回，这里说明并给粘贴入口（不能粘贴时两样都不提），没有【重试】
+            val paste = model.config.pasteAction?.invoke()
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CouliSpacing.space4)) {
                 EmptyState(
-                    title = texts.text(SearchKeys.SEARCH_DISABLED),
-                    icon = CouliIcons.info,
+                    title = texts.format(SearchKeys.SEARCH_DISABLED_ONLY, emptyMap()),
+                    message = paste?.let { texts.text(SearchKeys.PASTE_NOTE) },
+                    action = paste?.let { StateAction(texts.text(SearchKeys.PASTE_LINK), enabled = it.enabled, onClick = it.onClick) },
                     modifier = Modifier.padding(top = PAGE_STATE_TOP.dp).testTag(SearchTags.UNAVAILABLE),
                 )
             }
-            // 没有可搜索的平台：「可以粘贴商品链接查返利」（APP-07），在说明下居中（SearchDisabled）
-            PasteSlot(model, top = false, centered = true)
         }
 
         else -> {
             ResultList(model, state, texts, infoFocus, results)
         }
+    }
+}
+
+/** 到现在一张能显示的都没有、联盟又还有下一页：接着取，还不能说「没有找到」，照首次加载显示。 */
+private fun SearchSnapshot.skippingEmptyPages(): Boolean =
+    phase == SearchPhase.EMPTY && fallbackItems.isEmpty() && !endReached && loadMoreError == null && !blocked
+
+/** 首次加载：[skeleton] 为 true 才画骨架（很快就回来的请求留空，不闪一下）。 */
+@Composable
+private fun SearchLoading(
+    model: SearchViewModel,
+    state: SearchSnapshot,
+    texts: SearchTexts,
+    skeleton: Boolean,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        Notices(model, state, texts)
+        if (skeleton) repeat(SKELETONS) { SkeletonProductCard(description = texts.text(SearchKeys.LOADING)) }
     }
 }
 
@@ -109,7 +130,7 @@ internal fun EmptySearchResults(
     val conditions =
         buildList {
             if (state.hasCoupon) add(texts.text(SearchKeys.COUPON))
-            if (state.priceMinFen != null || state.priceMaxFen != null) add(priceChipLabel(state, texts))
+            if (state.hasPrice) add(currentPriceLabel(state, texts))
         }
     val filtered = conditions.isNotEmpty()
     val title = texts.text(if (filtered) SearchKeys.EMPTY_FILTERED else SearchKeys.EMPTY_TITLE)
@@ -118,7 +139,8 @@ internal fun EmptySearchResults(
             val selected = conditions.joinToString(texts.text(SearchKeys.FILTER_SEPARATOR))
             texts.format(SearchKeys.FILTER_CURRENT, mapOf("conditions" to selected))
         } else {
-            texts.text(SearchKeys.EMPTY_MESSAGE)
+            // 只有一家能搜时没有别的平台可换
+            texts.text(if (state.tabs.size > 1) SearchKeys.EMPTY_MESSAGE else SearchKeys.EMPTY_MESSAGE_ONE)
         }
     val action =
         if (filtered) {
@@ -143,69 +165,75 @@ internal fun EmptySearchResults(
     }
 }
 
-/** 搜索关闭（search_disabled）与缓存降级的提示条（结果顶部）。 */
-@Composable
-internal fun Notices(
-    state: SearchSnapshot,
-    texts: SearchTexts,
-) {
-    state.notice?.let { notice ->
-        NoticeBar(text = errorText(notice, notice.platform, texts), tag = SearchTags.NOTICE)
-    }
-    if (state.stale && (state.phase == SearchPhase.CONTENT || state.phase == SearchPhase.EMPTY)) {
-        NoticeBar(text = texts.text(SearchKeys.STALE), tag = SearchTags.STALE)
-    }
-}
-
-/** 提示条（GUIDE §3：圆角 12、内边距 12、14 字、20 图标）：结果顶部，polite 播报；条下 8 与下一块隔开，没有提示时不占高度。 */
-@Composable
-private fun NoticeBar(
-    text: String,
-    tag: String,
-) {
-    SearchNoticeFace(
-        text = text,
-        modifier =
-            Modifier
-                .padding(bottom = CouliSpacing.space2)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .testTag(tag),
-    )
-}
-
 /**
- * 错误块（03 §4.2 通用错误态）：一句错误文案（带 trace6）+【重试】。42901 限时禁用期间【重试】置灰（共性第 4 条），到期恢复。
- * 出现即播报、读完后焦点移到【重试】（adaptation-a11y-spec §10「加载失败：立即读，焦点到【重试】，assertive」，03 §10.5，A-R1-09；
- * 与 DesignSystem ErrorState 同一个 [ErrorAnnouncement]）；禁用中的【重试】仍可获得读屏焦点，读出「已停用」。
+ * 结果顶部的提示，没有时不占高度：平台关闭搜索的说明带【粘贴链接查返利】（[pasteButton] 为 false 时页面自己另有粘贴入口），缓存降级的说明。
+ * 平台关闭不是出错，不带追踪号。
  */
 @Composable
-internal fun ErrorBlock(
-    message: String,
-    retryLabel: String?,
+internal fun Notices(
+    model: SearchViewModel,
+    state: SearchSnapshot,
+    texts: SearchTexts,
+    pasteButton: Boolean = true,
+) {
+    state.notice?.let { DisabledNotice(it, texts, model.config.pasteAction?.invoke(), pasteButton) }
+    if (state.stale && (state.phase == SearchPhase.CONTENT || state.phase == SearchPhase.EMPTY)) {
+        SearchNoticeFace(text = texts.text(SearchKeys.STALE), modifier = Modifier.notice(SearchTags.STALE))
+    }
+}
+
+/** 某个平台关了搜索、已经换到别的平台：一条中性说明，粘贴是条上的文字操作；大字号时操作放到下一行，不挤说明。 */
+@Composable
+private fun DisabledNotice(
+    notice: SearchResultView,
+    texts: SearchTexts,
+    paste: SearchPasteAction?,
+    pasteButton: Boolean,
+) {
+    val name = notice.platform?.let { texts.text(ProductCardKeys.platform(it)) }.orEmpty()
+    val key = if (paste == null) SearchKeys.SEARCH_DISABLED_ONLY else SearchKeys.SEARCH_DISABLED
+    val text = texts.format(key, mapOf(SearchKeys.PLATFORM_NAME to name))
+    val action =
+        paste?.takeIf { pasteButton }?.let { StateAction(texts.text(SearchKeys.PASTE_LINK), enabled = it.enabled, onClick = it.onClick) }
+    if (action != null && LocalDensity.current.fontScale > LARGE_FONT_SCALE) {
+        Column(modifier = Modifier.notice(SearchTags.NOTICE)) {
+            NoticeBar(text = text)
+            CouliButton(text = action.label, onClick = action.onClick, variant = CouliButtonVariant.TEXT, enabled = action.enabled)
+        }
+    } else {
+        NoticeBar(text = text, modifier = Modifier.notice(SearchTags.NOTICE), action = action)
+    }
+}
+
+/** 条下 8 与下一块隔开，出现时礼貌播报。 */
+private fun Modifier.notice(tag: String): Modifier =
+    padding(bottom = CouliSpacing.space2)
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        .testTag(tag)
+
+/**
+ * 翻页失败的末行（app-search §2「空、出错、翻页」）：一句「加载失败」加【重试】，已加载的不动。
+ * 出现即播报，读完后焦点移到【重试】（adaptation-a11y-spec §10；与 [ErrorState] 同一个 [ErrorAnnouncement]）；42901 期间置灰，到期恢复。
+ */
+@Composable
+internal fun LoadMoreFailed(
+    texts: SearchTexts,
     enabled: Boolean,
     onRetry: () -> Unit,
-    tag: String,
-    retryTag: String = SearchTags.RETRY,
 ) {
+    val message = texts.text(SearchKeys.LOAD_FAILED)
     val retryFocus = remember { FocusRequester() }
-    ErrorAnnouncement(message, retryFocus.takeIf { retryLabel != null })
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space6).testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        Icon(CouliIcons.alert, contentDescription = null, tint = CouliColors.textSecondary, modifier = Modifier.size(CouliSpacing.space8))
-        Text(text = message, style = CouliTypography.body, color = CouliColors.textPrimary)
-        if (retryLabel != null) {
-            CouliButton(
-                text = retryLabel,
-                onClick = onRetry,
-                variant = CouliButtonVariant.SECONDARY,
-                size = CouliButtonSize.COMPACT,
-                enabled = enabled,
-                modifier = Modifier.couliFocusTarget(retryFocus).testTag(retryTag),
-            )
-        }
+    ErrorAnnouncement(message, retryFocus)
+    Row(modifier = Modifier.testTag(SearchTags.LOAD_MORE_ERROR), verticalAlignment = Alignment.CenterVertically) {
+        Text(text = message, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        CouliButton(
+            text = texts.text(SearchKeys.RETRY),
+            onClick = onRetry,
+            variant = CouliButtonVariant.TEXT,
+            size = CouliButtonSize.COMPACT,
+            enabled = enabled,
+            modifier = Modifier.couliFocusTarget(retryFocus).testTag(SearchTags.RETRY),
+        )
     }
 }
 

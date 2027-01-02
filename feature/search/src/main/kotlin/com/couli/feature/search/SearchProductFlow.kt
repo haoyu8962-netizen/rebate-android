@@ -253,6 +253,8 @@ data class SearchResultView(
     val traceId: String?,
     /** data.reason（search_disabled 等）。 */
     val reason: String? = null,
+    /** 整页出错时的标题键；null 用「加载失败」（BR-TEXT-14 表 C「通用状态·加载失败」），断网另有标题。 */
+    val titleKey: String? = null,
 )
 
 /** 搜索响应 → 结果态（03 §3.2 content / empty / error；错误文案 BR-TEXT-14，复用 Core 的 [ErrorActionMapper.resolveTextKey]）。 */

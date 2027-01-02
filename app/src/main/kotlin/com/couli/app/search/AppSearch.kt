@@ -38,9 +38,11 @@ import com.couli.app.trade.AppTrade
 import com.couli.app.trade.TradeDraftTexts
 import com.couli.app.variantBuyIntentNotice
 import com.couli.core.clientcore.ConfigStore
+import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.clipboard.ParseInputService
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.ProductDetailState
 import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.designsystem.snackbarAnchor
@@ -71,6 +73,7 @@ import com.couli.feature.search.SearchLinkPort
 import com.couli.feature.search.SearchLinkStart
 import com.couli.feature.search.SearchPageActions
 import com.couli.feature.search.SearchPageConfig
+import com.couli.feature.search.SearchPasteAction
 import com.couli.feature.search.SearchPurchaseSlots
 import com.couli.feature.search.SearchScreen
 import com.couli.feature.search.SearchSubmit
@@ -509,6 +512,10 @@ class AppSearch(
                 clipboard?.takeIf { privacy() == PrivacyState.CONSENTED }?.let { board ->
                     { SearchTypingPasteEntry(board) }
                 },
+            pasteAction =
+                clipboard?.takeIf { privacy() == PrivacyState.CONSENTED }?.let { board ->
+                    { searchPasteAction(board) }
+                },
             // 粘贴结果（30132）：不依赖搜索阶段显示，仍只认本页发起的结果（A-R2-02）
             pasteResult =
                 clipboard?.let { board ->
@@ -861,6 +868,14 @@ class AppSearch(
     }
 }
 
+/** 【粘贴链接查返利】：与输入页的粘贴入口同一个动作、同样的置灰条件（42901 禁用期、识别在途）。 */
+@Composable
+private fun searchPasteAction(board: AppClipboard): SearchPasteAction {
+    val blocked by board.blocked.collectAsStateWithLifecycle()
+    val busy by board.busy.collectAsStateWithLifecycle()
+    return SearchPasteAction(enabled = !blocked && !busy) { board.paste(ManualPasteAction.ENTRY_SEARCH_TYPING) }
+}
+
 /** Search 路由：真实搜索页（APP-06a）。 */
 @Composable
 fun SearchRoute(
@@ -946,9 +961,7 @@ private fun BuyIntentNotice(search: AppSearch) {
         delay(NOTICE_MILLIS)
         search.consumeNotice()
     }
-    Box(modifier = Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        CouliToast(message = text, modifier = Modifier.padding(top = CouliSpacing.space12))
-    }
+    CouliSnackbarHost { CouliSnackbar(message = text) }
 }
 
 private const val NOTICE_MILLIS = 2_000L

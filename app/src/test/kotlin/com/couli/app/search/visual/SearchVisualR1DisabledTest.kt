@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText as textMatcher
@@ -40,33 +42,29 @@ class SearchVisualR1DisabledTest {
 
     @After fun close() = host.close()
 
-    @Test fun limitedPlatformTextUsesDisabledColorForSelectedAndUnselectedTabs() {
+    /** 平台是标签行（组件库 TopTabs）：整排不能点，当前平台仍要看得出是哪个，照常显示，读屏也照样报已选中；其余为次要字色。 */
+    @Test fun limitedPlatformTabsKeepTheCurrentOneReadable() {
         launchLimited()
-        listOf("taobao" to "淘宝", "jd" to "京东", "pdd" to "拼多多").forEach { (code, label) ->
+        assertDisabledText(SearchTags.TAB_PREFIX + "taobao", "淘宝", host.emphasis)
+        rule.onNodeWithTag(SearchTags.TAB_PREFIX + "taobao").assertIsSelected()
+        listOf("jd" to "京东", "pdd" to "拼多多").forEach { (code, label) ->
             assertDisabledText(SearchTags.TAB_PREFIX + code, label)
+            rule.onNodeWithTag(SearchTags.TAB_PREFIX + code).assertIsNotSelected()
         }
         assertNoRequestAfterClicks(listOf("taobao", "jd", "pdd").map { SearchTags.TAB_PREFIX + it })
     }
 
-    @Test fun limitedSortTextUsesDisabledColorForSelectedAndUnselectedItems() {
+    @Test fun limitedSortButtonUsesDisabledColorAndDoesNotOpen() {
         launchLimited()
-        val labels =
-            listOf(
-                "relevance" to "综合",
-                "sales_desc" to "销量",
-                "final_price_asc" to "券后价从低到高",
-                "rebate_desc" to "返利从高到低",
-            )
-        labels.forEach { (code, label) ->
-            assertDisabledText(SearchTags.SORT_PREFIX + code, label)
-        }
-        assertNoRequestAfterClicks(listOf("relevance", "sales_desc", "final_price_asc", "rebate_desc").map { SearchTags.SORT_PREFIX + it })
+        assertDisabledText(SearchTags.SORT, "综合排序")
+        assertNoRequestAfterClicks(listOf(SearchTags.SORT))
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").assertDoesNotExist()
     }
 
     @Test fun limitedCapsuleTextUsesDisabledColorForSelectedAndUnselectedFilters() {
         launchLimited()
         assertDisabledText(SearchTags.COUPON, "只看有券")
-        assertDisabledText(SearchTags.PRICE, "价格区间")
+        assertDisabledText(SearchTags.PRICE, "价格")
         assertNoRequestAfterClicks(listOf(SearchTags.COUPON, SearchTags.PRICE))
     }
 
@@ -92,33 +90,6 @@ class SearchVisualR1DisabledTest {
         assertNoRequestAfterClicks(listOf(SearchTags.COUPON, SearchTags.PRICE))
     }
 
-    @Test fun limitedSelectedTabIndicatorUsesTheDisabledBackground() {
-        launchLimited()
-        val tag = SearchTags.TAB_PREFIX + "taobao"
-        val node =
-            rule
-                .onNodeWithTag(tag)
-                .assertIsNotEnabled()
-                .assert(notFocused)
-                .fetchSemanticsNode()
-        val rect = node.layoutInfo.coordinates.searchR1Rect()
-        val pixels = rule.searchPixels(node)
-        try {
-            // 第 4 批：选中指示由下划线改为浅底胶囊；置灰时换成禁用底，不留品牌色
-            val y = (rect.top + 4 * node.layoutInfo.density.density).toInt()
-            listOf(.25f, .5f, .75f).forEach { fraction ->
-                assertEquals(
-                    "禁用的选中底 = backgroundMuted",
-                    host.muted,
-                    pixels.getPixel((rect.left + rect.width * fraction).toInt(), y),
-                )
-            }
-        } finally {
-            pixels.recycle()
-        }
-        assertNoRequestAfterClicks(listOf(tag))
-    }
-
     private fun launchLimited() {
         rule.mainClock.autoAdvance = false
         host.restore()
@@ -135,6 +106,7 @@ class SearchVisualR1DisabledTest {
     private fun assertDisabledText(
         tag: String,
         label: String,
+        color: Int = host.secondary,
     ) {
         val control =
             rule
@@ -145,7 +117,7 @@ class SearchVisualR1DisabledTest {
         val text = rule.onNode(textMatcher(label) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
         assertEquals(
             "$tag 字色 = 组件库禁用文字色",
-            host.secondary,
+            color,
             text
                 .textLayout()
                 .layoutInput.style.color
@@ -160,7 +132,7 @@ class SearchVisualR1DisabledTest {
         try {
             val ink =
                 (rect.top.toInt() until rect.bottom.toInt()).sumOf { y ->
-                    (rect.left.toInt() until rect.right.toInt()).count { x -> pixels.getPixel(x, y) == host.secondary }
+                    (rect.left.toInt() until rect.right.toInt()).count { x -> pixels.getPixel(x, y) == color }
                 }
             assertTrue("$tag 实际字形也画出禁用色（避开平台图标）", ink > 0)
         } finally {

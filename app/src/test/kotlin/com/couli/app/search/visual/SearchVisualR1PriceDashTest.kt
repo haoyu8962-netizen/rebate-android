@@ -28,8 +28,8 @@ class SearchVisualR1PriceDashTest {
 
     @After fun close() = host.close()
 
-    @Test fun priceDashAt200PercentIsCenteredOnBothInputFramesWithin4Dp() {
-        host.launch("price", fontScale = 2f)
+    @Test fun priceDashAt130PercentIsCenteredOnBothInputFramesWithin4Dp() {
+        host.launch("price", fontScale = 1.3f)
         val min = inputFrame(SearchTags.PRICE_MIN)
         val max = inputFrame(SearchTags.PRICE_MAX)
         val node = rule.onNodeWithTag(SearchTags.PRICE_MIN).fetchSemanticsNode()
@@ -37,7 +37,7 @@ class SearchVisualR1PriceDashTest {
         assertEquals("两输入框本身对齐", min.center.y, max.center.y, d)
         val top =
             rule
-                .onNodeWithText("最低价", useUnmergedTree = true)
+                .onNodeWithText("价格下限", useUnmergedTree = true)
                 .fetchSemanticsNode()
                 .layoutInfo.coordinates
                 .searchR1Rect()
@@ -60,11 +60,26 @@ class SearchVisualR1PriceDashTest {
     }
 
     @Test fun decorativePriceDashHasNoSpokenNodeInEitherSemanticsTree() {
-        host.launch("price", fontScale = 2f)
+        host.launch("price", fontScale = 1.3f)
         val dash = textMatcher("–") or hasContentDescription("–")
         rule.onAllNodes(dash).assertCountEquals(0)
         rule.onAllNodes(dash, useUnmergedTree = true).assertCountEquals(0)
         assertEquals(1, host.api.calls.size)
+    }
+
+    /** 字号超过 130% 时半行放不下一个完整金额：两个框上下排、各占整行，中间不再有横杠。 */
+    @Test fun largeTextStacksTheTwoFields() {
+        host.launch("price", fontScale = 2f)
+        val min = inputFrame(SearchTags.PRICE_MIN)
+        val max = inputFrame(SearchTags.PRICE_MAX)
+        assertTrue("上下排", max.top > min.bottom)
+        assertEquals("左边对齐", min.left, max.left, 1f)
+        val d =
+            rule
+                .onNodeWithTag(SearchTags.PRICE_MIN)
+                .fetchSemanticsNode()
+                .layoutInfo.density.density
+        assertTrue("各占整行", min.width / d >= 280f)
     }
 
     private fun inputFrame(tag: String): Rect {

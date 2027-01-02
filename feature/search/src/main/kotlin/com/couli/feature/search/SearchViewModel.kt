@@ -5,10 +5,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.couli.core.designsystem.BuyButtonOverride
+import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.ProductCardTexts
 import com.couli.core.network.ApiCall
 import com.couli.core.network.PageApi
 import com.couli.generated.Sort
+import java.text.Normalizer
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -123,10 +125,14 @@ class SearchPageConfig(
      */
     val restoreGate: (suspend () -> Unit)? = null,
     /**
-     * 「粘贴查返利」入口（APP-07，SearchTyping；App 给剪贴板的 PasteEntry）：输入态（还没搜）、无可搜索平台时显示；有 search_disabled 提示时
-     * 不论搜索处于哪个阶段都独立显示（BR-TEXT-14：50304.search_disabled 给【粘贴链接查返利】，A-R2-03）。
+     * 「粘贴查返利」入口（APP-07，SearchTyping；App 给剪贴板的 PasteEntry）：输入态（还没搜）显示。
      */
     val pasteEntry: (@Composable () -> Unit)? = null,
+    /**
+     * 【粘贴链接查返利】按下去做什么（BR-TEXT-14 表 B 50304.search_disabled）：单平台关闭的提示条（不论搜索处于哪个阶段）与三家都关的说明页用。
+     * 没有给（基本模式等不能读剪贴板）时，两处都不提粘贴、也没有按钮。
+     */
+    val pasteAction: (@Composable () -> SearchPasteAction)? = null,
     /**
      * 粘贴结果（APP-07：30132 的提示与【用商品名搜索】）：挂在搜索栏下面、不依赖搜索阶段（粘贴后已开始关键词搜索也看得见，A-R2-02）；
      * 是否属于本页由 App 按发起页核对。参数是本页搜索框的「填入并搜索」；platform 是原商品的平台，没有要选的为 null。
@@ -140,6 +146,12 @@ class SearchPageConfig(
     val excluded: SearchExclusion? = null,
     /** 这次运行里已经知道买不了的商品（BR-PRICE-14、BR-PRICE-08）：不出卡。 */
     val unbuyable: (card: JsonObject) -> Boolean = { false },
+)
+
+/** 【粘贴链接查返利】此刻能不能按，以及按下去做什么。 */
+class SearchPasteAction(
+    val enabled: Boolean,
+    val onClick: () -> Unit,
 )
 
 /** 结果页可选的独立顶部内容。随搜索页作废，列表滚动和切换布局不重建。 */
@@ -171,7 +183,47 @@ data class PriceDraft(
     val min: String = "",
     val max: String = "",
     val invalid: Boolean = false,
+) {
+    /** 哪个框错了、错在哪（BR-PRICE-15、BR-TEXT-14 表 C「价格半屏·填错」）；没点过【确定】或没有错为 null。两种错都有时只说超出范围。 */
+    val issue: PriceIssue?
+        get() {
+            val lo = PriceInput.toFen(min)
+            val hi = PriceInput.toFen(max)
+            val range = SearchQuery.PRICE_MIN_FEN..SearchQuery.PRICE_MAX_FEN
+            val badMin = lo != null && lo !in range
+            val badMax = hi != null && hi !in range
+            return when {
+                !invalid -> null
+                badMin || badMax -> PriceIssue("search.price.error.out_of_range", badMin, badMax)
+                lo != null && hi != null && lo > hi -> PriceIssue("search.price.error.min_gt_max", min = true, max = true)
+                else -> null
+            }
+        }
+}
+
+/** 价格填错：说明的文案键，以及要标红的框。 */
+data class PriceIssue(
+    val textKey: String,
+    val min: Boolean,
+    val max: Boolean,
 )
+
+/** 价格半屏的快捷档位（元，空为不限）：点一下只填两个框，仍要点【确定】才生效。 */
+enum class PricePreset(
+    val textKey: String,
+    val min: String,
+    val max: String,
+) {
+    UNDER_20("search.price.preset.under_20", "", "20"),
+    FROM_20_TO_50("search.price.preset.20_50", "20", "50"),
+    FROM_50_TO_100("search.price.preset.50_100", "50", "100"),
+    OVER_100("search.price.preset.over_100", "100", ""),
+    ;
+
+    /** 两个框此刻正好是这一档。 */
+    fun matches(draft: PriceDraft): Boolean =
+        PriceInput.toFen(draft.min) == PriceInput.toFen(min) && PriceInput.toFen(draft.max) == PriceInput.toFen(max)
+}
 
 /**
  * 列表的滚动锚点：第一个可见项的下标与偏移（像素），以及当时最后一个可见项的下标（恢复时要把它也加载出来，否则在已加载项的末尾滚不到
@@ -279,6 +331,9 @@ class SearchViewModel(
         MutableStateFlow<SearchOverlay?>(if (saved.get<Boolean>(K_SHEET_OPEN) == true) SearchOverlay.PriceFilter else null)
     val overlay: StateFlow<SearchOverlay?> = mutableOverlay.asStateFlow()
 
+    /** 价格半屏是在哪个平台的结果上打开的（恢复时就是保存的平台）。 */
+    private var priceFilterPlatform: String? = saved[K_PLATFORM]
+
     /** 页面已出栈（等待恢复期间离开的，不再开始）。 */
     private var gone = false
 
@@ -302,7 +357,12 @@ class SearchViewModel(
             if (conditions != null && !resumed) forgetRestoredScroll()
             saveInput(mutableInput.value)
             saveConditions(state.value.conditions)
-            viewModelScope.launch { controller.state.collect { saveConditions(it.conditions) } }
+            viewModelScope.launch {
+                controller.state.collect {
+                    saveConditions(it.conditions)
+                    dropOutdatedPriceFilter(it)
+                }
+            }
         }
         val gate = initial.restoreGate
         if (conditions != null && gate != null) {
@@ -505,6 +565,7 @@ class SearchViewModel(
     fun openPriceFilter() {
         val s = state.value
         if (s.blocked) return
+        priceFilterPlatform = s.platform
         setDraft(PriceDraft(s.priceMinFen?.let(PriceInput::yuanText).orEmpty(), s.priceMaxFen?.let(PriceInput::yuanText).orEmpty()))
         setOverlay(SearchOverlay.PriceFilter)
     }
@@ -517,12 +578,17 @@ class SearchViewModel(
         setDraft(mutablePriceDraft.value.copy(max = text, invalid = false))
     }
 
+    fun onPricePreset(preset: PricePreset) {
+        setDraft(PriceDraft(preset.min, preset.max))
+    }
+
     fun resetPriceDraft() {
         setDraft(PriceDraft())
     }
 
-    /** 价格区间面板【确定】：按草稿换算成整数分；不合法返回 false（面板内提示，保留草稿，不发请求）。 */
+    /** 价格区间面板【确定】：按草稿换算成整数分；不合法返回 false（面板内提示，保留草稿，不发请求）。42901 禁用中也不提交，但不算填错。 */
     fun applyPriceDraft(): Boolean {
+        if (state.value.blocked) return false
         val draft = mutablePriceDraft.value
         val lo = PriceInput.toFen(draft.min)
         val hi = PriceInput.toFen(draft.max)
@@ -539,6 +605,13 @@ class SearchViewModel(
         val ok = controller.setFilters(state.value.hasCoupon, minFen, maxFen)
         if (ok) closePriceFilter()
         return ok
+    }
+
+    /** 半屏开着时平台被自动换掉，或回到没有结果可筛的页面：关掉半屏，没提交的价格不带过去。 */
+    private fun dropOutdatedPriceFilter(now: SearchSnapshot) {
+        if (mutableOverlay.value != SearchOverlay.PriceFilter) return
+        val noResults = now.phase == SearchPhase.IDLE || now.phase == SearchPhase.UNAVAILABLE
+        if (noResults || now.platform != priceFilterPlatform) closePriceFilter()
     }
 
     private fun closePriceFilter() {
@@ -588,8 +661,42 @@ class SearchViewModel(
 object PriceInput {
     const val INVALID_FEN = -1L
     private val YUAN = Regex("^(\\d{1,8})(?:\\.(\\d{1,2}))?$")
+    private val AMOUNT = Regex("^${PriceTerms.YUAN_SIGN}?\\s*([0-9]{1,3}(?:,[0-9]{3})+|[0-9]*)(\\.[0-9]*)?\\s*${PriceTerms.SPOKEN_YUAN}?$")
     private const val FEN_PER_YUAN = 100L
     private const val TEN = 10L
+    private const val DECIMALS = 2
+
+    /**
+     * 输入框从 [previous] 改成 [next] 后该显示什么：只收数字和一个小数点，小数最多两位。新加进来的一段（打的字、粘贴的内容）不是金额时
+     * 不接受，保持 [previous]，不从里面挑出几个数字拼成别的金额。
+     */
+    fun edit(
+        previous: String,
+        next: String,
+    ): String {
+        val head = previous.commonPrefixWith(next)
+        val tail = previous.drop(head.length).commonSuffixWith(next.drop(head.length))
+        val added = next.substring(head.length, next.length - tail.length)
+        val text = if (added.isEmpty()) next else plainAmount(next) ?: digitsOnly(added)?.let { head + it + tail }
+        if (text == null || text.count { it == '.' } > 1) return previous
+        return if ('.' in text) text.substringBefore('.') + "." + text.substringAfter('.').take(DECIMALS) else text
+    }
+
+    /** 去掉金额外面的首尾空白、¥、元和千分位逗号（全角写法按半角算）；不是一个金额返回 null。 */
+    private fun plainAmount(text: String): String? =
+        AMOUNT
+            .matchEntire(halfWidth(text).trim())
+            ?.let { it.groupValues[1].replace(",", "") + it.groupValues[2] }
+            ?.ifEmpty { null }
+
+    /** 接在已有数字中间的一段只能是数字和小数点；带着空白或 ¥ 的是另一个金额，不和原来的数拼在一起。 */
+    private fun digitsOnly(text: String): String? = halfWidth(text).takeIf { part -> part.all { it in '0'..'9' || it == '.' } }
+
+    /** 全角写法按半角算；上标、带圈这类换过去才变成数字的不算金额，原样留下让后面的判断拒绝。 */
+    private fun halfWidth(text: String): String {
+        val half = Normalizer.normalize(text, Normalizer.Form.NFKC)
+        return if (half.count(Char::isDigit) == text.count(Char::isDigit)) half else text
+    }
 
     @Suppress("ReturnCount") // 空、格式不对、换算三个出口
     fun toFen(text: String): Long? {

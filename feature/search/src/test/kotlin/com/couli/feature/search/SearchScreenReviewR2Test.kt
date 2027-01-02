@@ -35,6 +35,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -326,39 +327,36 @@ class SearchScreenReviewR2Test {
     }
 
     @Test
-    fun r2_04_disclaimerKeepsItsHeightWhenTheVisibleCardsChange() {
+    fun r2_04_disclaimerAtTheEndCoversEveryLoadedCard() {
         val api = Mixed()
         val config = pageConfig(api, query = "milk")
         val model = newModel(ViewModelStore(), config, SavedStateHandle())
         rule.setContent { CouliTheme { SearchScreen(model, config) } }
         rule.waitForIdle()
-        // 首屏只有比价区间卡：没有普通返利的结算句
-        rule.onNodeWithText(PriceTerms.SETTLE_BASIS).assertIsDisplayed()
-        rule.onNodeWithText(PriceTerms.REBATE_ESTIMATE).assertDoesNotExist()
-        val disclaimerBefore = height(SearchTags.DISCLAIMER)
         val listBefore = height(SearchTags.RESULTS)
-        // 滚到混排边界之后：普通返利卡可见，句子加上结算说明
-        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToIndex(COMPARE_CARDS + 1)
+        // 比价区间卡在前、普通返利卡在后：末尾一次说全，与此刻看得见哪几张无关
+        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToIndex(PAGE_SIZE + 1)
         rule.waitForIdle()
+        rule.onNodeWithText(PriceTerms.SETTLE_BASIS).assertIsDisplayed()
         rule.onNodeWithText(PriceTerms.REBATE_ESTIMATE).assertIsDisplayed()
-        assertEquals("说明区高度不随可见卡片变化", disclaimerBefore, height(SearchTags.DISCLAIMER))
-        assertEquals("列表高度不变（不会把边界上的卡挤出去再露出来）", listBefore, height(SearchTags.RESULTS))
-        // 再滚回去：句子回到只有比价卡的那组，高度仍不变
-        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToIndex(0)
-        rule.waitForIdle()
-        rule.onNodeWithText(PriceTerms.REBATE_ESTIMATE).assertDoesNotExist()
-        assertEquals(disclaimerBefore, height(SearchTags.DISCLAIMER))
+        assertEquals("说明在列表里，不占列表的高度", listBefore, height(SearchTags.RESULTS))
     }
 
     @Test
-    fun r2_04_reservedLinesCoverEveryVisibleSubset() {
+    fun r2_04_linesCoverEveryRebateKindInTheList() {
         val compare = listOf("price_basis", "rebate_compare")
         val normal = listOf("price_basis", "rebate_estimate")
         val general = listOf("price_basis.general", "rebate_estimate")
         val all = listOf(compare, normal, general)
-        val reserved = reservedDisclaimerLines(all)
+        val rebates = setOf(PriceTerms.SETTLE_BASIS, PriceTerms.REBATE_ESTIMATE)
+        val lines = pageDisclaimerLines(all)
         val subsets = listOf(listOf(compare), listOf(normal), listOf(general), listOf(compare, normal), listOf(normal, general), all)
-        subsets.forEach { subset -> assertTrue(subset.toString(), reserved.containsAll(pageDisclaimerLines(subset))) }
+        subsets.forEach { subset ->
+            val needed = pageDisclaimerLines(subset).filter { it in rebates }
+            assertTrue(subset.toString(), needed.isNotEmpty() && lines.containsAll(needed))
+        }
+        assertEquals("价格句混排时合并为一句，在最前", 3, lines.size)
+        assertFalse(lines.first() in rebates)
     }
 
     private fun height(tag: String): Dp = rule.onNodeWithTag(tag).getBoundsInRoot().let { it.bottom - it.top }
@@ -408,11 +406,11 @@ class SearchScreenReviewR2Test {
             mapOf(
                 "platform.taobao" to "淘宝",
                 "external_page.retry" to "重试",
-                "search.filter.price" to "价格区间",
+                "search.filter.price" to "价格",
                 "search.filter.coupon" to "只看有券",
                 "search.submit" to "搜索",
-                "search.filter.sheet.min" to "最低价",
-                "search.filter.sheet.max" to "最高价",
+                "search.price.min_label" to "价格下限",
+                "search.price.max_label" to "价格上限",
                 "search.filter.sheet.confirm" to "确定",
                 "search.filter.sheet.reset" to "重置",
             )

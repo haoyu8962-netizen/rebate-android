@@ -43,7 +43,9 @@ import com.couli.core.designsystem.focusRingVisible
 import com.couli.core.designsystem.rememberProductGridColumns
 
 private const val MIN_GRID_WIDTH = 360
-private const val MAX_GRID_FONT_SCALE = 1.3f
+
+/** 系统字号超过这个倍数算大字号：双列、左右并排的输入框和行内按钮都改成上下排。 */
+internal const val LARGE_FONT_SCALE = 1.3f
 private const val ICON_VIEWPORT = 24f
 private const val ICON_STROKE = 1.75f
 
@@ -54,7 +56,7 @@ internal fun searchGridFits(
     cards: List<ProductCardData>,
     texts: SearchTexts,
 ): Boolean {
-    if (cards.isEmpty() || width < MIN_GRID_WIDTH.dp || LocalDensity.current.fontScale > MAX_GRID_FONT_SCALE) return false
+    if (cards.isEmpty() || width < MIN_GRID_WIDTH.dp || LocalDensity.current.fontScale > LARGE_FONT_SCALE) return false
     val labelsReady = texts.text(SearchKeys.LAYOUT_GRID).isNotBlank() && texts.text(SearchKeys.LAYOUT_LIST).isNotBlank()
     return labelsReady && rememberProductGridColumns(cards, width - CouliSpacing.space4 * 2, includeSearchAction = true) == 2
 }

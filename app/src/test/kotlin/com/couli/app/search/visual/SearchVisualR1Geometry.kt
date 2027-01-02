@@ -6,11 +6,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import org.junit.Assert.assertTrue
 
 /** 不读已经裁切的 boundsInRoot；位置与尺寸都来自实际布局。 */
@@ -18,12 +13,6 @@ internal fun LayoutCoordinates.searchR1Rect(): Rect {
     val origin = positionInRoot()
     return Rect(origin.x, origin.y, origin.x + size.width, origin.y + size.height)
 }
-
-internal fun ComposeContentTestRule.searchR1ScrollRow(tag: String): SemanticsNodeInteraction =
-    onNode(
-        SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange) and hasAnyDescendant(hasTestTag(tag)),
-        useUnmergedTree = true,
-    )
 
 internal fun SemanticsNode.searchR1ScrollParent(): SemanticsNode =
     checkNotNull(

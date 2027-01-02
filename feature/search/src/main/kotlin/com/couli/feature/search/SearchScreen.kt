@@ -39,6 +39,7 @@ import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.MappedProductCard
 import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.ProductCardMapper
+import com.couli.generated.Sort
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -50,6 +51,9 @@ object SearchTags {
     const val CLEAR = "search_clear"
     const val PASTE_ENTRY = "search_paste_entry"
     const val TAB_PREFIX = "search_tab_"
+    const val SORT = "search_sort"
+
+    /** 排序菜单里的各项（菜单打开时才有）。 */
     const val SORT_PREFIX = "search_sort_"
     const val COUPON = "search_filter_coupon"
     const val PRICE = "search_filter_price"
@@ -74,7 +78,11 @@ object SearchTags {
     const val PRICE_CONFIRM = "search_price_confirm"
     const val PRICE_RESET = "search_price_reset"
 
-    /** 结果区底部常驻的口径说明（BR-PRICE-03「列表每屏底部一次」）。 */
+    /** 价格半屏的快捷档位，后接 [PricePreset] 的名字。 */
+    const val PRICE_PRESET_PREFIX = "search_price_preset_"
+    const val PRICE_ERROR = "search_price_error"
+
+    /** 列表末尾的口径说明（BR-PRICE-03「在列表底部显示一次」）。 */
     const val DISCLAIMER = "search_disclaimer"
 }
 
@@ -95,31 +103,41 @@ internal object SearchKeys {
     const val COUPON = "search.filter.coupon"
     const val PRICE = "search.filter.price"
     const val PRICE_RANGE = "search.filter.price_range"
-    const val PRICE_MIN_ONLY = "search.filter.price_min_only"
-    const val PRICE_MAX_ONLY = "search.filter.price_max_only"
-    const val SHEET_MIN = "search.filter.sheet.min"
-    const val SHEET_MAX = "search.filter.sheet.max"
-    const val SHEET_NOTE = "search.filter.sheet.note"
+    const val PRICE_MIN_ONLY = "search.price.at_least"
+    const val PRICE_MAX_ONLY = "search.price.at_most"
+    const val PRICE_CURRENT = "search.filter.price_current"
+    const val SHEET_TITLE = "search.filter.sheet.title"
+    const val SHEET_MIN = "search.price.min_label"
+    const val SHEET_MAX = "search.price.max_label"
+
+    /** 价格框的读屏名：标签后面带单位。 */
+    const val SHEET_FIELD_SPOKEN = "search.price.field_spoken"
+    const val SHEET_ANY = "search.filter.sheet.any"
+    const val SHEET_NOTE = "search.price.note"
     const val SHEET_RESET = "search.filter.sheet.reset"
     const val SHEET_CONFIRM = "search.filter.sheet.confirm"
-    const val SHEET_INVALID = "search.filter.sheet.invalid"
     const val EMPTY_TITLE = "search.empty.title"
     const val EMPTY_MESSAGE = "search.empty.desc"
+    const val EMPTY_MESSAGE_ONE = "search.empty.desc_one"
     const val EMPTY_FILTERED = "search.empty_filtered.title"
     const val FILTER_CURRENT = "filter.current"
     const val FILTER_SEPARATOR = "filter.separator"
     const val FILTER_CLEAR = "filter.clear"
     const val SEARCH_AGAIN = "product.research"
-    const val FALLBACK_TITLE = "search.fallback.title"
-    const val FALLBACK_NOTE = "search.fallback.note"
-    const val LOAD_MORE = "search.load_more"
+    const val FALLBACK_TITLE = "search.recommend.title"
+    const val FALLBACK_NOTE = "search.recommend.note"
     const val LOADING = "search.loading"
     const val END = "search.end"
     const val STALE = "search.stale_notice"
-    const val UNAVAILABLE = "search.unavailable"
 
-    /** 三家都关的说明（契约字典；{platform_name} 空时回落「该平台」，Q10）。 */
+    /** 平台关闭搜索（BR-TEXT-14 表 B）：能粘贴时用第一句；不能粘贴、三家都关时只说前半句，后半句与按钮另放。 */
     const val SEARCH_DISABLED = "error.50304.search_disabled"
+    const val SEARCH_DISABLED_ONLY = "basic.search.disabled"
+    const val PASTE_NOTE = "search.unavailable"
+    const val PASTE_LINK = "search.paste_link"
+
+    /** 整页出错的标题（断网另有标题，见 [SearchResultView.titleKey]）。 */
+    const val LOAD_FAILED = "state.load_failed.title"
 
     /** 半屏右上关闭的读屏名（契约字典 external_page.close「关闭」）。 */
     const val CLOSE = "external_page.close"
@@ -133,7 +151,7 @@ internal object SearchKeys {
 
     fun refused(code: Int): String = "error.$code"
 
-    fun sort(raw: String): String = "search.sort.$raw"
+    fun sort(raw: String): String = if (raw == Sort.RELEVANCE.raw) "search.sort.default" else "search.sort.$raw"
 }
 
 /**
@@ -183,7 +201,7 @@ private fun SearchPage(
     val cards = rememberSearchCards(model, state, texts)
     // 每张卡 i 的焦点目标（口径说明弹层关闭后把焦点还给它）；不是界面状态，不触发重组
     val infoFocus = remember { HashMap<String, FocusRequester>() }
-    // 【价格区间】胶囊的焦点目标（价格半屏关闭后把焦点还给它，SearchFilterPrice-v2）
+    // 【价格】按钮的焦点目标（价格半屏关闭后把焦点还给它，SearchFilterPrice-v2）
     val priceFocus = remember { FocusRequester() }
     BackHandler { config.actions.onBack() }
     BackHandler(enabled = editor.active, onBack = cancelEdit)
@@ -199,7 +217,7 @@ private fun SearchPage(
     ) {
         BoxWithConstraints(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth()) {
             val canSwitch = searchGridFits(maxWidth, cards.map { it.second.data }, texts)
-            val filters = if (canSwitch) Modifier.widthIn(max = maxWidth - CouliSizes.touchTarget) else Modifier.fillMaxWidth()
+            val conditions = if (canSwitch) Modifier.widthIn(max = maxWidth - CouliSizes.touchTarget) else Modifier.fillMaxWidth()
             val grid = canSwitch && preferGrid
             val rows = SearchResultRows(cards.size, leadingItems(state), if (grid) 2 else 1)
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -209,15 +227,15 @@ private fun SearchPage(
                     SearchBar(model, input, state, texts, editor, cancelEdit, autoFocus = config.query.isNullOrEmpty())
                     if (!editor.active && state.phase != SearchPhase.IDLE && !backOnly) {
                         if (state.tabs.isNotEmpty()) PlatformTabs(state, texts, model.controller::selectTab)
-                        SortRow(state, texts, model.controller::selectSort)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            FilterRow(
+                        Row {
+                            ConditionRow(
                                 state,
                                 texts,
                                 priceFocus,
+                                onSort = model.controller::selectSort,
                                 onCoupon = model::onCouponToggle,
                                 onPrice = model::openPriceFilter,
-                                modifier = filters,
+                                modifier = conditions,
                             )
                             if (canSwitch) SearchLayoutToggle(grid, texts) { preferGrid = !grid }
                         }

@@ -15,9 +15,9 @@ class SearchVisualWiringTest {
             .replace(Regex("/\\*[\\s\\S]*?\\*/|//[^\\n]*"), "")
 
     @Test fun tabsUseExistingOfficialDecorativePlatformIcon20() {
-        assertTrue(Regex("\\bPlatformIcon\\s*\\(").containsMatchIn(source))
-        assertTrue(source.contains("PlatformIconSize.SELECT"))
-        // 装饰语义由未改动的 PlatformIcon 和 Tab 中文读屏断言共同保证。
+        assertTrue("平台标签用组件库 TopTabs，图标由它按平台码画", Regex("\\bTopTabs\\s*\\(").containsMatchIn(source))
+        assertTrue(Regex("platformCode\\s*=\\s*it").containsMatchIn(source))
+        // 图标 20、装饰语义由 SearchVisualStructureTest 在真页面上断言。
     }
 
     @Test fun pageErrorUsesDesignSystemErrorStateAndPrimaryAction() {
@@ -35,7 +35,7 @@ class SearchVisualWiringTest {
 
     @Test fun pagingSkeletonRemainsInsideExistingFooter() {
         val footer = source.substringAfter("private fun ListFooter(").substringBefore("internal fun pageDisclaimerLines(")
-        val loading = footer.substringAfter("state.loadingMore ->").substringBefore("!state.endReached")
+        val loading = footer.substringAfter("state.loadingMore ->").substringBefore("state.endReached &&")
         assertTrue("Q14 骨架直接画在 footer 的 loadingMore 分支", loading.contains("SkeletonProductCard("))
         assertTrue("保留加载中语义", loading.contains("SearchKeys.LOADING"))
         assertTrue("保留既有标记", loading.contains("SearchTags.LOAD_MORE"))

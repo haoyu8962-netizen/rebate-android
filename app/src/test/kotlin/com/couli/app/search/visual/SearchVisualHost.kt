@@ -30,6 +30,7 @@ import com.couli.feature.search.SearchController
 import com.couli.feature.search.SearchHistory
 import com.couli.feature.search.SearchPageActions
 import com.couli.feature.search.SearchPageConfig
+import com.couli.feature.search.SearchPasteAction
 import com.couli.feature.search.SearchScreen
 import com.couli.feature.search.SearchTags
 import kotlinx.coroutines.CompletableDeferred
@@ -49,6 +50,8 @@ internal class SearchVisualHost(
     val similar = mutableListOf<JsonObject>()
     var backs = 0
     var pastes = 0
+    var paste = true
+    var pasteEnabled = true
     var now = SearchVisualFixtures.now
     private var leave: () -> Unit = {}
     private lateinit var activity: ComponentActivity
@@ -95,7 +98,9 @@ internal class SearchVisualHost(
                         onBuyIntent = { card, spm -> bought += card to spm },
                         onSimilar = { similar += it },
                     ),
-                pasteEntry = { CouliButton(text = "粘贴链接查返利", onClick = { pastes += 1 }) },
+                // 基本模式（没同意隐私政策）不给粘贴
+                pasteEntry = if (paste) ({ CouliButton(text = "粘贴链接查返利", onClick = { pastes += 1 }) }) else null,
+                pasteAction = if (paste) ({ SearchPasteAction(enabled = pasteEnabled) { pastes += 1 } }) else null,
             )
         show(config, dark, fontScale)
         finishScenario(scenario)
@@ -130,15 +135,44 @@ internal class SearchVisualHost(
     private fun prepare(scenario: String) {
         if (scenario == "disabled") port.platforms = emptyList()
         if (scenario == "one_off") port.platforms = listOf("taobao", "pdd")
-        if (scenario == "loading" || scenario == "paging" || scenario == "notice") api.hold = CompletableDeferred()
+        if (scenario in HELD_SCENARIOS) api.hold = CompletableDeferred()
         api.holdPaging = scenario == "paging"
         api.answer = { call ->
-            when {
-                scenario == "error" -> SearchVisualApi.failure("unavailable")
-                scenario == "limited" -> SearchVisualApi.failure("limited")
-                scenario == "notice" && call.query.orEmpty().contains("platform=taobao") -> SearchVisualApi.failure("disabled")
-                scenario == "paging_error" && call.query.orEmpty().contains("cursor=") -> SearchVisualApi.failure("unavailable")
-                else -> SearchVisualApi.success(page(scenario))
+            val query = call.query.orEmpty()
+            when (scenario) {
+                "error" -> {
+                    SearchVisualApi.failure("unavailable")
+                }
+
+                "limited" -> {
+                    SearchVisualApi.failure("limited")
+                }
+
+                "offline" -> {
+                    SearchVisualApi.noReply("disconnect")
+                }
+
+                "timeout" -> {
+                    SearchVisualApi.noReply("timeout")
+                }
+
+                "notice" -> {
+                    if ("platform=taobao" in query) SearchVisualApi.failure("disabled") else SearchVisualApi.success(page(scenario))
+                }
+
+                "paging_error" -> {
+                    if ("cursor=" in
+                        query
+                    ) {
+                        SearchVisualApi.failure("unavailable")
+                    } else {
+                        SearchVisualApi.success(page(scenario))
+                    }
+                }
+
+                else -> {
+                    SearchVisualApi.success(page(scenario))
+                }
             }
         }
     }
@@ -149,7 +183,7 @@ internal class SearchVisualHost(
                 SearchVisualFixtures.page(emptyList(), SearchVisualFixtures.cards("fallback"))
             }
 
-            "empty" -> {
+            "empty", "empty_plain" -> {
                 SearchVisualFixtures.page(emptyList())
             }
 
@@ -193,8 +227,8 @@ internal class SearchVisualHost(
                 "history", "idle" -> "idle"
                 "disabled" -> "unavailable"
                 "loading" -> "loading"
-                "error", "limited" -> "error"
-                "empty", "empty_fallback" -> "empty"
+                "error", "limited", "offline", "timeout" -> "error"
+                "empty", "empty_fallback", "empty_plain" -> "empty"
                 else -> "content"
             }
         val state = controller.state.value
@@ -215,6 +249,13 @@ internal class SearchVisualHost(
         rule.onNodeWithTag(SearchTags.PRICE_MAX).performTextInput(max)
     }
 
+    /** 打开排序菜单选一项。 */
+    fun sortBy(code: String) {
+        rule.onNodeWithTag(SearchTags.SORT).performClick()
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + code).performClick()
+        rule.waitForIdle()
+    }
+
     fun openInfo() = rule.onAllNodesWithContentDescription("价格与返利说明")[0].performClick()
 
     fun back() {
@@ -224,3 +265,6 @@ internal class SearchVisualHost(
 
     override fun close() = rule.runOnIdle { leave() }
 }
+
+/** 先挂住请求、由用例放行的场景。 */
+private val HELD_SCENARIOS = listOf("loading", "paging", "notice")

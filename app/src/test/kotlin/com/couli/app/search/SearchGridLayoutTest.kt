@@ -10,6 +10,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.search.visual.SearchVisualApi
@@ -78,7 +80,7 @@ class SearchGridLayoutTest {
     @Test fun theToggleOnlyChangesTheArrangement() {
         launch(cards(5))
         rule.onNodeWithTag(SearchTags.COUPON).performClick()
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").performClick()
+        host.sortBy("sales_desc")
         rule.waitForIdle()
         val calls = host.api.calls.map { it.query }
         assertColumns(1)
@@ -91,7 +93,7 @@ class SearchGridLayoutTest {
         assertColumns(2)
         assertEquals("切换不重查", calls, host.api.calls.map { it.query })
         rule.onNodeWithTag(SearchTags.COUPON).assertIsSelected()
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").assertIsSelected()
+        rule.onNodeWithTag(SearchTags.SORT).assertTextEquals("销量")
         val input = rule.onNodeWithTag(SearchTags.INPUT).fetchSemanticsNode()
         assertEquals(QUERY, input.config.getOrNull(SemanticsProperties.EditableText)?.text)
 
@@ -106,7 +108,7 @@ class SearchGridLayoutTest {
         launch(cards(4))
         toGrid()
         val before = host.api.calls.size
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").performClick()
+        host.sortBy("sales_desc")
         rule.waitForIdle()
         assertEquals(before + 1, host.api.calls.size)
         assertColumns(2)
@@ -216,6 +218,7 @@ class SearchGridLayoutTest {
         launch(listOf(card(0), card(1, compare)))
         toGrid()
         assertColumns(2)
+        rule.onNodeWithTag(SearchTags.RESULTS).performScrollToNode(hasTestTag(SearchTags.DISCLAIMER))
         val lines =
             rule
                 .onAllNodes(hasAnyAncestor(hasTestTag(SearchTags.DISCLAIMER)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
