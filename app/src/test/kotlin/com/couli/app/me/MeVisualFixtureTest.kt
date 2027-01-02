@@ -89,7 +89,8 @@ class MeVisualFixtureTest {
                 // re-pin：契约锁 f0fd67dd6（第七批升锁；旧 42cc5f80…99cf）
                 // re-pin：契约锁 6cfc8055f（第 4 批界面开工前升锁；旧 ee21f191…6a70）
                 // 首页契约 contracts/home-schema.json 加进快照，锁定的提交没有变。旧值 8ade2aac…1401
-                "contract.lock" to "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6",
+                // 平台链接形态表与三端共用样例加进快照（BR-ATTR-29；规划/05 DSX-141），锁定的提交和原有文件的摘要没有变。旧值 672f7559…bdb6
+                "contract.lock" to "81c1fad916c6e5aacf97a762e45c6ce81980e568ab788606d2470e56e03b6e0b",
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b

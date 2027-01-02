@@ -987,7 +987,7 @@
   {"h": "fa9d2f6ca7989a3b53fe7ab34e5b3c03ca860814e911e9d8b4777fc259a12f66", "p": "app/src/test/snapshots/wallet-v/state-negative-dark.png"},
   {"h": "c4f4ab91175d5a102dcfbc59f3726e16b77910bb59907bd572723311f1b080ce", "p": "app/src/test/snapshots/wallet-v/state-negative-hidden-light.png"},
   {"h": "ef6f232e2683595d86f16171496e150968a7325506de0849489e84f53ad117a6", "p": "app/src/test/snapshots/wallet-v/state-risk-dark.png"},
-  {"h": "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6", "p": "contract.lock"},
+  {"h": "81c1fad916c6e5aacf97a762e45c6ce81980e568ab788606d2470e56e03b6e0b", "p": "contract.lock"},
   {"h": "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d", "p": "contracts/snapshot/contracts/agent-stream.schema.json"},
   {"h": "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167", "p": "contracts/snapshot/contracts/apps.json"},
   {"h": "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5", "p": "contracts/snapshot/contracts/bridge.schema.json"},

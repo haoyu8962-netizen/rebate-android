@@ -93,6 +93,7 @@ import com.couli.app.wallet.chooseRealNameBackend
 import com.couli.app.web.AppWeb
 import com.couli.app.web.BridgeHostRegistry
 import com.couli.app.web.TrustedWebAuth
+import com.couli.core.bridge.LinkPatterns
 import com.couli.core.bridge.WebConfigReader
 import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.clientcore.AtomicTextFile
@@ -705,6 +706,7 @@ object AppModule {
                 bundled = BundledConfig.dataJson,
                 verifyBridgeOrigins = AppConfig.bridgeOriginsVerifier(environmentId = { variantEnvironmentKey(context) }),
                 enforceMaxAge = true,
+                linkPatternsUsable = LinkPatterns::isUsable,
             )
         val dictionaryFile = AtomicTextFile(File(context.filesDir, DICTIONARY_FILE))
         val dictionary =

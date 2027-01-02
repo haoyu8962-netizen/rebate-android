@@ -35,7 +35,7 @@ internal data class ConformanceSource(
 
 /**
  * 一致性页用的链接形态表与分享域：取 contracts/openapi.yaml GET /v1/config 的 200 响应示例（cases.ts 注释：UI 套件加载这份示例，
- * 页面不编造真实平台域名）。包内配置的规则为空（TODO(N-21)），本机也没有服务端配置，所以只在这个调试入口里注入示例值。
+ * 页面不编造真实平台域名）。包内规则只有真实平台域名，本机也没有服务端配置，所以只在这个调试入口里注入示例值。
  */
 private val SAMPLE_LINK_PATTERNS: JsonObject =
     Json

@@ -96,9 +96,11 @@ import org.robolectric.util.ReflectionHelpers
 internal class ExternalPageHarness(
     private val rule: ComposeContentTestRule,
     productIntercept: Boolean = true,
+    /** 配置里带的链接规则表；null 为配置里没有这一项（只剩包里自带的规则）。 */
+    linkPatterns: String? = LINK_PATTERNS,
 ) : AutoCloseable {
     private val context: Context = ApplicationProvider.getApplicationContext()
-    val graph = ClipboardReviewLogin0724Graph(config(productIntercept))
+    val graph = ClipboardReviewLogin0724Graph(config(productIntercept, linkPatterns))
     private val inFlight = InFlightCalls()
     private var trackerDisk: String? = null
 
@@ -727,12 +729,17 @@ internal class ExternalPageHarness(
         fun text(key: String): String = checkNotNull(DefaultTexts.text(key)) { key }
 
         /** 与共享向量 external-navigation 的规则表同形的假平台。 */
-        private fun config(productIntercept: Boolean) =
-            """{"clipboard":{"consent_version":"1"},"external_page":{"nav_host_sample_bp":10000},""" +
-                """"link_patterns":{"version":"synthetic-1","rules":[""" +
+        private const val LINK_PATTERNS =
+            """{"version":"synthetic-1","rules":[""" +
                 """{"platform":"taobao","category":"union_host","hosts":["shop-a.test"],"path_patterns":[]},""" +
-                """{"platform":"taobao","category":"product","hosts":["item.shop-a.test"],"path_patterns":["/item.htm"]}]},""" +
-                """"features":{"flags":{"external_page.product_intercept":$productIntercept,"external_page.union_host_block":true}}}"""
+                """{"platform":"taobao","category":"product","hosts":["item.shop-a.test"],"path_patterns":["/item.htm"]}]}"""
+
+        private fun config(
+            productIntercept: Boolean,
+            linkPatterns: String?,
+        ) = """{"clipboard":{"consent_version":"1"},"external_page":{"nav_host_sample_bp":10000},""" +
+            linkPatterns?.let { """"link_patterns":$it,""" }.orEmpty() +
+            """"features":{"flags":{"external_page.product_intercept":$productIntercept,"external_page.union_host_block":true}}}"""
 
         fun assertCancelled(cancelled: Boolean) = assertTrue("平台页面不在容器里加载", cancelled)
     }

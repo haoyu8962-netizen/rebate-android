@@ -23,7 +23,8 @@ APP-03b 加（包 com.couli.core.clientcore，三端测试接线约定）：
   - specs/device-hash.vectors.json 的 invalid_hash_seeds → DeviceHashSeeds（BR-ID-09 无效设备哈希清单的种子）；
   - openapi GET /v1/config 的 200 响应示例 data → 资源 default_config.json 与读取它的 BundledConfig（包内默认配置；
     去掉示例里的非生产地址，TODO(N-21)：发布构建改为取生产配置当时的值生成）；其中 legal 的隐私政策、用户协议版本不取示例，
-    取登记文件 tools/codegen/legal-versions.json，缺、不是正整数、最低版本大于当前版本即失败。
+    取登记文件 tools/codegen/legal-versions.json，缺、不是正整数、最低版本大于当前版本即失败；link_patterns 也不取示例，
+    整张取锁定提交的平台链接形态表 specs/link-patterns.yaml（BR-ATTR-29），缺或有一条不合格即失败。
 APP-11 加：specs/home-sdui-vectors.json 的 goldenPages.default_home → 资源 default_home.json 与读取它的 BundledHome（包内默认首页，
 三端逐字一致；--check 保证与向量一致）。
 APP-04 加：contracts/bridge.schema.json 原样复制为资源 bridge.schema.json（BridgeProtocol 按方法的 params schema 校验、
@@ -1809,6 +1810,69 @@ def registered_legal_versions() -> dict:
     return {"privacy": privacy, "agreement": {"version": version("agreement", "version")}}
 
 
+LINK_PATTERNS = "specs/link-patterns.json"
+LINK_RULE_KEYS = {"platform", "category", "hosts", "path_patterns"}
+# 包内规则至少要按整域拦下的平台（BR-ATTR-29 细则「平台链接形态表」union_host 行的 MVP 范围）
+UNION_HOST_PLATFORMS = ("taobao", "jd", "pdd")
+# 小写域名：至少两段，末段不全是数字（排除各种写法的 IP）
+LINK_HOST = re.compile(r"(?=.{1,253}\Z)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+(?!(?:[0-9]+|0x[0-9a-f]*)\Z)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+LINK_PATH = re.compile(r"/[^?#%\s\ufeff]*")
+
+
+def contract_enum_values(group: str, name: str) -> set:
+    values = load(f"contracts/enums/{group}.json")["enums"][name]["values"]
+    return set(values)
+
+
+def bundled_link_patterns() -> dict:
+    """包内链接形态表：逐条取锁定的平台文件，版本也取它自己的。结构要求与平台仓库 link-patterns.ts 一致，另要求各联盟平台都有整域规则。
+
+    客户端按整表校验，包内表里有一条不合格就整张作废，所以这里不挑拣：任何一条不合格都不生成。平台文件的规则只有四个字段；多出来的
+    字段（备注、状态、是否启用等）先弄清含义再决定要不要进包，同样不生成。
+    """
+    table = load(LINK_PATTERNS)
+    where = f"contracts/snapshot/{LINK_PATTERNS}"
+
+    def check(ok, problem: str):
+        if not ok:
+            raise GenError(f"{where} {problem}")
+
+    check(isinstance(table, dict) and set(table) == {"version", "rules"}, "顶层要正好是 version、rules")
+    version, rules = table["version"], table["rules"]
+    check(isinstance(version, str) and version, f"的 version 要是非空字符串，现在是 {version!r}")
+    check(isinstance(rules, list) and rules, "没有规则")
+    platforms = contract_enum_values("platform", "platform")
+    categories = contract_enum_values("trade", "link_pattern_category")
+    union_hosts: dict = {}
+    for index, rule in enumerate(rules):
+        at = f"rules[{index}]"
+        check(isinstance(rule, dict) and set(rule) == LINK_RULE_KEYS, f"{at} 的字段要正好是 {sorted(LINK_RULE_KEYS)}：{rule!r}")
+        platform, category, hosts, paths = (rule[key] for key in ("platform", "category", "hosts", "path_patterns"))
+        check(isinstance(platform, str) and platform in platforms, f"{at} 的平台不在契约里：{platform!r}")
+        check(isinstance(category, str) and category in categories, f"{at} 的类别不在契约里：{category!r}")
+        check(isinstance(hosts, list) and hosts, f"{at} 没有主机")
+        for host in hosts:
+            check(isinstance(host, str) and LINK_HOST.fullmatch(host), f"{at} 的主机不是小写域名：{host!r}")
+        check(len(set(hosts)) == len(hosts), f"{at} 有重复的主机：{hosts!r}")
+        check(isinstance(paths, list), f"{at} 的 path_patterns 不是列表")
+        for path in paths:
+            check(isinstance(path, str) and LINK_PATH.fullmatch(path), f"{at} 的路径模式不合写法：{path!r}")
+        if category == "union_host":
+            check(not paths, f"{at} 是整域规则，不能带路径")
+            union_hosts.setdefault(platform, []).extend(hosts)
+        else:
+            check(paths, f"{at} 至少要有一个路径模式")
+    for platform in UNION_HOST_PLATFORMS:
+        check(platform in union_hosts, f"缺 {platform} 的整域规则（union_host）")
+    for index, rule in enumerate(rules):
+        if rule["category"] != "product":
+            continue
+        for host in rule["hosts"]:
+            inside = any(f".{host}".endswith(f".{domain}") for domain in union_hosts.get(rule["platform"], []))
+            check(inside, f"rules[{index}] 的商品页主机不在同一平台的整域规则里：{host}")
+    return table
+
+
 def gen_bundled_config(out_root: str):
     data = load("contracts/openapi.json")
     try:
@@ -1822,11 +1886,9 @@ def gen_bundled_config(out_root: str):
     for section, key in BUNDLED_CONFIG_DROPPED_NESTED:
         if isinstance(config.get(section), dict) and key in config[section]:
             config[section] = {k: v for k, v in config[section].items() if k != key}
-    patterns = config.get("link_patterns")
-    if not isinstance(patterns, dict) or not isinstance(patterns.get("version"), str):
-        raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 link_patterns.version")
-    # 示例规则里的主机是示例域名：包内快照只留版本，规则为空（TODO(N-21)：发布构建取生产链接形态表）
-    config["link_patterns"] = {"version": patterns["version"], "rules": []}
+    if "link_patterns" not in config:
+        raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 link_patterns")
+    config["link_patterns"] = bundled_link_patterns()
     if not isinstance(config.get("legal"), dict):
         raise GenError(f"GET {CONFIG_PATH} 的响应示例缺 legal")
     config["legal"] = {**config["legal"], **registered_legal_versions()}
@@ -1840,9 +1902,9 @@ def gen_bundled_config(out_root: str):
         f.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
     body_kt = """/**
  * 包内默认配置（03 §4.3）：没有当前配置与 LKG 时使用。读取 Java 资源 default_config.json（由 openapi GET /v1/config 的
- * 200 响应示例的 data 生成，去掉示例里的地址类字段，link_patterns 只留版本、规则为空；隐私政策、用户协议版本取登记文件
- * tools/codegen/legal-versions.json）。
- * TODO(N-21): 发布构建时按生产配置当时的值生成（features.search_status、link_patterns 等，03 §4.3），不用契约示例。
+ * 200 响应示例的 data 生成，去掉示例里的地址类字段；link_patterns 取平台链接形态表 specs/link-patterns.yaml，隐私政策、用户协议版本取
+ * 登记文件 tools/codegen/legal-versions.json）。
+ * TODO(N-21): 发布构建时按生产配置当时的值生成（features.search_status 等，03 §4.3），不用契约示例。
  */
 object BundledConfig {
     private const val RESOURCE = "default_config.json"
