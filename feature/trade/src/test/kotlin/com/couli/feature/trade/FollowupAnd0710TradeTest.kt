@@ -46,7 +46,6 @@ class FollowupAnd0710TradeTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = { "key-1" },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -65,14 +64,19 @@ class FollowupAnd0710TradeTest {
         runTest {
             val c = controller()
             base.card = TradeFixtures.card()
+            base.member = "fixture-member"
             ports.installed = "false"
             c.buy(base.card!!, null)
             runCurrent()
             val open = api.calls.single { it.call.operationId == TradeOperations.OPEN_LINK }
             api.succeed(open, TradeFixtures.openResult(plan = TradeFixtures.plan("scheme" to "demo-app://x", "copy_tpwd" to "TPWD-1")))
             answerTips()
-            assertTrue("口令已复制", ports.launched.contains("copy:TPWD-1"))
+            assertTrue("没点之前不复制", ports.copied.isEmpty())
+            assertTrue("没点之前不算外跳", env.jumps.isEmpty())
             assertTrue("安装提示照常", c.state.value.notInstalled)
+            c.copyTpwd(c.state.value.tpwdOffer)
+            answerTips()
+            assertTrue("口令已复制", ports.launched.contains("copy:TPWD-1"))
             assertEquals("复制成功也算外跳：回前台拉待跟单卡", listOf("taobao"), env.jumps)
         }
 

@@ -48,6 +48,9 @@ internal class AgentUiKit {
     val port = Port()
     val mask = MutableStateFlow(false)
     val opens = mutableListOf<RouteRequest>()
+
+    /** 点了购买的商品。 */
+    val buys = mutableListOf<JsonObject>()
     val toasts = mutableListOf<String>()
     val searches = mutableListOf<JsonObject>()
     var identity: AgentIdentity = AgentIdentity("test", AgentIdentity.MEMBER, "user-a", 1, CallEpochs(0, 0), 0, 1)
@@ -67,6 +70,7 @@ internal class AgentUiKit {
                 clock = { now },
                 masked = mask,
                 open = { opens += it },
+                buy = { product, _ -> buys += product },
                 recordConsent = { consentReply },
                 toast = { toasts += it },
                 searchGone = { product, _ -> searches += product },

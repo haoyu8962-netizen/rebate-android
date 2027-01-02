@@ -555,7 +555,6 @@ class AuthManageController(
                     ports.installed(platform),
                     identity = null,
                     allowed = { jumpAllowed(granted) },
-                    confirmBrowser = { true },
                 )
             jumpInFlight = false
             if (left) return

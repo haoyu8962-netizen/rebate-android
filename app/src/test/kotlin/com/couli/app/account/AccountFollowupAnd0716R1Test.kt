@@ -154,7 +154,6 @@ class AccountFollowupAnd0716R1Test : AccountHarness() {
                     baichuan = UnavailableBaichuan(),
                     webCode = UnavailableWebCodeAuthorizer,
                     ports = ports,
-                    browserNoticeMillis = 0L,
                 )
             controller = trade.purchaseController(env(trade), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         }

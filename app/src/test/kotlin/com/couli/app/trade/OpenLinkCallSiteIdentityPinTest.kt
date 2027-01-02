@@ -146,7 +146,6 @@ class OpenLinkCallSiteIdentityPinTest {
                 baichuan = UnavailableBaichuan(),
                 webCode = UnavailableWebCodeAuthorizer,
                 ports = ports,
-                browserNoticeMillis = 0L,
                 // 与 AppModule.kt:1159 同一接线
                 sessionAccount = { client.activeUserId() },
             )

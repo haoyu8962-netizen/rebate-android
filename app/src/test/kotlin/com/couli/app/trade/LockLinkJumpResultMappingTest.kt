@@ -98,7 +98,6 @@ class LockLinkJumpResultMappingTest {
                 baichuan = UnavailableBaichuan(),
                 webCode = UnavailableWebCodeAuthorizer,
                 ports = ports,
-                browserNoticeMillis = 0L,
             )
         shadowOf(Looper.getMainLooper()).idle()
         return trade

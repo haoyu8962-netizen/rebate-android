@@ -45,7 +45,6 @@ class PddInstalledPurchaseTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = { "key-1" },
-            browserNoticeMillis = 0L,
         )
     }
 

@@ -76,6 +76,12 @@ internal class FakePorts(
 ) : JumpPorts {
     val launched = mutableListOf<String>()
 
+    /** 系统收不收这次剪贴板写入。 */
+    var copySucceeds = true
+
+    /** 请求写进剪贴板的内容（按顺序）。 */
+    val copied: List<String> get() = launched.filter { it.startsWith("copy:") }.map { it.removePrefix("copy:") }
+
     override fun installed(platform: String): String = installed
 
     override fun launchApp(
@@ -93,7 +99,7 @@ internal class FakePorts(
 
     override fun copy(text: String): Boolean {
         launched += "copy:$text"
-        return true
+        return copySucceeds
     }
 }
 

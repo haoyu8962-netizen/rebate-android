@@ -637,7 +637,7 @@ class AppAgent(
         var epoch: Long,
     ) : PurchaseEnv {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val controller: OpenPurchaseController = trade.purchaseController(this, scope)
+        val controller: OpenPurchaseController = trade.purchaseController(this, scope, AGENT_ROUTE)
         private val owner = trade
 
         /**
@@ -672,7 +672,7 @@ class AppAgent(
 
         override fun identity(): SessionIdentity = owner.identity()
 
-        override fun basicMode(): Boolean = privacy.conclusion == PrivacyState.BASIC_MODE
+        override fun basicMode(): Boolean = privacy.conclusion != PrivacyState.CONSENTED
 
         override fun requestConsent() = owner.requestConsent()
 

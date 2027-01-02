@@ -120,11 +120,7 @@ class OpenPurchaseSignedInAgainTest {
                 assertEquals("前提：下单须知", true, c.state.value.dialog is PurchaseDialog.JumpTip)
             }, { c.confirm() }),
             Step("等下单须知的外跳", { waitingForTips() }, { succeed(TradeOperations.GET_TIPS, TIPS_READ) }),
-            Step("浏览器提示之后的外跳", {
-                waitingForTips(BROWSER_PLAN)
-                succeed(TradeOperations.GET_TIPS, TIPS_READ)
-                assertEquals("前提：浏览器提示", true, c.state.value.browserNotice)
-            }, { elapse(OpenPurchaseController.BROWSER_NOTICE_MILLIS) }),
+            Step("等下单须知、之后交给浏览器", { waitingForTips(BROWSER_PLAN) }, { succeed(TradeOperations.GET_TIPS, TIPS_READ) }),
             Step("【去授权】", { authSheet() }, { c.authorize() }),
             Step("二选一【重试】", { declined() }, { c.retryPurchase() }),
             Step("二选一【仍去购买（无返利）】", { declined() }, { c.buyWithoutRebate() }),

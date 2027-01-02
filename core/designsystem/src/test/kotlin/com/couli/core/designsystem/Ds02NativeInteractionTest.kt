@@ -173,6 +173,53 @@ class Ds02NativeInteractionTest {
         rule.runOnIdle { assertEquals(2, dismisses) }
     }
 
+    /** 打开之后才变成不接受关闭的半屏：返回、点外面、下滑都不收起，也不回调；恢复后返回照常关。 */
+    @Test
+    fun sheetLockedAfterOpeningStaysUntilUnlocked() {
+        var locked by mutableStateOf(false)
+        var open by mutableStateOf(true)
+        var dismisses = 0
+        rule.setContent {
+            CouliTheme {
+                if (open) {
+                    CouliSheet(
+                        title = "授权",
+                        onDismissRequest = {
+                            dismisses++
+                            open = false
+                        },
+                        dismissOnSwipe = !locked,
+                        dismissOnClickOutside = !locked,
+                    ) {
+                        HoldSheetBack(active = locked)
+                        Text("半屏正文")
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("半屏正文").assertIsDisplayed()
+        rule.runOnIdle { locked = true }
+        val travel = with(rule.density) { 600.dp.toPx() }
+        val attempts =
+            listOf<() -> Unit>(
+                ::pressNativeDialogBack,
+                ::tapNativeScrim,
+                { rule.onNodeWithText("授权").performTouchInput { swipe(center, Offset(center.x, center.y + travel)) } },
+            )
+        attempts.forEach { attempt ->
+            attempt()
+            rule.waitForIdle()
+            rule.onNodeWithText("半屏正文").assertIsDisplayed()
+        }
+        rule.runOnIdle {
+            assertEquals(0, dismisses)
+            locked = false
+        }
+        pressNativeDialogBack()
+        rule.onNodeWithText("半屏正文").assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, dismisses) }
+    }
+
     private fun tapNativeScrim() {
         val dialog = requireNotNull(ShadowDialog.getLatestDialog())
         rule.runOnIdle {

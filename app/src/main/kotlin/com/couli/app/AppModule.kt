@@ -74,7 +74,6 @@ import com.couli.app.trade.CustomTabAuthBrowserLauncher
 import com.couli.app.trade.RoutingWebCodeOrphanGate
 import com.couli.app.trade.SharedPreferencesWebCodeAttempts
 import com.couli.app.trade.baichuan.variantBaichuanAdapter
-import com.couli.app.trade.variantBrowserNoticeMillis
 import com.couli.app.trade.variantImageSource
 import com.couli.app.trade.variantJumpPorts
 import com.couli.app.trade.variantWebCodeAuthorizer
@@ -1437,7 +1436,6 @@ object AppModule {
                 ),
             // copy_tpwd 经剪贴板唯一写入口（写入前记 hash，APP-07）
             ports = variantJumpPorts(context, AndroidJumpPorts(context, writer = clipboard.writer)),
-            browserNoticeMillis = variantBrowserNoticeMillis(),
             // 基本模式下点购买：弹补同意（与 Router 的补同意同一个弹窗，A-R1-04）
             consentPrompt = { privacy.get().requestFullFunction() },
             sessionAccount = { client.activeUserId() },

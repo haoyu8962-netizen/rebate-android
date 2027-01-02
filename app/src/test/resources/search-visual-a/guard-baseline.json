@@ -251,7 +251,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliButtons.kt",
-      "h": "ca53a3e3c87f59f60a243e102fb849760552b8118a740dbd3ab6577e9c0d4f91"
+      "h": "560f7ae53b3d8d5f9264dbea1a09a07e836a5ceb2552716f74e0580a33bac51f"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliCategoryIcons.kt",
@@ -323,7 +323,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/FeedbackComponents.kt",
-      "h": "19abd777ed49690d44c54d01d8d09710789c5c6aea46427141fbd57181da9e58"
+      "h": "3938bc774da057b391a7d81d24412d525605f221e2f69e130c2fdcde8311da9e"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ImageViewer.kt",
@@ -563,7 +563,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",
-      "h": "4e69ee65c4e634746a11d0af9cdb24976926232cb2bc1dd936159fe4d64de19c"
+      "h": "6153f75cd81f15d8ae66001bdb22ad8b199c4f2c1527d4d47c895a7b1631d95b"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt",
@@ -575,11 +575,11 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt",
-      "h": "47409d1ea69843652d2bdd05780ecddf0385f178491f241dc9f0c809f220522b"
+      "h": "ac4e0f3187fdb20c7ced2d1f7748fe2de0d7fd4b4702cf520de94382f4cd07fb"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeServices.kt",
-      "h": "cb5faf0d7088b7e3ae6141b3dfb5077dc7e036e72d34dd42afa4cd6179643f45"
+      "h": "39310f204257784aa44ddafd50ba0102ad36964da4015a8b5860bc57c37f689a"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt",
@@ -587,7 +587,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeAttempts.kt",
-      "h": "d7252f44cb58487994f483f3546dd78def483578c9d0bf9b0ccb23cd1af959cb"
+      "h": "1bcccc1ee989410f2a25b99c0c095d1c7fed778277644ebcf4e2c9ef1c75b724"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeCallback.kt",
@@ -599,7 +599,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeOrphanResume.kt",
-      "h": "382395478794e55c1f49833571bec5869962078ddc977b8848e225fae174b882"
+      "h": "d2496f1c7a4d22582610752f5b31b1f98b58e8f1eef25766612d922bbfbb2abc"
     },
     {
       "p": "specs/search-product-vectors.json",

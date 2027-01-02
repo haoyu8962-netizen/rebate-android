@@ -3,7 +3,10 @@ package com.couli.feature.trade
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.IdentityVerdict
 import com.couli.core.network.PageApi
+import com.couli.core.network.SessionIdentity
+import java.util.UUID
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -44,6 +47,85 @@ interface PurchasePending {
     companion object {
         const val ACTION = "open_link"
     }
+}
+
+/**
+ * 购买待办归哪一次登录（BR-ID-10「退出登录、切换账号时清除」）：登记时记下账号标签（[webCodeAccountTag]，不落用户 id 原文）、持久化登录世代、
+ * 本进程的登录序号与进程标记；登记时没有会员的，另记是确认的游客还是读不出是谁。取用时与此刻的身份比，证明不了归属的记录谁都不给。字段只在本机，不上送。
+ */
+object PurchasePendingOwner {
+    private const val ACCOUNT = "client_owner_account"
+    private const val LOGIN = "client_owner_login"
+    private const val LOGIN_SEQ = "client_owner_login_seq"
+    private const val PROCESS = "client_owner_process"
+
+    /** 这一次登记的标识。 */
+    private const val PURCHASE = "client_purchase"
+
+    /** 登记时没有会员：[GUEST] 或 [UNREAD]。 */
+    private const val NO_MEMBER = "client_owner_no_member"
+    private const val GUEST = "guest"
+    private const val UNREAD = "unread"
+
+    /** 登录序号每个进程从头数，只在登记它的进程里能比。 */
+    private val process = UUID.randomUUID().toString()
+
+    /** 登记前给待办 [params] 记上这一次登记的新标识（[purchaseOf]）与它归 [who] 这一次登录；没有会员时记下是游客还是暂时读不出是谁。 */
+    fun stamp(
+        params: JsonObject,
+        who: SessionIdentity,
+    ): JsonObject {
+        val fields = LinkedHashMap<String, JsonElement>(params)
+        fields[PURCHASE] = JsonPrimitive(UUID.randomUUID().toString())
+        fields[PROCESS] = JsonPrimitive(process)
+        fields[LOGIN_SEQ] = JsonPrimitive(who.loginEpoch)
+        val account = who.account
+        if (account != null) {
+            fields[ACCOUNT] = JsonPrimitive(webCodeAccountTag(account))
+        } else {
+            fields[NO_MEMBER] = JsonPrimitive(if (who.known) GUEST else UNREAD)
+        }
+        who.partition?.let { fields[LOGIN] = JsonPrimitive(it) }
+        return JsonObject(fields)
+    }
+
+    /** 待办 [params] 的标识：每次登记各是各的，续时不变；没有或是空白为 null。只在本机，不上送、不写日志。 */
+    fun purchaseOf(params: JsonObject): String? = params.text(PURCHASE)?.takeIf { it.isNotBlank() }
+
+    /**
+     * 待办 [params] 与此刻的身份 [now] 比（[SessionIdentity.verdictFor]）：UNKNOWN 不取也不丢，CHANGED 丢弃，SAME 是登记它的那一次登录。ADOPT：
+     * 登记时确认是游客，由同一进程里此刻的人继续；或同一次登录此刻才读得出是谁、读得出持久化世代。两边都有持久化世代时以它为准，
+     * 否则只认同一进程里的同一个登录序号。
+     */
+    @Suppress("ReturnCount") // 身份未知、登记时没有会员、不是这个账号、世代比不了四个出口
+    fun verdict(
+        params: JsonObject,
+        now: SessionIdentity,
+    ): IdentityVerdict {
+        if (!now.known) return IdentityVerdict.UNKNOWN
+        val sameProcess = params.text(PROCESS) == process
+        val tag = params.text(ACCOUNT) ?: return if (sameProcess) withoutMember(params, now) else IdentityVerdict.CHANGED
+        val account = now.account?.takeIf { webCodeAccountTag(it) == tag } ?: return IdentityVerdict.CHANGED
+        val partition = params.text(LOGIN)
+        val seq =
+            when {
+                partition != null && now.partition != null -> now.loginEpoch
+                sameProcess -> params.fen(LOGIN_SEQ)
+                else -> null
+            } ?: return IdentityVerdict.CHANGED
+        return now.verdictFor(account, seq, partition)
+    }
+
+    /** 同一进程里登记、那时没有会员的待办：游客的给此刻的人；读不出是谁的只给登录序号没变的；没说是哪一种的谁都不给。 */
+    private fun withoutMember(
+        params: JsonObject,
+        now: SessionIdentity,
+    ): IdentityVerdict =
+        when (params.text(NO_MEMBER)) {
+            GUEST -> IdentityVerdict.ADOPT
+            UNREAD -> params.fen(LOGIN_SEQ)?.let { now.verdictFor(account = null, loginEpoch = it, partition = null) }
+            else -> null
+        } ?: IdentityVerdict.CHANGED
 }
 
 /** 内存实现（测试、没有持久化的场合）。 */
@@ -205,6 +287,13 @@ interface WebCodeAuthorizer {
         authUrl: String,
         state: String,
     ): AuthStepResult
+
+    /** 由购买发起的授权：[purchase] 是发起它的那条购买待办的标识（[PurchasePendingOwner.purchaseOf]）。缺省实现丢掉标识。 */
+    suspend fun authorize(
+        authUrl: String,
+        state: String,
+        purchase: String?,
+    ): AuthStepResult = authorize(authUrl, state)
 }
 
 /** 不可执行的 web_code 授权（测试与兜底用；生产装配用 App 的真实授权器）。 */

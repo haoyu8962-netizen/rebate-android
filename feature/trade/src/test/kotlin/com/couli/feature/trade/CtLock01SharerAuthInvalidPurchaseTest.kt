@@ -47,7 +47,6 @@ class CtLock01SharerAuthInvalidPurchaseTest {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -113,7 +112,7 @@ class CtLock01SharerAuthInvalidPurchaseTest {
             val first = opens().single()
             api.fail(first, 30102)
             runCurrent()
-            assertEquals("弹授权", PurchaseDialog.AuthSheet("taobao"), c.state.value.dialog)
+            assertEquals("弹授权", PurchaseDialog.AuthSheet("taobao", expired = true), c.state.value.dialog)
             assertNotNull("登记授权待办", pending.peek())
             // 缺 auth_url / state：本端执行不了任何授权方式 → 授权失败 → 二选一
             c.authorize()

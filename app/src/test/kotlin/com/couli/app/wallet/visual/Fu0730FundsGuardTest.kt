@@ -153,7 +153,11 @@ class Fu0730FundsGuardTest {
         // 提现页都不用，金额规则没有改。文件数不变。旧值 e01e704c…321e
         // 平台图标后台替换重钉（BR-TEXT-24）：只改 PlatformIcons.kt、PriceComponents.kt 平台标签的取图判断和 assets/platform/README.md，
         // 没有替换图时画面不变，金额规则没有改。文件数不变。旧值 51ac5930…9f7e
-        const val DESIGN_SYSTEM_DIGEST = "423926a142b8ad9f2c19ad82c256b2707a888336ca11ada85fc219dd12fbcc3a"
+        // 购买前的三个出口（BR-TEXT-14 buy.not_now、app-auth-sheet §3）重钉：只改 FeedbackComponents.kt——弹窗加可选的第三个按钮（leaveText，默认无）
+        // 和次按钮可点开关（dismissEnabled，默认可点），新增半屏暂时不收返回的 HoldSheetBack；钱包和提现不用，画面不变。文件数不变。旧值 c1dfbf75…c7e0
+        // 同一次还改了 CouliButtons.kt：购买流程对按钮的覆盖 BuyButtonOverride 加可选的自有点击动作（onClick，默认无，仍是购买），给商品卡的
+        // 【复制淘口令】用；浅橙小胶囊按钮折成几行时圆角停在 24，一行时不变。钱包和提现没有购买按钮，也不用浅橙小胶囊，画面与点击不变。
+        const val DESIGN_SYSTEM_DIGEST = "b10e1426a77fad8bf1f54eb7f21f3fe73ec025af3c27fc74f654bdd24b6afc6f"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

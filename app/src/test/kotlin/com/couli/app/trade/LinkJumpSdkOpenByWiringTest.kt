@@ -71,7 +71,6 @@ class LinkJumpSdkOpenByWiringTest {
                 baichuan = UnavailableBaichuan(),
                 webCode = UnavailableWebCodeAuthorizer,
                 ports = AndroidJumpPorts(context),
-                browserNoticeMillis = 0L,
             )
         trade.sink.report(
             Json

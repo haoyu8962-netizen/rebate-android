@@ -57,7 +57,6 @@ class OpenPurchaseReviewR2Test {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 

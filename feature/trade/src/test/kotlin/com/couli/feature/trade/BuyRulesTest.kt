@@ -58,7 +58,6 @@ class BuyRulesTest {
                 scope = test.backgroundScope,
                 clock = { test.testScheduler.currentTime },
                 keyGenerator = { "key-${++keys}" },
-                browserNoticeMillis = 0L,
             )
         val state get() = controller.state.value
         val opens get() = api.calls.filter { it.call.operationId == TradeOperations.OPEN_LINK }
@@ -91,7 +90,7 @@ class BuyRulesTest {
             test.runCurrent()
         }
 
-        fun button(): BuyButtonOverride? = searchPurchaseButton(state, KeyTexts, shown, controller.currentCard)
+        fun button(): BuyButtonOverride? = searchPurchaseButton(state, KeyTexts, shown, controller.currentCard) { controller.copyTpwd(it) }
 
         fun assertWentOutOnce(target: String = "scheme:demo-app://item") {
             assertEquals("外跳一次", listOf(target), ports.launched)
@@ -489,7 +488,7 @@ class BuyRulesTest {
             }
         }
 
-    /** 口令已经复制好：同样先进详情，外跳照常登记（BR-ATTR-21）。 */
+    /** 走到复制口令这一步：不替用户写剪贴板，列表先进详情；只有淘宝给【复制淘口令】，点了才复制、这时才算外跳（BR-ATTR-27、BR-ATTR-21）。 */
     @Test
     fun aCopiedCodeStillCountsAsAJump() =
         runTest {
@@ -499,17 +498,21 @@ class BuyRulesTest {
                 page.ports.appLaunches = false
                 page.click()
                 page.answer(TradeFixtures.openResult(plan = TradeFixtures.plan("copy_tpwd" to "FIXTURE-TPWD")))
-                assertEquals(listOf("copy:FIXTURE-TPWD"), page.ports.launched)
-                assertEquals("登记一次", listOf(platform), page.env.jumps)
-                assertEquals(
-                    listOf(PurchaseStop(PurchaseStop.NOT_INSTALLED, tpwdCopied = true)),
-                    page.env.stops.map { it.second },
-                )
+                page.assertStayed()
+                assertEquals(listOf(PurchaseStop.NOT_INSTALLED), page.env.stops.map { it.second.reason })
                 assertNull("列表上的按钮不换字", page.button())
             }
+            val detail = Page(this)
+            detail.ports.installed = "false"
+            detail.click()
+            detail.answer(TradeFixtures.openResult(plan = TradeFixtures.plan("copy_tpwd" to "FIXTURE-TPWD")))
+            detail.assertStayed()
+            detail.controller.copyTpwd(detail.state.tpwdOffer)
+            detail.settle()
+            detail.assertWentOutOnce("copy:FIXTURE-TPWD")
         }
 
-    /** 详情页自己显示：状态、登记与原来一样。 */
+    /** 详情页自己显示说明与【复制淘口令】；没点之前没有复制、没有登记。 */
     @Test
     fun theDetailPageExplainsInPlace() =
         runTest {
@@ -520,6 +523,10 @@ class BuyRulesTest {
             page.answer(TradeFixtures.openResult(plan = TradeFixtures.plan("copy_tpwd" to "FIXTURE-TPWD")))
             assertTrue(page.state.notInstalled)
             assertTrue(page.state.notInstalledTpwd)
+            page.assertStayed()
+            assertNull("还没复制，不说已复制", page.state.toast)
+            page.controller.copyTpwd(page.state.tpwdOffer)
+            page.settle()
             assertEquals(listOf("taobao"), page.env.jumps)
             assertEquals(OpenPurchaseController.NOT_INSTALLED_TPWD_COPIED_KEY, page.state.toast?.key)
         }

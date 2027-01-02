@@ -29,7 +29,10 @@ class OpenPurchaseColdResumeTest {
     private val ports = FakePorts()
     private val baichuan = FakeBaichuan()
     private val web = FakeWebCode()
-    private val env = FakeEnv()
+    private val env = FakeEnv().also { it.signIn(MEMBER, LOGIN) }
+
+    /** 每生成一个幂等键时调一次（认领之后、发送之前的那一刻）。 */
+    private var onKey: () -> Unit = {}
     private val counter = AuthSheetCounter()
     private var keySeq = 0
     private lateinit var pending: MemoryPurchasePending
@@ -55,10 +58,10 @@ class OpenPurchaseColdResumeTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = {
+                onKey()
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
             coldResume = resume,
         )
     }
@@ -80,10 +83,33 @@ class OpenPurchaseColdResumeTest {
     private fun TestScope.coldResumeWaiting() {
         pending = MemoryPurchasePending { testScheduler.currentTime }
         resume = ColdAuthResume { testScheduler.currentTime }
-        pending.register(
-            obj("""{"kind":"auth","link_id":"link-old","platform":"taobao","client_owner":"page-dead#1","product_key":"tb:c1"}"""),
-        )
-        resume.offer(ColdAuthResume.Ticket("link-old", "tb:c1", "taobao", testScheduler.currentTime + 600_000L))
+        pending.register(authPending("link-old", "tb:c1", "page-dead#1"))
+        offer(testScheduler.currentTime + 600_000L)
+    }
+
+    /** 为此刻等着的那条授权待办登记一张票。 */
+    private fun offer(deadline: Long) = resume.offer(ticket(deadline), checkNotNull(pending.peek()))
+
+    /** 此刻这次登录登记的淘宝授权待办。 */
+    private fun authPending(
+        link: String,
+        product: String,
+        owner: String,
+    ): JsonObject {
+        val params = """{"kind":"auth","link_id":"$link","platform":"taobao","client_owner":"$owner","product_key":"$product"}"""
+        return PurchasePendingOwner.stamp(obj(params), env.identity())
+    }
+
+    /** 缺省会员的这一次登录登记的票。 */
+    private fun ticket(deadline: Long) = ColdAuthResume.Ticket("link-old", "tb:c1", "taobao", deadline, account = MEMBER, login = LOGIN)
+
+    private fun FakeEnv.signIn(
+        account: String?,
+        login: Long,
+    ) {
+        member = account
+        loggedIn = account != null
+        loginEpoch = login
     }
 
     // ---------------------------------------------------------------- 确认中
@@ -298,7 +324,7 @@ class OpenPurchaseColdResumeTest {
         runCurrent()
         assertTrue("$name：不发 open：${api.ops()}", opens().isEmpty())
         assertNotNull("$name：待办不动", pending.peek())
-        assertEquals("$name：票留着", ColdAuthResume.Ticket("link-old", "tb:c1", "taobao", 600_000L), resume.peek())
+        assertEquals("$name：票留着", ticket(600_000L), resume.peek())
     }
 
     @Test
@@ -384,4 +410,299 @@ class OpenPurchaseColdResumeTest {
             assertEquals("认领的 open 打票里的 link_id", mapOf("link_id" to "link-old"), claimed.call.pathParams)
             assertFalse("认领的 open 请求体不带 spm：${claimed.call.body}", obj(claimed.call.body!!).containsKey("spm"))
         }
+
+    // ---------------------------------------------------------------- 票只属于登记它的那一次登录（BR-ID-10、BR-ID-17）
+
+    /** 没有经过游客、直接变成另一次登录（含退出）。 */
+    private val otherLogins =
+        listOf<Pair<String, FakeEnv.() -> Unit>>(
+            "换成别的会员" to { signIn(OTHER, LOGIN + 1) },
+            "换成别的会员、世代读成一样" to { signIn(OTHER, LOGIN) },
+            "同一个人重新登录" to { signIn(MEMBER, LOGIN + 1) },
+            "退出登录" to { signIn(null, LOGIN + 1) },
+        )
+
+    private fun TestScope.ticketOfAFormerLoginIsDropped(dropPending: Boolean) {
+        for ((name, change) in otherLogins) {
+            api.calls.clear()
+            env.signIn(MEMBER, LOGIN)
+            coldResumeWaiting()
+            val c = controller()
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            env.card = card
+            env.change()
+            if (dropPending) pending.clear()
+            assertFalse("$name：不认领", c.claimColdAuthResume(card))
+            runCurrent()
+            assertTrue("$name：没有本人点击就不发 open：${api.ops()}", opens().isEmpty())
+            assertNull("$name：票作废", resume.peek())
+            env.signIn(MEMBER, LOGIN)
+            assertFalse("$name：换回来也不再认领", c.claimColdAuthResume(card))
+            runCurrent()
+            assertTrue(opens().isEmpty())
+            assertTrue("$name：没有外跳：${ports.launched}", ports.launched.isEmpty())
+        }
+    }
+
+    @Test
+    fun c15_aTicketOfAFormerLoginIsDroppedInsteadOfClaimed() = runTest { ticketOfAFormerLoginIsDropped(dropPending = false) }
+
+    /** 换登录时待办已经删掉、票还在：一样不认领。 */
+    @Test
+    fun c16_aTicketOfAFormerLoginIsDroppedEvenWithoutThePending() = runTest { ticketOfAFormerLoginIsDropped(dropPending = true) }
+
+    /** 现在的人自己点购买照常：用他自己的身份，打他看到的那个 link。 */
+    @Test
+    fun c17_theNewAccountCanStillBuyByTapping() =
+        runTest {
+            coldResumeWaiting()
+            val c = controller()
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            env.card = card
+            env.signIn(OTHER, LOGIN + 1)
+            c.claimColdAuthResume(card)
+            runCurrent()
+            assertTrue("自己没点之前不发：${api.ops()}", opens().isEmpty())
+            c.buy(card, null)
+            runCurrent()
+            val call = opens().single().call
+            assertEquals(mapOf("link_id" to "link-new"), call.pathParams)
+            assertEquals(OTHER, call.expectedAccount)
+        }
+
+    /** 身份一时读不出：不认领也不作废；读得出、还是那次登录，照常接着买一次。 */
+    @Test
+    fun c18_anUnknownIdentityNeitherClaimsNorDropsTheTicket() =
+        runTest {
+            coldResumeWaiting()
+            val c = controller()
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            env.card = card
+            env.identityKnown = false
+            assertFalse("读不出是谁：不认领", c.claimColdAuthResume(card))
+            assertNotClaimed("身份读不出")
+            env.identityKnown = true
+            assertTrue("还是那次登录：认领", c.claimColdAuthResume(card))
+            assertFalse("只认领一次", c.claimColdAuthResume(card))
+            runCurrent()
+            assertEquals("以登记时的会员发", MEMBER, opens().single().call.expectedAccount)
+            assertEquals(mapOf("link_id" to "link-old"), opens().single().call.pathParams)
+        }
+
+    /** 身份读不出之后再读到的是别人：作废。 */
+    @Test
+    fun c19_anUnknownIdentityThatTurnsOutToBeSomeoneElseDropsTheTicket() =
+        runTest {
+            coldResumeWaiting()
+            val c = controller()
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            env.card = card
+            env.identityKnown = false
+            assertFalse(c.claimColdAuthResume(card))
+            env.signIn(OTHER, LOGIN + 1)
+            env.identityKnown = true
+            assertFalse("不认领", c.claimColdAuthResume(card))
+            runCurrent()
+            assertTrue("不发 open：${api.ops()}", opens().isEmpty())
+            assertNull("票作废", resume.peek())
+        }
+
+    /** 认领之后、发送之前换了登录：不拿现在这个人的身份去发旧 link（停下，或仍固定为登记时的会员、由网络层核对后拒绝），也不外跳。 */
+    @Test
+    fun c20_aLoginChangeBetweenClaimingAndSendingNeverSendsAsTheNewAccount() =
+        runTest {
+            for ((name, change) in otherLogins) {
+                api.calls.clear()
+                onKey = {}
+                env.signIn(MEMBER, LOGIN)
+                coldResumeWaiting()
+                val c = controller()
+                val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+                env.card = card
+                onKey = { env.change() }
+                c.claimColdAuthResume(card)
+                runCurrent()
+                assertEquals("$name：不以别人或游客的身份发", emptyList<String?>(), opens().map { it.call.expectedAccount } - MEMBER)
+                opens().forEach { api.succeed(it, TradeFixtures.openResult()) }
+                answerTips()
+                assertTrue("$name：不外跳：${ports.launched}", ports.launched.isEmpty())
+                assertNull("$name：不留弹层", c.state.value.dialog)
+                assertNull("票不再留着", resume.peek())
+            }
+        }
+
+    // ---------------------------------------------------------------- 同一件商品不重复买（BR-ID-10、BR-ID-17）
+
+    /** 票在、第一次认领时读不出是谁；读得出之后页面上是 [card]。 */
+    private fun TestScope.keptTicket(card: JsonObject): OpenPurchaseController {
+        api.calls.clear()
+        ports.launched.clear()
+        coldResumeWaiting()
+        val c = controller()
+        env.card = card
+        env.identityKnown = false
+        assertFalse("前提：读不出是谁，不认领", c.claimColdAuthResume(card))
+        assertNotNull("前提：票留着", resume.peek())
+        env.identityKnown = true
+        return c
+    }
+
+    private fun TestScope.leaveAndReturn(
+        c: OpenPurchaseController,
+        card: JsonObject,
+    ) {
+        c.onBackground()
+        c.onForeground()
+        c.claimColdAuthResume(card)
+        runCurrent()
+    }
+
+    /** 票留着的时候用户自己买了同一件商品（link_id 换没换都算）：旧票和它的授权待办作废，回来不再买第二次。 */
+    @Test
+    fun c21_buyingTheSameProductTakesOverTheTicket() =
+        runTest {
+            ports.appLaunches = true
+            for (card in listOf(TradeFixtures.card(linkId = "link-new", id = "c1"), TradeFixtures.card(linkId = "link-old", id = "c9"))) {
+                val c = keptTicket(card)
+                c.buy(card, null)
+                runCurrent()
+                assertNull("旧票作废", resume.peek())
+                assertNull("旧的授权待办作废", pending.peek())
+                api.succeed(opens().single(), TradeFixtures.openResult())
+                answerTips()
+                assertEquals("前提：外跳一次", 1, ports.launched.size)
+                leaveAndReturn(c, card)
+                assertEquals("只有用户点的那一次 open", 1, opens().size)
+                answerTips()
+                assertEquals("只外跳一次", 1, ports.launched.size)
+            }
+        }
+
+    /** 用户自己买的那一次没成：也不拿旧票自动再买，等他再点。 */
+    @Test
+    fun c22_aFailedPurchaseIsNotRetriedWithTheTicket() =
+        runTest {
+            val failures =
+                listOf<Pair<String, TestScope.(OpenPurchaseController) -> Unit>>(
+                    "服务端故障" to { api.fail(opens().single(), 50001) },
+                    "限流" to {
+                        api.fail(opens().single(), 42901, disableMillis = 30_000L)
+                        advanceTimeBy(30_001L)
+                    },
+                    "用户取消加载" to { it.cancelLoading() },
+                    "8 秒没有响应" to { advanceTimeBy(8_001L) },
+                    "要授权、用户不授权" to {
+                        api.fail(opens().single(), 30101, AUTH_CONTEXT)
+                        runCurrent()
+                        it.dismissDialog()
+                        it.dismissDialog()
+                    },
+                )
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            for ((name, fail) in failures) {
+                val c = keptTicket(card)
+                c.buy(card, null)
+                runCurrent()
+                fail(c)
+                runCurrent()
+                assertNull("$name：前提：没有弹窗", c.state.value.dialog)
+                leaveAndReturn(c, card)
+                assertEquals("$name：不自动再买", 1, opens().size)
+                assertEquals("$name：没有外跳", emptyList<String>(), ports.launched)
+            }
+        }
+
+    /** 在另一页（如搜索列表）买了同一件商品：停在后面的详情页回到前台也不再买。 */
+    @Test
+    fun c23_buyingTheSameProductOnAnotherPageTakesOverTheTicket() =
+        runTest {
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            val detail = keptTicket(card)
+            val list = controller()
+            detail.onBackground()
+            list.buy(card, null)
+            runCurrent()
+            api.succeed(opens().single(), TradeFixtures.openResult())
+            answerTips()
+            leaveAndReturn(detail, card)
+            assertEquals("只有用户点的那一次 open", 1, opens().size)
+        }
+
+    /** 买的是别的商品：旧票和它的待办都不动，回到原来那件照常接着买一次。 */
+    @Test
+    fun c24_buyingAnotherProductLeavesTheTicketAlone() =
+        runTest {
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            val c = keptTicket(card)
+            val waiting = pending.peek()
+            val other = TradeFixtures.card(linkId = "link-2", id = "c2")
+            env.card = other
+            c.buy(other, null)
+            runCurrent()
+            api.succeed(opens().single(), TradeFixtures.openResult())
+            answerTips()
+            assertEquals("票不动", ticket(600_000L), resume.peek())
+            assertEquals("待办不动", waiting, pending.peek())
+            env.card = card
+            leaveAndReturn(c, card)
+            assertEquals("原来那件接着买", mapOf("link_id" to "link-old"), opens().last().call.pathParams)
+            assertEquals(2, opens().size)
+        }
+
+    /** 认领时那条授权待办已经没有了、过期了，或换成了别的购买：不认领，换上来的那条也不动。 */
+    @Test
+    fun c25_aTicketWithoutItsPurchaseIsNotClaimed() =
+        runTest {
+            val consent = JsonObject(authPending("link-old", "tb:c1", "page-9#consent") + ("kind" to JsonPrimitive("consent")))
+            val cases =
+                listOf<Pair<String, TestScope.() -> Unit>>(
+                    "待办删掉了" to { pending.clear() },
+                    "待办过期了、票还没到期" to {
+                        offer(testScheduler.currentTime + 900_000L)
+                        advanceTimeBy(600_001L)
+                    },
+                    "换成另一件商品的授权" to { pending.register(authPending("link-2", "tb:c2", "page-9#1")) },
+                    "换成等补同意的购买" to { pending.register(consent) },
+                )
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            for ((name, change) in cases) {
+                api.calls.clear()
+                coldResumeWaiting()
+                val c = controller()
+                env.card = card
+                change()
+                assertNotNull("$name：前提：票还在", resume.peek())
+                val left = pending.peek()
+                assertFalse("$name：不认领", c.claimColdAuthResume(card))
+                runCurrent()
+                assertEquals("$name：不发 open", 0, opens().size)
+                assertEquals("$name：现有的待办不动", left, pending.peek())
+            }
+        }
+
+    /** 用户点的 open 还在途时授权才回来：这一次成功外跳之后，回来不再买第二次。 */
+    @Test
+    fun c26_aTicketThatArrivesWhileBuyingTheSameProductIsNotUsed() =
+        runTest {
+            ports.appLaunches = true
+            val card = TradeFixtures.card(linkId = "link-new", id = "c1")
+            val c = controller()
+            env.card = card
+            pending.register(authPending("link-old", "tb:c1", "page-dead#1"))
+            c.buy(card, null)
+            runCurrent()
+            offer(600_000L)
+            api.succeed(opens().single(), TradeFixtures.openResult())
+            answerTips()
+            leaveAndReturn(c, card)
+            assertEquals("只有用户点的那一次 open", 1, opens().size)
+            assertEquals("只外跳一次", 1, ports.launched.size)
+        }
+
+    private companion object {
+        const val AUTH_CONTEXT = """{"auth_url":"https://oauth.example.test/a","state":"st_01","auth_methods":["web_code"]}"""
+        const val MEMBER = "fixture-member-a"
+        const val OTHER = "fixture-member-b"
+        const val LOGIN = 3L
+    }
 }

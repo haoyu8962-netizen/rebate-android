@@ -2,7 +2,9 @@ package com.couli.feature.trade
 
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.SessionIdentity
 import java.security.MessageDigest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -33,8 +35,15 @@ internal class TaggedMemoryAttempts : WebCodeAttemptStore {
         state: String,
         nowMillis: Long,
         accountTag: String?,
+    ) = record(state, nowMillis, accountTag, null)
+
+    override fun record(
+        state: String,
+        nowMillis: Long,
+        accountTag: String?,
+        purchase: String?,
     ) {
-        attempt = WebCodeAttempt(orphanSha(state), nowMillis, accountTag)
+        attempt = WebCodeAttempt(orphanSha(state), nowMillis, accountTag, purchase)
     }
 
     override fun current(): WebCodeAttempt? = attempt
@@ -109,8 +118,12 @@ internal class FakeOrphanGate(
 ) : WebCodeOrphanGate {
     val asked = mutableListOf<Long>()
 
+    /** 闸门停在这里等结论；缺省立即给 [result]。 */
+    var hold: CompletableDeferred<Unit>? = null
+
     override suspend fun await(versionWaitMillis: Long): WebCodeOrphanStartup {
         asked += versionWaitMillis
+        hold?.await()
         return result
     }
 }
@@ -129,7 +142,9 @@ class WebCodeOrphanHandlerTest {
     private val ui = RecordingOrphanUi()
     private var changed = 0
     private val changes = BindingChanges().also { it.subscribe { changed += 1 } }
-    private val currentTag: String? = TAG_A
+
+    /** 此刻的登录。 */
+    private var who = SessionIdentity(known = true, account = "fixture-member-a", loginEpoch = 3L, partition = "fixture-login-3")
     private var keySeq = 0
     private lateinit var pending: MemoryPurchasePending
     private lateinit var resume: ColdAuthResume
@@ -138,7 +153,7 @@ class WebCodeOrphanHandlerTest {
         val clock = { testScheduler.currentTime }
         pending = if (::pending.isInitialized) pending else MemoryPurchasePending(clock)
         resume = if (::resume.isInitialized) resume else ColdAuthResume(clock)
-        val flow =
+        val flow = { account: String? ->
             TaobaoAuthFlow(
                 api = api,
                 webCode = FakeWebCode(available = false),
@@ -150,19 +165,21 @@ class WebCodeOrphanHandlerTest {
                 owner = { CallOwnership(api.epochs()) { true } },
                 alive = { true },
                 installed = { "unknown" },
+                account = account,
             )
+        }
         return WebCodeOrphanHandler(
             flow = flow,
             attempts = attempts,
             pending = port ?: pending,
             gate = gate,
-            accountTag = { currentTag },
             resume = resume,
             bindingChanges = changes,
             ui = ui,
             scope = backgroundScope,
             processStartedAtMillis = PROCESS_START,
             clock = clock,
+            identity = { who },
         )
     }
 
@@ -170,24 +187,26 @@ class WebCodeOrphanHandlerTest {
 
     private fun binds() = api.calls.filter { it.call.operationId == TradeOperations.BIND_UNION }
 
-    /** 购买待办（kind=auth，淘宝，待办里的 link_id 是 link-old）。 */
+    /** 此刻这次登录登记的购买待办（kind=auth，淘宝，待办里的 link_id 是 link-old）。 */
     private fun TestScope.registerPending(
         kind: String = "auth",
         platform: String = "taobao",
     ) {
         if (!::pending.isInitialized) pending = MemoryPurchasePending { testScheduler.currentTime }
-        pending.register(
-            obj(
-                """{"kind":"$kind","link_id":"link-old","platform":"$platform","client_owner":"page-9#1","product_key":"tb:c1"}""",
-            ),
-        )
+        val params =
+            obj("""{"kind":"$kind","link_id":"link-old","platform":"$platform","client_owner":"page-9#1","product_key":"tb:c1"}""")
+        pending.register(PurchasePendingOwner.stamp(params, who))
     }
 
+    /** 此刻等着的那条待办的标识；没有待办为 null。 */
+    private fun waitingPurchase(): String? = if (::pending.isInitialized) pending.peek()?.let(PurchasePendingOwner::purchaseOf) else null
+
+    /** 由此刻等着的那条待办发起的授权。 */
     private fun record(
         startedAt: Long,
         state: String = STATE,
         tag: String? = TAG_A,
-    ) = attempts.record(state, startedAt, tag)
+    ) = attempts.record(state, startedAt, tag, waitingPurchase())
 
     /** 跑到 bindings 发出为止（Code 回跳）。 */
     private fun TestScope.submitCode(
@@ -201,6 +220,12 @@ class WebCodeOrphanHandlerTest {
         // 先断言再取 binds().single()：桩上在这里以 AssertionError 红，而不是 NoSuchElementException
         assertEquals("Code 回跳应提交一次 bindings：${api.ops()}", 1, binds().size)
         return running
+    }
+
+    /** 换成另一个会员，或同一个会员重新登录。 */
+    private fun otherLogins(from: SessionIdentity): List<SessionIdentity> {
+        val again = from.copy(loginEpoch = from.loginEpoch + 1, partition = "fixture-login-4")
+        return listOf(again.copy(account = "fixture-member-b"), again)
     }
 
     private fun assertNoOpen() = assertTrue("不重放 open：${api.ops()}", TradeOperations.OPEN_LINK !in api.ops())
@@ -276,13 +301,15 @@ class WebCodeOrphanHandlerTest {
             val h1 = handler()
             backgroundScope.async { h1.handle(WebCodeCallback.Code(CODE, STATE)) }
             runCurrent()
-            assertEquals("sha256(state) 不符：记录仍在", WebCodeAttempt(orphanSha("st_other"), COLD_AT, TAG_A), attempts.current())
+            assertEquals("sha256(state) 不符：记录仍在", wrongHash, attempts.current())
+            assertEquals(WebCodeAttempt(orphanSha("st_other"), COLD_AT, TAG_A, waitingPurchase()), wrongHash)
             record(COLD_AT, tag = "tag-B")
             val h2 = handler()
             backgroundScope.async { h2.handle(WebCodeCallback.Code(CODE, STATE)) }
             backgroundScope.async { h2.handle(WebCodeCallback.Incomplete(STATE)) }
             runCurrent()
-            assertEquals("账号标签不符：记录仍在", WebCodeAttempt(orphanSha(STATE), COLD_AT, "tag-B"), attempts.current())
+            val otherAccount = WebCodeAttempt(orphanSha(STATE), COLD_AT, "tag-B", waitingPurchase())
+            assertEquals("账号标签不符：记录仍在", otherAccount, attempts.current())
             assertTrue("都不发请求：${api.ops()}", api.calls.isEmpty())
         }
 
@@ -366,8 +393,8 @@ class WebCodeOrphanHandlerTest {
             runCurrent()
             assertEquals("发出「绑定变化」信号一次", 1, changed)
             assertEquals(
-                "登记恢复槽：待办里的 link_id、product_key，deadline = 续时后 + 10 分钟",
-                ColdAuthResume.Ticket("link-old", "tb:c1", "taobao", renewedAt + 600_000L),
+                "登记恢复槽：待办里的 link_id、product_key，deadline = 续时后 + 10 分钟，归这一次登录",
+                ColdAuthResume.Ticket("link-old", "tb:c1", "taobao", renewedAt + 600_000L, account = "fixture-member-a", login = 3L),
                 resume.peek(),
             )
             advanceTimeBy(9 * 60_000L)
@@ -435,6 +462,68 @@ class WebCodeOrphanHandlerTest {
             assertNull("恢复槽作废", resume.peek())
             assertNoOpen()
             assertEquals("没有别的请求", listOf(TradeOperations.BIND_UNION), api.ops())
+        }
+
+    /** 登记之后换了登录（没有经过游客）：到期也不对现在的人说「淘宝授权已完成」（BR-ID-10「切换账号时清除」，与退出登录同一口径）。 */
+    @Test
+    fun o12b_aTicketOfAFormerLoginExpiresSilently() =
+        runTest {
+            val registered = who
+            for (now in otherLogins(registered)) {
+                who = registered
+                api.calls.clear()
+                registerPending()
+                submitCode()
+                api.succeed(binds().single(), ACTIVE)
+                runCurrent()
+                assertNotNull("前提：登记了恢复槽", resume.peek())
+                who = now
+                advanceTimeBy(WebCodeOrphanHandler.RESUME_WINDOW_MILLIS + 1)
+                runCurrent()
+                assertTrue("$now：不提示：${ui.toasts}", ui.toasts.isEmpty())
+                assertNull(resume.peek())
+            }
+        }
+
+    /** 提交之后、结果到之前换了登录：成功、失败都不登记、不动待办、不对现在的人说话。 */
+    @Test
+    fun o12c_aResultForAFormerLoginGoesNowhere() =
+        runTest {
+            val submitted = who
+            for (now in otherLogins(submitted)) {
+                for (bound in listOf(true, false)) {
+                    who = submitted
+                    api.calls.clear()
+                    registerPending()
+                    submitCode()
+                    val waiting = pending.peek()
+                    assertNotNull("前提：有授权待办", waiting)
+                    who = now
+                    if (bound) api.succeed(binds().single(), ACTIVE) else api.fail(binds().single(), 30104)
+                    runCurrent()
+                    assertNull("$now：不登记", resume.peek())
+                    assertEquals("$now：待办不动", waiting, pending.peek())
+                    assertTrue("$now：不提示：${ui.toasts}", ui.toasts.isEmpty())
+                }
+            }
+        }
+
+    /** 结果到的时候说不清是谁：不留票，也不对此刻的人说授权完成了没有；待办留着。 */
+    @Test
+    fun o12d_withoutAKnownIdentityNoTicketIsKept() =
+        runTest {
+            registerPending()
+            submitCode()
+            val waiting = pending.peek()
+            assertNotNull("前提：有授权待办", waiting)
+            who = SessionIdentity(known = false, account = null, loginEpoch = 3L, partition = null)
+            api.succeed(binds().single(), ACTIVE)
+            runCurrent()
+            assertNull(resume.peek())
+            assertEquals("不提示", emptyList<String>(), ui.toasts)
+            assertEquals("不通知授权变化", 0, changed)
+            assertEquals("待办不动", waiting, pending.peek())
+            assertTrue("浮层已收起", !ui.confirming)
         }
 
     @Test
@@ -685,7 +774,6 @@ class WebCodeOrphanHandlerTest {
                 scope = backgroundScope,
                 clock = { testScheduler.currentTime },
                 keyGenerator = { "page-key-${pageApi.calls.size}" },
-                browserNoticeMillis = 0L,
             )
         env.card = TradeFixtures.card()
         c.buy(env.card!!, null)
@@ -706,7 +794,9 @@ class WebCodeOrphanHandlerTest {
     private companion object {
         const val STATE = "st_cold_1"
         const val CODE = "c0de_cold_1"
-        const val TAG_A = "tag-A"
+
+        /** 会员 A 的账号标签（尝试记录里只存它）。 */
+        val TAG_A = orphanSha("fixture-member-a")
         const val PROCESS_START = 10_000L
         const val COLD_AT = 5_000L
         const val LATE_AT = 20_000L

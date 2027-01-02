@@ -66,7 +66,6 @@ class OpenPurchaseAccountOwnerTest {
                     keySeq += 1
                     "key-$keySeq"
                 },
-                browserNoticeMillis = 0L,
             )
 
         val dialog: PurchaseDialog? get() = c.state.value.dialog

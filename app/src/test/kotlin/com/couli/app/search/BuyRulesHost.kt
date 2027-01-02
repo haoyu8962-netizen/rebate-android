@@ -31,6 +31,7 @@ import com.couli.app.purchase.settle
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.trade.AppTrade
+import com.couli.app.trade.TaggedWebCodeAttempts
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.PrivacyStateRaw
@@ -65,16 +66,23 @@ import com.couli.core.router.SessionState
 import com.couli.core.router.SharedPreferencesPendingBackend
 import com.couli.feature.product.ProductTags
 import com.couli.feature.search.SearchTags
+import com.couli.feature.trade.PurchasePendingOwner
 import com.couli.feature.trade.TradeOperations
+import com.couli.feature.trade.WebCodeCallback
+import com.couli.feature.trade.WebCodeOrphanGate
+import com.couli.feature.trade.WebCodeOrphanStartup
+import com.couli.feature.trade.webCodeAccountTag
 import javax.inject.Provider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /** 搜索与详情两页连同真实的导航、购买执行器、待跟单卡；只替换网络、系统端口与会话读取。 */
 internal class BuyRulesHost(
     private val rule: ComposeContentTestRule,
+    privacy: PrivacyState = PrivacyState.CONSENTED,
 ) : AutoCloseable {
     val api = BuyRulesApi()
     val ports = PurchaseVisualPorts()
@@ -82,13 +90,16 @@ internal class BuyRulesHost(
 
     /** 此刻的会员；null 为游客。 */
     var member: String? = "member-a"
+
+    /** 此刻读不读得出是谁登录着。 */
+    var identityKnown = true
     private var loginEpoch = 0L
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val gate = EnvironmentGate { EnvironmentStartupReconciler.Outcome.CLEANED_AND_RECORDED }.also { it.settleAtStartup() }
     private val routing =
         AppRouting(context, gate).also {
             SharedPreferencesPendingBackend(context).delete()
-            it.privacy.value = PrivacyState.CONSENTED
+            it.privacy.value = privacy
             it.session.value = SessionState.PHONE_BOUND
         }
     private val store = ConfigStore({ null }, {}, { _, _ -> }, { 0L }, CONFIG)
@@ -102,11 +113,12 @@ internal class BuyRulesHost(
             pendingKeys = PendingKeyStore(MemoryPendingKeyBackend()) { 0L },
             sleeper = {},
         )
+    private val sent = mutableListOf<String>()
     private val queue =
         TrackerQueue(
             readFile = { null },
             writeFile = {},
-            sink = { _: List<String> -> false },
+            sink = { sent.addAll(it) },
             privacy = PrivacyStateRaw.CONSENTED,
             userId = { null },
             deviceId = "fixture-device",
@@ -114,8 +126,9 @@ internal class BuyRulesHost(
             appVersion = "1.0.0",
             sessionId = "fixture-session",
             clock = { 0L },
-            canUpload = { false },
+            canUpload = { true },
         )
+    private val attempts = TaggedWebCodeAttempts()
     val trade =
         AppTrade(
             api = api,
@@ -127,6 +140,9 @@ internal class BuyRulesHost(
             ports = ports,
             sessionAccount = { member },
             sessionIdentity = ::identity,
+            webCodeAttempts = attempts,
+            webCodeGate = WebCodeOrphanGate { WebCodeOrphanStartup.READY },
+            processStartedAtMillis = PROCESS_START,
         )
     private val orders =
         AppOrders(
@@ -148,14 +164,32 @@ internal class BuyRulesHost(
             client,
             store,
             routing,
-            { PrivacyState.CONSENTED },
+            { routing.privacy.value },
             api = api,
             trade = trade,
             orders = orders,
             loginEpoch = { loginEpoch },
         )
 
-    private fun identity() = SessionIdentity(known = true, account = member, loginEpoch = loginEpoch, partition = null)
+    private fun identity() =
+        if (identityKnown) {
+            SessionIdentity(known = true, account = member, loginEpoch = loginEpoch, partition = null)
+        } else {
+            SessionIdentity.unknown(loginEpoch)
+        }
+
+    /** 之前买 [item] 去淘宝授权、App 被系统回收；现在授权回来、绑定成功，等详情页接着买。 */
+    fun authorisedAfterRestart(item: JsonObject) {
+        val fields = listOf("link_id", "platform", "product_key").associateWith(item::getValue)
+        val purchase = JsonObject(json("""{"kind":"auth","client_owner":"page-before#1"}""") + fields)
+        rule.runOnUiThread {
+            check(trade.pending.register(PurchasePendingOwner.stamp(purchase, identity())))
+            val started = trade.pending.peek()?.let(PurchasePendingOwner::purchaseOf)
+            attempts.record(AUTH_STATE, PROCESS_START - 1, webCodeAccountTag(checkNotNull(member)), started)
+            api.bind = { BuyRulesApi.ok("""{"platform":"taobao","status":"active"}""") }
+            trade.onUnclaimedWebCode(WebCodeCallback.Code("fixture-code", AUTH_STATE))
+        }
+    }
 
     private val window =
         object : LifecycleOwner {
@@ -184,6 +218,32 @@ internal class BuyRulesHost(
                 decision: GuardDecision,
             ) = Unit
         }
+
+    /** 上报过的外跳，各记在哪一页。 */
+    fun jumpPages(): List<String> {
+        rule.runOnIdle { queue.flush() }
+        return sent.map(::json).filter { it.string("name") == "link_jump" }.map { it.string("page") }
+    }
+
+    private fun JsonObject.string(key: String) = getValue(key).jsonPrimitive.content
+
+    /** 补同意。 */
+    fun consent() {
+        rule.runOnIdle { routing.privacy.value = PrivacyState.CONSENTED }
+        rule.settle(SHORT)
+    }
+
+    /** 撤回同意，回到基本模式。 */
+    fun withdraw() {
+        rule.runOnIdle { routing.privacy.value = PrivacyState.BASIC_MODE }
+        rule.settle(SHORT)
+    }
+
+    /** 隐私政策重新等用户决定。 */
+    fun undecide() {
+        rule.runOnIdle { routing.privacy.value = PrivacyState.NOT_DECIDED }
+        rule.settle(SHORT)
+    }
 
     /** 打开搜索结果页。 */
     fun search(platform: String = "jd") = start(RouteDestination(SEARCH, """{"q":"样例","platform":"$platform"}""", false))
@@ -243,11 +303,19 @@ internal class BuyRulesHost(
 
     /** 去平台 App 再回来。 */
     fun leaveAndReturn() {
+        goToBackground()
+        comeBack()
+    }
+
+    fun goToBackground() {
         rule.runOnIdle {
             window.registry.currentState = Lifecycle.State.CREATED
             orders.onAppBackground()
         }
         rule.settle(SHORT)
+    }
+
+    fun comeBack() {
         rule.runOnIdle { window.registry.currentState = Lifecycle.State.RESUMED }
         rule.settle(SHORT)
     }
@@ -317,6 +385,8 @@ internal class BuyRulesHost(
         const val DETAIL = "ProductDetail"
         const val BUY_TEXT = "购买"
         private const val SHORT = 300L
+        private const val PROCESS_START = 1_000_000L
+        private const val AUTH_STATE = "fixture-state"
         private const val CONFIG =
             """{"features":{"flags":{},"search_status":{"taobao":"on","jd":"on","pdd":"on"},""" +
                 """"platform_status":{"taobao":"on","jd":"on","pdd":"on"}}}"""
@@ -346,11 +416,17 @@ internal class BuyRulesApi : PageApi {
     var open: () -> ApiResult = { jump("scheme", "fixture-shop://item") }
     var hold: CompletableDeferred<ApiResult>? = null
 
+    /** 绑定授权的回答。 */
+    var bind: () -> ApiResult = { fail(50001) }
+
     /** 取详情的回答要迟到时用。 */
     var holdProduct: CompletableDeferred<ApiResult>? = null
     private val calls = mutableListOf<ApiCall>()
 
     fun count(operation: String): Int = calls.count { it.operationId == operation }
+
+    /** 每次 open 打的是哪个 link_id（按顺序）。 */
+    fun openedLinks(): List<String?> = calls.filter { it.operationId == TradeOperations.OPEN_LINK }.map { it.pathParams["link_id"] }
 
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
@@ -358,6 +434,7 @@ internal class BuyRulesApi : PageApi {
             "searchProducts" -> ok("""{"items":$items,"next_cursor":null,"has_more":false,"fallback_items":$fallback}""")
             "getProduct" -> holdProduct?.await() ?: product(call)
             TradeOperations.OPEN_LINK -> hold?.await() ?: open()
+            TradeOperations.BIND_UNION -> bind()
             TradeOperations.GET_TIPS -> ok("""{"jump_tip":{"taobao":"$READ","jd":"$READ","pdd":"$READ"},"inviter_before_buy":null}""")
             PENDING_TRACKS -> ok("""{"items":[${listOf("taobao", "jd", "pdd").joinToString(",", transform = ::track)}]}""")
             else -> fail(50001)
@@ -398,10 +475,11 @@ internal class BuyRulesApi : PageApi {
             value: String,
             rebate: Int = 123,
             availability: String = "ok",
+            expireAt: String = "2099-10-22T11:00:00+08:00",
         ): ApiResult =
             ok(
                 """{"attempt_id":"attempt-1","jump":{"primary":{"type":"$type","value":"$value"},"fallbacks":[],
-                "expire_at":"2099-10-22T11:00:00+08:00"},"price_changed":false,"old_final_price_fen":4678,"new_final_price_fen":4678,
+                "expire_at":"$expireAt"},"price_changed":false,"old_final_price_fen":4678,"new_final_price_fen":4678,
                 "new_link_id":null,"requote_failed":false,"new_rebate_min_fen":$rebate,"new_rebate_max_fen":$rebate,
                 "no_rebate_cause":null,"availability":"$availability","quoted_at":"2026-10-02T09:30:05+08:00"}""",
             )

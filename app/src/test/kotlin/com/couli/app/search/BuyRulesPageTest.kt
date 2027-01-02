@@ -362,17 +362,36 @@ class BuyRulesPageTest {
 
     @Test fun withoutPddTheDetailExplains() = notInstalled("pdd", "scheme", "安装拼多多后下单才有返利")
 
-    /** 口令已经复制好：详情给出说明和【复制淘口令】，这次外跳照常登记、回来照常拉一次。 */
-    @Test fun withoutTaobaoTheDetailExplainsAndTheCopyStillCounts() {
-        notInstalled("taobao", "copy_tpwd", "安装淘宝后下单才有返利", "复制淘口令")
-        assertEquals(listOf("FIXTURE-VALUE"), host.ports.copies)
-        assertEquals("从详情退回列表不算离开过 App", 0, host.api.count(PENDING_TRACKS))
-        host.leaveAndReturn()
-        assertEquals("登记过的外跳回来要拉", 1, host.api.count(PENDING_TRACKS))
-        assertEquals("列表上不插卡", 0, pendingCards())
+    private fun copyTheCode() {
+        assertEquals("没点之前剪贴板不变", emptyList<String>(), host.ports.copies)
+        rule.onNode(hasText("复制淘口令") and hasClickAction()).performClick()
+        rule.settle(500)
+        assertEquals("点了复制一次", listOf("FIXTURE-VALUE"), host.ports.copies)
+        assertTrue("${rule.pageTexts()}", host.shows("已复制淘口令"))
+        assertEquals("不再发 open", 1, host.opens())
     }
 
-    /** 口令已经复制好，用户看着详情直接去淘宝再回来：详情拉一次并显示「订单同步中」。 */
+    /** 列表上没装淘宝：详情给出说明和【复制淘口令】，不替用户复制；没点就不算外跳，回来不拉。 */
+    @Test fun withoutTaobaoTheDetailExplainsAndTheCopyStillCounts() {
+        notInstalled("taobao", "copy_tpwd", "安装淘宝后下单才有返利", "复制淘口令")
+        assertEquals("没点之前剪贴板不变", emptyList<String>(), host.ports.copies)
+        host.leaveAndReturn()
+        assertEquals("没复制就没有外跳", 0, host.api.count(PENDING_TRACKS))
+        host.buy("taobao:2")
+        rule.settle()
+        rule.onNode(hasText("复制淘口令") and hasClickAction()).performClick()
+        rule.settle(500)
+        assertEquals(listOf("FIXTURE-VALUE"), host.ports.copies)
+        host.back()
+        assertEquals("还没离开过", 0, host.api.count(PENDING_TRACKS))
+        host.leaveAndReturn()
+        assertEquals("退回列表再去淘宝，回来照常拉一次", 1, host.api.count(PENDING_TRACKS))
+        assertEquals("列表上不插卡", 0, pendingCards())
+        host.leaveAndReturn()
+        assertEquals("同一次外跳只拉一次", 1, host.api.count(PENDING_TRACKS))
+    }
+
+    /** 在详情里点了【复制淘口令】，去淘宝再回来：详情拉一次并显示「订单同步中」。 */
     @Test fun goingToTaobaoFromTheDetailWithTheCopiedCodeShowsThePendingCardThere() {
         host.ports.installation = "false"
         host.ports.launches = false
@@ -382,6 +401,7 @@ class BuyRulesPageTest {
         host.buy("taobao:1")
         rule.settle()
         openedDetailOf("taobao:1")
+        copyTheCode()
         host.leaveAndReturn()
         assertEquals("只拉一次", 1, host.api.count(PENDING_TRACKS))
         assertEquals("详情上显示", 1, pendingCards())

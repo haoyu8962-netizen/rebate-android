@@ -179,7 +179,6 @@ class TradeSessionIdentityWiringTest {
                 baichuan = UnavailableBaichuan(),
                 webCode = UnavailableWebCodeAuthorizer,
                 ports = ports,
-                browserNoticeMillis = 0L,
                 sessionAccount = { client.activeUserId() },
                 sessionIdentity = client::sessionIdentity,
             )

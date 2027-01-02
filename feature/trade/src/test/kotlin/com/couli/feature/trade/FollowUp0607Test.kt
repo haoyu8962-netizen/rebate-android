@@ -90,7 +90,6 @@ class FollowUp0607Test {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -598,11 +597,11 @@ class FollowUp0607Test {
             api.fail(opens().single(), 42901, disableMillis = 5_000L)
             runCurrent()
             val trade = KeyTexts
-            assertEquals(BuyButtonState.DISABLED, searchPurchaseButton(c.state.value, trade, tapped, c.currentCard)?.state)
-            assertEquals("同页别的卡同样置灰", BuyButtonState.DISABLED, searchPurchaseButton(c.state.value, trade, other, c.currentCard)?.state)
+            assertEquals(BuyButtonState.DISABLED, searchPurchaseButton(c.state.value, trade, tapped, c.currentCard) { }?.state)
+            assertEquals("同页别的卡同样置灰", BuyButtonState.DISABLED, searchPurchaseButton(c.state.value, trade, other, c.currentCard) { }?.state)
             advanceTimeBy(5_001L)
             runCurrent()
-            assertNull("到期恢复", searchPurchaseButton(c.state.value, trade, other, c.currentCard))
+            assertNull("到期恢复", searchPurchaseButton(c.state.value, trade, other, c.currentCard) { })
         }
 
     // ---------------------------------------------------------------- 41 / 43

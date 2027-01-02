@@ -207,7 +207,6 @@ class TaobaoAuthFlowSdkAppKeyTest {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 

@@ -7,7 +7,6 @@ import com.couli.app.home.variantEnvironmentKey
 import com.couli.feature.trade.AuthCredential
 import com.couli.feature.trade.AuthStepResult
 import com.couli.feature.trade.JumpPorts
-import com.couli.feature.trade.OpenPurchaseController
 import com.couli.feature.trade.WebCodeAuthorizer
 import java.io.File
 import kotlinx.coroutines.delay
@@ -36,7 +35,13 @@ internal class GatedWebCodeAuthorizer(
     override suspend fun authorize(
         authUrl: String,
         state: String,
-    ): AuthStepResult = if (gate()) debug.authorize(authUrl, state) else real.authorize(authUrl, state)
+    ): AuthStepResult = authorize(authUrl, state, null)
+
+    override suspend fun authorize(
+        authUrl: String,
+        state: String,
+        purchase: String?,
+    ): AuthStepResult = if (gate()) debug.authorize(authUrl, state, purchase) else real.authorize(authUrl, state, purchase)
 }
 
 /**
@@ -59,9 +64,6 @@ internal class DebugWebCodeAuthorizer(
         return AuthStepResult.Credential(AuthCredential.WebCode(DEBUG_CODE))
     }
 }
-
-/** 「将通过浏览器打开」的提示停留时长（debug 与 release 相同）。 */
-internal fun variantBrowserNoticeMillis(): Long = OpenPurchaseController.BROWSER_NOTICE_MILLIS
 
 /**
  * debug / staging：本机假服务打开时，安装状态可由假购买服务的状态开关文件覆盖（installed.<平台>=true|false|unknown；设计稿比对

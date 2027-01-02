@@ -203,13 +203,18 @@ class PurchaseVisualFlowTest {
     @Test fun browserCancelKeepsCountsAndDoesNotExecuteFallback() {
         host.launch("jd_no_coupon_single")
         host.buy()
-        host.answer(PurchaseVisualFixtures.jump("h5", "https://shop.example.test/item"))
-        rule.onNodeWithTag(TradeTags.BROWSER).assertExists()
-        host.counts(open = 1)
+        // 能取消的只有「正在打开」这一层；取消之后才到的方案不交给浏览器
         rule.onNodeWithTag(TradeTags.LOADING_CANCEL).performClick()
         rule.waitForIdle()
+        host.answer(PurchaseVisualFixtures.jump("h5", "https://shop.example.test/item"))
         host.counts(open = 1)
         assertEquals(0, host.reports.size)
+        // 没取消：点一次就走，没有自动继续的等待层
+        host.buy()
+        host.answer(PurchaseVisualFixtures.jump("h5", "https://shop.example.test/item"))
+        rule.onAllNodes(isDialog()).assertCountEquals(0)
+        host.counts(open = 2, jumps = 1)
+        assertEquals(1, host.reports.size)
     }
 
     @Test fun cachedRequoteStillJumpsExactlyOnce() {

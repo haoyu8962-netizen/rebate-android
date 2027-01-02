@@ -1,10 +1,13 @@
 package com.couli.feature.trade
 
+import com.couli.core.network.SessionIdentity
 import java.security.MessageDigest
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -91,7 +94,7 @@ class WebCodeOrphanPartsTest {
     @Test
     fun r01_offeredTicketIsVisibleUntilItsDeadline() {
         val resume = ColdAuthResume(clock = { now })
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         assertEquals("登记后看得到", ticket(), resume.peek())
         now += 600_001L
         assertNull("过了 deadline 看不到", resume.peek())
@@ -100,12 +103,12 @@ class WebCodeOrphanPartsTest {
     @Test
     fun r02_claimMatchesByLinkIdOrProductKeyAndOnlyOnce() {
         val resume = ColdAuthResume(clock = { now })
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         assertNull("link_id、product_key 都不对：不认领", resume.claim("link-x", "tb:x"))
         assertEquals("product_key 对上即可（卡片 link_id 已换新）", ticket(), resume.claim("link-new", "tb:c1"))
         assertNull("同一张只能认领一次", resume.claim("link-old", "tb:c1"))
 
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         assertEquals("link_id 对上即可（卡片没有 product_key）", ticket(), resume.claim("link-old", null))
         assertNull("认领后槽位空了", resume.peek())
     }
@@ -113,7 +116,7 @@ class WebCodeOrphanPartsTest {
     @Test
     fun r03_anExpiredTicketCannotBeClaimedAndIsTakenOnceAsExpired() {
         val resume = ColdAuthResume(clock = { now })
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         assertNull("没到期：takeExpired 不取", resume.takeExpired())
         now += 600_001L
         assertNull("到期后不能认领", resume.claim("link-old", "tb:c1"))
@@ -124,14 +127,71 @@ class WebCodeOrphanPartsTest {
     @Test
     fun r04_newerTicketReplacesTheOlderOneAndClearDropsIt() {
         val resume = ColdAuthResume(clock = { now })
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         val newer = ColdAuthResume.Ticket("link-2", "tb:c2", "taobao", now + 600_000L)
-        resume.offer(newer)
+        resume.offer(newer, PURCHASE)
         assertEquals("只放一张：新的覆盖旧的", newer, resume.peek())
         assertNull("旧票认领不到", resume.claim("link-old", "tb:c1"))
         resume.clear()
         assertNull("clear 后作废", resume.peek())
         assertNull(resume.claim("link-2", "tb:c2"))
+    }
+
+    /** [ME] 的票。 */
+    private fun mine() = ticket().copy(account = ME.account, login = ME.loginEpoch)
+
+    /** 本人自己买了同一件：他的票作废，之后也不再收；别的商品、别的登录的票不动。 */
+    @Test
+    fun r06_buyingTheProductYourselfTakesOverTheTicket() {
+        val resume = ColdAuthResume(clock = { now })
+        val me = ME
+        val mine = mine()
+        val record = PURCHASE
+        val another = JsonObject(record + ("product_key" to JsonPrimitive("tb:c1")))
+        assertTrue("收下", resume.offer(mine, record))
+        assertTrue("对应的待办", resume.waitsFor(record))
+        assertFalse("同一个 link 的另一条不是", resume.waitsFor(another))
+        assertFalse("别的商品", resume.takeOver(me, "link-2", "tb:c2", record))
+        assertFalse("重新登录之后", resume.takeOver(me.copy(loginEpoch = 4L), "link-old", "tb:c1", record))
+        assertFalse("读不出是谁", resume.takeOver(SessionIdentity.unknown(3L), "link-old", "tb:c1", record))
+        assertEquals("票不动", mine, resume.peek())
+        assertTrue("本人买了同一件，待办一起删", resume.takeOver(me, "link-new", "tb:c1", record))
+        assertNull("票作废", resume.peek())
+        assertFalse("之后也不收", resume.offer(mine, record))
+        assertNull(resume.peek())
+        assertTrue("别的登录的照收", resume.offer(mine.copy(login = 5L), record))
+    }
+
+    /**
+     * 自己买过同一件，之后 20 分钟内都不收（授权待办最多再等 10 分钟、恢复票再等 10 分钟；BR-ID-10）；又买一次就从那一次重新算。早就不可能再回来的不用一直记着。
+     */
+    @Test
+    fun r07_aPurchaseIsRememberedWhileItsAuthorisationCanStillComeBack() {
+        val resume = ColdAuthResume(clock = { now })
+        repeat(2) { time ->
+            resume.takeOver(ME, "link-old", "tb:c1", null)
+            now += REACH_MILLIS
+            assertFalse("第 ${time + 1} 次买过之后 20 分钟：不收", resume.offer(mine(), PURCHASE))
+            assertNull("没有票", resume.peek())
+        }
+        now += DAY_MILLIS
+        assertTrue("一天之后：收下", resume.offer(mine(), PURCHASE))
+    }
+
+    /** 一直不停地买：记着的只有最近的，不随次数增长（读私有的集合只为数个数，同 ProductColdResumeClaimWiringTest 的做法，不给生产代码加口子）。 */
+    @Test
+    fun r08_rememberedPurchasesDoNotPileUp() {
+        val resume = ColdAuthResume(clock = { now })
+        repeat(PURCHASES) {
+            resume.takeOver(ME, "link-$it", "tb:$it", null)
+            now += 60_000L
+        }
+        var kept = 0
+        for (field in ColdAuthResume::class.java.declaredFields) {
+            field.isAccessible = true
+            kept += (field.get(resume) as? Collection<*>)?.size ?: (field.get(resume) as? Map<*, *>)?.size ?: 0
+        }
+        assertTrue("每分钟买一件、连买 $PURCHASES 件，最多记着最近一小时的：$kept", kept <= 60)
     }
 
     @Test
@@ -141,14 +201,14 @@ class WebCodeOrphanPartsTest {
         var other = 0
         val unsubscribe = resume.subscribe { seen += resume.peek() }
         resume.subscribe { other += 1 }
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         assertEquals("登记：通知一次，通知时已看得到票", listOf<ColdAuthResume.Ticket?>(ticket()), seen)
         assertNull("认领不到不通知", resume.claim("link-x", "tb:x"))
         assertEquals(1, seen.size)
         assertEquals(ticket(), resume.claim("link-old", null))
         assertEquals("认领：再通知一次，通知时槽位已空", listOf(ticket(), null), seen)
 
-        resume.offer(ticket())
+        resume.offer(ticket(), PURCHASE)
         now += 600_001L
         assertEquals(ticket(deadline = now - 1), resume.takeExpired())
         assertEquals("登记、到期取出各通知一次", 4, seen.size)
@@ -156,14 +216,14 @@ class WebCodeOrphanPartsTest {
         assertNull("已取空：takeExpired 不通知", resume.takeExpired())
         assertEquals(4, seen.size)
 
-        resume.offer(ColdAuthResume.Ticket("link-2", "tb:c2", "taobao", now + 600_000L))
+        resume.offer(ColdAuthResume.Ticket("link-2", "tb:c2", "taobao", now + 600_000L), PURCHASE)
         resume.clear()
         assertEquals("作废一张票也通知", 6, seen.size)
         resume.clear()
         assertEquals("槽位本来就空：clear 不通知", 6, seen.size)
 
         unsubscribe()
-        resume.offer(ticket(deadline = now + 600_000L))
+        resume.offer(ticket(deadline = now + 600_000L), PURCHASE)
         assertEquals("取消订阅后不再收到", 6, seen.size)
         assertEquals("别的订阅者照常收到（登记 4 次、认领 1 次、到期 1 次、作废 1 次）", 7, other)
     }
@@ -194,5 +254,17 @@ class WebCodeOrphanPartsTest {
         assertEquals("sha256（UTF-8，小写十六进制）", sha("user-42"), tag)
         assertFalse("不含用户 id 原文", tag.contains("user-42"))
         assertNotEquals("不同账号标签不同", webCodeAccountTag("user-42"), webCodeAccountTag("user-43"))
+    }
+
+    private companion object {
+        val ME = SessionIdentity(known = true, account = "fixture-member-a", loginEpoch = 3L, partition = null)
+
+        /** 票对应的那条授权待办。 */
+        val PURCHASE = JsonObject(mapOf("kind" to JsonPrimitive("auth"), "link_id" to JsonPrimitive("link-old")))
+
+        /** 买下之后授权还可能回来的最长时间：待办 10 分钟 + 票 10 分钟。 */
+        const val REACH_MILLIS = 20 * 60_000L
+        const val DAY_MILLIS = 24 * 60 * 60_000L
+        const val PURCHASES = 500
     }
 }

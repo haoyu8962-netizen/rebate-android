@@ -76,7 +76,7 @@ fun AgentRoute(
                         val state by c.state.collectAsStateWithLifecycle()
                         // 42901 置灰本页每一张卡；加载、未安装提示只给正在购买的那张卡（与搜索结果同一规则）。按购买票据认逻辑卡片，
                         // 不按 card_id：跨轮重复的 card_id 不会让别的轮次的卡也显示加载（Android R2-01）
-                        searchPurchaseButton(state, texts, agent.purchaseCardOf(c, view), c.currentCard)
+                        searchPurchaseButton(state, texts, agent.purchaseCardOf(c, view), c.currentCard) { c.copyTpwd(it) }
                     }
                 },
                 purchaseOverlay = { purchase?.let { PurchaseOverlay(it, texts, buyFocus = null, toastAnchor = toastAnchor) } },

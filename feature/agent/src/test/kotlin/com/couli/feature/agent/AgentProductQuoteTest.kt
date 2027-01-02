@@ -136,6 +136,21 @@ class AgentProductQuoteTest {
         }
     }
 
+    /** 购买流程换了按钮的字（【复制淘口令】）：写出来，点了走那句话自己的动作，不当成购买。 */
+    @Test
+    fun aButtonWithItsOwnWordsRunsItsOwnAction() {
+        var copied = 0
+        launch("list", QUOTE_KEY) { override }
+        rule.runOnIdle { override = BuyButtonOverride(BuyButtonState.NORMAL, COPY) { copied += 1 } }
+        idle()
+        assertEquals("换了字就不拼金额", COPY, button("c3").visible())
+        val bought = kit.buys.size
+        rule.onNode(buttons("c3")).performClick()
+        idle()
+        assertEquals("走这句话的动作", 1, copied)
+        assertEquals("不当成购买", bought, kit.buys.size)
+    }
+
     private var override by mutableStateOf<BuyButtonOverride?>(null)
 
     private fun launch(
@@ -207,6 +222,7 @@ class AgentProductQuoteTest {
     private companion object {
         const val CARD = "c1"
         const val QUOTE_KEY = "btn.buy.rebate"
+        const val COPY = "复制淘口令"
         val IS_BUTTON = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         val HAS_TEXT = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         val ANY = SemanticsMatcher("任意节点") { true }

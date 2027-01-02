@@ -79,12 +79,16 @@ import com.couli.feature.search.SearchScreen
 import com.couli.feature.search.SearchSubmit
 import com.couli.feature.trade.CardPatch
 import com.couli.feature.trade.OpenPurchaseController
+import com.couli.feature.trade.PurchaseDirectionBanner
 import com.couli.feature.trade.PurchaseEnv
-import com.couli.feature.trade.PurchaseNotInstalledBanner
 import com.couli.feature.trade.PurchaseOverlay
+import com.couli.feature.trade.PurchaseReturnSheet
 import com.couli.feature.trade.PurchaseStop
 import com.couli.feature.trade.PurchaseTimeoutBanner
+import com.couli.feature.trade.purchaseAppMissing
 import com.couli.feature.trade.purchaseButton
+import com.couli.feature.trade.purchaseDirection
+import com.couli.feature.trade.purchaseHidden
 import com.couli.feature.trade.searchPurchaseButton
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
@@ -148,12 +152,13 @@ class AppSearch(
     private inner class PurchasePage(
         trade: AppTrade,
         private val entryId: String,
+        page: String,
     ) : PurchaseEnv {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var product: ProductDetailController? = null
             private set
         var search: SearchController? = null
-        val controller: OpenPurchaseController = trade.purchaseController(this, scope)
+        val controller: OpenPurchaseController = trade.purchaseController(this, scope, page)
 
         /** 轻提示要让开的位置：一页一个，不随重组重建。 */
         val toastAnchor = SnackbarAnchor()
@@ -168,10 +173,21 @@ class AppSearch(
         /** 列表上的购买停在平台一侧、由本页（详情）说明的原因：商品就绪后说一次。 */
         var toExplain: PurchaseStop? = null
 
-        /** 本页最近一次外跳的登记。 */
-        private var lastJump: AppOrders.PendingJump? = null
+        /** 为了说明原因打开本页（详情）的那个列表页（回退栈条目 id）。 */
+        var openedFrom: String? = null
+
+        private val mutableMissing = MutableStateFlow(false)
+
+        /** 本机明确没装这件商品的平台 App（查不出来不算）：点购买之前就说明去向。同意隐私政策之前不查。 */
+        val missing: StateFlow<Boolean> = mutableMissing.asStateFlow()
+
         private var cardReadyWatch: Job? = null
         private var unsubscribeColdResume: (() -> Unit)? = null
+
+        fun checkInstalled() {
+            val platform = goods?.first?.takeIf { privacy() == PrivacyState.CONSENTED }
+            mutableMissing.value = platform != null && owner.installed(platform) == OpenPurchaseController.INSTALLED_FALSE
+        }
 
         /**
          * 详情页的执行器建好了（D10-3690 接入点 1）：记下它；之后详情卡每次就绪（进入内容态）、恢复槽每次有变化（票刚登记）都试认领一次冷启动恢复槽
@@ -260,7 +276,7 @@ class AppSearch(
             if (product != null) return false
             val platform = card.text("platform") ?: return false
             val key = card.text("product_key") ?: return false
-            openProduct(platform, key, card.text("item_ref"), Explaining(platform to key, stop, lastJump.takeIf { stop.tpwdCopied }))
+            openProduct(platform, key, card.text("item_ref"), Explaining(platform to key, stop, entryId))
             return true
         }
 
@@ -277,7 +293,7 @@ class AppSearch(
 
         override fun identity(): SessionIdentity = owner.identity()
 
-        override fun basicMode(): Boolean = privacy() == PrivacyState.BASIC_MODE
+        override fun basicMode(): Boolean = privacy() != PrivacyState.CONSENTED
 
         override fun requestConsent() = owner.requestConsent()
 
@@ -317,14 +333,13 @@ class AppSearch(
             product?.refreshCard(merge) ?: search?.refetchItem(target, merge)
         }
 
-        /** 外跳已执行：回到前台后拉一次待跟单卡，只显示同平台那一张（APP-08 G07）。 */
+        /**
+         * 外跳已执行：回到前台后拉一次待跟单卡，只显示同平台那一张（APP-08 G07）。列表打开来说明原因的详情，用户可能退回列表才去平台 App：列表
+         * 也等这同一次，哪一页先等到他回来就由哪一页拉（BR-ATTR-21）。
+         */
         override fun jumped(platform: String) {
-            lastJump = orders?.pendingFor(entryId)?.jumped(platform)
-        }
-
-        /** 口令在列表上已经复制好：用户可能就在详情里去平台，详情接着等同一次外跳。 */
-        fun expect(jump: AppOrders.PendingJump) {
-            orders?.pendingFor(entryId)?.expect(jump)
+            val jump = orders?.pendingFor(entryId)?.jumped(platform) ?: return
+            openedFrom?.takeIf { it in purchases }?.let { orders.pendingFor(it)?.expect(jump) }
         }
 
         fun release() {
@@ -336,11 +351,14 @@ class AppSearch(
     }
 
     @Suppress("ReturnCount") // 没接购买、没有条目、已有 / 新建
-    private fun purchase(entryId: String?): PurchasePage? {
+    private fun purchase(
+        entryId: String?,
+        route: String,
+    ): PurchasePage? {
         val trade = trade ?: return null
         val id = entryId ?: return null
         return purchases.getOrPut(id) {
-            PurchasePage(trade, id).also { page ->
+            PurchasePage(trade, id, route).also { page ->
                 bind(LEAVE_PURCHASE_PREFIX + id) {
                     purchases.remove(id)
                     page.release()
@@ -351,11 +369,12 @@ class AppSearch(
 
     private val main = Handler(Looper.getMainLooper())
 
-    /** 要在详情里说明原因的那件商品（平台、product_key）；[jump]：口令已复制时列表上登记的那次外跳。 */
+    /** 要在详情里说明原因的那件商品（平台、product_key）。 */
     private class Explaining(
         val goods: Pair<String, String>,
         val stop: PurchaseStop,
-        val jump: AppOrders.PendingJump?,
+        /** 发起的列表页（回退栈条目 id）。 */
+        val from: String,
     )
 
     /** 刚从列表打开、还没被详情认领的说明；下一个新打开的详情页认领，不是它的作废。 */
@@ -368,13 +387,15 @@ class AppSearch(
         key: String,
     ): PurchasePage? {
         val opening = entryId !in purchases
-        val page = purchase(entryId)
+        val page = purchase(entryId, PRODUCT_ROUTE)
         if (opening && page != null) {
             page.goods = platform to key
-            val mine = explaining?.takeIf { it.goods == page.goods }
+            explaining?.takeIf { it.goods == page.goods }?.let {
+                page.toExplain = it.stop
+                page.openedFrom = it.from
+            }
             explaining = null
-            page.toExplain = mine?.stop
-            mine?.jump?.let(page::expect)
+            page.scope.launch { routing.privacy.collect { page.checkInstalled() } }
         }
         return page
     }
@@ -480,7 +501,7 @@ class AppSearch(
         onBack: () -> Unit,
     ): SearchPageConfig {
         val params = params(destination)
-        val purchase = purchase(entryId)
+        val purchase = purchase(entryId, SEARCH_ROUTE)
         return SearchPageConfig(
             api = api,
             config = configPort,
@@ -611,7 +632,7 @@ class AppSearch(
             button = { card ->
                 val state by page.controller.state.collectAsStateWithLifecycle()
                 // 42901 置灰本页每一张卡（共性第 36 条）；加载、未安装提示只给正在购买的那张卡
-                searchPurchaseButton(state, texts, card, page.controller.currentCard)
+                searchPurchaseButton(state, texts, card, page.controller.currentCard) { page.controller.copyTpwd(it) }
             },
         )
     }
@@ -619,22 +640,40 @@ class AppSearch(
     private fun productSlots(
         page: PurchasePage,
         entryId: String?,
+        platform: String,
     ): ProductPurchaseSlots {
         val texts = trade?.texts ?: TradeDraftTexts
         return ProductPurchaseSlots(
-            overlay = { focus -> PurchaseOverlay(page.controller, texts, focus, page.toastAnchor) },
+            overlay = { focus ->
+                PurchaseOverlay(page.controller, texts, focus, page.toastAnchor)
+                PurchaseReturnSheet(page.controller, texts, focus)
+            },
             // 这一条插在内容与底栏之间，它的上沿就是轻提示要让开的位置：不遮购买按钮。
-            // 待跟单卡（设计稿 ProductPendingTrack：内容与底栏之间）+ 超时提示条 + 淘宝未安装的常驻说明（紧贴底栏上方，G-D11）
+            // 待跟单卡（设计稿 ProductPendingTrack：内容与底栏之间）+ 超时提示条；去向说明紧贴底栏，在它们下面
             banner = {
                 Column(Modifier.snackbarAnchor(page.toastAnchor)) {
                     PendingCards(entryId)
                     PurchaseTimeoutBanner(page.controller, texts)
-                    PurchaseNotInstalledBanner(page.controller, texts)
                 }
+            },
+            direction = {
+                val state by page.controller.state.collectAsStateWithLifecycle()
+                val missing by page.missing.collectAsStateWithLifecycle()
+                purchaseDirection(state, platform, missing)?.let { PurchaseDirectionBanner(it, platform, texts) }
             },
             button = {
                 val state by page.controller.state.collectAsStateWithLifecycle()
-                purchaseButton(state, texts)
+                purchaseButton(state, texts) { page.controller.copyTpwd(it, PRODUCT_BUY_SPM) }
+            },
+            buyHidden = {
+                val state by page.controller.state.collectAsStateWithLifecycle()
+                val missing by page.missing.collectAsStateWithLifecycle()
+                purchaseHidden(state, platform, missing)
+            },
+            shareHidden = {
+                val state by page.controller.state.collectAsStateWithLifecycle()
+                val missing by page.missing.collectAsStateWithLifecycle()
+                purchaseAppMissing(state, platform, missing)
             },
         )
     }
@@ -659,6 +698,11 @@ class AppSearch(
      * 卡没就绪或条件不满足为 false。
      */
     fun claimColdAuthResume(entryId: String?): Boolean = entryId?.let { purchases[it] }?.claimColdResume() == true
+
+    /** 详情页回到前台：平台 App 可能刚装上或卸掉，重新看一次。 */
+    fun checkInstalled(entryId: String?) {
+        entryId?.let { purchases[it] }?.checkInstalled()
+    }
 
     @Suppress("ReturnCount") // 路由参数不全即 null
     fun productConfig(
@@ -697,7 +741,7 @@ class AppSearch(
             bindLeave = { leave -> bind(entryId, leave) },
             displayClock = client::serverNow,
             creditEnabled = ::creditEnabled,
-            purchase = purchase?.let { productSlots(it, entryId) } ?: ProductPurchaseSlots(),
+            purchase = purchase?.let { productSlots(it, entryId, platform) } ?: ProductPurchaseSlots(),
             // 详情卡就绪、票刚登记时试认领冷启动恢复槽（D10-3690；搜索页不接，票到期照 C-4 只提示再点一次）
             bindController = { controller -> purchase?.bindProduct(controller) },
             unbuyable = { unbuyableCode(platform, key) },
@@ -912,8 +956,14 @@ fun ProductDetailRoute(
     }
     val canShare = if (me != null && config.actions.onShare != null) detailShareCheck(me) else ({ false })
     ProductDetailScreen(config, canShare)
-    // 回到前台：执行器先 onForeground，再试认领冷启动恢复槽（D10-3690）
-    PurchaseLifecycle(search.purchaseController(entryId), onStart = { search.claimColdAuthResume(entryId) })
+    // 回到前台：执行器先 onForeground，再看平台 App 装没装、试认领冷启动恢复槽（D10-3690）
+    PurchaseLifecycle(
+        search.purchaseController(entryId),
+        onStart = {
+            search.checkInstalled(entryId)
+            search.claimColdAuthResume(entryId)
+        },
+    )
     PendingPageLifecycle(search.orders?.pendingFor(entryId))
     BuyIntentNotice(search)
 }

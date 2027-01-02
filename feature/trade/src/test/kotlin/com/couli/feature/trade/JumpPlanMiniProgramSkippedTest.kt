@@ -102,7 +102,6 @@ class JumpPlanMiniProgramSkippedTest {
                 scope = backgroundScope,
                 clock = { testScheduler.currentTime },
                 keyGenerator = { "key-1" },
-                browserNoticeMillis = 0L,
             )
         val card = TradeFixtures.card(platform = "jd")
         base.card = card

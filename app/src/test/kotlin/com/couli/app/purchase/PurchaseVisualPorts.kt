@@ -93,10 +93,19 @@ internal class PurchaseVisualPorts :
     val jumps = mutableListOf<String>()
     val copies = mutableListOf<String>()
     val webAuthorizations = mutableListOf<Pair<String, String>>()
+
+    /** 网页授权停在这里等结果；缺省立即给 [authResult]。 */
+    var authHold: CompletableDeferred<Unit>? = null
     var sdkAuthorizations = 0
     var sdkOpens = 0
 
-    override fun installed(platform: String): String = installation
+    /** 查过哪些平台的 App 装没装（一次一条）。 */
+    val installedChecks = mutableListOf<String>()
+
+    override fun installed(platform: String): String {
+        installedChecks += platform
+        return installation
+    }
 
     override fun launchApp(
         type: String,
@@ -140,6 +149,7 @@ internal class PurchaseVisualPorts :
         state: String,
     ): AuthStepResult {
         webAuthorizations += authUrl to state
+        authHold?.await()
         return authResult
     }
 }

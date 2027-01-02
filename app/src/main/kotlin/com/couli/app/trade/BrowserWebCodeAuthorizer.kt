@@ -18,7 +18,7 @@ import kotlinx.coroutines.yield
 /**
  * 淘宝 web_code 的真实授权器（设计稿 §2 ①–④、§5.5、§6.1、§6.3；D10-2717 定值）：
  * ① auth_url 只放行 https 的 oauth.taobao.com（不带 userinfo、不带端口），不在白名单返回 Failed、不打开、不记尝试；
- * ② 记下本机尝试（只存 sha256(state)、[clock] 时间与发起时的账号标签 [accountTag]）；
+ * ② 记下本机尝试（只存 sha256(state)、[clock] 时间、发起时的账号标签 [accountTag]，以及调用方给的购买待办标识；没给就没有，不自己去读此刻的待办）；
  * ③ 经 [launcher] 打开，打不开返回 Failed（并删掉这条尝试记录）；
  * ④ 等 [inbox] 里 state 哈希匹配的回跳（Code → Credential 并删记录；error=1 → Failed 并删记录），或 [returns] 先 STOPPED 再 STARTED
  *    之后（再让一轮）仍无回跳 → Cancelled（记录保留，留给晚到回跳核对）。不另设本地计时器。「再让一轮」用调用方协程上下文的 [yield]，
@@ -43,10 +43,16 @@ class BrowserWebCodeAuthorizer(
     override suspend fun authorize(
         authUrl: String,
         state: String,
+    ): AuthStepResult = authorize(authUrl, state, null)
+
+    override suspend fun authorize(
+        authUrl: String,
+        state: String,
+        purchase: String?,
     ): AuthStepResult {
         if (!isAllowedAuthUrl(authUrl)) return AuthStepResult.Failed
         val stateSha256 = webCodeStateSha256(state)
-        attempts.record(state, clock(), accountTag())
+        attempts.record(state, clock(), accountTag(), purchase)
         return coroutineScope {
             // 先登记两件要等的事，再打开授权页：打开之后 MainActivity 立刻 onStop，不能漏掉
             val returned = async(start = CoroutineStart.UNDISPATCHED) { awaitReturnToApp() }

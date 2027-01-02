@@ -51,7 +51,6 @@ import com.couli.feature.trade.WebCodeOrphanHandler
 import com.couli.feature.trade.WebCodeOrphanOverlay
 import com.couli.feature.trade.WebCodeOrphanStartup
 import com.couli.feature.trade.WebCodeOrphanUi
-import com.couli.feature.trade.webCodeAccountTag
 import java.util.UUID
 import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
@@ -72,7 +71,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * App 侧的购买、外跳与授权接线（APP-06b）：
  * - 每个发起页（商品详情、搜索结果）一份 [OpenPurchaseController]（[purchaseController]），共用本进程的百川适配层、外跳执行器、AuthSheet
  *   计数、JumpTip 已读与购买 pending_action（Router 的同一份本地记录）；
- * - link_jump 经 Tracker 本地队列（ClientEvents 生成函数），由 ApiEventsSink 批量上报；
+ * - link_jump 经 Tracker 本地队列（ClientEvents 生成函数），由 ApiEventsSink 批量上报；page 是用户此刻所在的页；
  * - 登录完成（会话由游客变为已登录、待办没有暂缓）时，让登记了购买待办的发起页自动执行一次 open（BR-ID-10）；
  * - 基本模式下点购买：发起页登记待办后经 [requestConsent] 弹补同意；隐私变为已同意时让发起页恢复一次（BR-ID-11、03 §4.1，A-R1-04）；
  * - 平台购买状态：点击结果确认的 50301（[overrides]，新配置到达前有效，A-R1-05 / 06）优先，其次生效配置的 features.platform_status
@@ -89,7 +88,6 @@ class AppTrade(
     private val webCode: WebCodeAuthorizer,
     private val ports: JumpPorts,
     val texts: TradeTexts = TradeDraftTexts,
-    private val browserNoticeMillis: Long = OpenPurchaseController.BROWSER_NOTICE_MILLIS,
     /** 弹补同意（首启弹窗的完整功能说明；App 给 AppPrivacy.requestFullFunction）。 */
     private val consentPrompt: () -> Unit = {},
     /** 当前会员账号（App 给 ApiClient.activeUserId；游客、读不出为 null）；open 与授权固定账号按 [sessionIdentity]。 */
@@ -112,7 +110,7 @@ class AppTrade(
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val counter = AuthSheetCounter()
-    val sink = LinkJumpSink(::track)
+    val sink = LinkJumpSink { track(PAGE, it) }
     val executor = TradeJumpExecutor(ports, baichuan, sink)
     val tips = JumpTipService(api) { sessionKey() }
     val pending: PurchasePending = RouterPurchasePending()
@@ -160,7 +158,7 @@ class AppTrade(
     private val orphanHandler: WebCodeOrphanHandler? =
         webCodeAttempts?.let { attempts ->
             WebCodeOrphanHandler(
-                flow =
+                flow = { account ->
                     TaobaoAuthFlow(
                         api,
                         UnavailableWebCodeAuthorizer,
@@ -169,16 +167,19 @@ class AppTrade(
                         owner = { CallOwnership(api.epochs()) { true } },
                         alive = { true },
                         installed = ports::installed,
-                    ),
+                        account = account,
+                    )
+                },
                 attempts = attempts,
                 pending = pending,
                 gate = webCodeGate,
-                accountTag = { sessionAccount()?.let(::webCodeAccountTag) },
                 resume = coldResume,
                 bindingChanges = bindingChanges,
                 ui = OverlayUi(),
                 scope = scope,
                 processStartedAtMillis = processStartedAtMillis,
+                identity = sessionIdentity,
+                environment = { api.epochs().environment },
             )
         }
 
@@ -280,14 +281,21 @@ class AppTrade(
         main.post { executor.reportStartupInitFailed() }
     }
 
-    /** 一个发起页的购买执行器；页面出栈时调 [release]。 */
+    /** 后台配置的授权说明与下单须知开关。 */
+    private val guide = ConfigPurchaseGuide { store?.snapshots?.value?.data }
+
+    /** 本机装没装平台 App（"true" / "false" / "unknown"，[JumpPorts.installed]）。 */
+    fun installed(platform: String): String = ports.installed(platform)
+
+    /** 一个发起页的购买执行器，[page] 是它的路由名（link_jump 的 page）；页面出栈时调 [release]。 */
     fun purchaseController(
         env: PurchaseEnv,
         scope: CoroutineScope,
+        page: String = PAGE,
     ): OpenPurchaseController =
         OpenPurchaseController(
             api = api,
-            executor = executor,
+            executor = if (page == PAGE) executor else TradeJumpExecutor(ports, baichuan, { track(page, it) }),
             ports = ports,
             env = env,
             pending = pending,
@@ -296,8 +304,8 @@ class AppTrade(
             webCode = webCode,
             baichuan = baichuan,
             scope = scope,
-            browserNoticeMillis = browserNoticeMillis,
             coldResume = coldResume,
+            guide = guide,
         ).also {
             it.onAuthOverlay = { onSensitiveOverlay() }
             it.onJumpingChanged = ::refreshJumpInProgress
@@ -308,8 +316,8 @@ class AppTrade(
     private val mutableJumpInProgress = MutableStateFlow(false)
 
     /**
-     * 外跳进行中（FU-AND-0724 G10 / G28：剪贴板自动识别的普通互斥模态 trade_jump）：任一活着的发起页执行器正在执行购买外跳（含「将通过浏览器
-     * 打开」提示的停留，见 [OpenPurchaseController.jumping]）。执行器状态变化时同步汇总（不经 Handler / 协程二次投递）；发起页出栈即不再计入。
+     * 外跳进行中（FU-AND-0724 G10 / G28：剪贴板自动识别的普通互斥模态 trade_jump）：任一活着的发起页执行器正在执行购买外跳（见
+     * [OpenPurchaseController.jumping]）。执行器状态变化时同步汇总（不经 Handler / 协程二次投递）；发起页出栈即不再计入。
      */
     val jumpInProgress: StateFlow<Boolean> = mutableJumpInProgress.asStateFlow()
 
@@ -421,7 +429,10 @@ class AppTrade(
 
     /** link_jump → Tracker（业务代码只能调生成函数，03 §4.7）。字段已按契约校验，取值不在枚举里的不上报。 */
     @Suppress("ReturnCount") // 逐字段解析
-    private fun track(fields: JsonObject) {
+    private fun track(
+        page: String,
+        fields: JsonObject,
+    ) {
         fun text(key: String) = (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         val phase = LinkJumpPhase.entries.firstOrNull { it.raw == text("phase") } ?: return
         val platform = LinkJumpUnionPlatform.entries.firstOrNull { it.raw == text("union_platform") } ?: return
@@ -433,7 +444,7 @@ class AppTrade(
         val event =
             runCatching {
                 ClientEvents.linkJump(
-                    page = PAGE,
+                    page = page,
                     phase = phase,
                     unionPlatform = platform,
                     step = step,

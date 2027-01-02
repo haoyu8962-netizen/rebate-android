@@ -1,13 +1,17 @@
 package com.couli.app.purchase
 
 import android.app.Application
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.ProductVisualFixtures
 import com.couli.feature.product.ProductTags
+import com.couli.feature.trade.TradeOperations
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,7 +63,14 @@ class PurchaseVisualSnapshotTest {
 
     @Test fun maintenance() = capture("maintenance", "ProductConvertPaused-v2-light")
 
-    @Test fun browser() = capture("browser", "ProductJumpBrowser-v2-light")
+    /** 去浏览器的说明在点购买之前就有。 */
+    @Test fun browser() {
+        val app = actualApp.value
+        app.launch("jd_no_coupon_single")
+        rule.onNodeWithText("将通过浏览器打开京东").assertIsDisplayed()
+        assertEquals("还没点购买", 0, app.api.calls(TradeOperations.OPEN_LINK).size)
+        shot("ProductJumpBrowser-v2-light")
+    }
 
     @Test fun sdk() = capture("sdk", "ProductJumpSdkFailed-v2-light")
 
@@ -160,12 +171,7 @@ class PurchaseVisualSnapshotTest {
                 else -> null
             }
         host.showTip = scenario == "tip"
-        val card =
-            when {
-                scenario == "browser" -> "jd_no_coupon_single"
-                else -> "tb_coupon_range"
-            }
-        host.launch(card, dark, fontScale, shell = true)
+        host.launch("tb_coupon_range", dark, fontScale, shell = true)
         host.prepare(scenario, rule)
         host.assertScenarioReady(scenario)
         if (scenario == "off_shelf") rule.onNodeWithTag(ProductTags.SEARCH_SIMILAR).assertExists()
@@ -175,10 +181,12 @@ class PurchaseVisualSnapshotTest {
 
     private fun installed(dark: Boolean) {
         val app = actualApp.value
+        app.ports.installation = "unknown"
         app.launch(dark = dark)
         app.buy()
         app.answer()
-        check(app.ports.copies.size == 1)
+        assertEquals("给出【复制淘口令】，还没点", 0, app.ports.copies.size)
+        rule.onNodeWithText("复制淘口令").assertIsDisplayed()
         shot("ProductJumpNotInstalled-v2-${if (dark) "dark" else "light"}")
     }
 

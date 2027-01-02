@@ -128,7 +128,6 @@ class AuthActivityHolderDialogTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = { "holder-dialog-${++sequence}" },
-            browserNoticeMillis = 0L,
         )
 
     private fun started(): ActivityController<ComponentActivity> = Robolectric.buildActivity(ComponentActivity::class.java).setup()
