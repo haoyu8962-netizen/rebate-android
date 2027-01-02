@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.Density
@@ -30,11 +31,13 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.shell.AppShell
 import com.couli.core.clientcore.AmountMaskStore
+import com.couli.core.clientcore.ClientEvent
 import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.LocalPlatformIconImages
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.ProductImageLoader
 import com.couli.core.home.HomeLevel
@@ -72,9 +75,15 @@ internal class HomeVisualTestHost(
     val api = HomeVisualApi()
     val system = HomeVisualClipboard()
     val tokens = MemorySessionTokens()
+
+    /** 首页和搜索页置顶位发出的埋点。 */
+    val events = mutableListOf<ClientEvent>()
     var config = HomeVisualFixtures.config
     var images: ProductImageLoader = HomeVisualFixtures.images
     var overlay: @Composable () -> Unit = {}
+
+    /** 后台替换过的平台图标；缺省没有，画包内图。 */
+    var platformIcons: Map<String, ImageBitmap> = emptyMap()
 
     /** 首页上属于会员本人的内容（铃铛未读、「我的返利」）要用到「我的」的接线；缺省不接，和没登录前一样只画公共部分。 */
     var withMe = false
@@ -135,6 +144,7 @@ internal class HomeVisualTestHost(
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalProductImageLoader provides images,
+                LocalPlatformIconImages provides platformIcons,
             ) {
                 CouliTheme(darkTheme = dark) {
                     aiBackground = CouliColors.brandSubtle
@@ -205,7 +215,7 @@ internal class HomeVisualTestHost(
                 images = images,
                 envKey = { "test" },
                 configData = { config },
-                track = {},
+                track = { events += it },
                 serverForced = {},
                 cardTexts = HomeVisualFixtures.cardTexts,
                 appVersion = "1.10.0",

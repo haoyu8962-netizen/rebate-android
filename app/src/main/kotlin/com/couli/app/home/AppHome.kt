@@ -28,9 +28,11 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.SessionIdentity
 import com.couli.core.network.SessionTokens
 import com.couli.core.router.PrivacyState
+import com.couli.core.router.RouteNames
 import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
+import com.couli.core.router.TargetAllowlist
 import com.couli.core.wallet.WalletRateGate
 import com.couli.feature.home.HomeController
 import com.couli.feature.home.HomeDeps
@@ -326,23 +328,40 @@ class AppHome(
                 version: Int?,
                 pageVersion: Int,
                 reason: String,
-            ) {
-                // 诊断字段（03 §4.7）：schema_version 取卡片自带 version，取不到填 unknown；首页是原生页，没有桥与 H5
-                track(
-                    ClientEvents.sduiCardError(
-                        page = PAGE,
-                        type = type,
-                        reason = reason,
-                        schemaVersion = version?.toString() ?: EventDiagnostics.UNKNOWN,
-                        bridgeVersion = EventDiagnostics.UNKNOWN,
-                        configVersion = EventDiagnostics.configVersion(configData()),
-                        h5Release = EventDiagnostics.UNKNOWN,
-                        version = version?.toLong(),
-                        pageVersion = pageVersion.toLong(),
-                    ),
-                )
-            }
+            ) = trackCardError(PAGE, type, version, pageVersion, reason)
         }
+
+    /** 搜索结果页置顶位：除了出错上报记在搜索页名下，其余和首页一样。 */
+    private val searchHost: HomeHost =
+        object : HomeHost by host {
+            override fun reportCardError(
+                type: String,
+                version: Int?,
+                pageVersion: Int,
+                reason: String,
+            ) = trackCardError(SEARCH, type, version, pageVersion, reason)
+        }
+
+    /** 诊断字段（03 §4.7）：schema_version 取卡片自带 version，取不到填 unknown；都是原生页，没有桥与 H5。 */
+    private fun trackCardError(
+        page: String,
+        type: String,
+        version: Int?,
+        pageVersion: Int,
+        reason: String,
+    ) = track(
+        ClientEvents.sduiCardError(
+            page = page,
+            type = type,
+            reason = reason,
+            schemaVersion = version?.toString() ?: EventDiagnostics.UNKNOWN,
+            bridgeVersion = EventDiagnostics.UNKNOWN,
+            configVersion = EventDiagnostics.configVersion(configData()),
+            h5Release = EventDiagnostics.UNKNOWN,
+            version = version?.toLong(),
+            pageVersion = pageVersion.toLong(),
+        ),
+    )
 
     /**
      * 首页根页组合时调用：没有控制器就按此刻的身份建一个并冷启动。这个身份的 LKG 作用域还在清理（R2-02）时返回 null：清理完成、复核身份后再建，
@@ -395,7 +414,7 @@ class AppHome(
     internal fun searchTopController(): HomeController? {
         if (port == null || privacy.conclusion != PrivacyState.CONSENTED || privacy.credentialAccess.cleanupPending) return null
         return identityFrom(sessionSnapshot())?.let { owner ->
-            HomeController(owner, deps(host, signals, preview = false, searchTop = true), searchTop = true)
+            HomeController(owner, deps(searchHost, signals, preview = false, searchTop = true), searchTop = true)
         }
     }
 
@@ -424,6 +443,7 @@ class AppHome(
             purchaseStatus = purchaseStatus,
             unbuyable = unbuyable,
             routes = routing::availableRoutes,
+            webAllowed = { TargetAllowlist.allows(RouteNames.WEB_PAGE, it, routing.guardState(), RouteSource.IN_APP.raw) },
             dedupe = dedupe,
             io = io,
         )
@@ -516,6 +536,7 @@ class AppHome(
     companion object {
         const val HOME = "Home"
         const val PAGE = "Home"
+        private const val SEARCH = "Search"
         const val PLATFORM = "android"
         const val GRAYSCALE = "ui.grayscale"
         const val HOME_LKG_CLEANER = "home_lkg"

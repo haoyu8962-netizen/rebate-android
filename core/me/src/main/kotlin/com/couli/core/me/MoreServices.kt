@@ -1,10 +1,7 @@
 package com.couli.core.me
 
 import com.couli.core.router.AppVersion
-import com.couli.core.router.RouteNames
-import com.couli.core.router.RouteParams
-import com.couli.generated.RouteEntry
-import com.couli.generated.Routes
+import com.couli.core.router.PlacementTargets
 import java.net.URI
 import java.time.OffsetDateTime
 import kotlinx.serialization.json.JsonArray
@@ -48,51 +45,8 @@ object MoreServices {
     private const val MAX_BADGE = 2
     private const val MILLIS = 1000L
     private val hash = Regex("[0-9a-f]{64}")
-    private val article = Regex("[A-Za-z0-9_-]{1,64}")
     private val keys = setOf("title", "icon", "action", "start_at", "end_at", "badge")
     private val badgeKeys = setOf("kind", "text", "expire_at")
-
-    /**
-     * 不给后台配的去处：BR-TEXT-28「不可配清单」（订单、资金、设置、隐私与授权，以及整组「推广与邀请」，比 contracts/home-schema.json 的
-     * core_route 多列了组里的分享商品、补填邀请码、邀请的好友和等级）、外部链接（BR-TEXT-30）；同属授权入口的平台授权半屏和 AI 服务同意；
-     * 只由系统判断出现的强更页、基本模式页、账号说明和从它进的申诉；登录流程里的两页。
-     */
-    private val reserved =
-        setOf(
-            "OrderList",
-            "OrderDetail",
-            "FindOrder",
-            "Wallet",
-            "Earnings",
-            "Ledger",
-            "Withdraw",
-            "WithdrawRecords",
-            "PayoutAccount",
-            "RealName",
-            "Reverify",
-            "ShareHub",
-            "InviteShare",
-            "InviteBackfill",
-            "ProductShare",
-            "InvitedFriends",
-            "LevelUpgrade",
-            "Settings",
-            "PrivacyCenter",
-            "DeleteAccount",
-            "DataCopy",
-            "AuthManage",
-            "Agreement",
-            "LaborAgreement",
-            "AuthSheet",
-            "AgentConsent",
-            "ForceUpdate",
-            "BasicMode",
-            "RiskNotice",
-            "Appeal",
-            "Login",
-            "BindPhone",
-            RouteNames.EXTERNAL_PAGE,
-        )
 
     /** 一格没有显示的原因（sdui_card_error 的 reason，与首页同名）。 */
     const val BAD_ACTION = "bad_action"
@@ -111,17 +65,23 @@ object MoreServices {
         return required != null && AppVersion.atLeast(app, required)
     }
 
+    private fun boundIcon(icon: JsonObject?): MoreServiceIcon? =
+        icon?.takeIf { it.keys == setOf("url", "sha256") }?.let { image(it["url"].text(), it["sha256"].text()) }
+
+    /** 下发的图片地址和摘要（BR-TEXT-24 / 30，平台标识也用这一份）：只认 https，文件名就是摘要，不带账号、查询串和片段；不合为 null。 */
     @Suppress("ReturnCount") // 逐项校验，异常配置就地丢弃
-    private fun boundIcon(icon: JsonObject?): MoreServiceIcon? {
-        if (icon == null || icon.keys != setOf("url", "sha256")) return null
-        val digest = icon["sha256"].text()?.takeIf(hash::matches) ?: return null
-        val url = icon["url"].text()?.takeIf { it.length <= MAX_ICON_URL } ?: return null
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    fun image(
+        url: String?,
+        sha256: String?,
+    ): MoreServiceIcon? {
+        val digest = sha256?.takeIf(hash::matches) ?: return null
+        val address = url?.takeIf { it.length <= MAX_ICON_URL } ?: return null
+        val uri = runCatching { URI(address) }.getOrNull() ?: return null
         val bound =
             uri.scheme == "https" && uri.host != null && uri.rawUserInfo == null &&
                 uri.rawQuery == null && uri.rawFragment == null &&
                 uri.rawPath.substringAfterLast('/') in setOf("$digest.png", "$digest.svg")
-        return if (bound) MoreServiceIcon(url, digest) else null
+        return if (bound) MoreServiceIcon(address, digest) else null
     }
 
     // 下发的时间带 +08:00（BR-TEXT-29）；Instant.parse 在 Android 13 及以下只认 Z 结尾，会把带排期的条目全部丢掉
@@ -170,21 +130,13 @@ object MoreServices {
         return Window(start, end)
     }
 
-    /**
-     * 这个去处能不能放进「更多服务」（BR-TEXT-30）：本端已放行（[routes]）、登记的入口含 App 内、不是核心入口、参数符合路由表；
-     * 站内网页另由 [webAllowed] 按可信来源核对。渲染前和点击时用同一条判断。
-     */
+    /** 这个去处能不能放进「更多服务」（BR-TEXT-30），判断见 [PlacementTargets]。渲染前和点击时用同一条。 */
     fun opens(
         route: String,
         params: JsonObject,
         routes: Set<String>,
         webAllowed: (JsonObject) -> Boolean,
-    ): Boolean {
-        val spec = Routes.spec(route)?.takeIf { route in routes && route !in reserved && RouteEntry.IN_APP in it.entries }
-        // 文章编号会拼进网页地址，只收字母、数字、下划线和短横线
-        val articleOk = "article_id" !in params || article.matches(params["article_id"].text().orEmpty())
-        return spec != null && articleOk && RouteParams.isValid(spec, params) && (route != RouteNames.WEB_PAGE || webAllowed(params))
-    }
+    ): Boolean = PlacementTargets.opens(route, params, routes, webAllowed)
 
     private class Checks(
         val routes: Set<String>,

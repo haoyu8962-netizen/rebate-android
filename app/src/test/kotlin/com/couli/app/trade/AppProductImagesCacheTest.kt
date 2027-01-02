@@ -496,6 +496,18 @@ class AppProductImagesCacheTest {
         assertNull(loader().verified())
     }
 
+    /** 合同只认 200：别的 2xx 就算内容对得上也不用。 */
+    @Test
+    fun onlyAPlain200AnswerIsAnIcon() {
+        listOf(201, 203, 206).forEach { code ->
+            respond = { cacheable().setResponseCode(code) }
+            assertNull("$code", loader().verified())
+            assertEquals("$code 不留在磁盘上", emptyList<File>(), icons())
+        }
+        respond = { cacheable() }
+        assertNotNull(loader().verified())
+    }
+
     @Test
     fun anSvgIconIsNotEvenRequested() {
         assertNull(loader().verified(path = "icon.svg"))

@@ -199,7 +199,7 @@
     },
     {
       "p": "core/designsystem/src/main/assets/platform/README.md",
-      "h": "5117887c6e8cfb7ab18c37af923c03d377a535b8e48f9c509db1101e2f4a0faa"
+      "h": "a2a5c8a1eb1db14c49f73bb308c34670087de10561fa4598c3bf222ae8c8568e"
     },
     {
       "p": "core/designsystem/src/main/assets/platform/didi.png",
@@ -339,11 +339,11 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PlatformIcons.kt",
-      "h": "2956a1fff20908b4fc56d9384ed9474d86ce9835c280f1a8c953ed71016ad649"
+      "h": "3e5abdf2d1c71492c968711a47f995562fe2d2312d9b743dce9514281efd6194"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceComponents.kt",
-      "h": "2572e05579b1c43681b4de39b2e67fdf94e0d94cf6158db7ddaeb47005d5bfd9"
+      "h": "1b0e92c0540833ec43a242eee4e2a1c61913cc87c8823b2eb05833d565d56010"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt",
@@ -412,6 +412,10 @@
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PendingRegistration.kt",
       "h": "b1383eca540606892d7281a8de443faa540573be38b82cface2a95742fd30a65"
+    },
+    {
+      "p": "core/router/src/main/kotlin/com/couli/core/router/PlacementTargets.kt",
+      "h": "5e217cb6a856133f83815de047314421300f65df14634be0f41d5b6a87ba0c8d"
     },
     {
       "p": "core/router/src/main/kotlin/com/couli/core/router/PushLanding.kt",

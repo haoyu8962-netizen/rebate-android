@@ -274,7 +274,7 @@ class AppProductImages(
 
     private suspend fun fetchIcon(key: Key): Icon? =
         exchange(key, limited = true, failed = { null }) { response ->
-            val bytes = if (response.isProductImage()) response.body.bytesWithinLimit() else null
+            val bytes = if (response.code == OK && response.isProductImage()) response.body.bytesWithinLimit() else null
             bytes?.let { Icon(it, stored = null, storable = !response.cacheControl.noStore) }
         }
 
@@ -359,6 +359,7 @@ class AppProductImages(
 }
 
 private const val IMAGE = "image"
+private const val OK = 200
 private const val MAX_BYTES = 5L * 1024 * 1024
 
 /** 可用的商品图应答：成功、是图片、声明的长度不超上限。 */

@@ -1,6 +1,11 @@
 package com.couli.feature.home
 
 import com.couli.core.home.HomeCard
+import com.couli.core.home.HomeDropReason
+import com.couli.core.home.HomeDropped
+import com.couli.core.home.HomePage
+import com.couli.core.router.PlacementTargets
+import com.couli.core.router.RouteAvailability
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -9,18 +14,26 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 搜索结果顶部运营位（B4-07）：只认一个独立位置、只放四种站内目标、按投放时间自动撤下；配错就不显示，不拿首页内容兜底。 */
+/** 搜索结果顶部运营位（B4-07）：只认一个独立位置、只放本端能打开的站内目标、按投放时间自动撤下；配错就不显示，不拿首页内容兜底。 */
 class SearchTopPageTest {
-    private fun read(
+    private fun page(
         sections: String,
         pageKey: String = "search",
-        version: String = VERSION,
-    ): HomeCard? =
+    ): HomePage =
         searchTopPage(
             Json.parseToJsonElement("""{"page_key":"$pageKey","version":1,"sections":[$sections]}""").jsonObject,
             "android",
-            version,
-        )?.kept?.single()
+            VERSION,
+        ) { target ->
+            PlacementTargets.opens(target.route, target.routeParams, RouteAvailability.all(VERSION)) {
+                it["url"].toString().startsWith("\"https://h5.example.test/")
+            }
+        }
+
+    private fun read(
+        sections: String,
+        pageKey: String = "search",
+    ): HomeCard? = page(sections, pageKey).kept.singleOrNull()
 
     private fun banner(
         vararg actions: String,
@@ -53,6 +66,46 @@ class SearchTopPageTest {
         val card = read(banner(*(refused + allowed).toTypedArray())) as HomeCard.Banner
         assertEquals(listOf("Search", "Help"), card.items.map { it.action.route })
         assertNull("一个能用的都没有就不显示", read(banner(*refused.toTypedArray())))
+    }
+
+    private fun web(url: String) = """{"route":"WebPage","params":{"url":"$url"}}"""
+
+    /** 站内网页只认名单里的来源；没放行的路由去掉；同一块里别的条目不受影响（BR-TEXT-30）。 */
+    @Test fun listedWebPagesStayAndUnreleasedOnesGo() {
+        val topic = "https://h5.example.test/topic"
+        val card =
+            read(
+                banner(
+                    web(topic),
+                    web("https://other.example.test/topic"),
+                    web("http://h5.example.test/topic"),
+                    """{"route":"HotRankList"}""",
+                    """{"route":"Messages"}""",
+                ),
+            ) as HomeCard.Banner
+        assertEquals(listOf("WebPage", "Messages"), card.items.map { it.action.route })
+        assertEquals(
+            "\"$topic\"",
+            card.items
+                .first()
+                .action.routeParams["url"]
+                .toString(),
+        )
+        assertNotNull((read(scroll(more = web(topic))) as HomeCard.ProductScroll).moreAction)
+        assertNull((read(scroll(more = web("https://other.example.test/"))) as HomeCard.ProductScroll).moreAction)
+    }
+
+    @Test fun removedItemsLeaveAReason() {
+        val help = """{"route":"Help"}"""
+        assertEquals(emptyList<HomeDropped>(), page(banner(help)).dropped)
+        val expected = listOf(HomeDropped("search_top", "banner", 1, HomeDropReason.BAD_ACTION))
+        assertEquals("少了一条", expected, page(banner(help, """{"route":"Wallet"}""")).dropped)
+        assertEquals("一条不剩也要记", expected, page(banner("""{"route":"Wallet"}""")).dropped)
+        assertEquals(
+            "【更多】去不了也要记",
+            listOf(HomeDropped("search_top", "product_scroll", 1, HomeDropReason.BAD_ACTION)),
+            page(scroll(more = """{"route":"Wallet"}""")).dropped,
+        )
     }
 
     @Test fun onlyTheNamedSlotOfTheSearchPageCounts() {

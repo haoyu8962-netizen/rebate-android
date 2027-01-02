@@ -9,13 +9,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.home.HomeCard
+import com.couli.core.home.HomeDropReason
+import com.couli.core.home.HomeDropped
 import com.couli.core.home.HomeJson
 import com.couli.core.home.HomePage
 import com.couli.core.home.HomeSourceKind
 import com.couli.core.home.RouteTarget
-import com.couli.core.router.RouteAvailability
-import com.couli.core.router.RouteParams
-import com.couli.generated.Routes
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,26 +22,41 @@ import kotlinx.serialization.json.JsonPrimitive
 internal const val SEARCH_PAGE_KEY = "search"
 private const val SEARCH_TOP = "search_top"
 
-/** 搜索只读一个独立运营位。不接受首页兜底、外链、交易或账户动作。剩余目标仍交 Router 复核。 */
+/**
+ * 搜索只读一个独立运营位，不拿首页内容兜底。条目能不能放由 [opens] 定（BR-TEXT-30）：不合的只去掉那一条，原因记进 [HomePage.dropped]；
+ * 一条不剩、位置不对或内容不合时 [HomePage.kept] 为空。
+ */
 internal fun searchTopPage(
     raw: JsonObject,
     platform: String,
     version: String,
-): HomePage? {
+    opens: (RouteTarget) -> Boolean,
+): HomePage {
     val section = (raw["sections"] as? JsonArray)?.singleOrNull() as? JsonObject
     val page = HomeJson.parse(raw, platform, version)
-    val card = page.kept.singleOrNull()?.takeIf { section != null && page.pageKey == SEARCH_PAGE_KEY && it.id == SEARCH_TOP } ?: return null
+    if (section == null || page.pageKey != SEARCH_PAGE_KEY) return page.copy(kept = emptyList(), dropped = emptyList())
+    val card = page.kept.singleOrNull()?.takeIf { it.id == SEARCH_TOP }
+    val dropped = page.dropped.toMutableList()
+
+    fun refuse(source: HomeCard) {
+        dropped += HomeDropped(source.id, source.type, source.version, HomeDropReason.BAD_ACTION)
+    }
+
     val safe =
         when (card) {
             is HomeCard.Banner -> {
-                card.copy(items = card.items.filter { it.action.accepted(version) }).takeIf { it.items.isNotEmpty() }
+                val items = card.items.filter { opens(it.action) }
+                if (items.size < card.items.size) refuse(card)
+                card.copy(items = items).takeIf { items.isNotEmpty() }
             }
 
             is HomeCard.ProductScroll -> {
-                val source = section?.get("data_source") as? JsonObject
+                val source = section["data_source"] as? JsonObject
                 val pool = source?.get("pool_id") as? JsonPrimitive
+                val more = card.moreAction?.takeIf(opens)
+                if (more != card.moreAction) refuse(card)
                 card
-                    .copy(moreAction = card.moreAction?.takeIf { it.accepted(version) })
+                    .copy(moreAction = more)
                     .takeIf { it.source.kind == HomeSourceKind.PRODUCT_POOL && pool?.isString == true && pool.content.isNotBlank() }
             }
 
@@ -50,13 +64,7 @@ internal fun searchTopPage(
                 null
             }
         }
-    return safe?.let { page.copy(kept = listOf(it)) }
-}
-
-private fun RouteTarget.accepted(version: String): Boolean {
-    val spec = Routes.spec(route) ?: return false
-    return route in setOf("Help", "Notice", "Search", "ProductDetail") &&
-        RouteAvailability.available(route, version) && RouteParams.isValid(spec, routeParams)
+    return page.copy(kept = listOfNotNull(safe), dropped = dropped)
 }
 
 /** 横幅由用户手动翻页，不干扰结果列表的滚动与读屏。 */

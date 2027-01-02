@@ -21,6 +21,7 @@ import com.couli.core.wallet.WalletRateGate
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonObject
 
 /** App 给首页控制器的能力（都在主线程调用）。 */
 interface HomeHost {
@@ -98,6 +99,8 @@ class HomeDeps(
     val purchaseStatus: (String) -> String? = { null },
     /** 此刻本端能打开的路由名（App 传 Router 的可用路由）：【更多】去不了就不显示。 */
     val routes: () -> Set<String> = { RouteAvailability.all(appVersion) },
+    /** WebPage 的参数是不是名单内的站内网页（App 传 Router 用的同一份名单）；搜索结果页置顶位用，没接时都不算。 */
+    val webAllowed: (JsonObject) -> Boolean = { false },
     /** 这件商品（平台、product_key）这次使用里已经知道买不了：首页不再出现（BR-PRICE-14）。记录由 App 持有，首页只读。 */
     val unbuyable: (String, String) -> Boolean = { _, _ -> false },
     val dedupe: CardErrorDedupe = CardErrorDedupe(),

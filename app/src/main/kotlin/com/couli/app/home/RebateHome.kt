@@ -144,7 +144,7 @@ internal fun PlatformStrip(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
             ) {
-                PlatformIcon(code, Modifier.size(54.dp).clip(CircleShape), size = PlatformIconSize.HOME)
+                PlatformIcon(code, Modifier.size(54.dp), size = PlatformIconSize.HOME)
                 Text(ClipboardRules.displayNameOf(code), color = CouliColors.textPrimary, style = CouliTextStyles.bodySemibold)
                 Text(
                     RebateCopy.SHOP,

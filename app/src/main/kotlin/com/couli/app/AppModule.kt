@@ -15,6 +15,7 @@ import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
 import com.couli.app.clientcore.NetworkRecoveryMonitor
+import com.couli.app.clientcore.PlatformIconImages
 import com.couli.app.clientcore.clientPrivacyRaw
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
@@ -1465,6 +1466,17 @@ object AppModule {
     ): AppProductImages =
         AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
             .also { productImagesInstance = it }
+
+    /** 平台图标的后台替换图（BR-TEXT-24）：地址和摘要来自生效配置，下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun platformIconImages(
+        config: AppConfig,
+        privacy: AppPrivacy,
+        images: AppProductImages,
+    ): PlatformIconImages =
+        PlatformIconImages(config.store, { privacy.collectionConclusion }, images::loadVerified)
+            .also { it.connect(privacy) }
 
     /** 存图到系统相册：分享商品页与桥 media.saveImage 共用；下载走商品图的同一个客户端。 */
     @Provides

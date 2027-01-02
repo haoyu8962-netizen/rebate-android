@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -78,8 +80,19 @@ internal fun badgeIconCode(
 ): String = platformCode ?: LEGACY_NAME_CODES[name].orEmpty()
 
 /**
- * 按平台编码画内置官方图标（装饰性，读屏不可见，不单独可聚焦）。暂缺 / 未知编码什么都不画。
- * [remoteUrl] 只是 F-X-05 后台替换图的签名预留：本任务一律走内置图，不下载、不改变画面与读屏。
+ * 后台发布过的替换图（BR-TEXT-24）：平台编码 → 已经核对过摘要、解码好的图。App 在最外层给；没给、没有这个平台、还没取到，都画包内图。
+ */
+val LocalPlatformIconImages = compositionLocalOf<Map<String, ImageBitmap>> { emptyMap() }
+
+/** 这个平台有没有图可画：后台替换图或包内图有一张就算。调用方据此决定留不留图标的位置。 */
+@Composable
+@ReadOnlyComposable
+fun hasPlatformIcon(platformCode: String): Boolean =
+    platformCode in LocalPlatformIconImages.current || platformIconAssetPath(platformCode) != null
+
+/**
+ * 按平台编码画平台图标（装饰性，读屏不可见，不单独可聚焦）：有后台替换图（[LocalPlatformIconImages]）画替换图，否则画包内官方图，
+ * 大小相同；两张都没有就什么都不画。[remoteUrl] 是旧签名，不使用：组件不下载，替换图只从 [LocalPlatformIconImages] 来。
  */
 @Composable
 fun PlatformIcon(
@@ -88,9 +101,12 @@ fun PlatformIcon(
     size: PlatformIconSize = PlatformIconSize.BADGE,
     @Suppress("UnusedParameter") remoteUrl: String? = null,
 ) {
-    val path = platformIconAssetPath(platformCode) ?: return
     val assets = LocalContext.current.assets
-    val bitmap = remember(path) { PlatformIconCache.load(assets, path) } ?: return
+    val path = platformIconAssetPath(platformCode)
+    val bitmap =
+        LocalPlatformIconImages.current[platformCode]
+            ?: remember(path) { path?.let { PlatformIconCache.load(assets, it) } }
+            ?: return
     Image(bitmap = bitmap, contentDescription = null, modifier = modifier.size(size.dp))
 }
 
