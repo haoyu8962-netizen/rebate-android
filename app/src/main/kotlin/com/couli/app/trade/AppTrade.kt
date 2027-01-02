@@ -36,6 +36,7 @@ import com.couli.feature.trade.OpenPurchaseController
 import com.couli.feature.trade.PlatformStatusOverrides
 import com.couli.feature.trade.PurchaseEnv
 import com.couli.feature.trade.PurchasePending
+import com.couli.feature.trade.PurchasePhase
 import com.couli.feature.trade.PurchaseToast
 import com.couli.feature.trade.TaobaoAuthFlow
 import com.couli.feature.trade.TradeJumpExecutor
@@ -321,6 +322,17 @@ class AppTrade(
 
     /** 授权进行中的敏感浮层（APP-07 剪贴板：AuthSheet、auth_jump 执行中时回前台不读）；没有为 null。遍历的是不可变快照 [live]。 */
     fun sensitiveOverlay(): String? = live.firstNotNullOfOrNull { it.authOverlay }
+
+    /**
+     * 此刻是不是正在购买或授权（任一活着的发起页）：正在打开的加载层、各确认框与半屏、授权进行中、外跳进行中，以及这几步之间的间隙。
+     * 超时条留在页面里、不挡操作，不算。
+     */
+    fun purchaseShowing(): Boolean =
+        live.any { page ->
+            val state = page.state.value
+            state.phase == PurchasePhase.LOADING || state.dialog != null || page.proceeding || page.authOverlay != null ||
+                page.jumping.value
+        }
 
     fun release(controller: OpenPurchaseController) {
         controller.leave()

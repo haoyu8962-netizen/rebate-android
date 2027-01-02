@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.couli.app.BuildConfig
+import com.couli.app.login.AfterLoginFill
 import com.couli.app.privacy.ConsentEvent
 import com.couli.app.variantDeepLinkConfig
 import com.couli.core.config.EnvironmentGate
@@ -126,7 +127,10 @@ class AppRouting
         val similarOrigins = SimilarOrigins()
 
         /** 邀请链接带来的码，交给它打开的那一页「填写邀请码」（进程内交接，不进路由参数）。 */
-        val invitePrefill = InvitePrefill()
+        val invitePrefill = PageHandoff<String>()
+
+        /** 登录成功后打开「填写邀请码」时要另外显示的（进程内交接，不进路由参数）。 */
+        internal val loginFill = PageHandoff<AfterLoginFill>()
 
         /**
          * 邀请链接的分流（BR-INV-04 细则「邀请链接拉起 App」）：InviteLink 不是页面，守卫放行后把链接里的原始码交给它（AppLogin 接 InviteLinkEntry），
@@ -444,6 +448,13 @@ class AppRouting
              * DeleteAccount 走 [TracingNavigator.showUpgradePrompt] 的 10007 只提示分支）；在覆盖里（只可能是 Debug / Staging 状态文件）照常可用。
              * 与 iOS DeleteAccountEntry.sinceIOS = nil 同口径（D10-2903 ②(b)）。开门归 APP-13a-OPEN-android：前置见 NATIVE/followups.md 同名一节
              * （FU-AND-DELETION-10010-REVERIFY、-COOLING-LOCKED-TEXT、-TEXT-KEYS、FU-AND-DELETION-REAPPLY-STALE-KEY 修完 + 注销须知法务定稿）。
+             *
+             * InviteBackfill（填写邀请码，BR-INV-03、BR-INV-07）和注销账号各开各的门。它写邀请关系、影响分佣归谁，下面几条都满足、负责人同意放行后，才从这里去掉：
+             * - 在 staging 用真实服务端走通规划/10 AC-S1-182 里安卓的短信登录各步：新号选填、跳过、带码没生效、购买触发的登录不出、邀请链接预填，
+             *   并核对服务端记下的邀请关系；
+             * - 服务端的绑定开关（BR-INV-21）关着时，这一页、「我的」补填入口和登录后的提示都按规则收起或说明原因；
+             * - 第三方登录还没开放，或者它的新号已按 BR-INV-03 细则先整页绑手机、再进这一页。
+             * 开门后「我的」补填入口、邀请链接、新号登录后的一步会一起出现（都看 [availableRoutes]），不用另外改。
              */
             val RELEASE_GATED_ROUTES: Set<String> = setOf(DELETE_ACCOUNT, "InviteBackfill")
 

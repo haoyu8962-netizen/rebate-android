@@ -962,6 +962,7 @@ object AppModule {
             val board = clipboard.get()
             val shop = trade.get()
             login.configChanges = shop.configChanges
+            login.purchaseShowing = shop::purchaseShowing
             board.connectModalSources(trade = shop, login = login, update = update)
             // 换号的生产通知（G07，代码复审 r1 S2-2）：网络层每次保存 / 清理会话都转给剪贴板，由它按登录世代判断是否换号、清商品摘要；
             // 每次取当前实例（不捕获构造时的对象）

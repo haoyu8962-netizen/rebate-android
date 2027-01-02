@@ -35,7 +35,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "6543758b2f7a4d319e1df575f4772f7192e54bacf58f7206da88fd3de08fefa7"
+      "h": "26bbb1bb85de567a327e2d4de134969ca91149e1425c3fd56cf0ea0f89afc8b7"
     },
     {
       "p": "contract.lock",
@@ -559,7 +559,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "678d35f5d55eac96206e969be807f40f89dfe30b22aaee6167e2fcb231aa0bb2"
+      "h": "2ecdf2f728850da32a138af1bdc236a078c7710c8d2a149a6464352923cb390f"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",

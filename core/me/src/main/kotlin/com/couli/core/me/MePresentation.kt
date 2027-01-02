@@ -145,7 +145,8 @@ object MeView {
         return MeViewModel(
             loginPrompt = false,
             inviteCode = me.string("invite_code"),
-            inviterTextKey = if (me.bool("inviter_bound") == true) INVITER_BOUND_KEY else INVITER_UNBOUND_KEY,
+            // 绑定成功后、还没重新取到时没有这一项：不写（BR-INV-18）
+            inviterTextKey = me.bool("inviter_bound")?.let { if (it) INVITER_BOUND_KEY else INVITER_UNBOUND_KEY },
             withdrawableFen = balance?.fen("withdrawable_fen"),
             estimatedFen = balance?.fen("estimated_total_fen"),
             masked = masked,

@@ -143,13 +143,13 @@ private fun HubLayout(
     }
 }
 
-private const val HUB_MAX_WIDTH = 600
+internal const val HUB_MAX_WIDTH = 600
 
 /** 字放得比这还大时，横幅不画插图，并排的东西改成上下排。 */
 private const val WIDE_MAX_SCALE = 1.3f
 
 @Composable
-private fun stacked(): Boolean = LocalDensity.current.fontScale > WIDE_MAX_SCALE
+internal fun stacked(): Boolean = LocalDensity.current.fontScale > WIDE_MAX_SCALE
 
 @Composable
 private fun HubCard(

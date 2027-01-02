@@ -2011,6 +2011,9 @@ class OpenPurchaseController(
 
     private fun permitted(attempt: PurchaseAttempt): Boolean = permit?.let { it.attempt === attempt && live(it) } == true
 
+    /** 已经拿到购买方案、正要往下走（例如在查下单须知）：屏上可能暂时没有弹层，此刻盖住这一页，这次购买就停了。只读，不影响购买。 */
+    val proceeding: Boolean get() = ready?.let { permitted(it.attempt) } == true
+
     /** 本页这次尝试的待办归属标记。 */
     private fun ownerTag(attempt: PurchaseAttempt): String = "$pageTag#${attempt.click}"
 

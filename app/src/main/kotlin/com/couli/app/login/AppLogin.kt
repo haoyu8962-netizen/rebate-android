@@ -65,7 +65,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.longOrNull
 
-/** 登录成功后在外壳上显示的提示（邀请码绑定成功、未生效都只出轻提示；BR-INV-06 细则）。 */
+/** 登录成功后在外壳上显示的提示（邀请码绑定成功，或没生效又不进「填写邀请码」页；BR-INV-06 细则）。 */
 sealed interface LoginNotice {
     data object InviteBound : LoginNotice
 
@@ -165,6 +165,9 @@ class AppLogin(
 
             override fun start(millis: Long) = meReadGate.start(millis)
         }
+
+    /** 新号登录成功后的「填写邀请码」一步。须在 init 之前初始化（[publish] 要用）。 */
+    private val postLoginInvite = PostLoginInvite(this, client, tokens, routing, meReadLimit(), sessionScope)
 
     /** 最近一次第三方登录的方式（并号确认正文的 {provider_name}；Android 只有微信）。 */
     private var lastProvider: String = OAuthProvider.WECHAT
@@ -318,6 +321,7 @@ class AppLogin(
         resumePending: Boolean,
     ) {
         if (state == SessionState.RESTRICTED) restrictedEpoch = tokens.loginEpoch
+        postLoginInvite.beforeSessionPublished()
         routing.updateSession(state, resumePending)
     }
 
@@ -450,6 +454,9 @@ class AppLogin(
     /** /v1/config.invite 的现读（AppModule 接 AppTrade.inviteConfig）：邀请奖励活动的开关与金额，没配为 null。 */
     var inviteConfig: () -> JsonObject? = { null }
 
+    /** 此刻是不是正在购买或授权（AppModule 接 AppTrade.purchaseShowing）；没接为不是。 */
+    var purchaseShowing: () -> Boolean = { false }
+
     /** 配置每变一次发一次（AppModule 接 AppTrade.configChanges）：开着的登录页据此重取奖励一句。 */
     var configChanges: Flow<Any> = emptyFlow()
 
@@ -537,6 +544,10 @@ class AppLogin(
     fun guideGo() {
         consumeNotice()
         open(RouteNames.BIND_PHONE)
+    }
+
+    internal fun showMessage(text: String) {
+        mutableNotice.value = LoginNotice.Message(text)
     }
 
     fun consumeNotice() {
@@ -730,17 +741,17 @@ class AppLogin(
     }
 
     private fun onLoggedIn(outcome: LoginOutcome) {
-        mutableNotice.value =
-            when (outcome.inviteResult) {
-                INVITE_BOUND -> LoginNotice.InviteBound
-                INVITE_FAILED -> LoginNotice.Message(inviteFailedText(outcome.inviteCode))
-                else -> null
-            }
+        val rejected = if (outcome.inviteResult == INVITE_FAILED) inviteFailedText(outcome.inviteCode) else null
+        val fill = AfterLoginFill(rejected, limited = rejected != null && outcome.inviteCode == RATE_LIMITED)
+        val bound = outcome.inviteResult == INVITE_BOUND
+        // 先换掉上一条提示：offer 可能当场就提示原因
+        mutableNotice.value = if (bound) LoginNotice.InviteBound else null
+        if (!bound && !postLoginInvite.offer(outcome.isNewUser, fill)) rejected?.let(::showMessage)
     }
 
     /**
      * 「刚才的邀请码未生效：{原因}」（BR-INV-06 细则，原因取 BR-TEXT-14 表 A）。码缺失或不在这几个里时用 50001 的通用句，不留空原因。
-     * 「填写邀请码」页在正式包里没有开放，所以仍可补填的情形也只轻提示，不引导去补填；开放后按 BR-INV-03 细则改为进入该页。
+     * 新号仍可补填时写在「填写邀请码」页顶部，其余情形用轻提示（[PostLoginInvite]）。
      */
     private fun inviteFailedText(code: Int?): String {
         val known = code?.takeIf { it in INVITE_FAILED_CODES } ?: GENERIC_ERROR
@@ -808,9 +819,10 @@ class AppLogin(
         const val INVITE_BOUND = "bound"
         const val INVITE_FAILED = "failed"
         const val GENERIC_ERROR = 50001
+        const val RATE_LIMITED = 42901
 
         /** 随登录绑定失败时服务端会给的码。 */
-        val INVITE_FAILED_CODES = setOf(30401, 30403, 30408, 42901, GENERIC_ERROR)
+        val INVITE_FAILED_CODES = setOf(30401, 30403, 30408, RATE_LIMITED, GENERIC_ERROR)
 
         /** 桥调用打开登录页后，等登录页出现在回退栈里的最长时间。 */
         const val ENTRY_WAIT_MS = 5_000L

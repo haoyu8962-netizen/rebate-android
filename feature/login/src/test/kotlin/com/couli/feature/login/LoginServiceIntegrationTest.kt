@@ -189,6 +189,7 @@ class LoginServiceIntegrationTest {
             assertEquals("共性第 2 条：先关登录页，再通知会话，再交 Router", listOf("close_login", "session_changed", "resume_pending"), host.events)
             assertEquals("交 Router 时会话已保存", "access-one", host.sessionAtResume)
             assertEquals("bound", outcome.inviteResult)
+            assertTrue("是新号", outcome.isNewUser)
             val sent = body(requests.single())
             assertEquals("""{"privacy":3,"agreement":2}""", sent["legal_versions"])
             assertEquals("2023-11-14T22:13:20Z", sent["consent_at"])
