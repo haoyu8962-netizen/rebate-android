@@ -12,6 +12,7 @@ import com.couli.core.network.SessionIdentity
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -125,7 +126,8 @@ internal class FakeBaichuan(
         return available
     }
 
-    override fun open(value: String): BaichuanOpenResult = if (available) BaichuanOpenResult.LAUNCHED else BaichuanOpenResult.INIT_FAILED
+    override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult =
+        if (available) BaichuanOpenResult.LAUNCHED else BaichuanOpenResult.INIT_FAILED
 
     override val supportsSdkToken: Boolean get() = sdkToken
 
@@ -301,9 +303,12 @@ internal object TradeFixtures {
         vararg steps: Pair<String, String>,
         expireAt: String = "2026-10-02T09:45:00+08:00",
     ): String {
-        val all = steps.map { (type, value) -> """{"type":"$type","value":"$value"}""" }
+        val all = steps.map { (type, value) -> """{"type":"$type","value":"$value"${if (type == "sdk") sdkUrl(value) else ""}}""" }
         return """{"primary":${all.first()},"fallbacks":[${all.drop(1).joinToString(",")}],"expire_at":"$expireAt"}"""
     }
+
+    /** sdk 步骤必带的打开指令（契约 JumpStep.sdk，BaichuanOpen 的 url 分支）。 */
+    private fun sdkUrl(url: String) = ""","sdk":{"provider":"baichuan","open_by":"url","url":"$url"}"""
 
     /** 测试墙上时钟：2026-10-02T09:30:00+08:00（方案 expire_at 09:45 之前）。 */
     val NOW: Long =

@@ -11,6 +11,7 @@ import com.couli.core.network.ReplayMode
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import com.couli.feature.trade.AuthCredential
 import com.couli.feature.trade.AuthStepResult
 import com.couli.feature.trade.JumpPorts
@@ -132,7 +133,7 @@ internal class PurchaseVisualPorts :
 
     override fun retryInitIfFailed(): Boolean = false
 
-    override fun open(value: String): BaichuanOpenResult {
+    override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult {
         sdkOpens += 1
         return BaichuanOpenResult.INIT_FAILED
     }

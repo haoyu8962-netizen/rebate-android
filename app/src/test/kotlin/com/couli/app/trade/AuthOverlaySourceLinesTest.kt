@@ -16,7 +16,7 @@ import org.junit.Test
  * - l01–l03：中转页、SDK 绑定的 import 与全部被钉的方法（含 showDialog）；
  * - v01（R4-1）：VariantBaichuan.kt 整个文件（SdkBaichuanAdapter 的实参、activity.listen、返回的就是它），任何一处套一层都对不上；
  * - v02：AppModule 把 variantBaichuanAdapter(…) 的结果直接交给 AppTrade；v03：产品源码里 BaichuanSdkPort 只有 AlibcSdkPort 一个实现、没有委托包装；
- * - c01（R4-3）：绑定层四个码与 CODE_NOT_LAUNCHED、CODE_NOT_PERMITTED 两两不同。
+ * - c01（R4-3）：绑定层五个码与 CODE_NOT_LAUNCHED、CODE_NOT_PERMITTED 两两不同。
  */
 class AuthOverlaySourceLinesTest {
     private val trampoline = normalize(read("$SDK_DIR/BaichuanAuthActivity.kt"))
@@ -120,7 +120,8 @@ class AuthOverlaySourceLinesTest {
     @Test
     fun c01_everyBindingCodeIsDistinct() {
         val literal = Regex("""const val (CODE_\w+)=(-\d+)""").findAll(port).associate { it.groupValues[1] to it.groupValues[2].toInt() }
-        assertEquals("绑定层的四个码", setOf("CODE_EMPTY_TOKEN", "CODE_NOT_NUMERIC", "CODE_OVERLAY_FAILED", "CODE_INIT_THREW"), literal.keys)
+        val own = setOf("CODE_EMPTY_TOKEN", "CODE_NOT_NUMERIC", "CODE_OVERLAY_FAILED", "CODE_INIT_THREW", "CODE_NOT_INSTALLED")
+        assertEquals("绑定层的五个码", own, literal.keys)
         assertEquals("都写成字面量", literal.size, Regex("""const val CODE_""").findAll(port).count())
         val all =
             literal +
@@ -362,9 +363,17 @@ class AuthOverlaySourceLinesTest {
                 "android.app.Application",
                 "com.alibaba.alibclogin.AlibcLogin",
                 "com.alibaba.alibcprotocol.callback.AlibcLoginCallback",
+                "com.alibaba.alibcprotocol.callback.AlibcTradeCallback",
+                "com.alibaba.alibcprotocol.param.AlibcBizParams",
+                "com.alibaba.alibcprotocol.param.AlibcDegradeType",
+                "com.alibaba.alibcprotocol.param.AlibcShowParams",
+                "com.alibaba.alibcprotocol.param.AlibcTaokeParams",
+                "com.alibaba.alibcprotocol.param.OpenType",
+                "com.baichuan.nb_trade.AlibcTrade",
                 "com.baichuan.nb_trade.callback.AlibcTradeInitCallback",
                 "com.baichuan.nb_trade.core.AlibcTradeSDK",
                 "com.couli.app.R",
+                "com.couli.core.tradejump.BaichuanOpenTarget",
                 "com.couli.core.tradejump.BaichuanSdkPort",
                 "com.randy.alibcextend.auth.AuthCallback",
                 "com.randy.alibcextend.auth.TopAuth",
@@ -375,8 +384,26 @@ class AuthOverlaySourceLinesTest {
         const val CALLBACK_HEAD =
             "private fun authCallback(trampoline:Activity,succeeded:(token:String,expire:String?)->Unit," +
                 "failed:(code:Int,msg:String?)->Unit):AuthCallback=object:AuthCallback{"
+        const val OPEN_HEAD =
+            "override fun open(activity:Any,target:BaichuanOpenTarget,onSuccess:(code:Int)->Unit,onFailure:(code:Int)->Unit){"
         val PORT =
             mapOf(
+                OPEN_HEAD to
+                    lines(
+                        "val host=activity as?Activity?:return onFailure(BaichuanSdkPort.CODE_NOT_LAUNCHED)",
+                        "if(application.packageManager.getLaunchIntentForPackage(TAOBAO_PACKAGE)==null)" +
+                            "return onFailure(CODE_NOT_INSTALLED)",
+                        "val succeeded=onSuccess",
+                        "val failed=onFailure",
+                        "val callback=object:AlibcTradeCallback{override fun onSuccess(code:Int,data:Any?)=succeeded(code)",
+                        "override fun onFailure(code:Int,msg:String?)=failed(code)}",
+                        "val show=AlibcShowParams().apply{openType=OpenType.Native",
+                        "degradeType=AlibcDegradeType.NONE}",
+                        "when(target){is BaichuanOpenTarget.Url->{AlibcTrade.openByUrl(host,target.url,show,null,hashMapOf(),callback)}",
+                        "is BaichuanOpenTarget.Detail->{val item=AlibcBizParams().apply{id=target.itemId}",
+                        "val taoke=AlibcTaokeParams(target.pid).apply{relationId=target.relationId}",
+                        "AlibcTrade.openByCode(host,DETAIL_SUITE,item,show,taoke,hashMapOf(),callback)}}",
+                    ),
                 SHOW_AUTH_HEAD to
                     lines(
                         "val host=activity as?Activity",

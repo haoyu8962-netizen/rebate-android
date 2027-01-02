@@ -3,6 +3,7 @@ package com.couli.feature.trade
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -14,8 +15,9 @@ import org.junit.Test
 
 /**
  * CT-LOCK-01：JumpStep 新增可选 sdk（BaichuanOpen）、OpenLinkResult 的 jump 步骤可带它。手写解析一律忽略新字段、不当坏数据：
- * 方案步骤、执行结果、交给百川的值（仍是 value）与不带 sdk 时完全相同（按 sdk 执行归百川接入任务，G05）；link_jump 只多一个
- * sdk_open_by（原值，只在 sdk 步骤）。
+ * 方案步骤与模拟执行不受它影响；执行器按 sdk 对象交给百川（G05 当时留给百川接入任务，见 [SdkStepExecutionTest]），步骤的 value 只为
+ * 日志与兼容；link_jump 只多一个 sdk_open_by（原值，只在 sdk 步骤）。契约可选的 sku_id 不交给 SDK：5.0.2.6 的详情套件没有这个参数
+ * （AlibcBizParams 只有 id / shopId / sellerId / extParams），服务端也不下发。
  * 30102 / 30111 的新 reason sharer_auth_invalid：open 错误动作按生成表 retry_kind_by_reason=never 只提示（notice，不弹授权、
  * 不给无返利购买）；不带 reason 时仍是授权动作（R1-01；购买链路见 CtLock01SharerAuthInvalidPurchaseTest）。
  */
@@ -38,15 +40,15 @@ class CtLock01JumpStepSdkTest {
     private class RecordingBaichuan(
         private val result: BaichuanOpenResult,
     ) : BaichuanAdapter {
-        val opened = mutableListOf<String>()
+        val opened = mutableListOf<BaichuanOpenTarget>()
         override val ready: Boolean get() = true
 
         override fun initialize(): Boolean = true
 
         override fun retryInitIfFailed(): Boolean = true
 
-        override fun open(value: String): BaichuanOpenResult {
-            opened += value
+        override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult {
+            opened += target
             return result
         }
 
@@ -72,26 +74,19 @@ class CtLock01JumpStepSdkTest {
     }
 
     @Test
-    fun executorHandsValueToTheSdkAndReportsOnlyOpenByInAddition() =
+    fun executorHandsTheSdkObjectToTheSdkAndReportsOnlyOpenByInAddition() =
         runTest {
+            val target = BaichuanOpenTarget.Detail(itemId = "6543210987", pid = "mm_1_2_3", relationId = "r1")
+            val fields = setOf("phase", "attempt_id", "link_id", "union_platform", "step", "result", "duration_ms", "installed")
             for (sdkResult in listOf(BaichuanOpenResult.LAUNCHED, BaichuanOpenResult.FAILED, BaichuanOpenResult.INIT_FAILED)) {
-                val runs =
-                    listOf(false, true).map { withSdk ->
-                        val baichuan = RecordingBaichuan(sdkResult)
-                        val ports = FakePorts(installed = "true", appLaunches = false)
-                        val events = mutableListOf<JsonObject>()
-                        val executor = TradeJumpExecutor(ports, baichuan, { events += it }, { 0L }, { TradeFixtures.NOW })
-                        val outcome = executor.execute(plan(withSdk), "taobao", "true", PurchaseIdentity("attempt-1", "link-1"))
-                        listOf(outcome, baichuan.opened, ports.launched, events)
-                    }
-                assertEquals("sdk=$sdkResult", runs[0].take(3), runs[1].take(3))
-                @Suppress("UNCHECKED_CAST")
-                assertEquals("value goes to the SDK, not sdk.*", listOf("6543210987"), runs[1][1] as List<String>)
-                @Suppress("UNCHECKED_CAST")
-                    val (without, events) = runs.map { it[3] as List<JsonObject> }
-                assertEquals("其余字段相同", without, events.map { JsonObject(it - "sdk_open_by") })
-                assertFalse("没有 sdk 对象时不带", without.any { "sdk_open_by" in it })
+                val baichuan = RecordingBaichuan(sdkResult)
+                val ports = FakePorts(installed = "true", appLaunches = false)
+                val events = mutableListOf<JsonObject>()
+                val executor = TradeJumpExecutor(ports, baichuan, { events += it }, { 0L }, { TradeFixtures.NOW })
+                executor.execute(plan(withSdk = true), "taobao", "true", PurchaseIdentity("attempt-1", "link-1"))
+                assertEquals("sdk=$sdkResult：交给 SDK 的是 sdk 对象里的目标", listOf<BaichuanOpenTarget>(target), baichuan.opened)
                 events.forEach {
+                    assertEquals("其余字段不变", fields, it.keys - "sdk_open_by")
                     val expected = if (it["step"] == JsonPrimitive("sdk")) JsonPrimitive("code") else null
                     assertEquals("只有 sdk 步骤带原值", expected, it["sdk_open_by"])
                 }

@@ -33,7 +33,7 @@
   {"h": "51ada6c53be397f259bf54e86338cdd7f92d5f688825535b5719a09d994c6633", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "a9b77e47cf64f7a35c2400b1679ab4a86ea16ec206279a7c3dfb6d3871dc22b5", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
-  {"h": "1ab9156a968dd5c21c231bb0f2dc40e31773aa417c2842c9ef6671cf4af37830", "p": "app/src/main/kotlin/com/couli/app/orders/AppOrders.kt"},
+  {"h": "1d96e9d3e583618c346272b061a520ec10d3d785221a144f3743c163965fe63a", "p": "app/src/main/kotlin/com/couli/app/orders/AppOrders.kt"},
   {"h": "86119d11981712ddd67eec93c0ab7aff1fa668e98b2b2b826bcbe6f6ac8563b8", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
   {"h": "2dbbba22ea63179f42b82655bd34578f0dc1e1f943a0e6d3a2bd9717931d22bf", "p": "app/src/main/kotlin/com/couli/app/routing/AppNavHost.kt"},
   {"h": "80214586f29354d1eaa6e8f40dfade0f6bf14f4811f52b381764aba46d0b4357", "p": "app/src/main/kotlin/com/couli/app/routing/AppRouting.kt"},
@@ -2018,7 +2018,7 @@
   {"h": "6678a2287c8bc8be3e578490144d12d8e99133ba017db5e97c6384d3088b6467", "p": "core/tracker/build.gradle.kts"},
   {"h": "7db89ae3d33f10a8c098a82ca03f592032548a38531bf672188310423a2f2a3a", "p": "core/tracker/src/main/kotlin/com/couli/core/tracker/TrackerModule.kt"},
   {"h": "e9f6f487e024bc346d5125f93e7118abed2e20ef6049cb11072be7912fc94f04", "p": "core/tradejump/build.gradle.kts"},
-  {"h": "f8998bed6ca45c0d197cd6384cfcc785a08099531c6c84efc66f37cc15e509ae", "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/TradeJumpModule.kt"},
+  {"h": "e009be89cad71ac7c791ca8e73a46fe5eabe5738c1948e71a9dd10e0479a9cea", "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/TradeJumpModule.kt"},
   {"h": "260a0e07d4b347de056bd16380834e2999973f6b538feb134b95c5e96f185231", "p": "core/wallet/build.gradle.kts"},
   {"h": "04dbbe0e80794f488e5942d17c393f9cecae2974de5c0441ab0e7b159f7593c7", "p": "core/wallet/src/main/kotlin/com/couli/core/wallet/PayoutLogic.kt"},
   {"h": "40f695df662581bb8d360d3413f598822b161403e6ab01de55a9fdfe94e555d5", "p": "core/wallet/src/main/kotlin/com/couli/core/wallet/SensitiveOutcome.kt"},
@@ -2246,15 +2246,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "8fa62ea625fb2f025a682d9efa220cc6ae779d7501411e0a439926b8fed33939"
+   "h": "979273dbd6942f0d85015ed9623743d4d6c7d9b1630cd52b41542f64ef0e3b2d"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "e62ac66bbcb7d8fe7ec171c77f072e8d702146c7bf634f3be42b12a83bcd81ff"
+   "h": "ce4eecd2015ca859844fad8e1f875464a06c51386579f51456e214419e6cb120"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "c44401e9afb7ffdfda17c548405430c41e9551afe4419a765a0c195d1afc2c37"
+   "h": "a07579bcc4b04d87b3efba2dc0da6a93f1fabe21520047e26a66dfb5c4a48d81"
   }
  ],
  "hostSheetCrops": [

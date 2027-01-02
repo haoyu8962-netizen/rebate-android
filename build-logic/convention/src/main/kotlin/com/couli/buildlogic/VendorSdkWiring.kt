@@ -14,6 +14,7 @@ import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.MapProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputDirectory
@@ -105,8 +106,8 @@ internal fun Project.addVendorSdkSources(
  * 启用 SDK 的 staging（D10-3793 / D10-3799）：
  * - 排除：[VendorApkGuard.jniExcludesFor] 给出的 glob 加进这个变体的 `packaging.jniLibs.excludes`（只改这个变体，debug、release、无包的 staging 不加）；
  * - 构建期断言：[VendorApkGuard.apkCheckRequired] 成立时注册 [VendorApkCheckTask]，读这个变体最终的 APK 产物，命中
- *   [VendorSdkSpec.forbiddenApkFileNames] 就让构建失败。assemble 依赖它（assemble 成功就一定查过），package 以它收尾（只跑 package 或
- *   install 也会查）。
+ *   [VendorSdkSpec.forbiddenApkFileNames] 或缺了 [VendorSdkSpec.requiredApkEntries] 就让构建失败。assemble 依赖它（assemble 成功就一定
+ *   查过），package 以它收尾（只跑 package 或 install 也会查）。
  * 判定都在 [VendorApkGuard]，build-logic 单测测那边；这里只接线。
  */
 internal fun Project.addVendorSdkPackagingGuards(
@@ -126,9 +127,10 @@ internal fun Project.addVendorSdkPackagingGuards(
     val check =
         tasks.register<VendorApkCheckTask>("check$variantName${labelName}SdkApk") {
             group = "verification"
-            description = "${spec.label} SDK：$variantName APK 里不得有 ${spec.forbiddenApkFileNames.joinToString()}（D10-3799）"
+            description = "${spec.label} SDK：$variantName APK 里该有的都有、不该有的都没有（D10-3799）"
             label.set(spec.label)
             forbiddenFileNames.set(spec.forbiddenApkFileNames)
+            requiredEntries.set(spec.requiredApkEntries)
             apkDirectory.set(variant.artifacts.get(SingleArtifact.APK))
             builtArtifactsLoader.set(variant.artifacts.getBuiltArtifactsLoader())
             report.set(reportFile)
@@ -152,6 +154,9 @@ abstract class VendorApkCheckTask : DefaultTask() {
     @get:Input
     abstract val forbiddenFileNames: ListProperty<String>
 
+    @get:Input
+    abstract val requiredEntries: MapProperty<String, String>
+
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val apkDirectory: DirectoryProperty
@@ -167,11 +172,11 @@ abstract class VendorApkCheckTask : DefaultTask() {
         val built = builtArtifactsLoader.get().load(apkDirectory.get())
         val apks = built?.elements?.map { File(it.outputFile) }.orEmpty()
         val forbidden = forbiddenFileNames.get()
-        val failures = VendorApkGuard.apkCheckFailures(apks, forbidden)
+        val failures = VendorApkGuard.apkCheckFailures(apks, forbidden, requiredEntries.get())
         if (failures.isNotEmpty()) {
             throw GradleException(
                 buildString {
-                    append("COULI ${label.get()} sdk: APK 构建期断言失败（D10-3799：带 SDK 的包里不得有 ${forbidden.joinToString()}）：")
+                    append("COULI ${label.get()} sdk: APK 构建期断言失败（D10-3799）：")
                     failures.forEach { append("\n  - ").append(it) }
                 },
             )

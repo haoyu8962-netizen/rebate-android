@@ -36,6 +36,8 @@ data class VendorSdkSpec(
      * 挂在 assemble / package 上，命中就让构建失败。
      */
     val forbiddenApkFileNames: List<String> = emptyList(),
+    /** 有包的 staging 打完包后 APK 里必须有的条目（整个路径匹配的正则 → 缺了会怎样）；和上面同一个断言。 */
+    val requiredApkEntries: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -61,6 +63,12 @@ val BAICHUAN_ANDROID_SDK =
         // app 不调进容器的入口由 app 单测 BaichuanSdkEntryGuardTest 守住。排除后再由构建期断言核对 APK 里确实没有。
         stagingJniExcludes = listOf(VendorApkGuard.JSENGINE_JNI_EXCLUDE),
         forbiddenApkFileNames = listOf(VendorApkGuard.JSENGINE_FILE_NAME),
+        // 缺任何一项 SDK 都初始化失败、打不开淘宝，而构建和单测看不出来（真机逐项核过：缺 V1 签名报 125，图片被改名报 122）
+        requiredApkEntries =
+            mapOf(
+                "res/drawable[^/]*/yw_1222_baichuan\\.jpg" to "安全图片要保持原路径（gradle.properties 的 android.enableResourceOptimizations）",
+                "META-INF/[^/]+\\.(RSA|DSA|EC)" to "要有 V1 签名（StagingSigning 的 enableV1Signing）",
+            ),
     )
 
 /** 清单里的一项：相对 SDK 目录的路径与小写十六进制 SHA-256。 */
@@ -266,12 +274,12 @@ object VendorApkGuard {
         pkg: VendorPackage,
     ): List<String> = if (VendorSdk.enabledFor(buildType, pkg)) spec.stagingJniExcludes else emptyList()
 
-    /** 这个变体要不要注册 APK 构建期断言：只有 SDK 启用的 staging，而且 [VendorSdkSpec.forbiddenApkFileNames] 不为空。 */
+    /** 这个变体要不要注册 APK 构建期断言：只有 SDK 启用的 staging，而且写了不得有或必须有的条目。 */
     fun apkCheckRequired(
         spec: VendorSdkSpec,
         buildType: String?,
         pkg: VendorPackage,
-    ): Boolean = VendorSdk.enabledFor(buildType, pkg) && spec.forbiddenApkFileNames.isNotEmpty()
+    ): Boolean = VendorSdk.enabledFor(buildType, pkg) && (spec.forbiddenApkFileNames.isNotEmpty() || spec.requiredApkEntries.isNotEmpty())
 
     /** APK（zip）条目名里，文件名命中 [forbidden] 的那些（排好序）。目录不限，不分大小写。 */
     fun forbiddenEntries(
@@ -293,19 +301,23 @@ object VendorApkGuard {
         }
 
     /**
-     * 构建期断言的判定：[apks] 是这个变体打出来的全部 APK。一个都没有算失败（fail-closed）；每个 APK 里命中 [forbidden] 的条目各报一行。
+     * 构建期断言的判定：[apks] 是这个变体打出来的全部 APK。一个都没有算失败（fail-closed）；[required] 里没找到的、命中 [forbidden] 的条目各报一行。
      * 返回空表示通过。
      */
     fun apkCheckFailures(
         apks: List<File>,
         forbidden: List<String>,
+        required: Map<String, String> = emptyMap(),
     ): List<String> {
         if (apks.isEmpty()) return listOf("没有找到要检查的 APK")
         return apks.flatMap { apk ->
             if (!apk.isFile) {
                 listOf("APK 不存在：${apk.path}")
             } else {
-                forbiddenEntries(apkEntryNames(apk), forbidden).map { "${apk.name} 里有不允许的原生库 $it" }
+                val names = apkEntryNames(apk)
+                val missing = required.filterKeys { pattern -> names.none(Regex(pattern)::matches) }
+                forbiddenEntries(names, forbidden).map { "${apk.name} 里有不允许的原生库 $it" } +
+                    missing.map { "${apk.name} 里没有 ${it.key}：${it.value}" }
             }
         }
     }

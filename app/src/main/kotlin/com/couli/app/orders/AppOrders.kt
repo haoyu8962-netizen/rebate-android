@@ -51,6 +51,7 @@ import com.couli.feature.orders.OrderListConfig
 import com.couli.feature.orders.OrderListHandle
 import com.couli.feature.orders.OrderListScreen
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -152,6 +153,9 @@ class AppOrders(
 
     /** 回退栈条目 id → 发起购买的页面的待跟单卡（外跳回前台后拉一次）。 */
     private val pages = mutableMapOf<String, PendingPage>()
+
+    /** App 此刻在后台：[onAppBackground] 置上，任一发起页回到前台时清掉。 */
+    private val away = AtomicBoolean()
 
     /** 会话变化对账（F-X-17 补充、F-X-19 及补充二、三）：一份快照、先完成待清理、未知只延后、已知按固定标签对账，对账没完成登记重试。 */
     private val reconciler =
@@ -436,11 +440,14 @@ class AppOrders(
         val id = entryId ?: return null
         return pages.getOrPut(
             id,
-        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts) { env.open(HELP_ROUTE, JsonObject(emptyMap())) } }
+        ) { PendingPage(api, pendingEnv, clock, rateGate, closedAttempts, away) { env.open(HELP_ROUTE, JsonObject(emptyMap())) } }
     }
 
     /** App 真正进了后台（MainActivity.onStop，配置变更除外）：登记过外跳的页都记下离开过，包括此刻盖在下面的。 */
-    fun onAppBackground() = pages.values.forEach { it.onStop() }
+    fun onAppBackground() {
+        away.set(true)
+        pages.values.forEach { it.onStop() }
+    }
 
     /** 一次外跳：在哪个平台、外跳执行时的会话世代（外跳等待前捕获；回到前台后只比较，RC-01 同机制）。列表与详情登记的是同一次时，只拉一次卡。 */
     class PendingJump internal constructor(
@@ -457,6 +464,7 @@ class AppOrders(
         clock: () -> Long,
         rateGate: OrderRateGate,
         closedAttempts: PendingClosedAttempts,
+        private val away: AtomicBoolean,
         private val orderHelp: () -> Unit,
     ) {
         private val pageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -467,10 +475,13 @@ class AppOrders(
         /** 购买执行器报告外跳已执行（拉起平台 App、浏览器或已复制口令）。 */
         fun jumped(platform: String): PendingJump = PendingJump(platform, env.sessionEpoch()).also(::expect)
 
-        /** 接着等另一页登记过的同一次外跳：哪一页先等到用户回来就由哪一页拉，另一页不再拉。 */
+        /**
+         * 接着等另一页登记过的同一次外跳：哪一页先等到用户回来就由哪一页拉，另一页不再拉。淘宝打开后 SDK 的回调可能晚于进后台：
+         * 登记时已经在后台，就是已经离开过。
+         */
         fun expect(jump: PendingJump) {
             awaiting = jump
-            stopped = false
+            stopped = away.get()
         }
 
         /** 离开了 App。 */
@@ -483,6 +494,7 @@ class AppOrders(
          * 还没到）：丢掉这条外跳记录、不拉卡（不替新会话按旧会话的外跳拉卡；之后到达的会话通知照常清卡，RC-01 同机制）。
          */
         fun onStart() {
+            away.set(false)
             val jump = awaiting
             if (jump != null && stopped) {
                 awaiting = null
