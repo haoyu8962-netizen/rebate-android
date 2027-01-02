@@ -177,7 +177,7 @@ internal class ShareHub(
 
     private fun open(card: JsonObject): Boolean {
         val live = board.currentOrigin() == origin && access.allows(HUB) && allowed(card)
-        return live && share.openFromDetail(card.value("platform").orEmpty(), card.value("product_key").orEmpty(), card)
+        return live && share.openFromDetail(card.value("platform").orEmpty(), card.value("product_key").orEmpty(), card, fromHub = true)
     }
 
     /** 选品与进详情都不生成分享物料。只有当前页实际加载的可见卡可用于下一步。 */

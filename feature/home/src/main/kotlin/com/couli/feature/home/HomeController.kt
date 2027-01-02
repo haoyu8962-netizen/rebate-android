@@ -31,6 +31,7 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
 import com.couli.core.network.ResultSignals
+import com.couli.core.router.PlacementTargets
 import com.couli.core.router.RouteParams
 import com.couli.core.wallet.SendProbe
 import com.couli.generated.Routes
@@ -375,7 +376,12 @@ class HomeController(
     private fun showPlacement(raw: JsonObject) {
         val now = deps.clock()
         val placement = activePlacement(raw, now) ?: return
-        val page = searchTopPage(placement.raw, deps.platform, deps.appVersion) ?: return
+        val page =
+            searchTopPage(placement.raw, deps.platform, deps.appVersion) {
+                PlacementTargets.opens(it.route, it.routeParams, deps.routes(), deps.webAllowed)
+            }
+        // 一条能用的都没有：不显示，只记下原因
+        if (page.kept.isEmpty()) return reportDropped(page)
         endsAt = placement.end
         endTimer = deps.timers.after(endsAt - now) { invalidate() }
         render(page, HomeShowing.NETWORK)

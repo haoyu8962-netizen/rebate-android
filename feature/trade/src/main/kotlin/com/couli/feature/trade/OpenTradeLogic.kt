@@ -275,9 +275,12 @@ object JumpTypes {
     const val SDK_INIT_FAILED = "sdk_init_failed"
     const val COPIED = "copied"
 
+    /** 走到复制口令这一步：不执行，等用户点【复制淘口令】（BR-ATTR-27 淘宝行）。 */
+    const val WAITS_FOR_TAP = "waits_for_tap"
+
     const val FINAL_OPENED = "opened"
     const val FINAL_BROWSER = "browser"
-    const val FINAL_COPIED = "copied"
+    const val FINAL_WAITS_FOR_TAP = "waits_for_tap"
     const val FINAL_NOT_INSTALLED = "not_installed"
     const val FINAL_FAILED = "failed"
 }
@@ -285,7 +288,8 @@ object JumpTypes {
 /**
  * 按 primary、fallbacks 顺序执行（03 §4.5、BR-ATTR-27；客户端不自行拼 scheme、不追加兜底）：
  * - 某步 launched → 停：h5 为 browser（系统浏览器），其余 opened；
- * - copy_tpwd copied → 停：明确未安装（installed=false）时 not_installed（复制口令后仍提示安装，BR-ATTR-27 未安装列），否则 copied；
+ * - copy_tpwd → 停在它之前、不算执行（点了【复制淘口令】才复制，BR-ATTR-27 淘宝行）：明确未安装（installed=false）时 not_installed，否则
+ *   waits_for_tap；
  * - failed / sdk_init_failed → 下一步；全部失败 → failed。
  * 不读时钟、不按 expire_at 判过期（G14）。[run] 是执行器与向量共用的同一个循环。
  */
@@ -297,8 +301,8 @@ object JumpPlanRunner {
         return listOfNotNull(primary) + fallbacks
     }
 
-    /** 逐步执行：[execute] 返回该步结果（launched / failed / sdk_init_failed / copied）。 */
-    @Suppress("ReturnCount") // 拉起、复制两个停止出口
+    /** 逐步执行：[execute] 返回该步结果（launched / failed / sdk_init_failed / waits_for_tap）。 */
+    @Suppress("ReturnCount") // 拉起、等用户点两个停止出口
     inline fun run(
         steps: List<JsonObject>,
         installedApp: Boolean?,
@@ -307,32 +311,28 @@ object JumpPlanRunner {
         val executed = mutableListOf<String>()
         steps.forEachIndexed { index, step ->
             val type = (step["type"] as? JsonPrimitive)?.content.orEmpty()
+            val result = execute(index, step)
+            if (result == JumpTypes.WAITS_FOR_TAP) {
+                return JumpRun(executed, if (installedApp == false) JumpTypes.FINAL_NOT_INSTALLED else JumpTypes.FINAL_WAITS_FOR_TAP)
+            }
             executed += type
-            when (execute(index, step)) {
-                JumpTypes.LAUNCHED -> {
-                    return JumpRun(executed, if (type == JumpTypes.H5) JumpTypes.FINAL_BROWSER else JumpTypes.FINAL_OPENED)
-                }
-
-                JumpTypes.COPIED -> {
-                    return JumpRun(executed, if (installedApp == false) JumpTypes.FINAL_NOT_INSTALLED else JumpTypes.FINAL_COPIED)
-                }
-
-                else -> {
-                    Unit
-                }
+            if (result == JumpTypes.LAUNCHED) {
+                return JumpRun(executed, if (type == JumpTypes.H5) JumpTypes.FINAL_BROWSER else JumpTypes.FINAL_OPENED)
             }
         }
         return JumpRun(executed, JumpTypes.FINAL_FAILED)
     }
 
-    /** 向量用：步骤结果按位置注入，未执行的结果不消费；installed.app 是注入的检测结果。 */
+    /** 向量用：步骤结果按位置注入，未执行的结果不消费；复制口令的步骤不看注入的结果，停下等用户点。installed.app 是注入的检测结果。 */
     fun simulate(
         plan: JsonObject,
         installed: JsonObject,
         stepResults: List<String>,
     ): JumpRun {
         val app = (installed["app"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
-        return run(steps(plan), app) { index, _ -> stepResults.getOrElse(index) { JumpTypes.FAILED } }
+        return run(steps(plan), app) { index, step ->
+            if (step.text("type") == JumpTypes.COPY_TPWD) JumpTypes.WAITS_FOR_TAP else stepResults.getOrElse(index) { JumpTypes.FAILED }
+        }
     }
 }
 

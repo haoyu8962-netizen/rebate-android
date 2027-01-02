@@ -16,7 +16,8 @@ enum class AgentClipAction(
 
 /**
  * 粘贴或识别得到的一条：[product] 不为 null 时出卡，否则只说 [text] 这一句（[detail] 是它下面的补充）。[open]：点卡看详情，不能看时为 null；
- * [act]：句子后面那个按钮做的事。打开哪一页、能不能重试都由给出结果的剪贴板识别判断，这里只在块还在、页面可见时转交。
+ * [act]：句子后面那个按钮做的事。打开哪一页、能不能重试都由给出结果的剪贴板识别判断，这里只在块还在、页面可见时转交。[prefill]：出卡而点购买时
+ * 买不了、又没有标题时，【用商品名搜索】带过去的词。
  */
 @Suppress("LongParameterList") // 一条结果的展示与两个动作逐项
 class AgentClipItem(
@@ -27,6 +28,7 @@ class AgentClipItem(
     val action: AgentClipAction? = null,
     val open: ((JsonObject) -> Unit)? = null,
     val act: () -> Unit = {},
+    val prefill: String? = null,
 )
 
 /** 结果块里一次点击的渲染时票据：块、第几条、块内容的版本（重试之后旧按钮失效）。 */
@@ -70,7 +72,7 @@ class AgentClipView(
     override fun toString(): String = "AgentClipView($id, items=${items.size})"
 }
 
-/** 对话列表里从上到下的一项：一轮对话，或一块本机查返利的结果。 */
+/** 对话列表里从上到下的一项：一轮对话、一块本机查返利的结果，或一条买不了的提示。 */
 sealed interface AgentFeedItem {
     val key: String
 
@@ -85,13 +87,25 @@ sealed interface AgentFeedItem {
     ) : AgentFeedItem {
         override val key: String get() = clip.key
     }
+
+    class Gone(
+        val gone: AgentGoneView,
+    ) : AgentFeedItem {
+        override val key: String get() = gone.key
+    }
 }
 
-/** 一块结果的内存状态（不落盘、不进日志）。[anchor]：它出现时最后一轮对话，没有为 null。 */
+/** 只在本机、插在对话轮次之间的一块。[anchor]：它出现时最后一轮对话，没有为 null。 */
+internal interface AgentLocalBlock {
+    val id: Long
+    var anchor: Any?
+}
+
+/** 一块结果的内存状态（不落盘、不进日志）。 */
 internal class AgentClip(
-    val id: Long,
-    var anchor: Any?,
-) {
+    override val id: Long,
+    override var anchor: Any?,
+) : AgentLocalBlock {
     var manual = true
     var items: List<AgentClipItem> = emptyList()
 
@@ -102,20 +116,37 @@ internal class AgentClip(
 }
 
 /**
- * 对话里的本机查返利结果，按出现先后排。编号进程内唯一：换号、换对话之后到达的结果对不上任何一块，直接丢弃。只在主线程使用。
+ * 对话里只在本机的块（查返利的结果、买不了的提示），按出现先后排，编号也按先后递增。编号进程内唯一：换号、换对话之后到达的结果对不上任何一块，
+ * 直接丢弃。只在主线程使用。
  */
 internal class AgentClips {
-    private val clips = mutableListOf<AgentClip>()
+    private val blocks = mutableListOf<AgentLocalBlock>()
 
-    val all: List<AgentClip> get() = clips
+    val all: List<AgentClip> get() = blocks.filterIsInstance<AgentClip>()
 
-    fun find(id: Long): AgentClip? = clips.firstOrNull { it.id == id }
+    val gone: List<AgentGone> get() = blocks.filterIsInstance<AgentGone>()
+
+    fun find(id: Long): AgentClip? = all.firstOrNull { it.id == id }
+
+    /** 在对话末尾说 [product] 买不了；末尾已经是同一件就不再加，原地换成这一次点的那张卡、重新说一次。[anchor]：此刻最后一轮对话。 */
+    fun refuse(
+        anchor: Any?,
+        product: JsonObject,
+        word: String?,
+        code: Int,
+        recommended: Boolean,
+    ) {
+        val told = IDS.incrementAndGet()
+        val last = (blocks.lastOrNull() as? AgentGone)?.takeIf { it.anchor === anchor && it.sameProduct(product) }
+        if (last != null) blocks -= last
+        blocks += AgentGone(last?.id ?: told, told, anchor, product, word, code, recommended)
+    }
 
     /** 新的一块，先显示加载；还没有结果就被取消时整块拿掉。 */
     fun begin(anchor: Any?): Long {
         val clip = AgentClip(IDS.incrementAndGet(), anchor)
         clip.loading = true
-        clips += clip
+        blocks += clip
         return clip.id
     }
 
@@ -147,7 +178,7 @@ internal class AgentClips {
     /** 查询作废：第一次就没有结果的拿掉，重试中的恢复原样（内容没换过，版本也退回 [resume] 之前的）。 */
     fun cancel(id: Long): Boolean {
         val clip = find(id)?.takeIf { it.loading } ?: return false
-        if (clip.items.isEmpty()) clips -= clip else clip.version -= 1
+        if (clip.items.isEmpty()) blocks -= clip else clip.version -= 1
         clip.loading = false
         return true
     }
@@ -166,14 +197,14 @@ internal class AgentClips {
         old: List<Any>,
         new: List<Any>,
     ) {
-        for (clip in clips) {
-            val anchor = clip.anchor
+        for (block in blocks) {
+            val anchor = block.anchor
             if (anchor == null || new.any { it === anchor }) continue
-            clip.anchor = old.take(old.indexOfFirst { it === anchor } + 1).lastOrNull { kept -> new.any { it === kept } }
+            block.anchor = old.take(old.indexOfFirst { it === anchor } + 1).lastOrNull { kept -> new.any { it === kept } }
         }
     }
 
-    fun clear() = clips.clear()
+    fun clear() = blocks.clear()
 
     companion object {
         private val IDS = AtomicLong(0)
@@ -193,6 +224,7 @@ internal class AgentClips {
                 action = action,
                 open = open,
                 act = act,
+                prefill = prefill,
             )
     }
 }

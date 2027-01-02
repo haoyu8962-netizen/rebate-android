@@ -3,11 +3,15 @@ package com.couli.app.home
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.routing.WebTargets
 import com.couli.app.search.SearchTopHeader
 import com.couli.core.home.HomeLevel
+import com.couli.core.router.GuardKind
+import com.couli.feature.home.HomeCardUi
 import com.couli.feature.home.HomeController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,6 +107,43 @@ class SearchTopHeaderTest {
     @Test fun basicModeHasNone() {
         host.launch(level = HomeLevel.BASIC)
         onMain { assertNull(host.home.searchTopController()) }
+    }
+
+    /** 名单内的站内网页留下并能点开；名单外的去掉，原因记在搜索页名下。名单用的是 Router 那一份。 */
+    @Test fun aListedWebPageOpensAndAnUnlistedOneIsReported() {
+        host.launch()
+        host.routing.webTargets = { WebTargets(bridgeOrigins = listOf("https://h5.example.test")) }
+        host.port.page = webPages("https://h5.example.test/topic", "https://other.example.test/topic")
+        lateinit var top: HomeController
+        onMain {
+            top = open().first
+            top.loadSearchTop()
+        }
+        val frame =
+            (
+                top.state.value.cards
+                    .single() as HomeCardUi.Banner
+            ).frames.single()
+        onMain { top.open(frame.tap) }
+        val opened = checkNotNull(host.routing.router.lastOutcome.value)
+        assertEquals("WebPage" to GuardKind.OPEN.raw, opened.request.route to opened.decision.kindRaw)
+        val error = host.events.single { it.name == "sdui_card_error" }
+        assertEquals(
+            listOf("Search", "banner", "bad_action"),
+            listOf(error.page) + listOf("type", "reason").map { error.fields.getValue(it).content },
+        )
+    }
+
+    private fun webPages(vararg urls: String): JsonObject {
+        val items =
+            urls.joinToString(
+                ",",
+            ) { """{"image":"https://img.example.test/a.jpg","action":{"route":"WebPage","params":{"url":"$it"}}}""" }
+        return Json
+            .parseToJsonElement(
+                """{"page_key":"search","version":52,"ttl_sec":60,"sections":[{"id":"search_top","type":"banner","version":1,
+                "props":{"height_ratio":0.4},"data_source":{"kind":"static","items":[$items]}}],"sectionItems":{}}""",
+            ).jsonObject
     }
 
     private companion object {

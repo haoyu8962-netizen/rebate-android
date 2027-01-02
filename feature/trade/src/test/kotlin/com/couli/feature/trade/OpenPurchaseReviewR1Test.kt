@@ -52,7 +52,6 @@ class OpenPurchaseReviewR1Test {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -468,7 +467,7 @@ class OpenPurchaseReviewR1Test {
                 c.state.value.toast
                     ?.key,
             )
-            assertTrue("按钮照常（没有覆盖）", purchaseButton(c.state.value, PlainTexts) == null)
+            assertTrue("按钮照常（没有覆盖）", purchaseButton(c.state.value, PlainTexts) { } == null)
             ports.installed = "false"
             c.buy(env.card!!, null)
             runCurrent()

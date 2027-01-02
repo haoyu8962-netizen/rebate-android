@@ -18,11 +18,13 @@ import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
 import com.couli.core.network.PageApi
 import com.couli.core.network.ReplayMode
+import com.couli.core.network.SessionIdentity
 import com.couli.core.router.SessionState
 import com.couli.core.tradejump.UnavailableBaichuan
 import com.couli.feature.trade.ColdAuthResume
 import com.couli.feature.trade.JumpPorts
 import com.couli.feature.trade.PurchaseEnv
+import com.couli.feature.trade.PurchasePendingOwner
 import com.couli.feature.trade.TradeOperations
 import com.couli.feature.trade.UnavailableWebCodeAuthorizer
 import com.couli.feature.trade.WebCodeCallback
@@ -101,6 +103,10 @@ class AppTradeWebCodeOrphanWiringTest {
             override fun copy(text: String): Boolean = true
         }
 
+    /** 此刻的会员与第几次登录。 */
+    private var user: String? = USER
+    private var login = 1L
+
     private val attempts = TaggedWebCodeAttempts()
     private val inbox = WebCodeInbox()
 
@@ -135,7 +141,6 @@ class AppTradeWebCodeOrphanWiringTest {
             baichuan = UnavailableBaichuan(),
             webCode = UnavailableWebCodeAuthorizer,
             ports = ports,
-            browserNoticeMillis = 0L,
         )
 
     private fun trade(routing: AppRouting): AppTrade =
@@ -147,17 +152,26 @@ class AppTradeWebCodeOrphanWiringTest {
             baichuan = UnavailableBaichuan(),
             webCode = UnavailableWebCodeAuthorizer,
             ports = ports,
-            browserNoticeMillis = 0L,
-            sessionAccount = { USER },
+            sessionAccount = { user },
+            sessionIdentity = { identity() },
             webCodeAttempts = attempts,
             webCodeInbox = inbox,
             webCodeGate = WebCodeOrphanGate { WebCodeOrphanStartup.READY },
             processStartedAtMillis = PROCESS_START,
         )
 
+    private fun identity() = SessionIdentity(known = true, account = user, loginEpoch = login, partition = "fixture-login-$login")
+
+    /** 此刻这次登录登记的淘宝授权待办。 */
+    private fun authPending(): JsonObject = PurchasePendingOwner.stamp(obj(AUTH_PENDING), identity())
+
     private fun env(trade: AppTrade): PurchaseEnv =
         object : PurchaseEnv {
             override fun loggedIn(): Boolean = trade.loggedIn()
+
+            override fun account(): String? = trade.account()
+
+            override fun identity(): SessionIdentity = trade.identity()
 
             override fun platformStatus(platform: String): String? = "on"
 
@@ -177,8 +191,11 @@ class AppTradeWebCodeOrphanWiringTest {
             ) = Unit
         }
 
-    /** 冷启动回跳的尝试记录：发起于本进程启动之前、当前账号。 */
-    private fun coldAttempt() = attempts.record(STATE, PROCESS_START - 1_000L, webCodeAccountTag(USER))
+    /** 冷启动回跳的尝试记录：发起于本进程启动之前、当前账号，由此刻等着的那条待办发起（没有待办就没有）。 */
+    private fun coldAttempt(trade: AppTrade? = null) {
+        val purchase = trade?.pending?.peek()?.let(PurchasePendingOwner::purchaseOf)
+        attempts.record(STATE, PROCESS_START - 1_000L, webCodeAccountTag(USER), purchase)
+    }
 
     private fun obj(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 
@@ -240,11 +257,9 @@ class AppTradeWebCodeOrphanWiringTest {
         val trade = trade(routing())
         assertTrue(
             "登记淘宝授权待办（Router 的同一份记录）",
-            trade.pending.register(
-                obj("""{"kind":"auth","link_id":"link-old","platform":"taobao","client_owner":"page-dead#1","product_key":"tb:1"}"""),
-            ),
+            trade.pending.register(authPending()),
         )
-        coldAttempt()
+        coldAttempt(trade)
         trade.onUnclaimedWebCode(WebCodeCallback.Code(CODE, STATE))
         idle()
         assertEquals("无人认领的 Code 提交 bindings：${ops()}", 1, count(TradeOperations.BIND_UNION))
@@ -256,14 +271,69 @@ class AppTradeWebCodeOrphanWiringTest {
         val controller = trade.purchaseController(env(trade), scope)
         val card =
             obj("""{"card_id":"c1","product_key":"tb:1","platform":"taobao","title":"milk","link_id":"link-new","availability":"ok"}""")
-        assertTrue("发起页认领（AppTrade 把恢复槽交给了执行器）", controller.claimColdAuthResume(card))
+        assertTrue("同一次登录：发起页认领（AppTrade 把恢复槽交给了执行器）", controller.claimColdAuthResume(card))
+        assertFalse("只认领一次", controller.claimColdAuthResume(card))
         idle()
+        assertEquals("只发一次 open", 1, count(TradeOperations.OPEN_LINK))
         val open = calls.lastOrNull { it.call.operationId == TradeOperations.OPEN_LINK }
         assertNotNull("发一次 open", open)
         assertEquals("open 的是待办里的 link_id", mapOf("link_id" to "link-old"), open!!.call.pathParams)
+        assertEquals("以登记时的会员发", USER, open.call.expectedAccount)
         assertNull("认领时删掉购买待办", trade.pending.peek())
         trade.release(controller)
     }
+
+    /** 会话一直是已登录（AppTrade 看不到游客状态），人却已经换了。 */
+    private fun theTicketIsNotForWhoeverIsSignedInNow(
+        whileBinding: Boolean,
+        dropPending: Boolean,
+        change: () -> Unit,
+    ) {
+        val trade = trade(routing())
+        trade.pending.register(authPending())
+        coldAttempt(trade)
+        trade.onUnclaimedWebCode(WebCodeCallback.Code(CODE, STATE))
+        idle()
+        assertEquals("前提：提交 bindings", 1, count(TradeOperations.BIND_UNION))
+        if (whileBinding) change()
+        succeed(calls.single(), ACTIVE)
+        idle()
+        if (!whileBinding) {
+            assertNotNull("前提：登记了恢复槽", trade.coldResume.peek())
+            change()
+        }
+        if (dropPending) trade.pending.clear()
+        val controller = trade.purchaseController(env(trade), scope)
+        val card =
+            obj("""{"card_id":"c1","product_key":"tb:1","platform":"taobao","title":"milk","link_id":"link-new","availability":"ok"}""")
+        assertFalse("不认领别的登录留下的票", controller.claimColdAuthResume(card))
+        idle()
+        assertEquals("没有本人点击就不发 open：${ops()}", 0, count(TradeOperations.OPEN_LINK))
+        assertNull("票作废", trade.coldResume.peek())
+        trade.release(controller)
+    }
+
+    private fun switchAccount() {
+        user = "user-2"
+        login += 1
+    }
+
+    @Test
+    fun t04b_anAccountSwitchedInDirectlyDoesNotGetTheTicket() =
+        theTicketIsNotForWhoeverIsSignedInNow(whileBinding = false, dropPending = false, change = ::switchAccount)
+
+    @Test
+    fun t04c_theTicketIsRefusedEvenWhenThePendingIsGone() =
+        theTicketIsNotForWhoeverIsSignedInNow(whileBinding = false, dropPending = true, change = ::switchAccount)
+
+    @Test
+    fun t04d_signingInAgainAsTheSameMemberDoesNotKeepTheTicket() =
+        theTicketIsNotForWhoeverIsSignedInNow(whileBinding = false, dropPending = false) { login += 1 }
+
+    /** 提交 bindings 期间换了人：这次授权不是他的，票也不算在他头上。 */
+    @Test
+    fun t04e_anAccountSwitchedInWhileBindingDoesNotGetTheTicket() =
+        theTicketIsNotForWhoeverIsSignedInNow(whileBinding = true, dropPending = false, change = ::switchAccount)
 
     @Test
     fun t05_loggingOutClearsTheAttemptTheInboxAndTheResumeTicket() {
@@ -271,7 +341,7 @@ class AppTradeWebCodeOrphanWiringTest {
         val trade = trade(routing)
         coldAttempt()
         inbox.deliver(WebCodeCallback.Code(CODE, STATE))
-        trade.coldResume.offer(ColdAuthResume.Ticket("link-old", "tb:1", "taobao", Long.MAX_VALUE))
+        trade.coldResume.offer(ColdAuthResume.Ticket("link-old", "tb:1", "taobao", Long.MAX_VALUE), authPending())
         routing.session.value = SessionState.GUEST
         idle()
         assertNull("退出登录：清尝试记录", attempts.current())
@@ -299,7 +369,7 @@ class AppTradeWebCodeOrphanWiringTest {
         val cleaners = EnvironmentSwitchCleanerRegistry()
         trade.connectEnvironmentCleanup(cleaners)
         inbox.deliver(WebCodeCallback.Code(CODE, STATE))
-        trade.coldResume.offer(ColdAuthResume.Ticket("link-old", "tb:1", "taobao", Long.MAX_VALUE))
+        trade.coldResume.offer(ColdAuthResume.Ticket("link-old", "tb:1", "taobao", Long.MAX_VALUE), authPending())
         assertNotNull("前提：恢复槽里有票", trade.coldResume.peek())
         cleaners.cleanAll(AppEnvironment.TEST, AppEnvironment.STAGING)
         assertNull("切换环境：恢复槽作废", trade.coldResume.peek())
@@ -332,6 +402,8 @@ class AppTradeWebCodeOrphanWiringTest {
         const val USER = "user-1"
         const val STATE = "st_cold_1"
         const val CODE = "c0de_cold_1"
+        const val AUTH_PENDING =
+            """{"kind":"auth","link_id":"link-old","platform":"taobao","client_owner":"page-dead#1","product_key":"tb:1"}"""
         const val PROCESS_START = 1_000_000L
         const val ACTIVE = """{"platform":"taobao","status":"active"}"""
     }

@@ -78,7 +78,6 @@ class OpenPurchaseSdkFixR1Test {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 

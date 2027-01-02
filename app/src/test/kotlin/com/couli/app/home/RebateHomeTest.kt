@@ -485,10 +485,9 @@ class RebateHomeTest {
         rule.waitForIdle()
         rule.onNodeWithTag("rebate.shop.jd").performClick()
         share("只是一句话")
-        assertNull(host.clipboard.rebateLookup.page)
-        rule.onNodeWithTag(ClipboardScreens.UNRECOGNIZED).assertIsDisplayed()
-        // 提示还在首页上时打开教程，是用户自己要看，不关
-        rule.onNodeWithTag("rebate.shop.jd").performClick()
+        // 那一句出在半屏里，盖在教程上面；关掉接着看教程
+        rule.onNodeWithTag(ClipboardScreens.REFUSED + "_0").assertIsDisplayed()
+        rule.runOnUiThread { host.clipboard.consumeResult(checkNotNull(host.clipboard.result.value)) }
         host.idle()
         assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
         share(LINK)

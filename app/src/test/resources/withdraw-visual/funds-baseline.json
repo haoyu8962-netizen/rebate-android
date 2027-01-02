@@ -17,7 +17,7 @@
     "app/src/test/kotlin/com/couli/app/product/ProductVisualWiringTest.kt": "da00c8c3e935773f18ea68fd49aede3f85eebb1f3b80de59c1d27ed4ca78041e",
     "app/src/test/kotlin/com/couli/app/trade/AppSearchLeaveWiringTest.kt": "59b936e4b64e8a5d942ec6cc1012ae5a35961691399c23c9612fa453a21aaef5",
     "app/src/test/kotlin/com/couli/app/trade/AppSearchPlatformStatusWiringTest.kt": "82469192b46e6784b76cb9cd2fb401fffb0343a488154dd70f0e9f42f48cb2aa",
-    "app/src/test/kotlin/com/couli/app/trade/CtLock01LinkJumpWiringTest.kt": "f8bdb7b415917f102a04ca7e4047b611c164fa5a217ba3f8751baf976dfac3bc",
+    "app/src/test/kotlin/com/couli/app/trade/CtLock01LinkJumpWiringTest.kt": "61f1c70924dbdc60d42cd1e4fd3e913ee5f09314e6ebe401d0ccd5d76c66dffc",
     "app/src/test/kotlin/com/couli/app/wallet/WalletPageWiringTest.kt": "19bf2333494d882592ba28448dbc5129920c1df6b41acfa7dd0e608babec99a0",
     "app/src/test/kotlin/com/couli/app/wallet/WalletReviewR1Test.kt": "f7bca483a01beaae94e2074bce10a100c910918faf8ce365a490a3e8a3c46ca9",
     "app/src/test/kotlin/com/couli/app/wallet/WalletReviewR2Test.kt": "fcc4d933a7ebce8d7eecc1499636ce2ea7cc810c22a8d2818ccfda24f2b239ce",

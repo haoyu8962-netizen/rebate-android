@@ -41,7 +41,7 @@ import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
 import com.couli.core.designsystem.couliCard
-import com.couli.core.designsystem.platformIconAssetPath
+import com.couli.core.designsystem.hasPlatformIcon
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -97,7 +97,7 @@ private fun StoreNote(text: String) {
     Text(text, style = CouliTypography.caption, color = CouliColors.textSecondary)
 }
 
-/** 拼多多用店铺自己的头像，取不到用平台图；天猫没有登记过的标识图，与不认识的平台一样用通用店铺图标。 */
+/** 拼多多用店铺自己的头像，取不到用平台图；天猫包内没有标识图，后台也没发布时与不认识的平台一样用通用店铺图标。 */
 @Composable
 private fun StoreMark(
     mark: String,
@@ -121,7 +121,7 @@ private fun StoreMark(
             contentScale = ContentScale.Crop,
             modifier = Modifier.size(PlatformIconSize.SHEET.dp).clip(shape),
         )
-    } else if (platformIconAssetPath(mark) != null) {
+    } else if (hasPlatformIcon(mark)) {
         PlatformIcon(mark, size = PlatformIconSize.SHEET)
     } else {
         Box(

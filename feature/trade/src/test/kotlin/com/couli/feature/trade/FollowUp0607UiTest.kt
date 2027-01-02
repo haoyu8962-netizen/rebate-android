@@ -51,7 +51,6 @@ class FollowUp0607UiTest {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
 
     private object KeyTexts : TradeTexts {

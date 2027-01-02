@@ -186,20 +186,14 @@ class OpenPurchaseHandoffOwnerTest {
             assertTrue("前提：还没有外跳", launched.isEmpty())
         }
 
-        /** 「将通过浏览器打开」的停留开始。 */
-        fun browserNoticeShown() {
-            waitingForTips(BROWSER_PLAN)
-            succeed(tips().last(), TIPS_READ)
-            assertBrowserNotice()
-        }
+        /** 下一步就是交给浏览器，只差下单须知的结果；之后没有停留。 */
+        fun aboutToOpenTheBrowser() = waitingForTips(BROWSER_PLAN)
 
-        fun assertBrowserNotice() {
-            assertTrue("前提：浏览器提示", c.state.value.browserNotice)
-            assertTrue("前提：还没有外跳", launched.isEmpty())
-        }
+        fun tipsArrive() = succeed(tips().last(), TIPS_READ)
 
-        fun browserNoticeElapses() {
-            test.advanceTimeBy(OpenPurchaseController.BROWSER_NOTICE_MILLIS)
+        /** 过一会儿：不会有到时间才发生的外跳。 */
+        fun aWhileLater() {
+            test.advanceTimeBy(A_WHILE)
             settle()
         }
 
@@ -217,19 +211,17 @@ class OpenPurchaseHandoffOwnerTest {
                 "弹窗 $dialog".takeIf { dialog != null },
                 "提示 $toast".takeIf { toast != null },
                 "停在 $phase".takeIf { phase != PurchasePhase.IDLE },
-                "浏览器提示条还在".takeIf { c.state.value.browserNotice },
                 "仍算外跳进行中".takeIf { c.jumping.value },
                 "打开了 ${session.opened.map { it.first }}".takeIf { session.opened.isNotEmpty() },
                 "多发了 open".takeIf { opens().size != 1 },
             )
 
-        /** 不知道是谁时停下来：没有外跳、给了提示、不停在加载或浏览器提示；读得到之后不自动外跳，用户再点一次照常发出。 */
+        /** 不知道是谁时停下来：没有外跳、给了提示、不停在加载；读得到之后不自动外跳，用户再点一次照常发出。 */
         fun assertStoppedAndCanBuyAgain(before: List<String> = emptyList()) {
             assertEquals("不外跳", before, launched)
             assertTrue("不上报已外跳", env.jumped.isEmpty())
             assertNotNull("提示可以再试", toast)
             assertEquals("不停在加载", PurchasePhase.IDLE, phase)
-            assertEquals("浏览器提示条收起", false, c.state.value.browserNotice)
             assertEquals("不再算外跳进行中", false, c.jumping.value)
             session.identityKnown = true
             settle()
@@ -414,7 +406,7 @@ class OpenPurchaseHandoffOwnerTest {
                         val page = Page(this).apply { waitingForTips(plan) }
                         page.become(next)
                         page.reply()
-                        page.browserNoticeElapses()
+                        page.aWhileLater()
                         wrong += page.leftovers().map { "$planName、$replyName，换成${next ?: "游客"}：$it" }
                     }
                 }
@@ -427,9 +419,10 @@ class OpenPurchaseHandoffOwnerTest {
         runTest {
             val wrong = mutableListOf<String>()
             for (next in listOf(MEMBER_B, null)) {
-                val page = Page(this).apply { browserNoticeShown() }
+                val page = Page(this).apply { aboutToOpenTheBrowser() }
                 page.become(next)
-                page.browserNoticeElapses()
+                page.tipsArrive()
+                page.aWhileLater()
                 wrong += page.leftovers().map { "换成${next ?: "游客"}：$it" }
             }
             assertEquals("这次购买作废，什么都不留下", emptyList<String>(), wrong)
@@ -446,7 +439,7 @@ class OpenPurchaseHandoffOwnerTest {
                     page.ports.afterLaunch = { page.become(member) }
                     page.waitingForTips(TradeFixtures.plan("scheme" to APP_URL, next))
                     page.succeed(page.tips().last(), TIPS_READ)
-                    page.browserNoticeElapses()
+                    page.aWhileLater()
                     wrong += page.leftovers(before = listOf("scheme:$APP_URL")).map { "$name，换成${member ?: "游客"}：$it" }
                 }
             }
@@ -456,9 +449,10 @@ class OpenPurchaseHandoffOwnerTest {
     @Test
     fun h04_theNextMemberCanBuyAfterThePreviousPurchaseWasDropped() =
         runTest {
-            val page = Page(this).apply { browserNoticeShown() }
+            val page = Page(this).apply { aboutToOpenTheBrowser() }
             page.become(MEMBER_B)
-            page.browserNoticeElapses()
+            page.tipsArrive()
+            page.aWhileLater()
             page.buy()
             assertEquals("新账号自己点购买：一次新的 open", 2, page.opens().size)
             val (first, again) = page.opens().map { it.call }
@@ -474,7 +468,7 @@ class OpenPurchaseHandoffOwnerTest {
                 val page = Page(this).apply { waitingForTips(plan) }
                 page.session.identityKnown = false
                 page.succeed(page.tips().last(), TIPS_READ)
-                page.browserNoticeElapses()
+                page.aWhileLater()
                 page.assertStoppedAndCanBuyAgain()
             }
         }
@@ -482,9 +476,10 @@ class OpenPurchaseHandoffOwnerTest {
     @Test
     fun h06_anUnknownIdentityAfterTheBrowserNoticeStopsAndCanBeRetried() =
         runTest {
-            val page = Page(this).apply { browserNoticeShown() }
+            val page = Page(this).apply { aboutToOpenTheBrowser() }
             page.session.identityKnown = false
-            page.browserNoticeElapses()
+            page.tipsArrive()
+            page.aWhileLater()
             page.assertStoppedAndCanBuyAgain()
         }
 
@@ -496,7 +491,7 @@ class OpenPurchaseHandoffOwnerTest {
             page.ports.afterLaunch = { page.session.identityKnown = false }
             page.waitingForTips(TradeFixtures.plan("scheme" to APP_URL, "h5" to WEB_URL))
             page.succeed(page.tips().last(), TIPS_READ)
-            page.browserNoticeElapses()
+            page.aWhileLater()
             page.assertStoppedAndCanBuyAgain(before = listOf("scheme:$APP_URL"))
         }
 
@@ -519,10 +514,12 @@ class OpenPurchaseHandoffOwnerTest {
     @Test
     fun h09_theSameMemberOpensTheBrowserOnceAfterTheNotice() =
         runTest {
-            val page = Page(this).apply { browserNoticeShown() }
-            page.browserNoticeElapses()
+            val page = Page(this).apply { aboutToOpenTheBrowser() }
+            page.tipsArrive()
             page.assertJumpedOnce("browser:$WEB_URL")
-            assertEquals("浏览器提示条收起", false, page.c.state.value.browserNotice)
+            assertEquals("没有等待层", PurchasePhase.IDLE, page.phase)
+            page.aWhileLater()
+            page.assertJumpedOnce("browser:$WEB_URL")
         }
 
     @Test
@@ -539,10 +536,9 @@ class OpenPurchaseHandoffOwnerTest {
                         .single()
                         .call.expectedAccount,
                 )
-                page.succeed(page.opens().single(), TradeFixtures.openResult(plan = BROWSER_PLAN))
-                page.assertBrowserNotice()
                 if (signsIn) page.signIn(MEMBER_A)
-                page.browserNoticeElapses()
+                page.succeed(page.opens().single(), TradeFixtures.openResult(plan = BROWSER_PLAN))
+                if (signsIn) page.tipsArrive()
                 page.assertJumpedOnce("browser:$WEB_URL")
             }
         }
@@ -629,6 +625,7 @@ class OpenPurchaseHandoffOwnerTest {
         const val TOKEN = "fixture-sdk-token"
         const val TOKEN_TTL = 7200L
         const val MAX_READS = 4
+        const val A_WHILE = 5_000L
         const val APP_URL = "demo-app://item"
         const val WEB_URL = "https://item.example.test/1"
         const val SDK_VALUE = "https://promo.example.test/1"

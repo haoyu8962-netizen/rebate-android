@@ -36,8 +36,6 @@ class PurchaseVisualCallbacks {
 
     @Implementation fun retryAfterTimeout() = run("retryAfterTimeout")
 
-    @Implementation fun cancelBrowser() = run("cancelBrowser")
-
     @Implementation fun similar(product: JsonObject?) {
         calls += "similar"
         Shadow.directlyOn<Unit, OpenPurchaseController>(

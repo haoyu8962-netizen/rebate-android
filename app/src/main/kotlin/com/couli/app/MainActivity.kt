@@ -13,6 +13,7 @@ import com.couli.app.agent.AppAgent
 import com.couli.app.clientcore.ActivityPermissionHost
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.PermissionPromptHost
+import com.couli.app.clientcore.PlatformIconImages
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.home.AppHome
 import com.couli.app.home.VariantHomeContent
@@ -34,6 +35,7 @@ import com.couli.app.wallet.AppWallet
 import com.couli.app.web.AppWeb
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.LocalPlatformIconImages
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.privacy.AndroidPermissionRequester
 import com.couli.core.privacy.AndroidPermissionSystem
@@ -88,6 +90,9 @@ class MainActivity : ComponentActivity() {
     lateinit var productImages: AppProductImages
 
     @Inject
+    lateinit var platformIcons: PlatformIconImages
+
+    @Inject
     lateinit var clipboard: AppClipboard
 
     @Inject
@@ -135,14 +140,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val gateState by environmentGate.state.collectAsStateWithLifecycle()
             val trace by appRouting.lastTrace.collectAsStateWithLifecycle()
+            val replacedIcons by platformIcons.images.collectAsStateWithLifecycle()
             LaunchedEffect(gateState) {
                 appRouting.drain()
                 // 环境闸门【重试】成功后：补隐私初始化、强更检查、配置冷启动、Tracker 定时上报（各自只生效一次，APP-03b R2-04）
                 startup.onEnvironmentGateChanged()
             }
             CouliTheme {
-                // 商品图（APP-06a 共性第 22 条）：列表卡与详情经它加载契约 image 字段
-                CompositionLocalProvider(LocalProductImageLoader provides productImages) {
+                // 商品图（APP-06a 共性第 22 条）：列表卡与详情经它加载契约 image 字段；平台图标的后台替换图（BR-TEXT-24）
+                CompositionLocalProvider(
+                    LocalProductImageLoader provides productImages,
+                    LocalPlatformIconImages provides replacedIcons,
+                ) {
                     RootScreen(
                         gateState = gateState,
                         onRetry = { environmentGate.retry() },
@@ -226,6 +235,8 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) authReturns.stopped()
         // 导航票据（APP-12 G09）：真正进入后台算一次（回前台后，进后台之前发起的请求得到 10006 不再导航）
         if (!isChangingConfigurations) appRouting.navTickets.onBackground()
+        // 配置的自动重拉进后台就停，回前台重新拉（旋转等重建不算）
+        if (!isChangingConfigurations) config.onBackground()
         // 旋转等配置变更的重建不算回前台
         skipNextForeground = isChangingConfigurations
     }

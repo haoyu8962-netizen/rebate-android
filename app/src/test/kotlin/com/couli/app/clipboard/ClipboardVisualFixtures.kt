@@ -82,11 +82,22 @@ internal object ClipboardVisualFixtures {
         )
     }
 
+    /** 返利只有一个金额、按钮写「购买预估返 ¥x」的卡。 */
+    fun oneRebate(key: String): JsonObject =
+        JsonObject(
+            card(key = key) +
+                mapOf(
+                    "rebate_min_fen" to JsonPrimitive(112L),
+                    "disclaimer_keys" to JsonArray(listOf("price_basis", "rebate_estimate").map(::JsonPrimitive)),
+                    "cta" to json("""{"text_key":"btn.buy.rebate"}"""),
+                ),
+        )
+
     fun cards(vararg cards: JsonObject): ApiResult =
         success(
             JsonArray(
-                cards.map { card ->
-                    JsonObject(mapOf("hit" to hit(), "card" to card))
+                cards.mapIndexed { index, card ->
+                    JsonObject(mapOf("hit" to hit(link(index)), "card" to card))
                 },
             ),
         )
@@ -99,6 +110,9 @@ internal object ClipboardVisualFixtures {
                 ),
             ),
         )
+
+    /** 一次复制几件时第 [index] 件的链接。 */
+    fun link(index: Int): String = if (index == 0) LINK else "$LINK$index"
 
     fun noRebate(): JsonObject =
         JsonObject(

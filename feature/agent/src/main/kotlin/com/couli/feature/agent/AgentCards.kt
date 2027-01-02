@@ -863,7 +863,10 @@ internal fun ProductItem(
                 .padding(CouliSpacing.space3),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
     ) {
-        val data = mapped.data
+        val buy: () -> Unit = { p.buy?.let(controller::buy) }
+        // 购买流程换了按钮的字（【复制淘口令】、安装说明）：照写，不拼金额；有自己动作的走它自己的
+        val words = override?.text?.takeIf { state == BuyButtonState.NORMAL }
+        val data = words?.let { mapped.data.copy(buyBase = it) } ?: mapped.data
         ProductCardList(
             data =
                 data.copy(
@@ -872,7 +875,7 @@ internal fun ProductItem(
                     specNote = listOfNotNull(p.quotedNote, data.specNote).joinToString(AgentDraftTexts.LINE_SEPARATOR).ifEmpty { null },
                     disclaimer = notes,
                 ),
-            onBuy = { p.buy?.let(controller::buy) },
+            onBuy = override?.onClick ?: buy,
             variant = variant,
             buyState = state,
             retryLaterText = override?.text ?: mapped.retryLaterText,

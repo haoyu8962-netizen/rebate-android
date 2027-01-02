@@ -49,20 +49,21 @@ class HomeVisualStructureTest {
     fun close() = host.close()
 
     @Test
-    fun promptDeckGuestSduiAndFooterShareOneVerticalListWhileSearchStaysPinned() {
+    fun deckGuestSduiAndFooterShareOneVerticalListWhileSearchStaysPinnedAndThePromptFloats() {
         host.launch(level = HomeLevel.GUEST)
         showInvite()
         rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertCountEquals(1)
-        listOf(ClipboardUi.PROMPT_BAR, LOOKUP_CARD, HomeVisualFixtures.GUEST_CARD).forEach {
+        listOf(LOOKUP_CARD, HomeVisualFixtures.GUEST_CARD).forEach {
             rule.onNodeWithTag(it).assert(inList)
         }
+        rule.onNodeWithTag(ClipboardUi.PROMPT_BAR).assert(!inList)
         val search = rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG)
         search.assert(!inList)
         val before = search.fetchSemanticsNode().boundsInRoot
         val prompt = rule.onNodeWithTag(ClipboardUi.PROMPT_BAR).fetchSemanticsNode().boundsInRoot
         val guest = rule.onNodeWithTag(HomeVisualFixtures.GUEST_CARD).fetchSemanticsNode().boundsInRoot
         val deck = rule.onNodeWithTag(LOOKUP_CARD).fetchSemanticsNode().boundsInRoot
-        assertTrue("提示条 → 卡组 → 登录引导", prompt.bottom <= deck.top && deck.bottom <= guest.top)
+        assertTrue("卡组 → 登录引导", deck.bottom <= guest.top)
         val list = rule.onNodeWithTag(HomeTags.LIST)
         list.performScrollToNode(hasTestTag(HomeTags.CARD_PREFIX + "grid"))
         rule.onNodeWithTag(HomeTags.CARD_PREFIX + "grid").assert(inList)
@@ -70,6 +71,7 @@ class HomeVisualStructureTest {
         rule.onNodeWithTag(HomeTags.DISCLAIMER).assert(inList).assertIsDisplayed()
         search.assertIsDisplayed()
         assertEquals("搜索行吸顶", before, search.fetchSemanticsNode().boundsInRoot)
+        assertEquals("提示条不随列表走", prompt, rule.onNodeWithTag(ClipboardUi.PROMPT_BAR).fetchSemanticsNode().boundsInRoot)
     }
 
     @Test

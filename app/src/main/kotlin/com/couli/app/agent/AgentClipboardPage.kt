@@ -32,7 +32,13 @@ internal class AgentClipboardPage(
     }
 
     private fun item(entry: ConversationItem): AgentClipItem {
-        val notice = entry.item.notice ?: return AgentClipItem(product = entry.item.card, title = entry.item.title, open = entry.open)
+        val notice =
+            entry.item.notice ?: return AgentClipItem(
+                product = entry.item.card,
+                title = entry.item.title,
+                open = entry.open,
+                prefill = entry.item.prefill,
+            )
         return AgentClipItem(
             title = entry.item.title,
             text = notice.text,

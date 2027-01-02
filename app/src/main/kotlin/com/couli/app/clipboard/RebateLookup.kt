@@ -13,6 +13,7 @@ import com.couli.core.clipboard.ParseFailure
 import com.couli.core.clipboard.ParseInputService
 import com.couli.core.clipboard.ParseNotice
 import com.couli.core.clipboard.ParseNotices
+import com.couli.core.clipboard.ParseOutcome
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
 import com.couli.core.designsystem.ProductCardMapper
@@ -106,6 +107,31 @@ internal class RebateLookup(
     var response by mutableStateOf<ParseAction?>(null)
         private set
 
+    /** 正在单独重新查的是第几行，从 0 数。 */
+    var retrying by mutableStateOf<Int?>(null)
+        private set
+
+    /** 单独重新查过的行（从 0 数）→ 这次的结果；别的行还是 [response] 里的。 */
+    private var redone by mutableStateOf<Map<Int, Redone>>(emptyMap())
+
+    internal class Redone(
+        val row: ParseRow,
+        val failure: ParseFailure?,
+        val traceId: String?,
+    )
+
+    /**
+     * 画出一行时认下的身份：第几版结果（[version]）里的哪一条；整次只有一句、说不清是哪一条时 [candidate] 为 null。
+     * 按钮带着它回来，画面没来得及重画时按它认，不按第几行认。
+     */
+    internal data class RowId(
+        val candidate: ClipboardCandidate?,
+        val version: Int,
+    )
+
+    /** 结果换过几次：输入变了、重新查了、某一行单独查完了都算。只是去掉关着的那几行不算，留下的行还是原来那一条。 */
+    private var version by mutableStateOf(0)
+
     /** 没发请求就有结论的错误码（认不出、平台关着、限流中）。 */
     private var localCode by mutableStateOf<Int?>(null)
     val messageKey: String? get() = localCode?.let { "error.$it" }
@@ -119,6 +145,8 @@ internal class RebateLookup(
         private set
     var duplicateCount by mutableStateOf(0)
         private set
+
+    /** 这次发出去几条；之后有的平台关了也不变。 */
     var submittedCount by mutableStateOf(0)
         private set
 
@@ -142,8 +170,8 @@ internal class RebateLookup(
     private var guestPractice = false
     private val trail = mutableListOf<Pair<RebatePage, String?>>()
 
-    /** 打开指南或教程时首页上已有的提示：用户看过了，不因为它们关掉课程。 */
-    private var seenNotices: Set<Long> = emptySet()
+    /** 打开指南或教程时首页上已有的提示条：用户看过了，不因为它关掉课程。 */
+    private var seenPrompt: Long? = null
 
     fun platforms(): List<String> =
         board.rules().platforms.filter { code ->
@@ -161,7 +189,7 @@ internal class RebateLookup(
         landing = false
         if (page == null) {
             forgetGuide()
-            seenNotices = homeNotices(board.prompt.value, board.result.value)
+            seenPrompt = board.prompt.value?.id
         }
         page?.takeUnless { it == target }?.let { trail.add(it to platform) }
         if (target == RebatePage.LESSON || page == null) platform = shop
@@ -246,22 +274,10 @@ internal class RebateLookup(
         return member()
     }
 
-    /** 首页有了新提示（分享进来的商品、认不出的分享、邀请码）：课程和教程让开，露出提示。已读进度和最近看的一课留着。 */
-    fun makeWay(
-        prompt: ClipboardPrompt?,
-        result: ClipboardResult?,
-    ) {
+    /** 首页有了新提示条（分享进来的商品、邀请码）：课程和教程让开，露出提示。已读进度和最近看的一课留着。识别半屏盖在课程上面，不用让。 */
+    fun makeWay(prompt: ClipboardPrompt?) {
         if (page == null || page == RebatePage.LOOKUP) return
-        if ((homeNotices(prompt, result) - seenNotices).isNotEmpty()) close()
-    }
-
-    /** 只在首页内容里显示、会被课程页盖住的提示。两类编号各自计数，用正负号分开。 */
-    private fun homeNotices(
-        prompt: ClipboardPrompt?,
-        result: ClipboardResult?,
-    ): Set<Long> {
-        val unrecognized = (result as? ClipboardResult.Unrecognized)?.takeIf { AppClipboard.isHomeOrigin(it.origin) }
-        return setOfNotNull(prompt?.id, unrecognized?.let { -it.id })
+        if (prompt != null && prompt.id != seenPrompt) close()
     }
 
     private fun close() {
@@ -273,14 +289,12 @@ internal class RebateLookup(
     }
 
     fun edit(value: String) {
-        ticket?.let(board::dropSearchSubmit)
-        ticket = null
-        work?.cancel()
-        work = null
-        loading = false
+        stop()
+        version += 1
         position = 0
         input = value
         response = null
+        redone = emptyMap()
         localCode = null
         pastedNothing = false
         failure = null
@@ -290,6 +304,16 @@ internal class RebateLookup(
         truncated = false
         accepted = emptyList()
         currentIdentity = null
+    }
+
+    /** 在途的那一次作废。 */
+    private fun stop() {
+        ticket?.let(board::dropSearchSubmit)
+        ticket = null
+        work?.cancel()
+        work = null
+        loading = false
+        retrying = null
     }
 
     /** 一次查询的输入、结果与它属于谁。页面会被搜索页盖掉重建的（分享中心），离开前留一份，回来摆上。 */
@@ -304,10 +328,11 @@ internal class RebateLookup(
         internal val truncated: Boolean,
         internal val accepted: List<ClipboardCandidate>,
         internal val identity: (() -> Boolean)?,
+        internal val redone: Map<Int, Redone>,
     )
 
     fun answer() =
-        Answer(input, response, localCode, failure, entries, duplicateCount to submittedCount, truncated, accepted, currentIdentity)
+        Answer(input, response, localCode, failure, entries, duplicateCount to submittedCount, truncated, accepted, currentIdentity, redone)
 
     /** 摆回 [saved]，不重新识别。期间平台的识别被关掉的不摆。 */
     fun resume(saved: Answer) {
@@ -323,59 +348,179 @@ internal class RebateLookup(
         truncated = saved.truncated
         accepted = saved.accepted
         currentIdentity = saved.identity
+        redone = saved.redone
     }
 
     /** 进后台：在途查询与结果作废，页面和输入留着（用户多半是去购物 App 复制链接，回来接着查）。 */
     fun pause() = edit(input)
 
+    /**
+     * 平台的识别关了（BR-ID-16 细则「服务端开关」）：和识别半屏一样按条作废——关着的那几条改说不支持，别的结果和能重试的行都留着；
+     * 之后再开也不自动重发。整批还在查时，里面有关着的就整次作废。
+     */
     fun rulesChanged(updated: ClipboardRules) {
-        if (accepted.any { !it.stillAllowed(updated) }) edit(input)
+        val closed = accepted.filterNot { it.stillAllowed(updated) }
+        if (closed.isEmpty()) return
+        if (loading) return edit(input)
+        if (retrying?.let(::entryAt)?.candidate in closed) stop()
+        val open = accepted - closed.toSet()
+        if (open.isEmpty()) conclude(ParseResultAction.UNSUPPORTED) else dropRows(closed)
+        accepted = open
+        entries =
+            entries.map { entry ->
+                val off = entry.candidate?.stillAllowed(updated) == false
+                if (off) entry.copy(state = ClipboardCandidates.EntryState.UNSUPPORTED, candidate = null) else entry
+            }
+    }
+
+    /** 没有逐行的结果了，整次只说 [code] 那一句。 */
+    private fun conclude(code: Int) {
+        response = null
+        failure = null
+        redone = emptyMap()
+        localCode = code
+    }
+
+    /** 去掉 [closed] 那几条的结果。留下的行记住自己是哪一条：少了几行以后不能再按顺序对。一行都不剩时，没关的那几条算没查成。 */
+    private fun dropRows(closed: List<ClipboardCandidate>) {
+        val rows = rows()
+        val owners = rows.indices.map { entryOf(rows, it)?.candidate }
+        val kept =
+            rows.indices.filterNot { at ->
+                val owner = owners[at]
+                if (owner != null) owner in closed else rows[at].card?.words("platform") in closed.map { it.platform }
+            }
+        if (kept.isNotEmpty()) {
+            val left = kept.map { rows[it].copy(hitRaw = owners[it]?.raw ?: rows[it].hitRaw) }
+            response = response?.copy(card = null, rows = left, hitRaw = null)
+            redone = kept.mapIndexedNotNull { at, old -> redone[old]?.let { at to it } }.toMap()
+            retrying = retrying?.let { kept.indexOf(it) }
+            return
+        }
+        // 整次只有一句，说的不是关着的那几条：留着
+        if (rows.isEmpty() && closed.none { it.raw == response?.hitRaw }) return
+        conclude(GENERIC_ERROR)
+    }
+
+    /** 期间发布过的每一份规则都算数：关了又开，中间关过的那几条也不再发、不再出结果。 */
+    private fun settleRules() {
+        board.applyRuleHistory()
+        rulesChanged(board.rules())
     }
 
     fun submit() {
         if (page != RebatePage.LOOKUP || loading || !ready()) return
+        settleRules()
         edit(input)
-        val activeRules = board.rules()
         val shares = board.shareDomains()
         val candidate = board.searchSubmitCandidate(input)
-        val batch = ClipboardCandidates.batch(input, activeRules, shares)
-        val unique = batch.items
-        val upload = ClipboardCandidates.uploadOf(unique, input, activeRules, shares)
-        if (candidate == null || upload == null || candidate.blocked) {
+        val batch = ClipboardCandidates.batch(input, board.rules(), shares)
+        if (candidate == null || batch.items.isEmpty() || candidate.blocked) {
             localCode = refusal(candidate?.blocked == true, shares)
             // 平台的识别关着：链接不上传，标题仍可带去搜索
             if (localCode == ParseResultAction.UNSUPPORTED) entries = batch.entries
             return
         }
-        accepted = unique
+        accepted = batch.items
         duplicateCount = batch.duplicates
-        submittedCount = unique.size
         truncated = batch.tooMany
         entries = batch.entries
+        query()
+    }
+
+    /** 把 [accepted] 一起发去识别，换掉上一次的结果。 */
+    private fun query() {
+        val rules = board.rules()
+        val shares = board.shareDomains()
+        // 因为平台关着没有发的那几条，平台再开这次也还是不发，它们的标题同样不带
+        val withheld = entries.any { it.state == ClipboardCandidates.EntryState.UNSUPPORTED }
+        val upload = ClipboardCandidates.uploadOf(accepted, input, rules, shares, withheld) ?: return
+        version += 1
+        response = null
+        redone = emptyMap()
+        localCode = null
+        pastedNothing = false
+        failure = null
+        submittedCount = accepted.size
+        currentIdentity = board.searchSubmitIdentity()
+        loading = true
+        send(upload, ClipboardCandidates.titleOf(accepted, input, rules, shares, withheld)) { result ->
+            publish(result.action, result.failure)
+            items()
+        }
+    }
+
+    /** 发一次识别。回来时还是这一次、还归这个账号和页面，才交给 [receive]；它返回这次有了结论的那几条。 */
+    private fun send(
+        upload: String,
+        title: String?,
+        receive: (ParseOutcome) -> List<LookupItem>,
+    ) {
         val id = board.beginSearchSubmit(board.currentOrigin())
         ticket = id
-        currentIdentity = board.searchSubmitIdentity()
         val owner = board.searchSubmitOwnership(id)
         val account = board.searchSubmitAccount()
         val session = board.unbuyable?.session()
-        loading = true
         work =
             scope.launch {
                 try {
-                    val result = parser.parse(upload, owner, candidate.title, scene = "search", expectedAccount = account)
-                    val owned = !result.dropped && ticket == id && board.stillOwned(id)
-                    if (owned && accepted.all { it.stillAllowed(board.rules()) }) {
-                        publish(result.action, result.failure)
-                        board.rememberUnbuyable(items(), session)
-                    }
+                    val result = parser.parse(upload, owner, title, scene = "search", expectedAccount = account)
+                    settleRules()
+                    if (!result.dropped && ticket == id && board.stillOwned(id)) board.rememberUnbuyable(receive(result), session)
                 } finally {
                     if (ticket == id) {
                         board.dropSearchSubmit(id)
                         ticket = null
                         loading = false
+                        retrying = null
                     }
                 }
             }
+    }
+
+    /** 画第 [index] 行时取，给【重试】带着；说不清它是提交的哪一条、又不是整次只有这一句的，不能重试，为 null。 */
+    fun rowAt(index: Int): RowId? {
+        val candidate = entryAt(index)?.candidate
+        return RowId(candidate, version).takeIf { candidate != null || rows().size <= 1 }
+    }
+
+    /**
+     * [row] 那一行的【重试】：只重新查这一条、只换这一行。整次只有这一句、又说不清是哪一条，或者提交的就是同一件（链接和口令一起），
+     * 才把没关的几条一起再查（[query]）。与识别半屏同一口径（[AppClipboard.retry]）。结果换过、这一条已经去掉的不执行。
+     */
+    @Suppress("ReturnCount") // 此刻不能点、这一条的平台刚关、整批再查逐项短路
+    fun retry(row: RowId) {
+        val idle = page == RebatePage.LOOKUP && !loading && retrying == null
+        if (!idle || row.version != version || !ready()) return
+        settleRules()
+        val one = row.candidate
+        if (one != null && one !in accepted) return
+        if (one == null || oneProduct()) return query()
+        // 刚去掉了关着的那几行时，这一行会往上挪
+        val at = (0..maxOf(rows().lastIndex, 0)).firstOrNull { entryAt(it)?.candidate == one } ?: return
+        retrying = at
+        send(one.raw, entryAt(at)?.let(board::sourceOf)?.title) { result ->
+            val now = retrying ?: at
+            replaceRow(now, one.raw, result)
+            listOfNotNull(items().getOrNull(now))
+        }
+    }
+
+    private fun oneProduct(): Boolean = rows().size <= 1 && ClipboardCandidates.productCount(accepted) == 1
+
+    private fun replaceRow(
+        index: Int,
+        raw: String,
+        result: ParseOutcome,
+    ) {
+        val action = result.action
+        if (redirected(action)) return
+        version += 1
+        val row = action?.card?.let { ParseRow(it, null, raw) } ?: action?.rows?.firstOrNull()
+        val code = row?.errorCode ?: action?.errorCode ?: GENERIC_ERROR.takeIf { row?.card == null }
+        // 之前整次只有一句、没有逐行的结果：这一条就是第一行
+        if (rows().isEmpty()) response = ParseAction(ParseResultAction.CARD_LIST, rows = listOf(ParseRow(null, code, raw)))
+        redone = redone + (index to Redone(ParseRow(row?.card, code, raw), result.failure, action?.traceId))
     }
 
     /** 没有上传时说哪一句。输入里有商品，只是这个平台的识别被后台关着，说不支持（BR-ID-16 细则「服务端开关」）。 */
@@ -391,16 +536,22 @@ internal class RebateLookup(
         }
     }
 
+    /** 强制更新的已经去更新了，返回 true；限流的开始等待。 */
+    private fun redirected(action: ParseAction?): Boolean {
+        val failures = action?.rows.orEmpty().mapNotNull { it.errorCode }
+        if (action?.actionRaw == ParseResultAction.FORCE_UPDATE || ParseResultAction.FORCE_UPDATE_CODE in failures) {
+            board.onForceUpdate()
+            return true
+        }
+        if (action?.actionRaw == ParseResultAction.RETRY_AFTER || ParseResultAction.RATE_LIMITED in failures) limit(action?.disableMs)
+        return false
+    }
+
     private fun publish(
         action: ParseAction?,
         cause: ParseFailure?,
     ) {
-        val failures = action?.rows.orEmpty().mapNotNull { it.errorCode }
-        if (action?.actionRaw == ParseResultAction.FORCE_UPDATE || ParseResultAction.FORCE_UPDATE_CODE in failures) {
-            board.onForceUpdate()
-            return
-        }
-        if (action?.actionRaw == ParseResultAction.RETRY_AFTER || ParseResultAction.RATE_LIMITED in failures) limit(action?.disableMs)
+        if (redirected(action)) return
         response = action
         failure = cause
         if (action == null) localCode = GENERIC_ERROR
@@ -434,13 +585,13 @@ internal class RebateLookup(
     fun items(): List<LookupItem> {
         val rows = rows()
         if (rows.isEmpty()) return listOfNotNull(wholeFailure())
-        return rows.mapIndexed { index, row -> item(row.card, row.errorCode, entryOf(row.hitRaw, index, rows.size)) }
+        return rows.mapIndexed { index, row -> item(row.card, row.errorCode, entryOf(rows, index), redone[index]) }
     }
 
     /** 整次没查成的那一条；提交了多条又对不上是哪条时，没有条号和标题，也不预填。 */
     private fun wholeFailure(): LookupItem? {
         val code = localCode ?: response?.let { it.errorCode ?: GENERIC_ERROR } ?: return null
-        return item(null, code, entryOf(response?.hitRaw, index = 0, size = 1) ?: closedOne())
+        return item(null, code, entryOf(listOf(ParseRow(null, code, response?.hitRaw)), 0) ?: closedOne())
     }
 
     /** 什么都没上传、平台关着的正好只有一条时，就是它。 */
@@ -450,25 +601,42 @@ internal class RebateLookup(
                 it.state == ClipboardCandidates.EntryState.UNSUPPORTED
             }.takeIf { localCode == ParseResultAction.UNSUPPORTED }
 
+    /** 提交了几条、这次有了结论：逐条说清。平台关着、没有发出去的也要说，不等别的条目查成。 */
+    val listed: Boolean
+        get() {
+            val told = response != null || entries.any { it.state == ClipboardCandidates.EntryState.UNSUPPORTED }
+            return entries.size > 1 && !loading && told
+        }
+
+    /** 一条都没有发出去：[listed] 时每一条已经各说各的，不再另出一句。 */
+    val unsent: Boolean get() = queried().isEmpty()
+
     private fun queried() = entries.filter { it.state == ClipboardCandidates.EntryState.READY }
 
-    /** 结果按提交的顺序返回；带了原链接的先按链接对；条数对不上（同款合并过）又没有原链接时不猜。 */
+    /** 第 [index] 行是提交的哪一条；整次只有一句时看那一句说的是哪一条。 */
+    private fun entryAt(index: Int): ClipboardCandidates.Entry? =
+        entryOf(rows().ifEmpty { listOf(ParseRow(null, null, response?.hitRaw)) }, index)
+
+    /** 结果按提交的顺序返回；带了原链接的先按链接对；条数对不上（同款合并过、有的平台关了）、或那一条已经有了自己的一行时不猜。 */
     private fun entryOf(
-        raw: String?,
+        rows: List<ParseRow>,
         index: Int,
-        size: Int,
     ): ClipboardCandidates.Entry? {
         val sent = queried()
-        return sent.firstOrNull { it.candidate?.raw == raw } ?: sent.getOrNull(index).takeIf { sent.size == size }
+        val raw = rows.getOrNull(index)?.hitRaw
+        return sent.firstOrNull { it.candidate?.raw == raw }
+            ?: sent.getOrNull(index).takeIf { one -> submittedCount == rows.size && rows.none { it.hitRaw == one?.candidate?.raw } }
     }
 
     private fun item(
         card: JsonObject?,
         code: Int?,
         entry: ClipboardCandidates.Entry?,
+        again: Redone? = null,
     ): LookupItem {
         val number = entry?.let { entries.indexOf(it) + 1 }
-        return board.lookupItem(card, code, entry?.let(board::sourceOf), number, failure, response?.traceId)
+        val (cause, trace) = if (again == null) failure to response?.traceId else again.failure to again.traceId
+        return board.lookupItem(card, code, entry?.let(board::sourceOf), number, cause, trace)
     }
 
     /** 这一条里的商品名（[AppClipboard.nameIn]）。 */
@@ -476,7 +644,8 @@ internal class RebateLookup(
 
     fun rows(): List<ParseRow> {
         val result = response ?: return emptyList()
-        return result.card?.let { listOf(ParseRow(it, null, result.hitRaw)) } ?: result.rows
+        val rows = result.card?.let { listOf(ParseRow(it, null, result.hitRaw)) } ?: result.rows
+        return rows.mapIndexed { index, row -> redone[index]?.row ?: row }
     }
 
     /** 只打开页面上出了卡的那一件；改成一句话的（无返利、平台暂不支持返利等）不打开。 */
@@ -502,10 +671,12 @@ internal class RebateLookup(
     /** [card] 是本次查询的结果，账号、规则与所在页面都没变。看详情、搜相似不发识别请求，不受限流影响。 */
     private fun current(card: JsonObject): Boolean = live() && rows().any { it.card === card && it.errorCode == null }
 
+    /** 点按那一刻先按最新的规则去掉关着的那几条，再看。 */
     private fun live(): Boolean {
         val active = page == RebatePage.LOOKUP && !loading && atSource()
         if (!active || currentIdentity?.invoke() != true) return false
-        return accepted.isNotEmpty() && accepted.all { it.stillAllowed(board.rules()) }
+        settleRules()
+        return accepted.isNotEmpty()
     }
 
     private companion object {

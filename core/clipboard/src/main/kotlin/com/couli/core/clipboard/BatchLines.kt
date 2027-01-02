@@ -8,6 +8,7 @@ import com.couli.core.clipboard.ClipboardCandidates.EntryState
  * - 其余是分享文案里的说明（「点击链接直接打开」）→ 并进相邻那一条，不单独算。
  * 标题归哪一条见 [BatchTitles]。
  */
+@Suppress("TooManyFunctions") // 切行、认链接、认标题各一步，共用同一段原文
 internal class BatchLines(
     private val text: String,
     private val active: List<ClipboardCandidate>,
@@ -61,6 +62,12 @@ internal class BatchLines(
             val end = starts[index] + text.substring(starts[index], stop).trimEnd().length
             ClipboardCandidates.Entry(text.substring(starts[index], end), starts[index], end, mark.state, mark.candidate)
         }
+    }
+
+    /** 只发 [sent]（链接或口令的原文）时能带的标题：第一个确定是它们的；没有为 null。 */
+    fun titleOf(sent: Set<String>): String? {
+        val at = BatchTitles(titles, marks).sure { it.candidate?.raw in sent }.firstOrNull() ?: return null
+        return ClipboardText.quotedTitle(text.substring(titles[at].start, titles[at].end))
     }
 
     /** 从自己的标题或链接那一行开头算起，不越过前一条；前面没有能并进去的条目时，中间的说明也归这一条。 */
@@ -166,6 +173,14 @@ private class BatchTitles(
         val after: Int?,
     )
 
+    /** 有链接、又以标题开头的行：这一行里标题写在链接前面。 */
+    private val titleLed =
+        titles
+            .filter { title -> marks.any { it.line === title.line } }
+            .filter { title -> title.start < marks.first { it.line === title.line }.start }
+            .map { it.line }
+            .toSet()
+
     /** 和链接同一行的标题（第几个）归第几条。 */
     private val sameLine: Map<Int, Int> =
         titles.indices.mapNotNull { at -> sameLine(titles[at])?.let { at to it } }.toMap()
@@ -179,6 +194,49 @@ private class BatchTitles(
         val rest = titles.indices.filter { it !in sameLine }
         val owners = sameLine + rest.zip(spread(rest.map { sides(titles[it]) }))
         return titles.indices.map(owners::getValue)
+    }
+
+    /**
+     * 确定是 [sent] 那几条的标题。归给了它们、但紧挨着的没发的那一条一样近或更近，自己又没有别的标题：可能是那一条的，不算。
+     */
+    fun sure(sent: (BatchLines.Mark) -> Boolean): List<Int> {
+        val owners = owners()
+        return titles.indices.filter { at ->
+            val near = around(titles[at]).let { listOfNotNull(it.before, it.after) }
+            sent(marks[owners[at]]) &&
+                near.none { !sent(marks[it]) && distance(at, it) <= distance(at, owners[at]) && !titledElsewhere(it, at, owners) }
+        }
+    }
+
+    /** 第 [at] 个标题离第 [mark] 条多远：同一行、同一段、隔着空行。 */
+    private fun distance(
+        at: Int,
+        mark: Int,
+    ): Int =
+        when {
+            marks[mark].line === titles[at].line -> 0
+            marks[mark].line.block == titles[at].line.block -> 1
+            else -> 2
+        }
+
+    /**
+     * 第 [mark] 条自己有标题：和它同一行，或者不和第 [at] 个标题挤在同两条之间。那个标题也得没有别的读法才算数：
+     * 另一边没有链接或者更远，或者写法已经明确标题在上。
+     */
+    private fun titledElsewhere(
+        mark: Int,
+        at: Int,
+        owners: List<Int>,
+    ): Boolean {
+        val gap = around(titles[at]).after
+        return titles.indices.any { other ->
+            val side = around(titles[other])
+            val rest = if (side.after == mark) side.before else side.after
+            val far = distance(other, mark)
+            val led = if (far == 0) titles[other].line in titleLed else titleFirst
+            val clear = rest == null || distance(other, rest) > far || (led && side.after == mark)
+            owners[other] == mark && (far == 0 || side.after != gap) && clear
+        }
     }
 
     private fun spread(sides: List<Sides>): List<Int> {
@@ -220,8 +278,7 @@ private class BatchTitles(
     /** 同一行有链接时归哪条；前后都有的，这一行以标题开头就归后一个，否则归前一个。 */
     private fun sameLine(title: BatchLines.Title): Int? {
         val side = around(title).keep { marks[it].line === title.line } ?: return null
-        val leads = titles.first { it.line === title.line }.start < marks.first { it.line === title.line }.start
-        return if (leads) side.after ?: side.before else side.before ?: side.after
+        return if (title.line in titleLed) side.after ?: side.before else side.before ?: side.after
     }
 
     private fun Sides.keep(wanted: (Int) -> Boolean): Sides? =

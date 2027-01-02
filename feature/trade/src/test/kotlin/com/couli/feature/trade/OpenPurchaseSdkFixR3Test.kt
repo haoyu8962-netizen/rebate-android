@@ -74,9 +74,10 @@ class OpenPurchaseSdkFixR3Test {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = { "key-${++keySeq}" },
-            browserNoticeMillis = 0L,
         )
     }
+
+    private fun opens() = api.calls.filter { it.call.operationId == TradeOperations.OPEN_LINK }
 
     private fun binds() = api.calls.filter { it.call.operationId == TradeOperations.BIND_UNION }
 
@@ -179,6 +180,44 @@ class OpenPurchaseSdkFixR3Test {
         assertEquals("不再自动拉起", listOf(KEY_1, KEY_2), port.appKeys)
         assertTrue("没有改走 web_code", web.urls.isEmpty())
     }
+
+    /** 等授权时关掉说明：这次授权作废，之后到的令牌不提交；再点【重试】是新的一次授权。[secondRound]：换过授权上下文再拉起的那次。 */
+    private fun TestScope.assertClosingCancels(secondRound: Boolean) {
+        val c = controller()
+        if (secondRound) launchSecond(c) else launchFirst(c)
+        val bound = binds().size
+        c.dismissDialog()
+        runCurrent()
+        val choice = PurchaseDialog.AuthDeclined("taobao", failed = false)
+        assertEquals("给二选一", choice, c.state.value.dialog)
+        port.successes.last()("fixture-late-token", "3600")
+        runCurrent()
+        assertEquals("关掉之后到的令牌不提交", bound, binds().size)
+        assertEquals("二选一还在", choice, c.state.value.dialog)
+        c.onBackground()
+        c.onForeground()
+        advanceTimeBy(SdkBaichuanAdapter.CANCEL_TIMEOUT_MILLIS * 2)
+        runCurrent()
+        assertEquals("也不查授权", 0, queries().size)
+        assertEquals("不自动再发 open", 1, opens().size)
+        val launched = port.appKeys.size
+        c.retryPurchase()
+        runCurrent()
+        api.fail(opens().last(), 30101, authContext("st_03", KEY_1))
+        runCurrent()
+        c.authorize()
+        runCurrent()
+        assertEquals("重新拉起一次", launched + 1, port.appKeys.size)
+        port.successes.last()("fixture-new-token", "3600")
+        runCurrent()
+        assertEquals("新的令牌照常提交", bound + 1, binds().size)
+    }
+
+    @Test
+    fun pw18_closingTheSheetWhileWaitingCancelsTheAuthorisation() = runTest { assertClosingCancels(secondRound = false) }
+
+    @Test
+    fun pw19_closingTheSheetWhileWaitingOnTheSecondRoundCancelsIt() = runTest { assertClosingCancels(secondRound = true) }
 
     private companion object {
         const val KEY_1 = "fixture-sdk-app-key"

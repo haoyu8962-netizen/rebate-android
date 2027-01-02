@@ -3,11 +3,8 @@ package com.couli.feature.product
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -25,19 +22,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -57,12 +49,12 @@ import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.ImageZoomTexts
 import com.couli.core.designsystem.PriceTerms
 import com.couli.core.designsystem.ProductCardData
 import com.couli.core.designsystem.ProductThumbnail
+import com.couli.core.designsystem.ZoomableImage
 
-private const val TAP_ZOOM = 1.65f
-private const val MAX_ZOOM = 4f
 internal val IMAGE_OVERLAY = CouliColors.all.getValue("overlay.on-image")
 private val DESATURATED = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
@@ -126,7 +118,7 @@ internal fun ProductHero(
                 val picture = pictures[index]
                 val name = pictureName(index, texts)
                 if (picture is GalleryPicture.Loaded) {
-                    key(picture) { ZoomableProductImage(picture.bitmap, name, filter, texts, onZoom) }
+                    key(picture) { ZoomableImage(picture.bitmap, name, zoomTexts(texts), onZoom, colorFilter = filter) }
                 } else {
                     SideEffect { onZoom(false) }
                     HeroPicture(picture, data.imageLabel, name, filter, texts)
@@ -247,50 +239,4 @@ private fun ProductImageDialog(
     }
 }
 
-/** 按整图适配后的实际尺寸约束拖动，缩回原图时自动回中。 */
-@Composable
-private fun ZoomableProductImage(
-    picture: ImageBitmap,
-    description: String,
-    filter: ColorFilter?,
-    texts: ProductTexts,
-    onZoom: (Boolean) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
-        val width = constraints.maxWidth.toFloat()
-        val height = constraints.maxHeight.toFloat()
-        val fit = minOf(width / picture.width, height / picture.height)
-        var scale by remember(width, height) { mutableFloatStateOf(1f) }
-        var offset by remember(width, height) { mutableStateOf(Offset.Zero) }
-        val transform =
-            rememberTransformableState { zoom, pan, _ ->
-                val next = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-                val dx = ((picture.width * fit * next - width) / 2).coerceAtLeast(0f)
-                val dy = ((picture.height * fit * next - height) / 2).coerceAtLeast(0f)
-                val shifted = offset * (next / scale) + pan
-                offset = Offset(shifted.x.coerceIn(-dx, dx), shifted.y.coerceIn(-dy, dy))
-                scale = next
-            }
-        SideEffect { onZoom(scale > 1f) }
-        val action = texts.text(if (scale > 1f) "product.image.reset" else "product.image.zoom")
-        Image(
-            bitmap = picture,
-            contentDescription = description,
-            colorFilter = filter,
-            contentScale = ContentScale.Fit,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .transformable(state = transform, canPan = { scale > 1f })
-                    .clickable(role = Role.Button, onClickLabel = action) {
-                        scale = if (scale > 1f) 1f else TAP_ZOOM
-                        offset = Offset.Zero
-                    }.graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    },
-        )
-    }
-}
+internal fun zoomTexts(texts: ProductTexts) = ImageZoomTexts(texts.text("product.image.zoom"), texts.text("product.image.reset"))

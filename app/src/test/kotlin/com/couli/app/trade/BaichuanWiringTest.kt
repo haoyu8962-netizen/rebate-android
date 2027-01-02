@@ -173,7 +173,6 @@ class BaichuanWiringTest {
             baichuan = baichuan,
             webCode = UnavailableWebCodeAuthorizer,
             ports = ports,
-            browserNoticeMillis = 0L,
         )
 
     /** 首启同意的上报：身份还没读到时只等待，不会发出去；[api] 一被取用就报错。 */

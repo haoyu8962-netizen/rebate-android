@@ -56,7 +56,6 @@ class OpenPurchaseReviewR3Test {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -110,7 +109,7 @@ class OpenPurchaseReviewR3Test {
         c.onForeground()
         runCurrent()
         assertEquals("授权查询已发出", 1, queries().size)
-        assertNull("查询在途时页面没有弹窗、没有加载层", c.state.value.dialog)
+        assertEquals("查询在途时说正在确认", PurchaseDialog.AuthSheet("pdd", busy = true, confirming = true), c.state.value.dialog)
     }
 
     @Test
@@ -118,6 +117,76 @@ class OpenPurchaseReviewR3Test {
         runTest {
             val c = controller()
             pddAuthQueryInFlight(c)
+            val query = queries().single()
+            val launchedBefore = ports.launched.toList()
+            // 正在确认时点购买：不开始新的购买，这次查询照常有效
+            c.buy(env.card!!, null)
+            runCurrent()
+            assertEquals("确认期间点不到购买", 1, opens().size)
+            val owner = query.call.ownership!!
+            assertFalse("查询没有被取消", owner in api.cancelled)
+            assertTrue("查询仍属这次购买", owner.stillOwned())
+            assertNotNull("授权待办还在", pending.peek())
+            // 查到已授权：接着买一次（购买 B）；查询用完即作废，待办删除
+            api.succeed(query, """{"items":[{"platform":"pdd","status":"active"}]}""")
+            runCurrent()
+            assertEquals(2, opens().size)
+            assertFalse("用过的查询归属失效", owner.stillOwned())
+            assertNull("授权待办已用掉", pending.peek())
+            // B：价格变动 → 改价确认窗
+            api.succeed(opens().last(), TradeFixtures.openResult(attempt = "attempt-b", priceChanged = true, newFinal = 4990))
+            runCurrent()
+            val confirm = c.state.value.dialog
+            assertTrue("B 显示改价确认", confirm is PurchaseDialog.ConfirmPrice)
+            // 之后再回到前台：不再查授权、不动确认窗
+            c.onBackground()
+            c.onForeground()
+            runCurrent()
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals("不再查授权", 1, queries().size)
+            assertEquals("确认窗不被关", confirm, c.state.value.dialog)
+            assertEquals("不自动 open", 2, opens().size)
+            assertTrue("不取下单须知、不外跳", api.calls.none { it.call.operationId == TradeOperations.GET_TIPS })
+            assertEquals("没有新的拉起", launchedBefore, ports.launched)
+            // 用户取消确认窗：仍按 B 的确认处理
+            c.dismissDialog()
+            assertEquals(
+                "buy.cancelled.price_updated",
+                c.state.value.toast
+                    ?.key,
+            )
+            assertEquals(2, opens().size)
+        }
+
+    /**
+     * 淘宝购买 A：授权停在半路（第一个凭证 30104，恢复时页面不在前台、不再拉起）→ 回到前台，授权查询在途。这次查询不盖住页面，用户可以再点购买。
+     */
+    private fun TestScope.taobaoAuthQueryInFlight(c: OpenPurchaseController) {
+        env.card = TradeFixtures.card()
+        c.buy(env.card!!, null)
+        runCurrent()
+        val auth = { state: String -> """{"auth_url":"https://oauth.example.test/a","state":"$state","auth_methods":["web_code"]}""" }
+        api.fail(opens().single(), 30101, auth("st_01"))
+        runCurrent()
+        c.authorize()
+        runCurrent()
+        c.onBackground()
+        api.fail(api.last(TradeOperations.BIND_UNION), 30104)
+        runCurrent()
+        api.succeed(api.last(TradeOperations.GET_UNION_AUTH_URL), auth("st_02"))
+        runCurrent()
+        c.onForeground()
+        runCurrent()
+        assertEquals("授权查询已发出", 1, queries().size)
+        assertNull("查询在途时页面没有弹窗、没有加载层", c.state.value.dialog)
+    }
+
+    /** 晚到的 [late] 是查到已授权、未授权或读不懂，都一样。 */
+    private fun lateTaobaoQuery(late: String) =
+        runTest {
+            val c = controller()
+            taobaoAuthQueryInFlight(c)
             val query = queries().single()
             val launchedBefore = ports.launched.toList()
             // 用户再次购买同一 link（购买 B）
@@ -134,8 +203,8 @@ class OpenPurchaseReviewR3Test {
             runCurrent()
             val confirm = c.state.value.dialog
             assertTrue("B 显示改价确认", confirm is PurchaseDialog.ConfirmPrice)
-            // A 的授权查询此刻才返回 active
-            api.succeed(query, """{"items":[{"platform":"pdd","status":"active"}]}""")
+            // A 的授权查询此刻才返回
+            api.succeed(query, late)
             runCurrent()
             advanceTimeBy(1_000L)
             runCurrent()
@@ -152,6 +221,17 @@ class OpenPurchaseReviewR3Test {
             )
             assertEquals(2, opens().size)
         }
+
+    @Test
+    fun r3_01_aLateTaobaoQueryDoesNotCloseTheNewAttemptsPriceConfirmation() =
+        lateTaobaoQuery("""{"items":[{"platform":"taobao","status":"active"}]}""")
+
+    @Test
+    fun r3_01_aLateTaobaoRefusalDoesNotCloseTheNewAttemptsPriceConfirmation() =
+        lateTaobaoQuery("""{"items":[{"platform":"taobao","status":"unbound"}]}""")
+
+    @Test
+    fun r3_01_aLateUnreadableTaobaoListDoesNotCloseTheNewAttemptsPriceConfirmation() = lateTaobaoQuery("{}")
 
     @Test
     fun r3_01_aDeferredResumeAfterAuthIsDroppedWhenANewClickHappened() =

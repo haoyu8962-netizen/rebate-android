@@ -150,7 +150,6 @@ class AppTradeHeldResumeTest {
             baichuan = UnavailableBaichuan(),
             webCode = UnavailableWebCodeAuthorizer,
             ports = ports,
-            browserNoticeMillis = 0L,
         )
 
     /** 游客点购买 → open 回 10001：登记 kind=login 的购买待办（原键）进登录。返回第一次 open。 */

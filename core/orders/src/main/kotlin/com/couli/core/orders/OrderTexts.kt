@@ -1,13 +1,13 @@
 package com.couli.core.orders
 
-import com.couli.generated.DefaultTexts
+import com.couli.core.clientcore.TextTable
 
 /** 订单页面取文案的接口（BR-TEXT-12：页面不写中文，只取键）。生产为 [OrderDraftTexts]（契约字典优先，草稿兜底）。 */
 interface OrderTexts {
     /** 不带变量的文案；带 {变量} 的文案按 fallback（BR-TEXT-14）；缺键为空串。 */
     fun text(key: String): String
 
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback；没有 fallback 时去掉未填的占位。 */
+    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback；没有 fallback 时为空串，不显示。 */
     fun format(
         key: String,
         vars: Map<String, String>,
@@ -211,27 +211,16 @@ object OrderDraftTexts : OrderTexts {
             "order_list.search.result_count" to "找到相关订单",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable(DRAFTS::get, DRAFT_FALLBACKS::get)
 
-    private fun raw(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key]
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    private fun fallback(key: String): String? = DefaultTexts.fallback(key) ?: DRAFT_FALLBACKS[key]
-
-    override fun text(key: String): String {
-        val raw = raw(key) ?: fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
-
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = raw(key) ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 
     /** 平台显示名（不认识的平台按原编码不显示，返回空串）。 */
     fun platformName(platform: String): String = text("platform.$platform")

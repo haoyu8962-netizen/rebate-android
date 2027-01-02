@@ -138,7 +138,6 @@ class OpenPurchaseIdentityUnknownTest {
                     baichuan = FakeBaichuan(),
                     scope = scope,
                     timeoutMillis = OPEN_TIMEOUT_MS,
-                    browserNoticeMillis = 0L,
                 )
             }
         withContext(scope.coroutineContext) { controller.buy(TradeFixtures.card(), null) }

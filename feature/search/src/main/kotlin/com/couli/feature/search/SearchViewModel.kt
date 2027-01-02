@@ -115,6 +115,8 @@ class SearchPageConfig(
     val platform: String? = null,
     val actions: SearchPageActions = SearchPageActions(),
     val bindLeave: (leave: () -> Unit) -> Unit = {},
+    /** 搜索框的清除入口交给 App：换了账号、撤回同意、切了环境时，符合条件的原文连同保存状态一起清掉。 */
+    val bindInputClear: (clear: (matches: (String) -> Boolean) -> Unit) -> Unit = {},
     val clock: () -> Long = System::currentTimeMillis,
     val purchase: SearchPurchaseSlots = SearchPurchaseSlots(),
     /** 执行器建好后交给 App（按 open 响应更新卡片）。 */
@@ -346,6 +348,7 @@ class SearchViewModel(
     init {
         // 页面出栈的同步出口（App 在回退栈移除该条目的同一条主线程消息里调）：作废执行器、恢复任务与位置记录（A-R2-04）
         initial.bindLeave(::leavePage)
+        initial.bindInputClear { matches -> if (matches(mutableInput.value)) saveInput("") }
         initial.bindController(controller)
         val conditions = savedConditions()
 

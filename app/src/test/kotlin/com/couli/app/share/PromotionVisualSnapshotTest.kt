@@ -5,13 +5,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,6 +24,7 @@ import com.couli.app.discovery.DiscoveryState
 import com.couli.app.discovery.FavoriteKey
 import com.couli.app.discovery.FavoriteManager
 import com.couli.app.discovery.FavoritesPage
+import com.couli.app.login.AfterLoginFill
 import com.couli.app.me.MeVisualFixtures
 import com.couli.app.routing.RouteDestination
 import com.couli.app.share.PromotionFixture.Companion.card
@@ -114,6 +116,62 @@ class PromotionVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
     fun backfillFont200() = backfill("InviteBackfill-font200-w390", fontScale = 2f)
 
+    /** 刚进来还没填：框里是【粘贴】，按钮置灰。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillEmpty() {
+        backfillPage(code = null)
+        capture("InviteBackfill-empty-light")
+    }
+
+    /** 新号登录后的那一步：多一行选填说明和【跳过】。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillAfterLogin() {
+        backfillPage(code = null, login = AfterLoginFill())
+        capture("InviteBackfill-login-light")
+    }
+
+    /** 随登录带的码没生效：原因写在页面顶部。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillAfterLoginRejected() {
+        backfillPage(dark = true, login = AfterLoginFill(REJECTED))
+        capture("InviteBackfill-login-rejected-dark")
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun backfillAfterLoginRejectedFont200() {
+        backfillPage(fontScale = 2f, code = null, login = AfterLoginFill(REJECTED))
+        capture("InviteBackfill-login-rejected-font200-w320")
+    }
+
+    /** 登录后的那一步要重新取资料又没取到：原因、【重试】和【跳过】都在。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillUnavailable() = unavailable("InviteBackfill-login-unavailable-light")
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillUnavailableDark() = unavailable("InviteBackfill-login-unavailable-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h844dp-xhdpi")
+    fun backfillUnavailableFont200() = unavailable("InviteBackfill-login-unavailable-font200-w320", fontScale = 2f)
+
+    /** 断网：轻提示在按钮上方，框下没有红字。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun backfillOffline() {
+        backfillPage()
+        host.api.reply = { MeVisualFixtures.offline() }
+        rule.mainClock.autoAdvance = false
+        confirm()
+        rule.mainClock.advanceTimeBy(300)
+        capture("InviteBackfill-offline-light")
+    }
+
     /** 服务端拒绝：红字写在输入框下面，已填的码还在。 */
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
@@ -124,13 +182,17 @@ class PromotionVisualSnapshotTest {
         capture("InviteBackfill-refused")
     }
 
+    /** 点一次【确认绑定】就提交，中间没有确认框；绑定成功的轻提示盖在页面上，随后自动回来源页。 */
     @OptIn(ExperimentalRoborazziApi::class)
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
     fun backfillConfirm() {
         backfillPage()
-        rule.onNodeWithTag("backfill.submit").performClick()
-        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        confirm()
+        rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithText("确认邀请人").assertDoesNotExist()
+        rule.onNodeWithTag("backfill.bound").assertExists()
         captureScreenRoboImage("$DIR/InviteBackfill-confirm.png")
     }
 
@@ -254,10 +316,22 @@ class PromotionVisualSnapshotTest {
     private fun backfillPage(
         dark: Boolean = false,
         fontScale: Float = 1f,
+        code: String? = "K7M2QX",
+        login: AfterLoginFill? = null,
     ) {
         host.start(BACKFILL)
-        host.show(dark, fontScale) { InviteBackfillRoute(host.access, { null }) {} }
-        rule.onNode(hasSetTextAction()).performTextReplacement("K7M2QX")
+        host.config = json("""{"invite":{"backfill_hours":168}}""")
+        host.show(dark, fontScale) { InviteBackfillRoute(host.access, { null }, afterLogin = { login }) {} }
+        code?.let { rule.onNode(hasSetTextAction()).performTextReplacement(it) }
+    }
+
+    private fun unavailable(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.show(dark, fontScale) { BackfillUnavailable(REJECTED, ShareDraftTexts.text("hub.error"), retry = {}, skip = {}) }
+        capture(name)
     }
 
     private fun backfill(
@@ -270,8 +344,7 @@ class PromotionVisualSnapshotTest {
     }
 
     private fun confirm() {
-        rule.onNodeWithTag("backfill.submit").performClick()
-        rule.onAllNodesWithText("确认绑定")[1].performClick()
+        rule.onNodeWithTag("backfill.submit").performSemanticsAction(SemanticsActions.OnClick)
         rule.waitForIdle()
     }
 
@@ -303,6 +376,7 @@ class PromotionVisualSnapshotTest {
         const val BAD = "https://e.tb.cn/h.Bad001"
         const val PLAIN = "https://u.jd.com/AbC124"
         const val DIR = "src/test/snapshots/promo-v"
+        const val REJECTED = "刚才的邀请码未生效：邀请码无效"
         const val MATERIALS =
             """{"link_id":"link-1","share_url":"https://share.example.test/s/1","tpwd":null,"poster_url":null,"images":[],
             "copy":{"default_text":"复古蓝牙音箱\n券后 ¥79.00 · 12-17 取价\n下单链接 https://share.example.test/s/1\n价格以下单页为准",

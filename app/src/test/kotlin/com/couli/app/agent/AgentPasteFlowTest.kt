@@ -42,6 +42,7 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.shell.AppShell
+import com.couli.app.shell.ShellDraftTexts
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppTrade
 import com.couli.core.agent.AgentCall
@@ -187,6 +188,30 @@ class AgentPasteFlowTest {
         assertFalse("也不显示出来", allTexts().says(PRIVATE))
     }
 
+    /** 有一件的平台关着：它的链接和标题都不上传，只带所发那一件自己的标题（BR-ID-16 细则「服务端开关」）。 */
+    @Test
+    fun theTitleOfAClosedPlatformIsNotUploaded() {
+        launch(flags = """"clipboard.enabled.jd":false""")
+        system.content = ClipRead.Text("「蓝牙耳机」$JD\n「$TITLE」$LINK")
+        paste()
+        val body = json(checkNotNull(api.parses.single().body))
+        assertEquals("$LINK\n$TITLE", body.string("text"))
+    }
+
+    /** 平台关着没有发、别的已经发满三条，断网：那个平台再开，重试发的还是同一份，不带没发那一件的标题和链接。 */
+    @Test
+    fun retryingAfterAPlatformReopensUploadsTheSameThing() {
+        launch(flags = JD_OFF)
+        api.reply = OFFLINE
+        system.content = ClipRead.Text("「$KETTLE」$JD\n$THREE_LINKS")
+        paste()
+        flagsNow = ""
+        clickText(RETRY)
+        val bodies = api.parses.map { json(checkNotNull(it.body)) }
+        assertEquals(listOf(THREE_LINKS, THREE_LINKS), bodies.map { it.string("text") })
+        assertEquals("整个请求体都一样", bodies.first(), bodies.last())
+    }
+
     @Test
     fun theLocalResultIsNotMarkedAsAnAiReplyAndCarriesNoCommissionNotice() {
         launch()
@@ -320,6 +345,117 @@ class AgentPasteFlowTest {
         assertTrue("${clipTexts()}", clipTexts().says(TITLE))
         finish(open, opened(priceChanged = false))
         assertEquals(JUMP, started())
+    }
+
+    /** 粘贴查到的商品点购买才知道买不了（BR-PRICE-14、BR-PRICE-08）：卡不改，末尾说一句，只带【搜相似商品】；别处也照这份记录显示。 */
+    @Test
+    fun aPastedCardThatCannotBeBoughtIsExplainedAtTheEnd() {
+        for ((code, sentence) in listOf(30121 to "京东这个商品暂不支持返利", 30141 to "商品已下架", 30148 to NO_REBATE)) {
+            if (code == 30121) launch() else newChat()
+            clipboard.unbuyable?.clear()
+            api.calls.clear()
+            api.reply = card()
+            paste()
+            val shown = clipTexts()
+            finish(buyFirst(), failure(code))
+            assertEquals("$code 卡不改", shown, clipTexts())
+            assertEquals("$code 不弹框", 0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+            val said = goneTexts()
+            assertTrue("$code $said", said.says(sentence) && said.says(TITLE) && said.says(SIMILAR) && !said.says("换一批"))
+            assertEquals(code, clipboard.unbuyable?.code("taobao", "tb:1"))
+            // 再点：不再发请求，也不重复加
+            composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY)[0].performClick()
+            settle()
+            assertEquals("$code", 1, opens().size)
+            assertEquals("$code", 1, tagged(AgentTags.GONE))
+            // 再粘贴一次同一件：直接说那一句，不再出卡
+            paste()
+            assertEquals("$code 只有第一次出了卡", 1, composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY).fetchSemanticsNodes().size)
+            assertEquals(
+                "$code",
+                sentence,
+                blocks()
+                    .last()
+                    .items
+                    .single()
+                    .text,
+            )
+        }
+    }
+
+    /** 拼多多直链的卡没有商品键（BR-PRICE-08）：同一个链接再点，不再发请求，也不重复加；另一个链接照常去买。 */
+    @Test
+    fun aPastedCardWithoutAProductKeyIsRememberedByItsLink() {
+        launch()
+        val row = cardRow().replace(""""product_key":"tb:1"""", """"product_key":null""").replace(""""taobao"""", """"pdd"""")
+        system.content = ClipRead.Text("$PDD\n$OTHER_PDD")
+        api.reply = rows(row, row.replace(LINK_ID, OTHER_LINK_ID).replace(TITLE, OTHER_TITLE))
+        paste()
+        finish(buyFirst(), failure(30148))
+        assertTrue("${goneTexts()}", goneTexts().says(NO_REBATE) && goneTexts().says(TITLE))
+
+        // 说明加在末尾，卡可能滚出去了
+        fun tapBuy(index: Int) {
+            val buy = composeRule.onAllNodes(hasClickAction() and IN_CLIP and BUY)[index]
+            runCatching { buy.performScrollTo() }
+            buy.performClick()
+            settle()
+        }
+        tapBuy(0)
+        assertEquals(listOf(LINK_ID), opens().map { it.pathParams["link_id"] })
+        assertEquals(1, tagged(AgentTags.GONE))
+        tapBuy(1)
+        assertEquals(listOf(LINK_ID, OTHER_LINK_ID), opens().map { it.pathParams["link_id"] })
+    }
+
+    @Test
+    fun searchingForSimilarProductsFromTheLineUsesTheTitleOnTheSamePlatform() {
+        refusePasted()
+        composeRule.onNodeWithTag(AgentTags.GONE_SEARCH).performClick()
+        settle()
+        assertEquals("Search", topRoute())
+        assertEquals(TITLE to "taobao", topParams().string("q") to topParams().string("platform"))
+        composeRule.runOnUiThread { nav.popBackStack() }
+        settle()
+        assertEquals("回来还在", 1, tagged(AgentTags.GONE))
+    }
+
+    /** 提示只在这段对话里：【新对话】、换账号、退出、撤回同意之后都没有了。 */
+    @Test
+    fun theLineGoesAwayWithTheConversation() {
+        launch()
+        val leaves =
+            listOf(::newChat, ::switchAccount, ::signOut, {
+                composeRule.runOnUiThread { privacy.withdraw() }
+                settle()
+            })
+        leaves.forEachIndexed { i, leave ->
+            if (tokens.accessToken == null) signIn("user-c")
+            clipboard.unbuyable?.clear()
+            paste()
+            finish(buyFirst(), failure(30141))
+            assertEquals("$i", 1, tagged(AgentTags.GONE))
+            leave()
+            assertEquals("$i", 0, tagged(AgentTags.GONE))
+        }
+    }
+
+    /** 已经在本页时再点一次底栏的 AI：回到第一条。 */
+    @Test
+    fun tappingTheTabAgainGoesBackToTheTop() {
+        launch()
+        send(FIRST)
+        finishAnswer("normal")
+        repeat(3) {
+            send(SECOND)
+            finishAnswer("normal")
+        }
+        val visible = { composeRule.onAllNodes(textMatcher(FIRST)).fetchSemanticsNodes().size }
+        assertEquals(0, visible())
+        composeRule.onNode(hasClickAction() and textMatcher(ShellDraftTexts.TAB_AGENT)).performClick()
+        settle()
+        assertEquals(1, visible())
+        assertEquals("还在本页", null, topRoute())
     }
 
     /** 购买被限流的那段时间里重试：换上来的卡同样要等。 */
@@ -728,6 +864,15 @@ class AgentPasteFlowTest {
     fun theSameLinkTwiceIsOneProduct() {
         launch()
         system.content = ClipRead.Text("$LINK\n$LINK")
+        paste()
+        assertTrue("${clipTexts()}", clipTexts().says("你复制的商品") && clipTexts().says(TITLE))
+    }
+
+    /** 淘宝分享文案里的链接和口令说的是同一件。 */
+    @Test
+    fun aShareWithALinkAndATokenIsOneProduct() {
+        launch()
+        system.content = ClipRead.Text("「$TITLE」$LINK ￥Zx8Cv7Bn6Mq￥")
         paste()
         assertTrue("${clipTexts()}", clipTexts().says("你复制的商品") && clipTexts().says(TITLE))
     }
@@ -1751,6 +1896,16 @@ class AgentPasteFlowTest {
         settle()
     }
 
+    private fun goneTexts(): List<String> = texts(hasAnyAncestor(hasTestTag(AgentTags.GONE)))
+
+    /** 粘贴出卡、点购买、答已下架。 */
+    private fun refusePasted() {
+        launch()
+        paste()
+        finish(buyFirst(), failure(30141))
+        assertEquals(1, tagged(AgentTags.GONE))
+    }
+
     private fun clipTexts(): List<String> = texts(hasTestTag(AgentTags.CLIP) or IN_CLIP)
 
     private fun allTexts(): List<String> = texts(SemanticsMatcher("任意节点") { true })
@@ -2108,6 +2263,7 @@ class AgentPasteFlowTest {
         const val LINK = "https://e.tb.cn/h.AbCdEf?tk=Xy12"
         const val OTHER_LINK = "https://e.tb.cn/h.GhIjKl?tk=Zw34"
         const val PDD = "https://p.pinduoduo.com/AbC123"
+        const val OTHER_PDD = "https://p.pinduoduo.com/AbC124"
         const val LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a70"
         const val OTHER_LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a71"
         const val NEW_LINK_ID = "0199a3b4-5c6d-7e8f-9a0b-1c2d3e4f5a72"

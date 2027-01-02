@@ -2,11 +2,12 @@ package com.couli.app.clipboard
 
 import android.app.Application
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
@@ -31,20 +32,16 @@ class ClipboardInlineVisualTest {
 
     @After fun close() = driver.close()
 
-    @Test fun unrecognizedHasLeftIconTextAndRightOutlineAction() {
+    @Test fun unrecognizedIsOneSentenceAboveAnOutlinedButton() {
         driver.launch()
         driver.parse(ClipboardVisualFixtures.unrecognized())
-        val text = (driver.host.clipboard.result.value as ClipboardResult.Unrecognized).text
-        // 锁 a89c1ec3a 的 error.30132「这个链接或口令暂时识别不了」在 390dp 与【用商品名搜索】放不下一行：按 ClipboardScreens 现有规则
-        // 按钮整体换到下一行靠右（FU-X-CTA-KEY-DRIFT，#24，编排 D10-921 ①；保持一行属外观改动，归 FU-X-CLIPBOARD-30132-LAYOUT）
-        assertInline(ClipboardScreens.UNRECOGNIZED, ClipboardScreens.SEARCH_BY_NAME, text, actionWrapped = true)
+        assertSentence("这个链接或口令暂时识别不了", "用商品名搜索")
     }
 
-    @Test fun networkFailureHasLeftIconTextAndRightOutlineAction() {
+    @Test fun noAnswerIsOneSentenceAboveAnOutlinedRetry() {
         driver.launch()
         driver.parse(ApiResult.TransportFailure("io", null, null, false))
-        val text = (driver.host.clipboard.result.value as ClipboardResult.Notice).text
-        assertInline(ClipboardScreens.RETRY, ClipboardScreens.RETRY_ACTION, text)
+        assertSentence("内容没有加载出来，请重试", "重试")
     }
 
     @Test fun retryReusesApprovedCandidateWithoutRereadingClipboard() {
@@ -58,7 +55,7 @@ class ClipboardInlineVisualTest {
         driver.host.system.content =
             com.couli.core.clipboard.ClipRead
                 .Text("https://item.taobao.com/item.htm?id=999999")
-        rule.onNodeWithTag(ClipboardScreens.RETRY_ACTION).performTouchInput { click() }
+        rule.onNodeWithTag(ACTION).performTouchInput { click() }
         driver.host.idle()
         val calls =
             driver.host.api.calls
@@ -75,7 +72,7 @@ class ClipboardInlineVisualTest {
         val before =
             driver.host.api.calls
                 .toList()
-        rule.onNodeWithTag(ClipboardScreens.SEARCH_BY_NAME).performTouchInput { click() }
+        rule.onNodeWithTag(ACTION).performTouchInput { click() }
         driver.host.idle()
         assertEquals(before, driver.host.api.calls)
         assertEquals(
@@ -92,47 +89,44 @@ class ClipboardInlineVisualTest {
         )
     }
 
-    private fun assertInline(
-        tag: String,
-        actionTag: String,
+    /** 半屏里只有一句话：标题在上，句子居中，按钮在句子下面、描边、够 48。 */
+    private fun assertSentence(
         text: String,
-        actionWrapped: Boolean = false,
+        button: String,
     ) {
-        val root = rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode()
-        val body =
+        val title =
             rule
-                .onNode(hasText(text) and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+                .onNode(hasText("你复制的商品") and hasAnyAncestor(isDialog()))
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
-        val action = rule.onNodeWithTag(actionTag).assertIsDisplayed().fetchSemanticsNode()
-        assertTrue("图标在文字左边留位", body.boundsInRoot.left - root.boundsInRoot.left >= 24f * root.layoutInfo.density.density)
-        if (actionWrapped) {
-            val end = root.boundsInRoot.right - 16f * root.layoutInfo.density.density
-            assertTrue("放不下时按钮换到文案下一行", action.boundsInRoot.top >= body.boundsInRoot.bottom)
-            assertTrue("换行后按钮靠右", action.boundsInRoot.right >= end - 1f && action.boundsInRoot.right <= root.boundsInRoot.right)
-        } else {
-            assertTrue("文字与右按钮并排", body.boundsInRoot.right <= action.boundsInRoot.left)
-            assertTrue(
-                "按钮与文案垂直相交",
-                body.boundsInRoot.top < action.boundsInRoot.bottom && action.boundsInRoot.top < body.boundsInRoot.bottom,
-            )
-        }
+                .boundsInRoot
+        val block =
+            rule
+                .onNodeWithTag(ClipboardScreens.REFUSED + "_0")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val body =
+            rule
+                .onNode(hasText(text) and hasAnyAncestor(isDialog()))
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val action =
+            rule
+                .onNodeWithTag(ACTION)
+                .assertIsDisplayed()
+                .assert(hasText(button))
+                .fetchSemanticsNode()
+        assertTrue("标题、句子、按钮自上而下", title.bottom <= body.top && body.bottom <= action.boundsInRoot.top)
+        assertEquals("句子居中", block.center.x, body.center.x, 1f)
+        assertEquals("按钮居中", block.center.x, action.boundsInRoot.center.x, 1f)
         val probe = OverlayVisualProbe(rule)
         probe.assertTarget48(action)
         probe.assertOutline(action, driver.host.surface.toArgb(), driver.host.border.toArgb())
-        probe.bitmap(root) { image ->
-            val density = root.layoutInfo.density.density
-            val center =
-                body.boundsInRoot.center.y
-                    .toInt()
-            val left = (root.boundsInRoot.left + 2f * density).toInt()
-            val right = (body.boundsInRoot.left - 4f * density).toInt()
-            val background = image.getPixel(left, (root.boundsInRoot.top + 2f * density).toInt())
-            val ink =
-                (left until right).sumOf { x ->
-                    ((center - 8 * density).toInt()..(center + 8 * density).toInt()).count { image.getPixel(x, it) != background }
-                }
-            assertTrue("真实左图标必须有像素，空白占位不能过", ink >= 20)
-        }
+    }
+
+    private companion object {
+        const val ACTION = ClipboardScreens.REFUSED_ACTION + "_0"
     }
 }

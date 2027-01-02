@@ -15,6 +15,9 @@ import com.couli.app.me.MeVisualEnv
 import com.couli.app.me.MeVisualFixtures
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.network.ApiCall
+import com.couli.core.network.ApiResult
+import com.couli.core.network.PageApi
 import com.couli.core.orders.OrderJson
 import com.couli.core.router.PrivacyState
 import com.couli.core.router.SessionState
@@ -22,6 +25,7 @@ import com.couli.core.router.UpdateCheck
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeEnv
 import com.couli.feature.me.MeGates
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,8 +48,20 @@ internal class PromotionFixture(
             override fun configData(): JsonObject? = config
         }
     val api = HomeVisualApi()
+
+    /** 不为 null 时，已发出的请求等它放行才拿到回包（回包内容在发出时就定了）。 */
+    var hold: CompletableDeferred<Unit>? = null
+    private val held =
+        object : PageApi by api {
+            override suspend fun send(call: ApiCall): ApiResult {
+                val gate = hold
+                val result = api.send(call)
+                gate?.await()
+                return result
+            }
+        }
     var now = MeVisualFixtures.now
-    val deps = MeDeps(api, configured, MeGates(scope, clock = { now }), clock = { now }, service = scope)
+    val deps = MeDeps(held, configured, MeGates(scope, clock = { now }), clock = { now }, service = scope)
     lateinit var access: PromotionAccess
     private var board: Clipboard0724Fixture? = null
     val clipboard get() = checkNotNull(board)

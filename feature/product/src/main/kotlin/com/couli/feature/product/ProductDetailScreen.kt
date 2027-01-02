@@ -165,8 +165,14 @@ class ProductPurchaseSlots(
     val overlay: @Composable (buyFocus: FocusRequester) -> Unit = {},
     /** 底栏上方的提示条（超时【重试】）。 */
     val banner: @Composable () -> Unit = {},
+    /** 紧贴底栏的去向说明；只在这件商品此刻可买时画。 */
+    val direction: @Composable () -> Unit = {},
     /** 购买按钮覆盖；没有为 null。 */
     val button: @Composable () -> BuyButtonOverride? = { null },
+    /** 此刻没有能走的购买路（没装淘宝、又没有淘口令）：不画购买按钮，说明在 [direction] 里。 */
+    val buyHidden: @Composable () -> Boolean = { false },
+    /** 没装平台 App：不出【分享赚】（2026-12-06 X-23）。 */
+    val shareHidden: @Composable () -> Boolean = { false },
 )
 
 /**
@@ -589,12 +595,30 @@ private fun ColumnScope.Content(
     Box(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth().windowInsetsPadding(horizontalSafeArea)) {
         model.config.purchase.banner()
     }
+    // 与底栏一样铺满整宽，文字的限宽与安全区由说明自己处理
+    if (cardState(card, view) == BuyButtonState.NORMAL) model.config.purchase.direction()
     BottomBar(card, view, model, texts, buyFocus, product, canShare)
 }
 
 internal fun JsonObject.textOf(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private const val OFF_SHELF = "off_shelf"
+
+/** 卡片自己的按钮状态（不含购买流程的覆盖）。 */
+private fun cardState(
+    card: MappedProductCard,
+    view: ProductDetailView,
+): BuyButtonState =
+    when {
+        card.priceUnavailable || view.priceUnavailable -> BuyButtonState.RETRY_LATER
+
+        // 平台维护 / 未开放（features.platform_status，共性第 27、31 条）：「稍后再试」/「X返利即将开放」禁用
+        card.buyState == BuyButtonState.RETRY_LATER -> BuyButtonState.RETRY_LATER
+
+        view.buyEnabled -> BuyButtonState.NORMAL
+
+        else -> BuyButtonState.DISABLED
+    }
 
 /**
  * 底栏（D9）：【问问 AI】图标入口 +【购买】（价格不可用为「稍后再试」禁用，没有按钮键时禁用；买不了换成【搜相似商品】）。读屏按可见文字 + 返利区间
@@ -612,24 +636,23 @@ private fun BottomBar(
     canShare: () -> Boolean,
 ) {
     val purchaseOverride = model.config.purchase.button()
-    val cardState =
-        when {
-            card.priceUnavailable || view.priceUnavailable -> BuyButtonState.RETRY_LATER
-
-            // 平台维护 / 未开放（features.platform_status，共性第 27、31 条）：「稍后再试」/「X返利即将开放」禁用
-            card.buyState == BuyButtonState.RETRY_LATER -> BuyButtonState.RETRY_LATER
-
-            view.buyEnabled -> BuyButtonState.NORMAL
-
-            else -> BuyButtonState.DISABLED
-        }
+    val cardState = cardState(card, view)
     // 购买流程的覆盖只在卡片本来可买时生效（卡片的禁用优先）
     val override = purchaseOverride?.takeIf { cardState == BuyButtonState.NORMAL }
     val buyState = override?.state ?: cardState
     val retryLater = override?.text?.takeIf { buyState == BuyButtonState.RETRY_LATER } ?: card.retryLaterText
     val base = override?.text?.takeIf { buyState == BuyButtonState.NORMAL } ?: card.data.buyBase
+    val buy: () -> Unit = {
+        model.controller.state.value.product
+            ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
+    }
     val entries = bottomEntries(model, texts, product)
     val shareGuard = remember(model) { ShareEntryGuard(model.config.clock) }
+    val shareHidden = model.config.purchase.shareHidden()
+    if (model.config.purchase.buyHidden() && cardState == BuyButtonState.NORMAL) {
+        if (entries == null) BottomBarInset() else BottomBarFrame { inner -> Box(inner) { entries() } }
+        return
+    }
     BottomBarFrame { inner ->
         BottomBarLayout(
             modifier = inner,
@@ -645,15 +668,12 @@ private fun BottomBar(
                 // 组合胶囊（商品详情 v3）：左段【分享赚】只在 App 给了 onShare 时绘制（Router 能打开 ProductShare）；下架的商品不给分享
                 ShareAndBuy(
                     shareLabel = texts.text(ProductKeys.SHARE),
-                    onShare = shareClick(product, model, shareGuard, canShare).takeIf { shareAllowed(cardState, override) },
+                    onShare = shareClick(product, model, shareGuard, canShare).takeIf { !shareHidden && shareAllowed(cardState, override) },
                 ) { buyModifier ->
                     BuyButton(
                         base = base,
                         rebate = card.data.displayedRebate,
-                        onClick = {
-                            model.controller.state.value.product
-                                ?.let { model.config.actions.onBuyIntent(it, view.publicMode) }
-                        },
+                        onClick = override?.onClick ?: buy,
                         modifier = buyModifier.couliFocusTarget(buyFocus).testTag(ProductTags.BUY),
                         context = BuyButtonModel.CONTEXT_DETAIL,
                         state = buyState,
@@ -692,8 +712,8 @@ private fun bottomEntries(
 }
 
 /**
- * 【分享赚】只在购买按钮原样可买时出现：价格不可用、平台维护、下架时不出；没装平台 App、本设备不支持时购买按钮换了文字，
- * 与平台维护一样不出（2026-12-06 X-23）。
+ * 【分享赚】只在购买按钮原样可买时出现：价格不可用、平台维护、下架时不出；购买按钮换了文字（【复制淘口令】）时与平台维护一样不出
+ * （2026-12-06 X-23）。
  */
 private fun shareAllowed(
     cardState: BuyButtonState,

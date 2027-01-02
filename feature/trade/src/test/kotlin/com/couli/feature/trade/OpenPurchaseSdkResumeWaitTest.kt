@@ -81,7 +81,6 @@ class OpenPurchaseSdkResumeWaitTest {
             scope = backgroundScope,
             clock = { testScheduler.currentTime },
             keyGenerator = { "key-${++keySeq}" },
-            browserNoticeMillis = 0L,
         )
 
     private fun opens() = api.calls.filter { it.call.operationId == TradeOperations.OPEN_LINK }

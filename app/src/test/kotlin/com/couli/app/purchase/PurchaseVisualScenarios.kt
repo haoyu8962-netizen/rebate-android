@@ -118,7 +118,7 @@ internal fun PurchaseVisualTestHost.assertScenarioReady(scenario: String) {
         when (scenario) {
             "opening" -> state.phase == PurchasePhase.LOADING
             "timeout" -> state.phase == PurchasePhase.TIMEOUT
-            "browser" -> state.browserNotice
+            "browser" -> state.phase == PurchasePhase.IDLE && state.dialog == null && ports.jumps.size == 1
             "off_shelf" -> state.toast == null && state.dialog == null
             else -> SNAPSHOT_DIALOGS[scenario]?.isInstance(state.dialog) ?: (state.toast != null && state.dialog == null)
         }

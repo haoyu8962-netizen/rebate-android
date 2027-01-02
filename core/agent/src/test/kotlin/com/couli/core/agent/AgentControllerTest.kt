@@ -13,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -471,7 +472,7 @@ class AgentControllerTest {
                 .first()
         c.buy(product.buy!!)
         val ref = kit.buys.single().second
-        c.updateProduct(ref) { JsonObject(it + ("availability" to JsonPrimitive("off_shelf"))) }
+        c.updateProduct(ref) { JsonObject(it + ("final_price_fen" to JsonPrimitive(1234))) }
         val updated =
             c
                 .turns()
@@ -480,19 +481,18 @@ class AgentControllerTest {
                 .first()
                 .products
                 .first()
-        assertEquals("off_shelf", AgentJson.stringOf(updated.json["availability"]))
-        assertNotNull(updated.refresh)
+        assertEquals(1234L, AgentJson.intOf(updated.json["final_price_fen"]))
         // 别的卡不受影响
-        assertEquals(
-            "ok",
-            AgentJson.stringOf(
+        assertNotEquals(
+            1234L,
+            AgentJson.intOf(
                 c
                     .turns()
                     .single()
                     .cards[1]
                     .products
                     .single()
-                    .json["availability"],
+                    .json["final_price_fen"],
             ),
         )
     }

@@ -37,10 +37,11 @@ class ClipboardResults0724Test {
                 f.settle()
                 assertEquals(2, f.system.reads)
                 assertEquals(0, f.parseBodies().size)
-                val notice = f.clipboard.result.value as ClipboardResult.Notice
-                val expected = ClipboardDraftTexts.text("clipboard.platform_off")
-                assertTrue("平台关闭文案不能是空串", expected.isNotBlank())
-                assertEquals(expected, notice.text)
+                assertEquals(
+                    "error.30131",
+                    f.clipboard.result.value
+                        .said(),
+                )
                 f.nextRound("https://u.jd.com/allowed0724")
                 assertEquals(1, f.parseBodies().size)
             }
@@ -132,6 +133,7 @@ class ClipboardResults0724Test {
                     assertEquals(2, f.system.reads)
                     assertEquals(1, f.parseBodies().size)
                     f.card()
+                    f.clipboard.consumeResult(checkNotNull(f.clipboard.result.value))
                     // 恢复后的再次失败：下一轮结束，不覆盖成旧内容、不轮询。
                     f.system.failure = { SecurityException("second-private-canary") }
                     f.nextRound()
@@ -156,7 +158,8 @@ class ClipboardResults0724Test {
                 f.response = ApiResult.TransportFailure("io", null, null, false)
                 f.foreground()
                 assertEquals(1, f.parseBodies().size)
-                val failure = checkNotNull(f.clipboard.result.value)
+                val failure = f.clipboard.result.value as ClipboardResult.CardList
+                assertEquals("state.load_failed.desc", failure.said())
                 val approved = f.parseBodies().single()
                 repeat(3) {
                     f.clipboard.onWindowFocus(true)
@@ -165,12 +168,12 @@ class ClipboardResults0724Test {
                 assertEquals(1, f.parseBodies().size)
                 f.system.content = ClipRead.Text("新剪贴板内容不允许随旧重试上传 https://u.jd.com/new")
                 f.response = Clipboard0724Fixture.success("tb:retry-fresh-result")
-                f.clipboard.retryResult(failure)
+                f.clipboard.retry(failure, 0)
                 f.settle()
                 assertEquals(listOf(approved, approved), f.parseBodies())
                 assertEquals(1, f.system.reads)
                 assertTrue(f.card().toString().contains("tb:retry-fresh-result"))
-                f.clipboard.retryResult(failure)
+                f.clipboard.retry(failure, 0)
                 f.settle()
                 assertEquals("旧重试按钮失效", 2, f.parseBodies().size)
             }

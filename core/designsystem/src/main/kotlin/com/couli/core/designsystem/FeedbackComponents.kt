@@ -1,6 +1,8 @@
 package com.couli.core.designsystem
 
 import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,6 +36,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -546,6 +549,10 @@ fun CouliDialog(
      * 默认 [Color.Unspecified] 沿用系统 dim，旧调用外观不变。
      */
     scrim: Color = Color.Unspecified,
+    /** 第三个出口（如「先不买了」，BR-TEXT-14 `buy.not_now`）：不带底色的文字按钮，点击 = [onDismissRequest]；给了三个按钮就竖着排。默认 null 不画。 */
+    leaveText: String? = null,
+    /** 次按钮可点（如 42901 限流期间与主按钮一起置灰）。 */
+    dismissEnabled: Boolean = true,
 ) {
     RestoreFocusOnDispose(restoreFocusTo)
     val fontScale = callerFontScale()
@@ -585,6 +592,9 @@ fun CouliDialog(
                     closeLabel = closeLabel,
                     onClose = onDismissRequest,
                     titleAlign = titleAlign,
+                    leaveText = leaveText,
+                    onLeave = onDismissRequest,
+                    dismissEnabled = dismissEnabled,
                 )
             }
         }
@@ -634,6 +644,11 @@ fun CouliDialogContent(
     onClose: (() -> Unit)? = null,
     /** 标题对齐：默认靠左（旧外观）；非靠左时标题占满宽度再按对齐排版（仅无图标、无关闭时）。 */
     titleAlign: TextAlign = TextAlign.Start,
+    /** 第三个出口（文字按钮，见 [CouliDialog]）；默认 null 不画。 */
+    leaveText: String? = null,
+    onLeave: () -> Unit = {},
+    /** 次按钮可点（见 [CouliDialog]）。 */
+    dismissEnabled: Boolean = true,
 ) {
     ScrollBodyLayout(
         modifier =
@@ -680,12 +695,24 @@ fun CouliDialogContent(
                             CouliButton(
                                 text = dismissText,
                                 onClick = onDismiss,
+                                enabled = dismissEnabled,
                                 variant = CouliButtonVariant.SECONDARY,
                                 modifier = Modifier.fillMaxWidth().then(dismissTag?.let { Modifier.testTag(it) } ?: Modifier),
                             )
                         }
                     } else {
                         null
+                    },
+                leave =
+                    leaveText?.let { text ->
+                        {
+                            CouliButton(
+                                text = text,
+                                onClick = onLeave,
+                                variant = CouliButtonVariant.TEXT,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     },
             )
         },
@@ -808,7 +835,17 @@ fun CouliButtonPair(
 private fun DialogButtons(
     primary: @Composable () -> Unit,
     secondary: (@Composable () -> Unit)?,
+    /** 第三个出口：给了就三个竖着排，主在上、它在最下。 */
+    leave: (@Composable () -> Unit)? = null,
 ) {
+    if (leave != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+            primary()
+            secondary?.invoke()
+            leave()
+        }
+        return
+    }
     if (secondary == null) {
         primary()
         return
@@ -849,6 +886,9 @@ private fun DialogButtons(
  *
  * 保护型（资金与验证类：提现二次验证、实名、换收款账号；组件清单 §3.6）传 [dismissOnSwipe] = false、[dismissOnClickOutside] = false：
  * 不能下滑、点遮罩关闭，保留右上关闭（[closeLabel]）与系统返回（返回先关半屏，adaptation-a11y-spec §4）。
+ *
+ * 此刻不接受关闭的（如正在确认授权结果）另在 [content] 里放 [HoldSheetBack]：返回时半屏自己先收下去再回调 [onDismissRequest]，回调不理会就会留下
+ * 一层看不见的窗口。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -904,6 +944,24 @@ fun CouliSheet(
                 content = content,
             )
         }
+    }
+}
+
+/**
+ * 放在 [CouliSheet] 的正文里：[active] 期间系统返回什么都不做，半屏留在原处；变回 false 后返回照常关闭。Material 3 的
+ * `shouldDismissOnBackPress` 只在半屏打开那一刻读一次，打开之后才变的状态（开始确认结果）要用它。
+ */
+@Composable
+fun HoldSheetBack(active: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, active) {
+        // 半屏自己的窗口收返回键；后登记的先收到，所以排在 Material 3 的关闭前面
+        val hold =
+            object : OnBackPressedCallback(active) {
+                override fun handleOnBackPressed() = Unit
+            }
+        view.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher?.addCallback(hold)
+        onDispose { hold.remove() }
     }
 }
 

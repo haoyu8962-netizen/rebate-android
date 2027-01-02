@@ -201,7 +201,8 @@ class OpenTradeVectorTest {
                     row.getValue("installed").jsonObject,
                     results,
                 )
-            assertEquals("$label.executed", expected.strings("executed"), actual.executed)
+            val executed = COPY_WAITS_FOR_THE_TAP[row.string("name")] ?: expected.strings("executed")
+            assertEquals("$label.executed", executed, actual.executed)
             assertEquals("$label.final", expected.string("final"), actual.final)
         }
     }
@@ -306,5 +307,11 @@ class OpenTradeVectorTest {
                 "price_compare_replaces_generic_rebate_dialog",
                 "unknown_cause_treated_as_null",
             ).associateWith { "jump" }
+
+        /**
+         * 走到复制口令这一步停下来等用户点，方案自己不执行它；安装说明照常给（BR-ATTR-27 淘宝行、BR-TEXT-14 表 C）。共享向量文件三端共用，这里只写
+         * 安卓的期望；向量更新后删掉这张表。
+         */
+        val COPY_WAITS_FOR_THE_TAP = mapOf("uninstalled_copy_keeps_install_guidance" to emptyList<String>())
     }
 }

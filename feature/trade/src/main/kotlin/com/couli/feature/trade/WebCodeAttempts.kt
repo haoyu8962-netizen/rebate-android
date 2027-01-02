@@ -5,11 +5,13 @@ import java.security.MessageDigest
 /**
  * 本机发起过的一次 web_code 尝试：只有 sha256(state)（小写十六进制）与发起时间，没有 state 原文、没有 code。
  * [accountTag]：发起时的账号标签（[webCodeAccountTag]，用户 id 的哈希；游客或没记为 null。FU-AND-TB-WEBCODE-B，设计稿 §2 ②、§6.4 第 2 步）。
+ * [purchase]：发起它的那条购买待办的标识（[PurchasePendingOwner.purchaseOf]）；不是购买发起的、没记下的为 null。
  */
 data class WebCodeAttempt(
     val stateSha256: String,
     val startedAtMillis: Long,
     val accountTag: String? = null,
+    val purchase: String? = null,
 )
 
 /**
@@ -32,6 +34,14 @@ interface WebCodeAttemptStore {
         nowMillis: Long,
         accountTag: String?,
     ) = record(state, nowMillis)
+
+    /** 同上，另记下发起它的那条购买待办的标识 [purchase]。缺省实现丢掉标识。 */
+    fun record(
+        state: String,
+        nowMillis: Long,
+        accountTag: String?,
+        purchase: String?,
+    ) = record(state, nowMillis, accountTag)
 
     fun current(): WebCodeAttempt?
 

@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
  * - 呈现：单卡 / 多卡响应已到、未消费时推进 → 不导航、不写种子、不出卡片列表；
  * - 预填：30131 响应已到时推进 → 不提示、不预填；
  * - 回落：50001 响应已到时推进 → 不回落关键词搜。
- * 最后补发晚到的通知，旧结果仍不补出。登录一组用来杀掉「删掉登录世代核对、保留界面世代」（变异 X1d）。
+ * 最后补发晚到的通知，旧结果仍不补出；拿去逐条核对的多条链接这时从搜索框里清掉，单条链接照旧留着。登录一组用来杀掉「删掉登录世代核对、保留界面世代」（变异 X1d）。
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class, sdk = [36])
@@ -52,7 +52,7 @@ class SearchLinkEpochWindowSubmitTest {
 
     @Test fun loginEpochOnlyWhileSingleCardWaitsBlocksDetail() = afterReply(LINK, SubmitReplies.single(), LOGIN)
 
-    @Test fun loginEpochOnlyWhileMultiCardWaitsBlocksCardList() = afterReply(MULTI, multiCards(), LOGIN)
+    @Test fun loginEpochOnlyWhileMultiCardWaitsBlocksCardList() = afterReply(MULTI, multiCards(), LOGIN, inputAfterNotice = "")
 
     @Test fun loginEpochOnlyWhileUnsupportedWaitsBlocksPrefill() = afterReply(TITLED_LINK, SubmitReplies.failure(UNSUPPORTED), LOGIN)
 
@@ -64,7 +64,7 @@ class SearchLinkEpochWindowSubmitTest {
 
     @Test fun environmentEpochOnlyWhileSingleCardWaitsBlocksDetail() = afterReply(LINK, SubmitReplies.single(), ENVIRONMENT)
 
-    @Test fun environmentEpochOnlyWhileMultiCardWaitsBlocksCardList() = afterReply(MULTI, multiCards(), ENVIRONMENT)
+    @Test fun environmentEpochOnlyWhileMultiCardWaitsBlocksCardList() = afterReply(MULTI, multiCards(), ENVIRONMENT, inputAfterNotice = "")
 
     @Test
     fun environmentEpochOnlyWhileUnsupportedWaitsBlocksPrefill() = afterReply(TITLED_LINK, SubmitReplies.failure(UNSUPPORTED), ENVIRONMENT)
@@ -109,6 +109,7 @@ class SearchLinkEpochWindowSubmitTest {
         input: String,
         reply: ApiResult,
         window: Window,
+        inputAfterNotice: String = input,
     ) = runTest {
         SearchSubmitFixture(backgroundScope).use { f ->
             f.onSearchPage()
@@ -116,7 +117,7 @@ class SearchLinkEpochWindowSubmitTest {
             f.api.parseReply.complete(reply)
             window.bump(f)
             advanceUntilIdle()
-            assertDropped(f, input, window)
+            assertDropped(f, input, window, inputAfterNotice)
         }
     }
 
@@ -134,12 +135,13 @@ class SearchLinkEpochWindowSubmitTest {
         f: SearchSubmitFixture,
         input: String,
         window: Window,
+        inputAfterNotice: String = input,
     ) {
         assertWindowDropped(f, input, "只推进${window.name}、通知未到")
         // 通知晚到：旧结果仍不补出
         window.notify(f)
         advanceUntilIdle()
-        assertWindowDropped(f, input, "通知晚到之后")
+        assertWindowDropped(f, inputAfterNotice, "通知晚到之后")
     }
 
     private fun assertWindowDropped(

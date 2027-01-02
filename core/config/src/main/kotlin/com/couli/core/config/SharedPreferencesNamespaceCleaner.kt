@@ -39,7 +39,13 @@ object CouliPreferenceNamespaces {
      */
     const val WEBCODE_ATTEMPTS = "couli.webcode_attempts"
 
-    val registered: List<String> = listOf(SESSION, CACHE, ROUTER, UPDATE, UPDATE_DEBUG, WEBCODE_ATTEMPTS)
+    /**
+     * 分享商品页：各账号、各平台最近一次得知返利停用的随机标识，账号只存哈希；属于连接的那套服务器，切换环境时清。退出登录不清；撤回同意时
+     * 删掉各账号的记录。
+     */
+    const val SHARE_STOPS = "couli.share_stops"
+
+    val registered: List<String> = listOf(SESSION, CACHE, ROUTER, UPDATE, UPDATE_DEBUG, WEBCODE_ATTEMPTS, SHARE_STOPS)
 
     /**
      * 本机隐私决定（APP-02b PrivacyGate：同意的决定、同意时的政策版本与点击时间、基本模式）。

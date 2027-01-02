@@ -14,9 +14,11 @@ import com.couli.app.discovery.FAVORITES
 import com.couli.app.discovery.HOT_RANK
 import com.couli.app.home.AppHome
 import com.couli.app.home.variantHomePreviewPages
+import com.couli.app.login.AfterLoginFill
 import com.couli.app.login.AppLogin
 import com.couli.app.login.BindPhoneRoute
 import com.couli.app.login.LoginRoute
+import com.couli.app.login.PostLoginInvite
 import com.couli.app.login.SettingsRoute
 import com.couli.app.me.AppMe
 import com.couli.app.me.meRoutePages
@@ -37,6 +39,7 @@ import com.couli.app.share.InviteBackfillRoute
 import com.couli.app.share.ProductShareRoute
 import com.couli.app.share.PromotionPage
 import com.couli.app.share.ShareHubRoute
+import com.couli.app.share.leaveOnReturn
 import com.couli.app.trade.AuthManageRoute
 import com.couli.app.update.AppUpdate
 import com.couli.app.wallet.AppWallet
@@ -133,14 +136,17 @@ internal fun shellRoutePages(
         },
         BACKFILL to { page ->
             if (me != null && clipboard != null) {
-                val back = {
-                    navController.popBackStack()
-                    Unit
-                }
                 val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
-                PromotionPage(me, BACKFILL, back) { access ->
+                val onTop = { entryId != null && navController.currentBackStackEntry?.id == entryId }
+                // 只退这一页：已经离开、上面还有别的页、或说不准自己是哪一页时不动
+                val back: () -> Unit = { if (onTop()) navController.popBackStack() }
+                val onBound = leaveOnReturn(onTop, back)
+                val afterLogin = { epoch: Long ->
+                    if (PostLoginInvite.opened(page)) routing.loginFill.claim(entryId, epoch) ?: AfterLoginFill() else null
+                }
+                PromotionPage(me, BACKFILL, back, afterLogin) { access ->
                     val prefill = { routing.invitePrefill.claim(entryId, access.user.epoch) }
-                    InviteBackfillRoute(access, clipboard::pasteForInvite, prefill, back)
+                    InviteBackfillRoute(access, clipboard::pasteForInvite, prefill, { afterLogin(access.user.epoch) }, onBound, back)
                 }
             } else {
                 PlaceholderRoutePage(page)

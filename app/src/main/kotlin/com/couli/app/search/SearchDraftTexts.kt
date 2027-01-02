@@ -1,8 +1,8 @@
 package com.couli.app.search
 
+import com.couli.core.clientcore.TextTable
 import com.couli.feature.product.ProductTexts
 import com.couli.feature.search.SearchTexts
-import com.couli.generated.DefaultTexts
 
 /**
  * 搜索页与商品详情页里契约 texts.default.json 还没有的文案键（APP-06a rule-gaps：普通搜索空态键、平台名、排序名等未入契约，对应 N-27）。
@@ -140,23 +140,14 @@ internal object SearchDraftTexts : SearchTexts, ProductTexts {
             "favorite.added.hint" to "已收藏，可在「我的 - 收藏夹」查看",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable(DRAFTS::get)
 
-    /** 先取契约字典，再取草稿；带 {变量} 的文案（没有给值）用 fallback。缺键返回空串。 */
-    override fun text(key: String): String {
-        val raw = DefaultTexts.text(key) ?: DRAFTS[key] ?: DefaultTexts.fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback（BR-TEXT-14：缺变量回退）。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = DefaultTexts.text(key) ?: DRAFTS[key] ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }

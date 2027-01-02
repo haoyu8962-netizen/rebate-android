@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -82,8 +84,12 @@ class ProductShareSaveTest {
         val page = RouteDestination("ProductShare", """{"platform":"taobao","product_key":"tb:7"}""", false)
         val config = checkNotNull(share.config(page, "entry", ShareHandoff { handedOff }, {}, {}))
         host.show(dark, fontScale) { if (visible) ProductShareScreen(config) }
-        settle()
+        // 默认选中的图加载好了才算选中
+        repeat(IMAGE_COUNT, ::awaitImage)
     }
+
+    private fun awaitImage(index: Int) =
+        settle { rule.onAllNodes(hasTestTag(ShareComponentTags.check(index)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
 
     /** 取图、解码在别的线程上，等到页面不再变。 */
     private fun settle(done: () -> Boolean = { true }) {
@@ -101,7 +107,9 @@ class ProductShareSaveTest {
 
     private fun save() = rule.onNodeWithTag(ShareTags.SAVE_IMAGES)
 
+    /** 图加载好了才能勾。 */
     private fun toggle(index: Int) {
+        awaitImage(index)
         rule.onNodeWithTag(ShareComponentTags.check(index)).performScrollTo().performClick()
         rule.waitForIdle()
     }
@@ -166,8 +174,10 @@ class ProductShareSaveTest {
 
     @Test
     fun aPartialSaveSaysTheRealCount() {
-        open(images = { if (it == IMG1) GalleryFixtures.png() else null })
+        open()
         toggle(1)
+        var writes = 0
+        album.before = { album.fail = ++writes == 2 }
         save().performClick()
         settle { named(SAVE_EVENT).size == 1 }
         rule.onNodeWithText("已保存 1/2 张图片，其余保存失败").assertExists()
@@ -270,7 +280,7 @@ class ProductShareSaveTest {
             listOf("handed_off", "failed").map { mapOf("handoff_channel" to "system", "result" to it) },
             named("share_handoff"),
         )
-        assertEquals("复制出去的是口令与文案本身", 2, copied.size)
+        assertEquals("两次复制，加上每次【分享】先复制一遍", 4, copied.size)
         // 没有在途步骤时离开，不记取消
         rule.runOnUiThread { share.followBackStackIds(setOf("other")) }
         settle()
@@ -316,6 +326,7 @@ class ProductShareSaveTest {
 
     private companion object {
         const val SAVE_EVENT = "share_save_images"
+        const val IMAGE_COUNT = 2
         const val WAIT_SECONDS = 10L
         const val SETTLE_ROUNDS = 6
         const val ROUND_MILLIS = 20L

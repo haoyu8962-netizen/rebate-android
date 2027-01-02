@@ -107,7 +107,6 @@ class OpenLinkApiClientIntegrationTest {
                         baichuan = FakeBaichuan(),
                         scope = scope,
                         timeoutMillis = TEST_TIMEOUT_MS,
-                        browserNoticeMillis = 0L,
                     )
                 }
             withContext(scope.coroutineContext) { controller.buy(TradeFixtures.card(), null) }

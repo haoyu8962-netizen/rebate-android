@@ -15,7 +15,9 @@ import com.couli.app.clientcore.ApiEventsSink
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.clientcore.AppTracker
 import com.couli.app.clientcore.NetworkRecoveryMonitor
+import com.couli.app.clientcore.PlatformIconImages
 import com.couli.app.clientcore.clientPrivacyRaw
+import com.couli.app.clientcore.logMissingTextVariable
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardPreferences
@@ -63,6 +65,8 @@ import com.couli.app.search.SearchDraftTexts
 import com.couli.app.share.AndroidSharePanel
 import com.couli.app.share.AppShare
 import com.couli.app.share.BridgeShare
+import com.couli.app.share.ShareStopRecords
+import com.couli.app.share.shareStopPreferences
 import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppProductImages
@@ -73,7 +77,6 @@ import com.couli.app.trade.CustomTabAuthBrowserLauncher
 import com.couli.app.trade.RoutingWebCodeOrphanGate
 import com.couli.app.trade.SharedPreferencesWebCodeAttempts
 import com.couli.app.trade.baichuan.variantBaichuanAdapter
-import com.couli.app.trade.variantBrowserNoticeMillis
 import com.couli.app.trade.variantImageSource
 import com.couli.app.trade.variantJumpPorts
 import com.couli.app.trade.variantWebCodeAuthorizer
@@ -97,6 +100,8 @@ import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.ExecutorPeriodicScheduler
 import com.couli.core.clientcore.PrivacyStateRaw
+import com.couli.core.clientcore.TextDictionary
+import com.couli.core.clientcore.TextTemplate
 import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.clipboard.AndroidSystemClipboard
 import com.couli.core.clipboard.ClipboardSensitive
@@ -112,6 +117,7 @@ import com.couli.core.network.AndroidKeystoreCipher
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ApiConfigFetcher
+import com.couli.core.network.ApiDictionaryFetcher
 import com.couli.core.network.ApiUpdateChecker
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.CredentialReadBarrier
@@ -165,6 +171,7 @@ import com.couli.feature.web.AndroidTrustedWebStore
 import com.couli.feature.web.TrustedWebViewFactory
 import com.couli.feature.web.WebViewCaches
 import com.couli.generated.ClientPlatform
+import com.couli.generated.DefaultTexts
 import com.couli.generated.InstallChannel
 import dagger.Module
 import dagger.Provides
@@ -248,6 +255,8 @@ object AppModule {
             // 冷启动环境对账也走这里），再清内存里的队列
             register { _, _ -> trackerQueueFile(context).write(null) }
             register { _, _ -> tracker.get().clear() }
+            // 旧环境发布的文字字典不留到新环境
+            register { _, _ -> config.get().clearDictionary() }
             // 商品图内存缓存（F-X-02，FU-AND-0714 R1-05）：旧环境（含假服务现画的假图）的位图不留到新环境；在途结果另按来源核对后丢弃
             register { _, _ -> productImagesInstance?.clearMemory() }
             // 订单缓存（APP-08，G10）：属于连接的那套服务器与账号，切换环境时删除（删不掉保留待清理、不读回）
@@ -481,6 +490,8 @@ object AppModule {
             }
             // 剪贴板（APP-07）：本机的自写记录与 24 小时提示记录（只有 hash）一并删除；设备级开关不在撤回清理范围（BR-ID-16）
             register(CLIPBOARD_HASHES_CLEANER) { ClipboardPreferences(context).clearHashes() }
+            // 分享商品页的停用记录：各账号的那几条删掉，删除要确认落盘
+            register(SHARE_STOPS_CLEANER) { ShareStopRecords(shareStopPreferences(context)).forgetAccounts() }
             // 订单缓存（APP-08，G10；APP-03b 撤回清理名单）：删除要确认落盘，失败保留待清理标记、清理完成之前不读回旧数据
             register(AppOrders.ORDER_CACHE_CLEANER) { orderCacheStore(context).clearAll() }
             // 订单页恢复记录（FU-AND-0710 R1-03、R2-02）：直接登记在这里，Application 启动时 PrivacyGate 的补清理同样执行并计入成败，
@@ -671,6 +682,8 @@ object AppModule {
      * 配置与 LKG（APP-03b，03 §4.3）：LKG 存 filesDir（不在 cacheDir：「清除缓存」不清）；拉取经网络核心（getConfig，基本模式白名单内）；
      * 没有 LKG 用包内 default_config.json。切换环境由清理入口删 LKG。
      * bridge_origins 验签（N-22）：公钥表取构建配置 [AppConfig.bundledSignKeys]，运行环境 id 每次现取 [variantEnvironmentKey]。
+     * 配置过期或还没拉到过时按保守值（enforceMaxAge，02 §10）。文字字典（BR-TEXT-12）同样存 filesDir，已同意隐私政策才请求；下发的文字从这里
+     * 接进 [DefaultTexts]。
      */
     @Provides
     @Singleton
@@ -678,6 +691,7 @@ object AppModule {
         @ApplicationContext context: Context,
         environmentGate: EnvironmentGate,
         client: Provider<ApiClient>,
+        privacy: Provider<AppPrivacy>,
     ): AppConfig {
         val file = AtomicTextFile(File(context.filesDir, LKG_CONFIG_FILE))
         val fetcher = ApiConfigFetcher({ client.get() })
@@ -689,8 +703,26 @@ object AppModule {
                 clock = System::currentTimeMillis,
                 bundled = BundledConfig.dataJson,
                 verifyBridgeOrigins = AppConfig.bridgeOriginsVerifier(environmentId = { variantEnvironmentKey(context) }),
+                enforceMaxAge = true,
             )
-        return AppConfig(store, environmentSettled = { environmentGate.isSettled })
+        val dictionaryFile = AtomicTextFile(File(context.filesDir, DICTIONARY_FILE))
+        val dictionary =
+            TextDictionary(
+                readFile = dictionaryFile::read,
+                writeFile = dictionaryFile::write,
+                fetcher = ApiDictionaryFetcher({ client.get() })::fetch,
+                allowed = {
+                    privacy.get().let { clientPrivacyRaw(it.conclusion, it.credentialAccess.cleanupPending) } == PrivacyStateRaw.CONSENTED
+                },
+            )
+        TextTemplate.onMissing = ::logMissingTextVariable
+        val main = Handler(Looper.getMainLooper())
+        return AppConfig(
+            store,
+            dictionary,
+            environmentSettled = { environmentGate.isSettled },
+            retryLater = { delayMillis, task -> main.postDelayed(task, delayMillis) },
+        ).also { DefaultTexts.deliver(it.deliveredTexts) }
     }
 
     /**
@@ -961,6 +993,7 @@ object AppModule {
             val board = clipboard.get()
             val shop = trade.get()
             login.configChanges = shop.configChanges
+            login.purchaseShowing = shop::purchaseShowing
             board.connectModalSources(trade = shop, login = login, update = update)
             // 换号的生产通知（G07，代码复审 r1 S2-2）：网络层每次保存 / 清理会话都转给剪贴板，由它按登录世代判断是否换号、清商品摘要；
             // 每次取当前实例（不捕获构造时的对象）
@@ -978,6 +1011,7 @@ object AppModule {
     @Singleton
     @Suppress("LongParameterList") // 网络、配置、路由、隐私、购买与剪贴板逐项注入
     fun appSearch(
+        @ApplicationContext context: Context,
         client: ApiClient,
         tokens: SessionTokens,
         config: AppConfig,
@@ -1011,6 +1045,8 @@ object AppModule {
                     copy = { text -> clipboard.writer.write(text) },
                     gallery = gallery,
                     track = { event -> tracker.get().track(event) },
+                    trade = trade,
+                    stopRecords = shareStopPreferences(context),
                 ),
             loginEpoch = { tokens.loginEpoch },
         )
@@ -1435,7 +1471,6 @@ object AppModule {
                 ),
             // copy_tpwd 经剪贴板唯一写入口（写入前记 hash，APP-07）
             ports = variantJumpPorts(context, AndroidJumpPorts(context, writer = clipboard.writer)),
-            browserNoticeMillis = variantBrowserNoticeMillis(),
             // 基本模式下点购买：弹补同意（与 Router 的补同意同一个弹窗，A-R1-04）
             consentPrompt = { privacy.get().requestFullFunction() },
             sessionAccount = { client.activeUserId() },
@@ -1465,6 +1500,17 @@ object AppModule {
     ): AppProductImages =
         AppProductImages(variantHttpClient(context), source = variantImageSource(context), cacheDir = { context.cacheDir })
             .also { productImagesInstance = it }
+
+    /** 平台图标的后台替换图（BR-TEXT-24）：地址和摘要来自生效配置，下载走商品图的同一个客户端。 */
+    @Provides
+    @Singleton
+    fun platformIconImages(
+        config: AppConfig,
+        privacy: AppPrivacy,
+        images: AppProductImages,
+    ): PlatformIconImages =
+        PlatformIconImages(config.store, { privacy.collectionConclusion }, images::loadVerified)
+            .also { it.connect(privacy) }
 
     /** 存图到系统相册：分享商品页与桥 media.saveImage 共用；下载走商品图的同一个客户端。 */
     @Provides
@@ -1664,6 +1710,7 @@ object AppModule {
     private const val DEVICE_REGISTRY_CLEANER = "device_registry"
     private const val TRACKER_QUEUE_CLEANER = "tracker_queue"
     private const val LKG_CONFIG_FILE = "couli_config/lkg.json"
+    private const val DICTIONARY_FILE = "couli_config/dict.json"
 
     /** 埋点的 session_id：本进程一次（03 §4.7 公共字段）。 */
     private val PROCESS_SESSION_ID: String = UUID.randomUUID().toString()
@@ -1673,6 +1720,7 @@ object AppModule {
     private const val WEB_AUTH_ENVIRONMENT_SWITCH = "environment_switch"
     private const val WEB_AUTH_PRIVACY_WITHDRAWAL = "privacy_withdrawal"
     private const val CLIPBOARD_HASHES_CLEANER = "clipboard_hashes"
+    private const val SHARE_STOPS_CLEANER = "share_stops"
     private const val FAKE_ACCOUNT_CLEANER = "fake_account"
     private const val BAICHUAN_SDK_CLEANER = "baichuan_sdk_login"
 }

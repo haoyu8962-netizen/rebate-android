@@ -402,15 +402,22 @@ data class AgentSnapshot(
     val reportSheet: AgentReportSheet? = null,
     /** 本机查返利的结果块，按出现先后（BR-AI-15 细则；不是 Agent 消息）。 */
     val clips: List<AgentClipView> = emptyList(),
+    /** 点购买时买不了、追加在对话末尾的提示（BR-PRICE-14；不是 Agent 消息）。 */
+    val gone: List<AgentGoneView> = emptyList(),
 ) {
-    /** 对话列表：对话轮次与本机查返利的结果块，按时间先后。 */
+    /** 对话列表：对话轮次与只在本机的块，按时间先后。 */
     val feed: List<AgentFeedItem> =
         buildList {
-            fun clipsAfter(count: Int) = clips.filter { it.after == count }.mapTo(this) { AgentFeedItem.Clip(it) }
-            clipsAfter(0)
+            fun localAfter(count: Int) {
+                val local =
+                    clips.filter { it.after == count }.map { it.id to AgentFeedItem.Clip(it) } +
+                        gone.filter { it.after == count }.map { it.id to AgentFeedItem.Gone(it) }
+                local.sortedBy { it.first }.mapTo(this) { it.second }
+            }
+            localAfter(0)
             turns.forEachIndexed { i, turn ->
                 add(AgentFeedItem.Turn(turn))
-                clipsAfter(i + 1)
+                localAfter(i + 1)
             }
         }
 

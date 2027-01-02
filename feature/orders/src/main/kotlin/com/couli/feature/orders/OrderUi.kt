@@ -113,7 +113,7 @@ internal object OrderUi {
     }
 
     /** 「已付定金」（契约键 order_list.deposit_amount「已付定金 {amount}」去掉金额作标签，金额在数值行）。 */
-    private fun depositLabel(texts: OrderTexts): String = texts.format(OrderAmountCells.DEPOSIT_KEY, emptyMap()).trim()
+    private fun depositLabel(texts: OrderTexts): String = texts.text(OrderAmountCells.DEPOSIT_KEY).trim()
 
     /** 两格金额的基准排法：并排时实付在左、返利在右，纵排时返利在上；详情在此基础上调换（[detailCells]）。返回 (格, 纵排顺序)。 */
     fun listCells(

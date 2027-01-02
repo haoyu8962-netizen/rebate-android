@@ -532,10 +532,11 @@ private fun ResultCard(
         val data = override?.text?.takeIf { buyState == BuyButtonState.NORMAL }?.let { card.data.copy(buyBase = it) } ?: card.data
         ProductCardList(
             data = data,
-            onBuy = {
-                model.controller.noticeShown()
-                model.config.actions.onBuyIntent(raw, "$SPM_PREFIX${slot + 1}")
-            },
+            onBuy =
+                override?.onClick ?: {
+                    model.controller.noticeShown()
+                    model.config.actions.onBuyIntent(raw, "$SPM_PREFIX${slot + 1}")
+                },
             buyState = buyState,
             retryLaterText = override?.text?.takeIf { buyState == BuyButtonState.RETRY_LATER } ?: card.retryLaterText,
             context = BuyButtonModel.CONTEXT_LIST,

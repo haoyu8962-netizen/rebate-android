@@ -30,11 +30,21 @@ private class CountingAuthorizer(
 ) : WebCodeAuthorizer {
     val calls = mutableListOf<Pair<String, String>>()
 
+    /** 每次发起它的购买待办标识（与 [calls] 一一对应；没给为 null）。 */
+    val purchases = mutableListOf<String?>()
+
     override suspend fun authorize(
         authUrl: String,
         state: String,
+    ): AuthStepResult = authorize(authUrl, state, null)
+
+    override suspend fun authorize(
+        authUrl: String,
+        state: String,
+        purchase: String?,
     ): AuthStepResult {
         calls += authUrl to state
+        purchases += purchase
         return result
     }
 }
@@ -46,7 +56,7 @@ private class CountingAuthorizer(
  */
 @RunWith(AndroidJUnit4::class)
 @Config(application = Application::class)
-@Suppress("FunctionNaming") // 用例名前缀 g01_…g07_ 是用例编号（同 N22R1RuntimeEnvironmentWiringTest 的做法）
+@Suppress("FunctionNaming", "TooManyFunctions") // 逐条用例；用例名前缀 g01_…g07_ 是用例编号（同 N22R1RuntimeEnvironmentWiringTest 的做法）
 class GatedWebCodeAuthorizerTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val switcher = EnvironmentSwitcher(context, buildDefaultEnvironment(), EnvironmentSwitchCleanerRegistry())
@@ -151,6 +161,19 @@ class GatedWebCodeAuthorizerTest {
             switcher.switchTo(AppEnvironment.PROD)
             assertEquals("同一个实例切到 prod：闸门关，走真实授权器", realResult, authorizer.authorize(URL, STATE))
             assertEquals(listOf(URL to STATE), real.calls)
+        }
+
+    /** 由购买发起的授权：闸门不丢掉是哪次购买发起的；授权管理页发起的没有。 */
+    @Test
+    fun g08_thePurchaseThatStartedItReachesTheRealAuthorizer() =
+        runTest {
+            val debug = CountingAuthorizer(available = false, result = debugResult)
+            val real = CountingAuthorizer(available = true, result = realResult)
+            val gated: WebCodeAuthorizer = GatedWebCodeAuthorizer({ false }, debug, real)
+            assertEquals(realResult, gated.authorize(URL, STATE, "fixture-purchase"))
+            assertEquals(realResult, gated.authorize(URL, STATE))
+            assertEquals("各打开一次", listOf(URL to STATE, URL to STATE), real.calls)
+            assertEquals("标识原样交到", listOf("fixture-purchase", null), real.purchases)
         }
 
     private companion object {

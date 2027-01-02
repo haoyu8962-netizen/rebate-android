@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.assertNoTextOverflow
 import com.couli.app.product.textLayout
 import com.couli.app.trade.TradeDraftTexts
+import com.couli.feature.trade.PurchaseGuide
 import com.couli.feature.trade.TradeOperations
 import com.couli.feature.trade.TradeTags
 import org.junit.After
@@ -25,7 +26,13 @@ import org.robolectric.annotation.Config
 @Config(application = Application::class, sdk = [36], shadows = [PurchaseVisualCallbacks::class], qualifiers = "w390dp-h956dp-xhdpi")
 class PurchaseVisualSheetBodyTest {
     @get:Rule val rule = createComposeRule()
-    private val host by lazy { PurchaseVisualTestHost(rule) }
+
+    /** 第二句要后台打开才写；版式两句都要量。 */
+    private val bothLines =
+        object : PurchaseGuide {
+            override fun claimsEnabled(platform: String) = true
+        }
+    private val host by lazy { PurchaseVisualTestHost(rule, bothLines) }
 
     @After fun close() = host.close()
 

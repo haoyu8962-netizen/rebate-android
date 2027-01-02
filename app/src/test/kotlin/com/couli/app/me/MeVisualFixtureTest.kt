@@ -61,16 +61,21 @@ class MeVisualFixtureTest {
                 // 资料里的余额字段允许缺失（MeJson.page），任何页面读到资料都让旧摘要作废、再通知本页取新的，整页失败的标题与说明按原因分；
                 // 换代时摘要一起清空。限流、身份隔离没有变。旧值 9f2b714d…410f
                 // 限流时的加载失败改由共用的说法给出，显示不变。旧值 adb80535…2367
+                // 加 adopt：登录流程刚替同一个账号、同一次登录读到的资料，还没有快照时直接用，不再取一次（BR-INV-03 细则「登录成功后的新号步骤」）；
+                // 读取、限流、身份隔离没有变。旧值 adb80535…2367
+                // 加 rereadInviter：绑定邀请人成功后，快照里有没有邀请人、能不能补填不再作数，重新取一次（BR-INV-07、BR-INV-18）；
+                // 这一次不随页面离开而取消，取到后通知最近来读过、仍可读的页面取对应的钱包摘要；其余读取、限流、身份隔离没有变。旧值 ceb45328…b2be
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "cf19c956454d83860f18b0fb99b334df66e5d61e0353d6577b85ddf210e40f07",
+                    "47878eb07426650b17328f0b444716173af88c1218196555b70d3093bbc854ec",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
                 // 隐私中心：撤回确认框与卡片说明按情形取句（BR-TEXT-14 表 D），「系统权限」没有条目时整节不显示（BR-ID-13 细则）；「我的」与设置没有变。旧值 28b8a4ed…a971
                 // 余额取不到时为空，由页面按「取不到」显示；多给一个「余额卡可以画」；宫格和入口规则没有变。旧值 28b8a4ed…a971
                 // 隐私中心权限一行多给名字键与用途键；「我的」与设置没有变。旧值 2da3f1bb…7d57
+                // 资料里没有「有没有邀请人」时不写那一行（BR-INV-18）；其余没有变。旧值 2da3f1bb…7d57
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "b441c70eb209ff25195d25ce6d0c60f0f4730d8836576b3e392bdfde78b2ce68",
+                    "3fd8ccf340e224c918427c94a7df4d42b9a3d1b557d54f4a216719276e2e6062",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f

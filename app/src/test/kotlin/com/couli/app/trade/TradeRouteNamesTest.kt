@@ -18,6 +18,7 @@ class TradeRouteNamesTest {
                 OpenPurchaseController.LOGIN_ROUTE,
                 OpenPurchaseController.SEARCH_ROUTE,
                 OpenPurchaseController.HELP_ROUTE,
+                OpenPurchaseController.ORDERS_ROUTE,
                 AppSearch.SEARCH_ROUTE,
                 AppSearch.PRODUCT_ROUTE,
                 AppSearch.AGENT_ROUTE,

@@ -1,6 +1,7 @@
 package com.couli.app.discovery
 
 import com.couli.app.search.SearchDraftTexts
+import com.couli.core.clientcore.TextTable
 
 /** TODO(N-27) 缺失键集中在这里，契约补齐后删除草稿。 */
 internal object DiscoveryDraftTexts {
@@ -23,16 +24,17 @@ internal object DiscoveryDraftTexts {
             "rank.empty.all_categories" to "看全部类目",
         )
 
-    fun text(key: String): String = SearchDraftTexts.text(key).ifBlank { DRAFTS[key].orEmpty() }
+    private val TABLE = TextTable({ SearchDraftTexts.DRAFTS[it] ?: DRAFTS[it] })
+
+    /** 契约字典在前，搜索草稿表与本表在后；下发的文字先于它们（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    fun text(key: String): String = TABLE.text(key)
 
     fun count(
         key: String,
         count: Int,
     ): String {
         val variable = if (key == "favorites.unavailable.notice") "count" else "n"
-        return SearchDraftTexts.format(key, mapOf(variable to count.toString())).ifBlank {
-            DRAFTS[key].orEmpty().replace("{$variable}", count.toString())
-        }
+        return TABLE.format(key, mapOf(variable to count.toString()))
     }
 
     fun sales(

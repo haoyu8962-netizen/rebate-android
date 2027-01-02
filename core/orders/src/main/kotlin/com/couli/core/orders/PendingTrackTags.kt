@@ -155,7 +155,8 @@ private fun PendingTrackCard(
         }
         CouliIconButton(
             icon = CouliIcons.close,
-            label = texts.format(PendingTrackService.CLOSE_KEY, platformName),
+            // 图标按钮不能没有读屏名：不认识的平台读不带平台名的说法
+            label = texts.format(PendingTrackService.CLOSE_KEY, platformName).ifEmpty { texts.text(PendingTrackService.CLOSE_KEY) },
             onClick = onClose,
             tint = CouliColors.textSecondary,
             iconSize = CouliSizes.iconMedium,

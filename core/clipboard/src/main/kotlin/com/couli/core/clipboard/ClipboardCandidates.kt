@@ -216,6 +216,16 @@ object ClipboardCandidates {
         shareDomains: List<String>,
     ): List<ClipboardCandidate> = ordered(text, rules, shareDomains).take(rules.maxUploadLinks.coerceAtLeast(0))
 
+    /**
+     * [candidates] 说的是几件商品：重复的算一件；口令不是链接，淘宝分享文案里的口令和链接说的是同一件，只有口令多出来时才另算。
+     * 是不是真的同一件只有服务端知道，这里只按分享文案的写法数。
+     */
+    fun productCount(candidates: List<ClipboardCandidate>): Int {
+        val (tokens, links) = candidates.distinctBy { it.raw }.partition { it.kindRaw == ClipboardCandidate.KIND_TPWD }
+        val taobao = links.count { it.platform == ClipboardRules.PLATFORM_TAOBAO }
+        return links.size - taobao + maxOf(taobao, tokens.size)
+    }
+
     /** 仅用于用户主动输入。先合并重复项，再按出现顺序取前几条；[tooMany] = 还有没取到的，界面要告诉用户。 */
     data class Batch(
         val items: List<ClipboardCandidate>,
@@ -314,14 +324,49 @@ object ClipboardCandidates {
         shareDomains: List<String>,
     ): String? = uploadOf(extract(text, rules, shareDomains), text, rules, shareDomains)
 
+    /** 上传内容（G04）：[candidates] 按出现顺序，加它们的标题（[titleOf]），换行连接；原文其余部分不上传。没有候选为 null。 */
     fun uploadOf(
         candidates: List<ClipboardCandidate>,
         text: String,
         rules: ClipboardRules,
         shareDomains: List<String>,
+        withheld: Boolean = false,
     ): String? {
         if (candidates.isEmpty()) return null
-        return ClipboardText.uploadText(candidates.map { it.raw }, text, candidates.size, rules, shareDomains)
+        return (candidates.map { it.raw } + listOfNotNull(titleOf(candidates, text, rules, shareDomains, withheld))).joinToString("\n")
+    }
+
+    /**
+     * 上传 [candidates] 时带的那个「」标题，已最小化（FU-CLIP 共性第 5 条）；各入口的上传和整次 30132 的预填都用这一个。
+     * - 原文里的商品都发了，或者没发的只是超过条数：原文第一个标题（G04）；
+     * - 还有平台关着、或这次特意不发的：只取确定是 [candidates] 的第一个标题，分不清是谁的就不带（BR-ID-16 细则「服务端开关」）；
+     * - 一条都不发（只用来预填）：原文第一个标题。
+     *
+     * [withheld]：取定 [candidates] 时有商品因为平台关着没算进来。平台后来开了，这次也还是不发它，照第二种取；只看 [rules] 分不出它和超过条数的。
+     */
+    fun titleOf(
+        candidates: List<ClipboardCandidate>,
+        text: String,
+        rules: ClipboardRules,
+        shareDomains: List<String>,
+        withheld: Boolean = false,
+    ): String? {
+        val sent = candidates.map { it.raw }.toSet()
+        val full = candidates.size >= rules.maxUploadLinks
+        val left = ordered(text, ClipboardRules.defaults, shareDomains).filter { it.raw !in sent }
+        val own = withheld || left.any { !full || !it.stillAllowed(rules) }
+        val title = if (sent.isNotEmpty() && own) ownTitle(sent, text, rules, shareDomains) else ClipboardText.quotedTitle(text)
+        return ClipboardTitlePolicy.minimize(title, rules, shareDomains)
+    }
+
+    private fun ownTitle(
+        sent: Set<String>,
+        text: String,
+        rules: ClipboardRules,
+        shareDomains: List<String>,
+    ): String? {
+        val all = ordered(text, rules, shareDomains)
+        return BatchLines(text, all, off(text, all, shareDomains), rules.maxUploadLinks).titleOf(sent)
     }
 
     internal fun overlaps(
@@ -494,7 +539,7 @@ object ShareImportAction {
             tooLong = false,
             candidates = candidates,
             uploadText = ClipboardCandidates.uploadOf(candidates, text, rules, shareDomains),
-            prefill = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, shareDomains),
+            prefill = ClipboardCandidates.titleOf(candidates, text, rules, shareDomains),
             display = ClipboardPromptDisplay.describe(candidates),
         )
     }

@@ -223,7 +223,6 @@ class OpenPurchaseGuestSignInRaceTest {
                 webCode = FakeWebCode(),
                 baichuan = FakeBaichuan(),
                 scope = scope,
-                browserNoticeMillis = 0L,
             )
 
         fun routes(): List<String> = env.opened.map { it.first }

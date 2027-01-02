@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -79,9 +81,17 @@ class PurchaseVisualScrimTest {
 
     @Test fun loadingDark() = purchase("opening", true)
 
-    @Test fun browserLoadingLight() = purchase("browser", false)
+    @Test fun browserLoadingLight() = noLayerBeforeTheBrowser(false)
 
-    @Test fun browserLoadingDark() = purchase("browser", true)
+    @Test fun browserLoadingDark() = noLayerBeforeTheBrowser(true)
+
+    /** 交给浏览器之前没有遮罩、没有等待层：点一次就走。 */
+    private fun noLayerBeforeTheBrowser(dark: Boolean) {
+        host.launch("jd_no_coupon_single", dark = dark)
+        host.prepare("browser", rule)
+        rule.onAllNodes(isDialog()).assertCountEquals(0)
+        host.counts(open = 1, jumps = 1)
+    }
 
     @Test fun defaultDialogLightKeepsLegacyDim() = legacy(false)
 
@@ -116,7 +126,6 @@ class PurchaseVisualScrimTest {
                 "failed" -> arrayOf("authorize", "retryPurchase")
                 "blocked" -> arrayOf("contactService")
                 "opening" -> arrayOf("cancelLoading")
-                "browser" -> arrayOf("cancelBrowser")
                 else -> arrayOf("dismissDialog")
             }
         PurchaseVisualCallbacks.assertCalls(host.controller, *calls)
@@ -126,7 +135,7 @@ class PurchaseVisualScrimTest {
 
     private fun closePurchase(scenario: String) {
         when (scenario) {
-            "opening", "browser" -> {
+            "opening" -> {
                 rule.onNodeWithTag(TradeTags.LOADING_CANCEL).performClick()
             }
 

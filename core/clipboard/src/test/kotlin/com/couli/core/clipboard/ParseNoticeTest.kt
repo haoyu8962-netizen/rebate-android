@@ -88,7 +88,7 @@ class ParseNoticeTest {
             for ((kind, failure) in listOf(
                 "disconnect" to ParseFailure.OFFLINE,
                 "timeout" to ParseFailure.TIMEOUT,
-                "no_envelope" to ParseFailure.TIMEOUT,
+                "no_envelope" to ParseFailure.NO_RESPONSE,
             )) {
                 val api =
                     object : PageApi {
@@ -102,5 +102,6 @@ class ParseNoticeTest {
             }
             assertEquals("net.unavailable" to RETRY, said(ParseSubject(failure = ParseFailure.OFFLINE)))
             assertEquals("state.timeout" to RETRY, said(ParseSubject(failure = ParseFailure.TIMEOUT)))
+            assertEquals("state.load_failed.desc" to RETRY, said(ParseSubject(failure = ParseFailure.NO_RESPONSE)))
         }
 }

@@ -161,7 +161,6 @@ class AppTradeDeferredSlotsTest {
                 baichuan = UnavailableBaichuan(),
                 webCode = UnavailableWebCodeAuthorizer,
                 ports = ports,
-                browserNoticeMillis = 0L,
             )
         idle()
         val controller = trade.purchaseController(env(trade), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))

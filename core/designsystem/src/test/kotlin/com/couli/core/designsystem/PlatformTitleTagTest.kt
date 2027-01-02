@@ -2,18 +2,22 @@ package com.couli.core.designsystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.generated.DefaultTexts
 import com.couli.generated.DesignTokens
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.serialization.json.Json
@@ -22,6 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -32,6 +37,8 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [36], qualifiers = "w390dp-h914dp-xxhdpi")
 class PlatformTitleTagTest {
     @get:Rule val rule = createComposeRule()
+
+    @get:Rule val folder = TemporaryFolder()
 
     private val texts = ProductCardTexts { mapOf("platform.taobao" to "淘宝", "platform.jd" to "京东")[it].orEmpty() }
 
@@ -68,6 +75,32 @@ class PlatformTitleTagTest {
                 val ratio = white / (parseHexColor(theme.getValue("platform.tag.$name")).luminance() + CONTRAST_OFFSET)
                 assertTrue("$name 白字对比度 $ratio", ratio >= MIN_CONTRAST)
             }
+        }
+    }
+
+    /** 「天猫」两个字可以在后台改（BR-TEXT-12）：新字和包内原来的字都用天猫的底色，不落到淘宝或描边。 */
+    @Test
+    fun theTmallColourFollowsBothTheDeliveredAndTheBundledName() {
+        DefaultTexts.deliver(DefaultTexts.Delivered { key, _ -> "猫店".takeIf { key == ProductCardKeys.TAG_TMALL } })
+        try {
+            rule.setContent {
+                CouliTheme {
+                    Column {
+                        Box(Modifier.testTag("delivered")) { BadgedTitle("猫店", "牛奶", platformCode = "taobao") }
+                        Box(Modifier.testTag("bundled")) { BadgedTitle("天猫", "牛奶", platformCode = "taobao") }
+                        Box(Modifier.testTag("taobao")) { BadgedTitle("淘宝", "牛奶", platformCode = "taobao") }
+                    }
+                }
+            }
+            val tmall = parseHexColor(DesignTokens.colors.getValue("platform.tag.tmall")).toArgb()
+            val painted =
+                listOf("delivered", "bundled", "taobao").associateWith { tag ->
+                    val image = rule.fx05aPixels(tag, folder.root)
+                    image.getRGB(0, 0, image.width, image.height, null, 0, image.width).any { it == tmall }
+                }
+            assertEquals(mapOf("delivered" to true, "bundled" to true, "taobao" to false), painted)
+        } finally {
+            DefaultTexts.deliver(null)
         }
     }
 

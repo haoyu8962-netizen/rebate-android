@@ -33,6 +33,9 @@ internal class AgentTestKit {
     val tracks = mutableListOf<ClientEvent>()
     val logs = mutableListOf<String>()
     val buys = mutableListOf<Pair<JsonObject, AgentProductRef>>()
+
+    /** 买不了的提示上点的搜索：哪件商品、没有标题时带的词。 */
+    val searches = mutableListOf<Pair<JsonObject, String?>>()
     var services = 0
     var forced = 0
     var cancelledPurchases = 0
@@ -83,6 +86,7 @@ internal class AgentTestKit {
                 toast = { toasts += it },
                 forceUpdate = { forced += 1 },
                 cancelPurchase = { cancelledPurchases += 1 },
+                searchGone = { product, word -> searches += product to word },
                 log = { logs += it },
                 examples = { examples },
                 context = context,

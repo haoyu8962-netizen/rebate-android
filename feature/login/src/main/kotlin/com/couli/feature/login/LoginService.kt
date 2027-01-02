@@ -167,7 +167,8 @@ class LoginRateLimits {
 
 /**
  * 登录结果。[stateRaw]：logged_in / [LoginErrorResult.stateRaw] 的取值 / stale / busy / agreement_required / code_incomplete。
- * [actions] 执行了的登录后计划；[inviteResult] invite_bind.result（受限登录或没有为 null）；[inviteCode] invite_bind.code。
+ * [actions] 执行了的登录后计划；[inviteResult] invite_bind.result（受限登录或没有为 null）；[inviteCode] invite_bind.code；
+ * [isNewUser] 服务端明确说这次登录新建了账号（受限登录不算）。
  */
 data class LoginOutcome(
     val stateRaw: String,
@@ -178,6 +179,7 @@ data class LoginOutcome(
     val inviteResult: String? = null,
     val inviteCode: Int? = null,
     val trace6: String = "",
+    val isNewUser: Boolean = false,
 ) {
     companion object {
         const val LOGGED_IN = "logged_in"
@@ -707,7 +709,7 @@ class LoginService(
             return LoginOutcome(LoginOutcome.STALE)
         }
         val data = result.data as? JsonObject ?: JsonObject(emptyMap())
-        val isNew = (data["is_new_user"] as? JsonPrimitive)?.booleanOrNull == true
+        val isNew = (data["is_new_user"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull == true
         var actions = AfterLogin.plan(scope, isNew, host.updateState(), host.hasPendingAction())
         if (AfterLoginAction.REFRESH_RESTRICTED in actions) {
             actions = recheckRestricted(issued, isNew) ?: return recheckEnded(issued)
@@ -719,7 +721,13 @@ class LoginService(
         val bind = (data["invite_bind"] as? JsonObject)?.takeUnless { restricted }
         val inviteResult = (bind?.get("result") as? JsonPrimitive)?.takeIf { it.isString }?.content
         val inviteCode = (bind?.get("code") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
-        return LoginOutcome(LoginOutcome.LOGGED_IN, actions = actions, inviteResult = inviteResult, inviteCode = inviteCode)
+        return LoginOutcome(
+            LoginOutcome.LOGGED_IN,
+            actions = actions,
+            inviteResult = inviteResult,
+            inviteCode = inviteCode,
+            isNewUser = isNew && !restricted,
+        )
     }
 
     /**

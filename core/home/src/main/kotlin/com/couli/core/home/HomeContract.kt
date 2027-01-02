@@ -1,5 +1,6 @@
 package com.couli.core.home
 
+import com.couli.core.clientcore.TextTable
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallEpochs
@@ -170,7 +171,8 @@ object HomeErrors {
     ): String {
         val trace = ResultSignals.trace6(traceId)
         if (trace.isEmpty()) {
-            return DefaultTexts.fallback(key) ?: DefaultTexts.text(key)?.replace(TRACE_SLOT, "").orEmpty()
+            val plain = DefaultTexts.text(key).orEmpty().replace(TRACE_SLOT, "")
+            return DefaultTexts.fallback(key) ?: plain.replace(TRACE_PLACEHOLDER, "")
         }
         val text = (DefaultTexts.text(key) ?: DefaultTexts.fallback(key).orEmpty()).replace(TRACE_PLACEHOLDER, trace)
         return ResultSignals.withTrace6(text, traceId)
@@ -270,11 +272,14 @@ object HomeDraftTexts : HomeTexts {
             ACTIVITY_IMAGE to "活动入口",
         )
 
-    override fun text(key: String): String = DefaultTexts.text(key) ?: DRAFTS[key] ?: DefaultTexts.fallback(key).orEmpty()
+    private val TABLE = TextTable(DRAFTS::get)
 
-    /** 带 {变量} 的文案。 */
+    /** 下发的文字 → 契约字典 → 本表（[TextTable]，BR-TEXT-12）；带 {变量} 的原文由 [format] 填。 */
+    override fun text(key: String): String = TABLE.raw(key) ?: TABLE.text(key)
+
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     fun format(
         key: String,
         vars: Map<String, String>,
-    ): String = vars.entries.fold(text(key)) { acc, (name, value) -> acc.replace("{$name}", value) }
+    ): String = TABLE.format(key, vars)
 }

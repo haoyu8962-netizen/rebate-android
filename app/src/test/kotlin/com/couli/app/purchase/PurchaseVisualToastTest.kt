@@ -73,8 +73,13 @@ class PurchaseVisualToastTest {
         }
         host.launch(dark = dark)
         if (scenario == "copied") {
+            host.member = "fixture-member"
+            host.ports.installation = "unknown"
             host.buy()
             host.answer(PurchaseVisualFixtures.jump("copy_tpwd", "FIXTURE-TPWD"))
+            host.counts(open = 1)
+            rule.runOnIdle { host.controller.copyTpwd(host.controller.state.value.tpwdOffer) }
+            rule.waitForIdle()
         } else if (scenario == "maintenance") {
             host.buy()
             host.fail(50301, JsonObject(mapOf("reason" to JsonPrimitive("maintenance"))))

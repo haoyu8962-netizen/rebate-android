@@ -35,6 +35,14 @@ fun Me.promotionEntries(
         if (MePromotionCells.BACKFILL in routes && canBackfill()) add(MePromotionCells.backfill)
     }
 
+private val INVITER_FIELDS = setOf("inviter_bound", "invite_backfill")
+
+/** 服务端说过现在有没有邀请人。绑定成功后、还没重新取到资料时为假（[withoutInviter]）。 */
+val Me.inviterKnown: Boolean get() = "inviter_bound" in raw
+
+/** 刚绑定成功、还没重新取到：有没有邀请人、能不能补填都当服务端没给，不照旧的说，也不替服务端说。 */
+fun Me.withoutInviter(): Me = copy(raw = JsonObject(raw - INVITER_FIELDS), inviterBound = false)
+
 /** 能不能补填只看服务端算好的 invite_backfill.eligible（BR-INV-07 细则），本机不拿手机时钟重算期限。 */
 fun Me.canBackfill(): Boolean {
     val eligible = (raw["invite_backfill"] as? JsonObject)?.get("eligible") as? JsonPrimitive

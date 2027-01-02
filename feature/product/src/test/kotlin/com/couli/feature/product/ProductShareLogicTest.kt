@@ -1,7 +1,10 @@
 package com.couli.feature.product
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +46,34 @@ class ProductShareLogicTest {
         assertEquals(emptyList<Int>(), ShareSelection.selectAll(emptyList(), 0))
     }
 
+    /** 【全选】只管能选的：没加载好的不选，能选的都选上了就变成【取消全选】。 */
+    @Test
+    fun selectAllSkipsWhatCannotBeSelected() {
+        val ready = setOf(0, 2)
+        assertEquals(listOf(2, 0), ShareSelection.selectAll(listOf(2), 3) { it in ready })
+        assertTrue(ShareSelection.allSelected(listOf(2, 0), 3) { it in ready })
+        assertEquals(emptyList<Int>(), ShareSelection.selectAll(listOf(2, 0), 3) { it in ready })
+        assertFalse("一张都不能选就不算全选", ShareSelection.allSelected(emptyList(), 3) { false })
+    }
+
+    /** 收起编辑窗口：改过的草稿留着，再打开接着改；没改过就当没有编辑。 */
+    @Test
+    fun collapsingTheEditorKeepsOnlyAChangedDraft() {
+        val materials = model()
+        val start = ShareCopy.startEdit(materials, ShareCopy.initial(materials))
+        assertTrue(start.editorShown)
+        val untouched = ShareCopy.collapseEditor(materials, start)
+        assertFalse(untouched.editing)
+        assertFalse(untouched.editorShown)
+        val kept = ShareCopy.collapseEditor(materials, ShareCopy.updateDraft(start, "改了一半"))
+        assertEquals("改了一半", kept.draft)
+        assertFalse(kept.editorShown)
+        val again = ShareCopy.startEdit(materials, kept)
+        assertEquals("改了一半", again.draft)
+        assertTrue(again.editorShown)
+        assertFalse(ShareCopy.cancelEdit(again).editing)
+    }
+
     @Test
     fun initialSelectionIsTheFirstTileOrPosterPlusFirstImage() {
         assertEquals(listOf(0), ShareSelection.initial(2, hasPoster = false))
@@ -76,21 +107,107 @@ class ProductShareLogicTest {
         assertEquals(listOf(PRICE, PRE, COUPON, TPWD, BASIS).joinToString("\n"), ShareCopy.fullText(m, untitled, "unused"))
     }
 
+    /** 淘宝的口令固定勾选，和链接勾没勾无关；链接随时可以勾、可以取消（BR-TEXT-14 表 C share.include.*）。 */
     @Test
-    fun lastTickedTokenOrLinkIsRequiredAndCannotBeUnticked() {
-        val m = model(link = true)
+    fun theTaobaoTokenIsRequiredWhetherOrNotTheLinkIsTicked() {
+        val m = model(link = true, platform = "taobao")
         var s = ShareCopy.initial(m)
-        // 淘宝样例默认不勾链接：口令是唯一勾着的，必选
         assertTrue(ShareCopy.required(m, s, SharePart.TPWD_LINE))
         assertEquals(s, ShareCopy.toggle(m, s, SharePart.TPWD_LINE))
-        // 勾上链接后两者都能取消一个
         s = ShareCopy.toggle(m, s, SharePart.LINK_LINE)
-        assertFalse(ShareCopy.required(m, s, SharePart.TPWD_LINE))
-        s = ShareCopy.toggle(m, s, SharePart.TPWD_LINE)
-        assertEquals(setOf(SharePart.LINK_LINE), s.ticked.filter { it.lock }.toSet())
-        assertTrue(ShareCopy.required(m, s, SharePart.LINK_LINE))
+        assertTrue("勾上链接后口令仍是必选", ShareCopy.required(m, s, SharePart.TPWD_LINE))
+        assertEquals(s, ShareCopy.toggle(m, s, SharePart.TPWD_LINE))
+        assertFalse(ShareCopy.required(m, s, SharePart.LINK_LINE))
         assertTrue(ShareCopy.canUse(m, s))
-        assertTrue(ShareCopy.fullText(m, s, "").endsWith("$LINK\n$BASIS"))
+        assertTrue(ShareCopy.fullText(m, s, "").endsWith("$TPWD\n$LINK\n$BASIS"))
+        s = ShareCopy.toggle(m, s, SharePart.LINK_LINE)
+        assertEquals(setOf(SharePart.TPWD_LINE), s.ticked.filter { it.lock }.toSet())
+    }
+
+    /** 服务端的默认勾选漏了必选项也照样勾上，并且取消不了。 */
+    @Test
+    fun theRequiredPartIsTickedEvenWhenTheDefaultsLeaveItOut() {
+        mapOf("taobao" to SharePart.TPWD_LINE, "jd" to SharePart.LINK_LINE, "pdd" to SharePart.LINK_LINE).forEach { (platform, part) ->
+            val other = if (part == SharePart.TPWD_LINE) SharePart.LINK_LINE else SharePart.TPWD_LINE
+            val m = model(link = true, platform = platform).copy(includeDefault = setOf(SharePart.TITLE, other))
+            val s = ShareCopy.initial(m)
+            assertTrue(platform, part in s.ticked)
+            assertTrue(platform, ShareCopy.required(m, s, part))
+            assertTrue(platform, part in ShareCopy.toggle(m, s, part).ticked)
+        }
+    }
+
+    /** 必选的那一段没有返回：整份不用，不拿剩下的口令或链接代替（BR-TEXT-20 细则「分享页文案」）。 */
+    @Test
+    fun aMissingRequiredPartIsNotInvented() {
+        assertNull(ShareMaterialsModel.parse(materials(), "jd"))
+        assertNull(ShareMaterialsModel.parse(materials(), "pdd"))
+    }
+
+    // ---------------------------------------------------------------- 按平台要有的下单信息（BR-TEXT-20、BR-TEXT-14 表 C share.include.*、BR-ATTR-10）
+
+    /** 淘宝的口令：没有、为空、只有空白、不是文字都不收；有链接行也不能代替。 */
+    @Test
+    fun taobaoWithoutATokenIsNotAccepted() {
+        assertEquals(emptyList<String>(), accepted("taobao", "tpwd"))
+        assertEquals("有链接行也不行", emptyList<String>(), accepted("taobao", "tpwd", "link_line" to JsonPrimitive(LINK)))
+    }
+
+    @Test
+    fun taobaoWithoutATokenLineIsNotAccepted() {
+        assertEquals(emptyList<String>(), accepted("taobao", "tpwd_line"))
+        assertEquals("有链接行也不行", emptyList<String>(), accepted("taobao", "tpwd_line", "link_line" to JsonPrimitive(LINK)))
+    }
+
+    /** 京东、拼多多的链接行同样；带着淘宝口令也不能代替。 */
+    @Test
+    fun jdWithoutALinkLineIsNotAccepted() = needsItsLinkLine("jd")
+
+    @Test
+    fun pinduoduoWithoutALinkLineIsNotAccepted() = needsItsLinkLine("pdd")
+
+    private fun needsItsLinkLine(platform: String) {
+        assertEquals(emptyList<String>(), accepted(platform, "link_line"))
+        val token = arrayOf<Pair<String, JsonElement>>("tpwd" to JsonPrimitive("￥ABC￥"), "tpwd_line" to JsonPrimitive(TPWD))
+        assertEquals("有淘宝口令也不行", emptyList<String>(), accepted(platform, "link_line", *token))
+    }
+
+    /** 推广链接三个平台都要有（契约 share_url 必填；BR-ATTR-10「取不到推广链接或口令时不生成」）。 */
+    @Test
+    fun noPlatformIsAcceptedWithoutAShareUrl() {
+        assertEquals(emptyList<String>(), PLATFORMS.flatMap { accepted(it, "share_url") })
+    }
+
+    /** 其余的段、收益可以没有，收益也可以是 0：照收，写出去的文案里有下单要用的那一行。 */
+    @Test
+    fun everythingElseMayBeMissing() {
+        PLATFORMS.forEach { platform ->
+            val order = if (platform == "taobao") TPWD else LINK
+            val whole = checkNotNull(ShareMaterialsModel.parse(reply(platform), platform)) { platform }
+            assertTrue(platform, order in ShareCopy.fullText(whole, ShareCopy.initial(whole), BASIS).lines())
+            val optional = listOf("title", "price_line", "pre_coupon_line", "coupon_line", "est_promo", "poster_url")
+            val bare = optional.fold(reply(platform)) { json, field -> json.with(field, JsonNull) }
+            val m = checkNotNull(ShareMaterialsModel.parse(bare, platform)) { platform }
+            assertEquals(platform, "$order\n$BASIS", ShareCopy.fullText(m, ShareCopy.initial(m), BASIS))
+            assertNull("没给的收益不当成 0", m.estPromo)
+            val zero = Json.parseToJsonElement("""{"rebate_min_fen":0,"rebate_max_fen":0,"rebate_basis":"normal"}""")
+            assertEquals(
+                ShareEstPromo(0, 0, "normal"),
+                ShareMaterialsModel.parse(reply(platform).with("est_promo", zero), platform)?.estPromo,
+            )
+        }
+    }
+
+    /** [field] 缺失或没有内容时仍被收下的写法；[others] 是同时换掉的别的项。 */
+    private fun accepted(
+        platform: String,
+        field: String,
+        vararg others: Pair<String, JsonElement>,
+    ): List<String> {
+        val whole = others.fold(reply(platform)) { json, (key, value) -> json.with(key, value) }
+        val blanks = listOf(JsonNull, JsonPrimitive(""), JsonPrimitive("  "), JsonPrimitive("\u3000\n"), JsonPrimitive(1))
+        val tries = blanks.map { it.toString() to whole.with(field, it) } + ("没有这一项" to whole.with(field, null))
+        return tries.filter { ShareMaterialsModel.parse(it.second, platform) != null }.map { "$platform $field = ${it.first}" }
     }
 
     @Test
@@ -161,6 +278,27 @@ class ProductShareLogicTest {
         const val IMG1 = "https://img.example.test/share-test/share-test-1-red-circle.png"
         const val IMG2 = "https://img.example.test/share-test/share-test-2-blue-triangle.png"
 
+        val PLATFORMS = listOf("taobao", "jd", "pdd")
+
+        /** 这个平台的完整回包（契约 createShare）：淘宝有口令、没有链接行；京东、拼多多有链接行、没有口令。 */
+        fun reply(platform: String): JsonObject =
+            if (platform == "taobao") {
+                materials()
+            } else {
+                materials(link = true).with("tpwd", JsonNull).with("tpwd_line", JsonNull)
+            }
+
+        /** 换掉一项（null 为去掉）；文案段在 copy.parts 里。 */
+        fun JsonObject.with(
+            field: String,
+            value: JsonElement?,
+        ): JsonObject {
+            fun JsonObject.put() = JsonObject(if (value == null) this - field else this + (field to value))
+            if (SharePart.ofWire(field) == null) return put()
+            val copy = getValue("copy").jsonObject
+            return JsonObject(this + ("copy" to JsonObject(copy + ("parts" to copy.getValue("parts").jsonObject.put()))))
+        }
+
         fun materials(
             poster: String? = null,
             link: Boolean = false,
@@ -189,6 +327,9 @@ class ProductShareLogicTest {
                 ).jsonObject
         }
 
-        fun model(link: Boolean = false): ShareMaterialsModel = checkNotNull(ShareMaterialsModel.parse(materials(link = link)))
+        fun model(
+            link: Boolean = false,
+            platform: String = "taobao",
+        ): ShareMaterialsModel = checkNotNull(ShareMaterialsModel.parse(materials(link = link), platform))
     }
 }

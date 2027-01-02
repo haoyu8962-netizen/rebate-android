@@ -87,7 +87,7 @@ fun CouliButton(
     val active = enabled && !loading
     val colors = buttonColors(variant, enabled = enabled, pressed = pressed)
     val smallTonal = variant == CouliButtonVariant.TONAL && !standardShape
-    val radius = if (pill || smallTonal) CouliRadius.pill else CouliRadius.button
+    val radius = buttonRadius(pill, smallTonal)
     val shape = RoundedCornerShape(radius)
     val padding = buttonPadding(size, tight = variant == CouliButtonVariant.TEXT || smallTonal)
     val style = textStyle ?: buttonTextStyle(variant, size)
@@ -131,6 +131,19 @@ fun CouliButton(
         }
     }
 }
+
+private fun buttonRadius(
+    pill: Boolean,
+    smallTonal: Boolean,
+): Dp =
+    when {
+        pill -> CouliRadius.pill
+
+        // 一行（48 高）时就是胶囊；字多折成几行时圆角不再跟着变大，不切到首尾行两端的字
+        smallTonal -> CouliSizes.touchTarget / 2
+
+        else -> CouliRadius.button
+    }
 
 private fun buttonPadding(
     size: CouliButtonSize,
@@ -227,11 +240,13 @@ private fun buttonColors(
 
 /**
  * 购买流程对按钮的覆盖（APP-06b：加载中、限流、点击结果禁用、「安装X后下单才有返利」）：[text] 替换按钮文字（NORMAL 时替换动词且不拼金额，
- * RETRY_LATER 时是「稍后再试」类文字），null 用卡片的。
+ * RETRY_LATER 时是「稍后再试」类文字），null 用卡片的。[onClick]：换了字的按钮做的是另一件事时（【复制淘口令】）它自己的点击动作，与文字出自同一次
+ * 状态；null 仍是购买。
  */
 data class BuyButtonOverride(
     val state: BuyButtonState,
     val text: String?,
+    val onClick: (() -> Unit)? = null,
 )
 
 /** 购买按钮的状态（03 §10.2 BuyButton：loading、禁用、「稍后再试」）。 */

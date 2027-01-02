@@ -5,44 +5,97 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.couli.core.designsystem.CouliButton
+import com.couli.core.designsystem.CouliButtonPair
+import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
+import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
+import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 
-// 购买浮层的视觉小件（APP-06v-b）：淘宝未安装常驻说明、带按钮错误提示的主次选择、轻提示图标分类。
+// 购买浮层的视觉小件（APP-06v-b）：点购买之前的去向说明、「已回到凑狸」、带按钮错误提示的主次选择、轻提示图标分类。
 
 /**
- * 淘宝未安装的常驻说明（ProductJumpNotInstalled-v2，08 BR-TEXT-14 表 C，G-D11）：底栏上方 info 图标 +「安装淘宝后下单才有返利」，只在本次
- * 口令复制成功（[PurchaseState.notInstalledTpwd]）时出现；轻提示消失后仍在，新一次购买开始即清除。
+ * 这件商品此刻要说明的去向（文案键，带 {platform_name}）；没有为 null。[missing]：本机明确没装平台 App（查不出来不算，A-R1-13）。
+ * 没装京东交给浏览器、没装拼多多打开网页版、没装淘宝先装（BR-ATTR-27）；点了购买、每条路都没走通时说先装 App。
+ */
+fun purchaseDirection(
+    state: PurchaseState,
+    platform: String,
+    missing: Boolean,
+): String? =
+    when {
+        state.notInstalled -> TradeKeys.NOT_INSTALLED
+        !missing -> null
+        platform == "jd" -> TradeKeys.BROWSER_NOTICE
+        platform == "pdd" -> TradeKeys.WEB_NOTICE
+        platform == "taobao" -> TradeKeys.NOT_INSTALLED
+        else -> null
+    }
+
+/**
+ * 本机没装平台 App：进页就查到（[missing]）；淘宝另算点了购买才查到、每条路都没走通的（[PurchaseState.notInstalled]，BR-ATTR-27 ②）。
+ * 京东、拼多多还有浏览器可走，只看 [missing]。
+ */
+fun purchaseAppMissing(
+    state: PurchaseState,
+    platform: String,
+    missing: Boolean,
+): Boolean = missing || (platform == "taobao" && state.notInstalled)
+
+/** 没装淘宝、手上又没有淘口令：只留说明，没有购买按钮（BR-ATTR-27 淘宝行）。 */
+fun purchaseHidden(
+    state: PurchaseState,
+    platform: String,
+    missing: Boolean,
+): Boolean = platform == "taobao" && purchaseAppMissing(state, platform, missing) && !state.notInstalledTpwd
+
+/**
+ * 底栏上方的去向说明（ProductJumpNotInstalled-v2、ProductJumpBrowser-v2，08 BR-TEXT-14 表 C）：info 图标 + 一句 [direction]，不是按钮；
+ * 点购买之前就在。与底栏同一块白底：底色和顶部分隔线铺满整宽，文字在 600 列内、避开左右安全区；调用方给整宽，不要再限宽。
  */
 @Composable
-fun PurchaseNotInstalledBanner(
-    controller: OpenPurchaseController,
+fun PurchaseDirectionBanner(
+    direction: String,
+    platform: String,
     texts: TradeTexts,
 ) {
-    val state by controller.state.collectAsStateWithLifecycle()
-    if (!state.notInstalled || !state.notInstalledTpwd) return
-    val vars = mapOf("platform_name" to texts.text(TradeKeys.platform(state.platform)))
-    Column(modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundSurface).testTag(TradeTags.NOT_INSTALLED)) {
+    val vars = mapOf("platform_name" to texts.text(TradeKeys.platform(platform)))
+    Column(modifier = Modifier.fillMaxWidth().background(CouliColors.backgroundSurface).testTag(TradeTags.DIRECTION)) {
         Box(Modifier.fillMaxWidth().height(CouliSizes.hairline).background(CouliColors.borderSubtle))
         Row(
             modifier =
                 Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                    .widthIn(max = DIRECTION_MAX_WIDTH.dp)
                     .fillMaxWidth()
                     .padding(
                         start = CouliSpacing.space4,
@@ -59,8 +112,55 @@ fun PurchaseNotInstalledBanner(
                 tint = CouliColors.textSecondary,
                 modifier = Modifier.size(CouliSizes.iconMedium),
             )
-            Text(text = texts.format(TradeKeys.NOT_INSTALLED, vars), style = CouliTypography.footnote, color = CouliColors.textPrimary)
+            Text(
+                text = texts.format(direction, vars),
+                style = CouliTypography.footnote,
+                color = CouliColors.textPrimary,
+                // 点了购买才换成的说明要读出来
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
+    }
+}
+
+/**
+ * 「已回到凑狸」半屏（purchase.return，BR-ATTR-21）：外跳成功、离开过又回来时在详情出一次。客户端不知道下没下单，只说已付款的订单会同步。
+ */
+@Composable
+fun PurchaseReturnSheet(
+    controller: OpenPurchaseController,
+    texts: TradeTexts,
+    buyFocus: FocusRequester?,
+) {
+    val state by controller.state.collectAsStateWithLifecycle()
+    if (!state.returned || state.dialog != null) return
+    CouliSheet(
+        title = texts.text(TradeKeys.RETURN_TITLE),
+        onDismissRequest = controller::dismissReturn,
+        modifier = Modifier.testTag(TradeTags.RETURNED),
+        restoreFocusTo = buyFocus,
+        titleStyle = CouliTextStyles.sheetTitle,
+        actions = {
+            CouliButtonPair(
+                primary = {
+                    CouliButton(
+                        text = texts.text(TradeKeys.RETURN_ORDERS),
+                        onClick = controller::openOrders,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+                secondary = {
+                    CouliButton(
+                        text = texts.text(TradeKeys.RETURN_STAY),
+                        onClick = controller::dismissReturn,
+                        variant = CouliButtonVariant.SECONDARY,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                },
+            )
+        },
+    ) {
+        Text(text = texts.text(TradeKeys.RETURN_BODY), style = CouliTypography.footnote, color = CouliColors.textPrimary)
     }
 }
 
@@ -68,7 +168,7 @@ fun PurchaseNotInstalledBanner(
 internal typealias NoticeAction = Pair<String, (OpenPurchaseController) -> Unit>
 
 /** 30103 / 30151 / 30153 同时给【联系客服】与【仍去购买（无返利）】时按画板换主次（G-D08）。 */
-private fun PurchaseDialog.Notice.contactFirst(): Boolean = contact && noRebate && !retry
+internal fun PurchaseDialog.Notice.contactFirst(): Boolean = contact && noRebate && !retry
 
 /** 主按钮：50303 →【稍后再试】只关弹窗（G-D09）；客服类 →【联系客服】；只能无返利购买 →【仍去购买（无返利）】；30121 →【搜相似商品】；其余【知道了】。 */
 internal fun noticePrimary(dialog: PurchaseDialog.Notice): NoticeAction =
@@ -110,6 +210,8 @@ internal fun toastIcon(key: String): ImageVector? =
         null -> null
     }
 
+/** 去向说明的文字列宽（dp），与底栏的控件列相同。 */
+private const val DIRECTION_MAX_WIDTH = 600
 private const val CANCELLED_PREFIX = "buy.cancelled."
 private const val MAINTENANCE_PREFIX = "error.50301"
 private val COPIED_KEYS =

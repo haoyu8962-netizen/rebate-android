@@ -2,6 +2,8 @@ package com.couli.app.search
 
 import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -178,6 +180,8 @@ class BuyRulesMemoryTest {
         host.buy("taobao:1")
         rule.settle()
         assertEquals("前提：在详情里说明", "ProductDetail", host.topRoute())
+        rule.onNode(hasText("复制淘口令") and hasClickAction()).performClick()
+        rule.waitForIdle()
     }
 
     /** 在别的页上去了平台再回来：登记还在，回到详情时拉一次。 */

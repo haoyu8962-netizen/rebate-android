@@ -20,6 +20,7 @@ import com.couli.app.product.ProductVisualFixtures
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
 import com.couli.app.search.AppSearch
+import com.couli.app.share.AppShare
 import com.couli.app.trade.AppTrade
 import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
@@ -57,6 +58,8 @@ import kotlinx.serialization.json.jsonPrimitive
 /** G-D11 用正式 AppSearch.productConfig 的 banner 接线；不能在测试 Host 里画一条假说明让截图通过。 */
 internal class PurchaseVisualAppHost(
     private val rule: ComposeContentTestRule,
+    /** 【分享赚】的入口与权限都放行（缺省没有这个入口）。 */
+    private val shareable: Boolean = false,
 ) : AutoCloseable {
     private val oldZone = TimeZone.getDefault()
     val api = PurchaseVisualApi()
@@ -106,8 +109,9 @@ internal class PurchaseVisualAppHost(
             clock = { ProductVisualFixtures.now },
             canUpload = { false },
         )
-    private val trade = AppTrade(api, store, routing, Provider { queue }, ports, ports, ports)
-    private val search = AppSearch(client, store, routing, { PrivacyState.CONSENTED }, api = api, trade = trade)
+    private val trade = AppTrade(api, store, routing, Provider { queue }, ports, ports, ports, sessionAccount = { MEMBER })
+    private val share = AppShare(api, routing, { MEMBER }, { null }, { true }, available = { true }).takeIf { shareable }
+    private val search = AppSearch(client, store, routing, { PrivacyState.CONSENTED }, api = api, trade = trade, share = share)
     val controller get() = checkNotNull(search.purchaseController(ENTRY))
 
     fun launch(
@@ -156,7 +160,7 @@ internal class PurchaseVisualAppHost(
                 CouliTheme(darkTheme = dark) {
                     Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         Spacer(Modifier.height(54.dp))
-                        Box(Modifier.weight(1f)) { ProductDetailScreen(config) }
+                        Box(Modifier.weight(1f)) { ProductDetailScreen(config) { shareable } }
                     }
                 }
             }
@@ -220,5 +224,6 @@ internal class PurchaseVisualAppHost(
 
     companion object {
         const val ENTRY = "purchase-visual-detail"
+        private const val MEMBER = "fixture-member"
     }
 }

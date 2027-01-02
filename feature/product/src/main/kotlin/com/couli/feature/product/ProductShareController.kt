@@ -31,25 +31,32 @@ enum class ShareFailureKind {
     /** 可以在本页重试（断网、超时、5xxxx、40901、42901…）。 */
     RETRY,
 
-    /** 需要先完成平台授权（30101 / 30111）：【去授权】，回来后【重试】用新键。 */
+    /** 没授权或授权失效（30101 / 30102 / 30111）：【去授权】，服务端确认已授权后用新键接着生成；没有【重试】。 */
     AUTH,
 
-    /** 不可重试（下架、失效、平台不支持、绑定受限、未成年…）：只有【知道了】。 */
+    /** 不可重试（下架、失效、平台不支持、未成年…）：只有【知道了】。 */
     FINAL,
+
+    /** 授权服务暂时不可用（30101 / 30102 的 auth_unavailable，BR-ID-24）。 */
+    UNAVAILABLE,
+
+    /** 这个平台的返利已被停用（30153，BR-ATTR-10）。 */
+    BLOCKED,
+
+    /** 这个淘宝账号不能用来拿返利（30103、30151，BR-ID-18、BR-ID-19）：再授权也没用，找客服。 */
+    ACCOUNT_REFUSED,
 }
 
 /**
- * 一次生成失败：[textKey] 由页面取字典（{platform_name}、{trace6} 由页面填）；[retryBlocked] 为 42901 限时禁用中；[freshKey] 为下次请求要换新幂等键
- * （服务端已存下这次的 3xxxx 结果、同键会原样重放，或授权后重新请求，契约 createShare）；[authVisited] 为已经点过【去授权】。
+ * 一次生成失败：[textKey] 由页面取字典（{platform_name} 由页面填）；[retryBlocked] 为 42901 限时禁用中；[freshKey] 为下次请求要换新幂等键
+ * （服务端已存下这次的 3xxxx 结果、同键会原样重放，或授权后重新请求，契约 createShare）。
  */
 data class ShareFailure(
     val kind: ShareFailureKind,
     val code: Int,
     val textKey: String,
-    val traceId: String? = null,
     val retryBlocked: Boolean = false,
     val freshKey: Boolean = false,
-    val authVisited: Boolean = false,
 )
 
 /** 分享页的一次状态快照（不可变）。[preview] 为打开中的大图下标（null = 没开）。 */
@@ -71,7 +78,7 @@ data class ShareHandoffPlan(
 /**
  * 分享页执行器（APP-13s F2 / F3 / F5；契约 createShare，BR-ATTR-10 细则「分享页与分享赚入口页」，shopping-flow §3「同一分享页」）：
  * - 一个页面实例一个执行器、持有一个幂等键：进页即生成；本页重试（含回包丢失、40901、5xxxx）复用原键、原请求体字节；服务端已存下的 3xxxx 结果
- *   （同键会原样重放）与授权后重新请求换新键；退出后再进入是新的执行器、新的键。
+ *   （同键会原样重放）与授权后重新请求换新键；得知返利停用之后，之前发过的键不再用；退出后再进入是新的执行器、新的键。
  * - 只接受当前账号（[ApiCall.expectedAccount] + 回包时复核）、当前页面实例（未离开、仍是本次请求，[CallOwnership]）与本页商品的回包；
  *   迟到的旧回包只丢弃。
  * - 物料到手后：选择与序号（[ShareSelection]）、文案勾选与编辑（[ShareCopy]）、大图预览开关都只在本机，不发请求。
@@ -84,13 +91,23 @@ class ProductShareController(
     val request: ShareRequest,
     /** 此刻的会员账号（会话 user_id；游客为 null）。 */
     private val account: () -> String?,
+    /** 此刻是第几次登录（同一个人退出再登录也算另一次）；结果只给发起时的那一次登录。 */
+    private val session: () -> Any? = { null },
     private val keyGenerator: () -> String = { UUID.randomUUID().toString() },
     /** 进程被回收后恢复本页时沿用的键（同一页面实例；保存在回退栈条目的状态里）。 */
     restoredKey: String? = null,
-    /** 新键生成时交给页面保存（进程恢复后沿用）。 */
-    private val onKey: (String) -> Unit = {},
+    /** 新键生成时交给页面保存（进程恢复后沿用）；null：存着的键不再用，页面删掉它。 */
+    private val onKey: (String?) -> Unit = {},
     /** 每次生成有了结果（成功或失败）调一次；离开后迟到的回包不算。 */
     private val onGenerated: (Boolean) -> Unit = {},
+    /** 【去授权】由谁执行；没有给时不能在本页授权。 */
+    private val authorizer: () -> ShareAuthorizer? = { null },
+    /** 授权没有完成时调一次（已经离开、换了人的不算）。 */
+    private val onNotAuthorized: (ShareAuthOutcome) -> Unit = {},
+    /** 这张图能不能勾选（已经加载好）；已经勾上的随时能取消。图片有了新结果时调 [imagesChanged]。 */
+    private val imageReady: (String) -> Boolean = { true },
+    /** 服务端对这个平台的返利有了明确答复：true 为停用（30153），false 为生成成功或确认已授权；断网、出错、别的失败都不算。 */
+    private val onRebate: (stopped: Boolean) -> Unit = {},
     clock: () -> Long = System::currentTimeMillis,
 ) {
     private var key: String? = restoredKey
@@ -101,11 +118,18 @@ class ProductShareController(
     private var left = false
     private val gate = RetryAfterGate(clock)
     private var gateTimer: Job? = null
+    private var authorizing: Job? = null
+
+    /** 用户自己动过选择；之后加载好的默认图不再自动勾上。 */
+    private var picked = false
+
+    /** 在途的这一步发出之后才得知返利停用：它再回来说成功，也不能当作停用之后的成功。 */
+    private var overtaken = false
 
     private val mutableState = MutableStateFlow(ShareSnapshot())
     val state: StateFlow<ShareSnapshot> = mutableState.asStateFlow()
 
-    /** 当前幂等键（单测与恢复用）。 */
+    /** 当前幂等键（单测与恢复用）；已经不再用、还没发新的为 null。 */
     val idempotencyKey: String? get() = key
 
     /** 实际发出的次数（单测观察）。 */
@@ -118,22 +142,76 @@ class ProductShareController(
         send(fresh = key == null)
     }
 
-    /** 失败弹窗的【重试】：只在失败态、且不在 42901 禁用期时发；返回是否发出。 */
+    /** 【重试】：只给可以重试的失败，且不在 42901 禁用期时发；返回是否发出。 */
     fun retry(): Boolean {
         val snap = mutableState.value
         val failure =
             snap.failure?.takeIf {
-                !left && snap.phase == SharePhase.FAILED && !gate.active && it.kind != ShareFailureKind.FINAL
+                !left && snap.phase == SharePhase.FAILED && !gate.active && it.kind == ShareFailureKind.RETRY
             }
         failure?.let { send(fresh = it.freshKey || key == null) }
         return failure != null
     }
 
-    /** 已点【去授权】（之后弹窗给【重试】，重试用新键）。 */
-    fun markAuthVisited() {
-        val now = mutableState.value
-        val failure = now.failure ?: return
-        if (failure.kind == ShareFailureKind.AUTH) mutableState.value = now.copy(failure = failure.copy(authVisited = true))
+    /**
+     * 【去授权】：返回这一下是否发起了授权。服务端确认已授权、还在本页、还是同一次登录，才用新键接着生成一次；再授权也没用的
+     * 换成它自己的说明和出路；其余结局停在原处，可以再点（被限流的等到时间才行）。进行中的重复点击不算。
+     */
+    fun authorize(): Boolean {
+        val snap = mutableState.value
+        val target = authorizer()
+        val needed = snap.failure?.takeIf { snap.phase == SharePhase.FAILED && it.kind == ShareFailureKind.AUTH }
+        val busy = left || gate.active || authorizing?.isActive == true
+        if (busy || needed == null || target == null) return false
+        val attempt = seq
+        val who = account() to session()
+        overtaken = false
+        authorizing =
+            scope.launch {
+                val outcome = target.authorize(request.platform, expired = needed.code == AUTH_EXPIRED)
+                authorizing = null
+                if (left || seq != attempt || who != account() to session()) return@launch
+                settleAuthorization(outcome, needed)
+            }
+        return true
+    }
+
+    private fun settleAuthorization(
+        outcome: ShareAuthOutcome,
+        needed: ShareFailure,
+    ) {
+        when (outcome) {
+            ShareAuthOutcome.Authorized -> {
+                if (!overtaken) onRebate(false)
+                send(fresh = true)
+            }
+
+            // 没有再生成，不算一次生成结果
+            is ShareAuthOutcome.Refused -> {
+                fail(classify(outcome.code, outcome.reason))
+                if (outcome.code == REBATE_BLOCKED) onRebate(true)
+            }
+
+            is ShareAuthOutcome.RateLimited -> {
+                fail(needed.copy(retryBlocked = true))
+                startBlock(outcome.waitMillis)
+                onNotAuthorized(outcome)
+            }
+
+            else -> {
+                onNotAuthorized(outcome)
+            }
+        }
+    }
+
+    /**
+     * 得知这个平台的返利已停用（30153，不管是哪一页问出来的；BR-ID-17、BR-ATTR-10）：已经生成的物料作废，换成停用的说明和出路。
+     * 没有物料的页不动：在途的等它自己的结果，失败的照旧可以再问服务端。停用之前的键不再用（同键只会重放当时的结果），再问就用新键。
+     */
+    fun stop() {
+        overtaken = true
+        dropKey()
+        if (!left && mutableState.value.phase == SharePhase.READY) fail(classify(REBATE_BLOCKED, null))
     }
 
     /** 页面出栈（同步出口）：作废在途请求并取消传输；之后迟到的回包一律丢弃。 */
@@ -144,23 +222,43 @@ class ProductShareController(
         owner = null
         gateTimer?.cancel()
         gateTimer = null
+        authorizing?.cancel()
+        authorizing = null
     }
 
     // ---------------------------------------------------------------- 选择与预览（F4 / F5）
 
+    /** 有图片加载好或加载失败了：用户还没动过选择时，默认那几张里加载好的才算选中。 */
+    fun imagesChanged() = updateReady { snap, m -> if (picked) snap else snap.copy(selection = defaults(m)) }
+
+    private fun defaults(materials: ShareMaterialsModel): List<Int> =
+        ShareSelection.initial(materials.tiles.size, materials.posterUrl != null).filter(selectable(materials))
+
     fun toggleImage(index: Int) =
         updateReady { snap, m ->
-            snap.copy(selection = ShareSelection.toggle(snap.selection, index, m.tiles.size))
+            val allowed = index in snap.selection || selectable(m)(index)
+            if (allowed) picked = true
+            if (allowed) snap.copy(selection = ShareSelection.toggle(snap.selection, index, m.tiles.size)) else snap
         }
 
     fun moveImage(
         index: Int,
         direction: Int,
     ) = updateReady { snap, _ ->
+        picked = true
         snap.copy(selection = ShareSelection.move(snap.selection, index, direction))
     }
 
-    fun selectAll() = updateReady { snap, m -> snap.copy(selection = ShareSelection.selectAll(snap.selection, m.tiles.size)) }
+    fun selectAll() =
+        updateReady { snap, m ->
+            picked = true
+            snap.copy(selection = ShareSelection.selectAll(snap.selection, m.tiles.size, selectable(m)))
+        }
+
+    private fun selectable(materials: ShareMaterialsModel): (Int) -> Boolean =
+        { index ->
+            materials.tiles.getOrNull(index)?.let { imageReady(it.url) } == true
+        }
 
     /** 打开第 [index] 格的大图（只改本机状态，不发请求、不新建分享）。 */
     fun openPreview(index: Int) =
@@ -181,6 +279,8 @@ class ProductShareController(
     fun startEdit() = updateCopy(ShareCopy::startEdit)
 
     fun updateDraft(text: String) = updateCopy { _, c -> ShareCopy.updateDraft(c, text) }
+
+    fun collapseEditor() = updateCopy(ShareCopy::collapseEditor)
 
     fun commitEdit() = updateCopy(ShareCopy::commitEdit)
 
@@ -213,9 +313,11 @@ class ProductShareController(
         seq += 1
         val attempt = seq
         current = attempt
+        overtaken = false
         owner?.let(api::cancelOwned)
         mutableState.value = ShareSnapshot(phase = SharePhase.GENERATING)
         val started = account()
+        val login = session()
         val callOwner = CallOwnership(api.epochs()) { !left && current == attempt }
         owner = callOwner
         sends += 1
@@ -233,8 +335,8 @@ class ProductShareController(
             // 等待之后复核归属：已离开、已重新发起的旧回包只丢弃
             if (left || current != attempt) return@launch
             owner = null
-            // 只接受发起时的账号：中途换了账号，这份物料不属于当前账号，丢弃，下次用新键重新生成
-            if (account() != started) {
+            // 只接受发起时的那一次登录：中途换了账号或重新登录，这份结果不属于现在的人，丢弃，下次用新键重新生成
+            if (account() != started || session() != login) {
                 settleFailure(ShareFailure(ShareFailureKind.RETRY, ACCOUNT_CHANGED, GENERATE_FAILED_KEY, freshKey = true))
                 return@launch
             }
@@ -245,26 +347,30 @@ class ProductShareController(
     private fun settle(result: ApiResult) {
         when (result) {
             is ApiResult.Success -> {
-                val materials = (result.data as? JsonObject)?.let { ShareMaterialsModel.parse(it) }
+                val materials = (result.data as? JsonObject)?.let { ShareMaterialsModel.parse(it, request.platform) }
                 if (materials == null) {
                     // 回包缺必填字段：不展示半份物料（BR-ATTR-10「不出半份结果」），重试换新键
                     settleFailure(ShareFailure(ShareFailureKind.RETRY, MALFORMED, GENERATE_FAILED_KEY, freshKey = true))
+                } else if (overtaken) {
+                    settleFailure(classify(REBATE_BLOCKED, null))
                 } else {
                     mutableState.value =
                         ShareSnapshot(
                             phase = SharePhase.READY,
                             materials = materials,
-                            selection = ShareSelection.initial(materials.tiles.size, materials.posterUrl != null),
+                            selection = defaults(materials),
                             copyState = ShareCopy.initial(materials),
                         )
+                    onRebate(false)
                     onGenerated(true)
                 }
             }
 
             is ApiResult.Failure -> {
                 val millis = ResultSignals.disableMillis(result)
-                settleFailure(classify(result).copy(traceId = result.traceId, retryBlocked = millis > 0))
+                settleFailure(classify(result).copy(retryBlocked = millis > 0))
                 if (millis > 0) startBlock(millis)
+                if (result.code == REBATE_BLOCKED) onRebate(true)
             }
 
             // 断网、超时、没有外壳、本地拒绝（没发出）、会话已结束：同一请求同一个键重试（回包丢失时服务端按原键重放原结果）
@@ -274,24 +380,53 @@ class ProductShareController(
         }
     }
 
+    /** 服务端按这把键存下了结果（3xxxx）、或者下次要换新键的：这把键不再用，进程重启后也是新的请求；结果不明的留着。 */
     private fun settleFailure(failure: ShareFailure) {
-        mutableState.value = ShareSnapshot(phase = SharePhase.FAILED, failure = failure)
+        if (failure.freshKey || ErrorActionMapper.isBusinessCode(failure.code)) dropKey()
+        fail(failure)
         onGenerated(false)
     }
 
+    /** 这把键不再用：手里的和页面存着的一起清掉，下次是新的请求。 */
+    private fun dropKey() {
+        key = null
+        onKey(null)
+    }
+
+    private fun fail(failure: ShareFailure) {
+        mutableState.value = ShareSnapshot(phase = SharePhase.FAILED, failure = failure)
+    }
+
+    private fun classify(result: ApiResult.Failure): ShareFailure =
+        classify(result.code, (result.data["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+
     @Suppress("CyclomaticComplexMethod") // 错误码逐类
-    private fun classify(result: ApiResult.Failure): ShareFailure {
-        val code = result.code
-        val reason = (result.data["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    private fun classify(
+        code: Int,
+        reason: String?,
+    ): ShareFailure {
         // 服务端存下 0 与 3xxxx 的结果，同键原样重放（createShare 的幂等口径）：3xxxx 之后的请求一律换新键
         val stored = ErrorActionMapper.isBusinessCode(code)
         val key = textKey(code, reason)
         return when {
-            (code == AUTH_TAOBAO || code == AUTH_PDD) && reason == AUTH_UNAVAILABLE -> {
-                ShareFailure(ShareFailureKind.RETRY, code, key, freshKey = true)
+            (code == AUTH_TAOBAO || code == AUTH_EXPIRED) && reason == AUTH_UNAVAILABLE -> {
+                ShareFailure(ShareFailureKind.UNAVAILABLE, code, key)
             }
 
-            code == AUTH_TAOBAO || code == AUTH_PDD -> {
+            code == REBATE_BLOCKED -> {
+                ShareFailure(ShareFailureKind.BLOCKED, code, key)
+            }
+
+            code == CHANNEL_RESTRICTED -> {
+                ShareFailure(ShareFailureKind.ACCOUNT_REFUSED, code, key)
+            }
+
+            code == ACCOUNT_TAKEN -> {
+                // 表 A 的原句说的是「本次购买」，这里用不提购买的那一句
+                ShareFailure(ShareFailureKind.ACCOUNT_REFUSED, code, textKey(code, NOT_BUYING))
+            }
+
+            code == AUTH_TAOBAO || code == AUTH_EXPIRED || code == AUTH_PDD -> {
                 ShareFailure(ShareFailureKind.AUTH, code, key, freshKey = true)
             }
 
@@ -354,12 +489,23 @@ class ProductShareController(
         const val MALFORMED = -3
 
         const val AUTH_TAOBAO = 30101
+        const val AUTH_EXPIRED = 30102
         const val AUTH_PDD = 30111
+
+        /** 这个平台的返利已被停用。 */
+        const val REBATE_BLOCKED = 30153
+
+        /** 这个淘宝账号的推广被限制、已经绑定在别的账号上。 */
+        const val CHANNEL_RESTRICTED = 30103
+        const val ACCOUNT_TAKEN = 30151
         const val MAINTENANCE = 50301
         const val IN_FLIGHT = 40901
         private const val AUTH_UNAVAILABLE = "auth_unavailable"
 
-        /** 不可重试：需绑手机、平台拒绝转链、不支持的平台、下架、失效、绑定受限、未成年。 */
-        private val FINAL_CODES = setOf(10005, 30121, 30131, 30141, 30143, 30153, 30413)
+        /** 不在购买时用的那一句（BR-TEXT-14 表 B 的场景子键）。 */
+        private const val NOT_BUYING = "auth_manage"
+
+        /** 不可重试：需绑手机、平台拒绝转链、不支持的平台、下架、失效、未成年。 */
+        private val FINAL_CODES = setOf(10005, 30121, 30131, 30141, 30143, 30413)
     }
 }

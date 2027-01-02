@@ -57,7 +57,6 @@ class OpenPurchaseSdkLateTokenTest {
                 keySeq += 1
                 "key-$keySeq"
             },
-            browserNoticeMillis = 0L,
         )
     }
 
@@ -301,7 +300,7 @@ class OpenPurchaseSdkLateTokenTest {
             lateBindFailedOnce(c)
             c.recheckAuth()
             runCurrent()
-            api.succeed(queries().single(), bindings("revoked"))
+            api.succeed(queries().single(), bindings("unbound"))
             runCurrent()
             assertEquals("授权失败的二选一", PurchaseDialog.AuthDeclined("taobao", failed = true), c.state.value.dialog)
             assertNull("不提示完成", c.state.value.toast)

@@ -8,6 +8,7 @@ import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
+import com.couli.core.network.IdentityVerdict
 import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.RetryAfterGate
@@ -15,16 +16,16 @@ import com.couli.core.network.SessionIdentity
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanLateTokenSink
+import com.couli.generated.UnionBindingStatus
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -53,15 +54,17 @@ sealed interface PurchaseDialog {
 
     /**
      * 平台授权说明半屏（ProductAuthSheet）。[confirming]：已拿到授权凭证、bindings 还没结果，显示「正在确认授权结果」（auth.confirming；
-     * FU-AND-TB-WEBCODE-B，设计稿 §6.1「确认中」）；此时 [busy] 也为 true（不可关闭、不可再点）。
+     * FU-AND-TB-WEBCODE-B，设计稿 §6.1「确认中」），拼多多授权回来查询期间同样；此时 [busy] 也为 true，不可关闭、不可再点。只有 [busy]：在等
+     * 用户授权，不可再点【去授权】，可以关闭（取消这次授权）。[expired]：原来的授权已失效（30102），标题照这个码的提示。
      */
     data class AuthSheet(
         val platform: String,
         val busy: Boolean = false,
         val confirming: Boolean = false,
+        val expired: Boolean = false,
     ) : PurchaseDialog
 
-    /** 关闭授权（ProductAuthDeclined）/ 授权失败（[failed]，ProductAuthFailed）：【重试】【仍去购买（无返利）】（BR-ID-18）。 */
+    /** 关闭授权（ProductAuthDeclined）/ 授权失败（[failed]，ProductAuthFailed）：【重试】【仍去购买（无返利）】【先不买了】（BR-ID-18）。 */
     data class AuthDeclined(
         val platform: String,
         val failed: Boolean,
@@ -69,8 +72,8 @@ sealed interface PurchaseDialog {
 
     /**
      * 授权结果查不到（A-R2-06，03 §4.2）：授权回流后的查询（listUnionBindings）、淘宝绑定或重新取授权地址请求失败（42901、5xxxx、传输失败），
-     * 不知道到底授权了没有，不能当成用户没授权。标题是对应错误（5xxxx 带 trace6）；【重试】重新查询授权状态（42901 Retry-After 期间置灰、
-     * 执行层也拦下）；【取消】放弃本次购买待办。[afterBind] 为淘宝绑定之后（查到未授权即授权失败），否则是拼多多授权回来（查到未授权即未完成授权）。
+     * 或查询成功而授权列表读不懂：不知道到底授权了没有，不能当成用户没授权：照实说暂时无法确认（5xxxx 带 trace6，[textKey] 是对应错误）；【重新查询】再查一次授权状态
+     * （42901 Retry-After 期间置灰并说明原因、执行层也拦下）；【仍去购买（无返利）】；【先不买了】放弃本次购买待办。[afterBind] 为淘宝绑定之后（查到未授权即授权失败），否则是拼多多授权回来（查到未授权即未完成授权）。
      */
     data class AuthCheckFailed(
         val platform: String,
@@ -131,15 +134,17 @@ data class PurchaseState(
     val toast: PurchaseToast? = null,
     /** 42901 限时禁用购买按钮（Retry-After，缺省 5 秒）。 */
     val rateLimited: Boolean = false,
-    /** 全部路径失败、安装状态明确为 false：「安装X后下单才有返利」（ProductJumpNotInstalled，BR-ATTR-27 ②；unknown 不算，A-R1-13）。 */
-    val notInstalled: Boolean = false,
     /**
-     * 淘宝未安装、且本次外跳的口令复制步骤已成功（ProductJumpNotInstalled-v2，G-D11）：底栏上方常驻「安装淘宝后下单才有返利」、按钮写
-     * 【复制淘口令】（再点仍走新一次 open，复制仍由服务端下发的步骤执行）。没走复制步骤、复制失败、京东 / 拼多多都为 false。只是展示标志。
+     * 「安装X后下单才有返利」（ProductJumpNotInstalled，BR-ATTR-27 ②）：全部路径失败、安装状态明确为 false（unknown 不算，A-R1-13），或走到了
+     * 复制口令这一步。
      */
+    val notInstalled: Boolean = false,
+    /** 手上有给用户点的淘口令（ProductJumpNotInstalled-v2，G-D11）：按钮写【复制淘口令】，点了才复制。京东、拼多多都为 false。 */
     val notInstalledTpwd: Boolean = false,
-    /** 即将交系统浏览器：「将通过浏览器打开X」+【取消】（ProductJumpBrowser）。 */
-    val browserNotice: Boolean = false,
+    /** 此刻给用户点的那份淘口令的标识（[OpenPurchaseController.copyTpwd] 要带上它）；没有为 null。 */
+    val tpwdOffer: Long? = null,
+    /** 外跳成功、真的离开过之后回到了凑狸：详情出一次「已回到凑狸」（BR-ATTR-21）。 */
+    val returned: Boolean = false,
     /**
      * 当前尝试那张卡的最新展示版本（open 响应写入、权威重取补齐之后）：确认框「现在」一行的价格口径词按它选（券额未补齐用不带口径词的
      * now_plain，共性第 30、37、45 条）。
@@ -168,7 +173,10 @@ interface PurchaseEnv {
      */
     fun identity(): SessionIdentity = SessionIdentity(known = true, account = account(), loginEpoch = 0, partition = null)
 
-    /** 基本模式（没有同意完整隐私政策）：购买先走补同意，同意后按 pending_action 恢复一次（BR-ID-11、03 §4.1，A-R1-04）。 */
+    /**
+     * 此刻没有明确同意完整隐私政策（基本模式，或还没决定）：购买先走补同意，同意后按 pending_action 恢复一次（BR-ID-11、03 §4.1，A-R1-04），
+     * 也不查本机装没装平台 App。
+     */
     fun basicMode(): Boolean = false
 
     /** 弹出补同意（首启弹窗的「开启完整功能」）。 */
@@ -228,6 +236,9 @@ interface PurchaseEnv {
         silent: Boolean,
     ) = Unit
 
+    /** 服务端答这个错误码就是这件商品买不了，由发起页自己说明（[cannotBuy]）。缺省是下架与京东转不了链。 */
+    fun refuses(code: Int): Boolean = code == OpenPurchaseController.CODE_OFF_SHELF || code == OpenPurchaseController.CODE_UNSUPPORTED
+
     /** 这次运行里任何一页已经知道这件商品买不了（[cannotBuy]）：不再发 open、不再外跳。缺省 false。 */
     fun unbuyable(card: JsonObject): Boolean = false
 
@@ -241,13 +252,23 @@ interface PurchaseEnv {
     ): Boolean = false
 }
 
-/**
- * 购买停在平台一侧的原因（[PurchaseEnv.explainInDetail]）。[tpwdCopied] = 这次外跳已把口令复制好；[textKey]、[traceId] 是服务端回答里的那一句与
- * 追踪号，本机自己判断出来的没有。
- */
+/** 后台配置的购买说明（/v1/config 的 auth_tips、jump_tip；App 给）。没有配置、格式不对都按没有。 */
+interface PurchaseGuide {
+    /** 授权说明的正文（auth_tips.<platform>），一条一句；没有配置为空，界面用包内的说明。 */
+    fun authTips(platform: String): List<String> = emptyList()
+
+    /** 下单须知里要先验证过才能写的那几句（jump_tip.<platform>.claims_enabled，BR-TEXT-12）；缺省关。 */
+    fun claimsEnabled(platform: String): Boolean = false
+
+    companion object {
+        val NONE: PurchaseGuide = object : PurchaseGuide {}
+    }
+}
+
+/** 购买停在平台一侧的原因（[PurchaseEnv.explainInDetail]）。[tpwd]：手上的淘口令，在详情里等用户点；[textKey]、[traceId] 是服务端回答里的那一句与追踪号，本机自己判断出来的没有。 */
 data class PurchaseStop(
     val reason: String,
-    val tpwdCopied: Boolean = false,
+    val tpwd: TpwdOffer? = null,
     val textKey: String? = null,
     val traceId: String? = null,
 ) {
@@ -294,14 +315,15 @@ class PurchaseAttempt internal constructor(
  *   卡片已下架不发；再建一次 [PurchaseAttempt] 发 open（新键、可取消的加载层）；
  * - 8 秒没有响应：结束加载，「网络不稳定，请重试」，【重试】完整重放原尝试（原路径、原请求体、原键）；不自动重试、不自动外跳；
  * - 续执行许可（A-R1-03）：每次点击（及用户在确认框、超时条上的继续）发一张许可；取消、离开、进入后台或被覆盖、再次点击都作废它。
- *   等 JumpTip 已读、浏览器提示、跳转每一步、上报 link_jump 之前都复核许可；作废之后到达的 open 响应只更新卡片，不外跳、不弹确认；
+ *   等 JumpTip 已读、跳转每一步、上报 link_jump 之前都复核许可；作废之后到达的 open 响应只更新卡片，不外跳、不弹确认；
  * - 响应 → [OpenResponseAction]（判断基准是尝试的原卡快照）；卡片按响应更新，价格 / 返利字段给不全时重取权威卡片（不反推）；
  *   错误 → [OpenErrorAction]；
  * - 10001：登记 pending_action（沿用原键）进登录，登录后 [resumeAfterLogin] 自动重放一次（不在前台时等回到前台）；游客发起、此刻已登录的
  *   不再去登录，直接以这个会员重放一次；
  * - 30101 / 30102 / 30111：AuthSheet（每平台每会话最多自动弹 2 次，BR-ID-18；用户在二选一里主动【重试】不受限）→ 授权 → 服务端确认已
- *   授权后自动执行一次 open，用新键（BR-ID-10 / 22 细则）；取消、没完成或查不到授权 → 删除待办，给【仍去购买（无返利）】【重试】；
- * - 外跳：JumpTip（用户 × 平台首次）→ [TradeJumpExecutor]（每步上报 link_jump，同一个 attempt_id 与替换后的 link_id；expire_at 过期即停）。
+ *   授权后自动执行一次 open，用新键（BR-ID-10 / 22 细则）；取消、没完成或查不到授权 → 删除待办，给【仍去购买（无返利）】【重试】【先不买了】；
+ * - 外跳：JumpTip（用户 × 平台首次）→ [TradeJumpExecutor]（每步上报 link_jump，同一个 attempt_id 与替换后的 link_id；expire_at 过期即停）；
+ *   走到淘口令这一步停下，用户点【复制淘口令】才复制（[copyTpwd]）。
  */
 @Suppress("TooManyFunctions", "LargeClass", "LongParameterList") // 一次购买的全部分支集中在一处，逐条对照 03 §7.4
 class OpenPurchaseController(
@@ -318,9 +340,10 @@ class OpenPurchaseController(
     private val clock: () -> Long = System::currentTimeMillis,
     private val keyGenerator: () -> String = { UUID.randomUUID().toString() },
     private val timeoutMillis: Long = TIMEOUT_MILLIS,
-    private val browserNoticeMillis: Long = BROWSER_NOTICE_MILLIS,
     /** 冷启动恢复槽（FU-AND-TB-WEBCODE-B，设计稿 §6.4 第 6 步；App 的 AppTrade 给进程里那一份）；没接为 null（[claimColdAuthResume] 恒 false）。 */
     private val coldResume: ColdAuthResume? = null,
+    /** 授权说明、下单须知里由后台配置决定的部分。 */
+    val guide: PurchaseGuide = PurchaseGuide.NONE,
 ) {
     private val keys = OpenAttempt(keyGenerator)
     private val mutableState = MutableStateFlow(PurchaseState())
@@ -329,8 +352,8 @@ class OpenPurchaseController(
     private val mutableJumping = MutableStateFlow(false)
 
     /**
-     * 外跳执行中（FU-AND-0724 G10 / G28：剪贴板互斥模态「外跳进行中」的来源）：从执行器开始执行购买外跳方案起（含「将通过浏览器打开」提示
-     * 的停留），到执行器返回（拉起成功、失败、取消、被离开打断）止。open 请求在途那一段不算（还没有外跳，结果可能是确认框等站内弹窗）。
+     * 外跳执行中（FU-AND-0724 G10 / G28：剪贴板互斥模态「外跳进行中」的来源）：从执行器开始执行购买外跳方案起，
+     * 到执行器返回（拉起成功、失败、被离开打断）止。open 请求在途那一段不算（还没有外跳，结果可能是确认框等站内弹窗）。
      * 授权跳转（auth_jump）另按敏感浮层处理，不在这里。
      */
     val jumping: StateFlow<Boolean> = mutableJumping.asStateFlow()
@@ -403,7 +426,19 @@ class OpenPurchaseController(
      * 授权查询的归属、授权流程的结果、授权完成后的延迟恢复都绑定发出时的世代与购买尝试；世代变了就作废（旧查询不得关掉新尝试的确认窗）。
      */
     private var authGen = 0L
-    private var browserDecision: CompletableDeferred<Boolean>? = null
+
+    /** 给用户点的淘口令（[copyTpwd]）；新的购买、换了登录、页面关掉都作废，进入后台不作废。 */
+    private var offer: TpwdOffer? = null
+
+    /** 从本页成功跳出去的那一次（[noticeReturn]）；无返利的购买不记。 */
+    private var trip: Trip? = null
+
+    private class Trip(
+        val account: String,
+        val login: Long,
+        /** 跳出去之后真的离开过。 */
+        var away: Boolean,
+    )
 
     /** 基本模式下点购买、等补同意的那张卡与 spm。 */
     private var consentCard: Pair<JsonObject, String?>? = null
@@ -419,6 +454,9 @@ class OpenPurchaseController(
      * 授权跳转每一步、30104 恢复后再次拉起授权之前都复核它与前台状态。授权回流的查询与它分开（只看授权上下文与世代）。
      */
     private var authPermit: AuthPermit? = null
+
+    /** 还在等结果的那次授权；用户关掉说明、这次授权作废、离开页面或另起一次授权时取消（[stopAuthJob]），等到结果就不再记（[authJobEnded]）。 */
+    private var authJob: Job? = null
 
     /** 授权跳转已发起、拉起结果还没回来（拉起的回调可能晚于回前台通知，共性第 38 条）。 */
     private var authJumpInFlight = false
@@ -480,11 +518,14 @@ class OpenPurchaseController(
         val platform: String get() = attempt.platform
     }
 
-    /** 最近一次发出的 open 固定的账号（游客为 null）：它引出的弹窗、授权与重放都只算这个账号的。 */
-    private var openAccount: String? = null
+    /** 最近一次发出 open 的那次身份：它引出的待办、弹窗、授权与重放都只算这一次登录的。 */
+    private var openedBy = SessionIdentity(known = true, account = null, loginEpoch = 0L, partition = null)
 
-    /** 同一刻的登录世代：同一个人退出再登录之后，之前那次的响应也不算这次登录的（[staleResponse]）。 */
-    private var openLogin = 0L
+    /** 它固定的账号（游客为 null）。 */
+    private val openAccount: String? get() = openedBy.account
+
+    /** 它的登录世代：同一个人退出再登录之后，之前那次的响应也不算这次登录的（[staleResponse]）。 */
+    private val openLogin: Long get() = openedBy.loginEpoch
 
     /** 游客发起、登录已完成而待办暂缓时，登记那一刻确认的登录（会员 + 登录世代）：释放后只替这一次登录重放（BR-ID-10、03 §4.5）。 */
     private var heldFor: SessionIdentity? = null
@@ -501,11 +542,13 @@ class OpenPurchaseController(
 
     // ---------------------------------------------------------------- 点击与发送
 
-    /** 用户点了【购买】。[spm] 为按钮的 页面.模块.坑位（03 §4.7）。 */
+    /** 用户点了【购买】。只发起购买，页面上有【复制淘口令】时也不复制（那个按钮走 [copyTpwd]）。[spm] 为按钮的 页面.模块.坑位（03 §4.7）。 */
     fun buy(
         card: JsonObject,
         spm: String?,
-    ) = buy(card, spm, userAuthRetry = false)
+    ) {
+        buy(card, spm, userAuthRetry = false)
+    }
 
     /** [who]：调用方已核对过归属的那次身份，缺省在发送前读。 */
     @Suppress("ReturnCount") // 忙、可购状态、限流、基本模式四个出口
@@ -523,7 +566,9 @@ class OpenPurchaseController(
         if (gate.active) return
         this.card = card
         this.spm = spm
-        mutableState.value = mutableState.value.copy(platform = platform, card = card, notInstalled = false, notInstalledTpwd = false)
+        dropOffer()
+        forgetTrip()
+        mutableState.value = mutableState.value.copy(platform = platform, card = card)
         if (env.basicMode()) return requestConsentFor(card, spm)
         startClick(card, keys.start(), noRebate = false, noRebateReason = null, userAuthRetry = userAuthRetry, confirmed = who)
     }
@@ -535,8 +580,56 @@ class OpenPurchaseController(
     ) {
         val linkId = card.text("link_id") ?: return toast(REF_EXPIRED_KEY)
         consentCard = card to spm
-        pending.register(pendingParams(card, linkId, key = null, kind = PENDING_CONSENT, noRebate = false, reason = null, owner = CONSENT))
+        register(
+            pendingParams(card, linkId, key = null, kind = PENDING_CONSENT, noRebate = false, reason = null, owner = CONSENT),
+            env.identity(),
+        )
         env.requestConsent()
+    }
+
+    /**
+     * 用户点了【复制淘口令】（BR-ATTR-27 淘宝行、BR-TEXT-14 表 C）：写一次剪贴板，复制成功才登记外跳并提示已复制；不出下单须知、不计已读
+     * （BR-ATTR-21 细则，D-20）。口令只给要到它的那一次登录：换了人、退出或重新登录就收起，不复制也不替现在的人要新的；暂时不知道是谁只提示。
+     * 商品此刻买不了不复制。方案过期就对同一个 link 重新要一次（新键），拿到之后仍等用户再点。[offered]：点下的那个按钮给的是哪一份
+     * （画按钮时的 [PurchaseState.tpwdOffer]），不是此刻手上的那份、或页面不在前台就什么都不做。[spm] 缺省沿用本页上一次购买的。
+     */
+    @Suppress("ReturnCount", "ComplexCondition") // 不是这份口令或正忙、不知道是谁、换了登录、不可购、过期、没复制成功六个出口
+    fun copyTpwd(
+        offered: Long?,
+        spm: String? = null,
+    ) {
+        val code = offer?.takeIf { it.id == offered }
+        if (code == null || left || !foreground || busy() || gate.active) return
+        if (spm != null) this.spm = spm
+        val who = knownIdentity() ?: return
+        if (!code.isFor(who)) return dropOffer()
+        if (!purchasable(card)) return
+        if (executor.expired(code.plan)) {
+            if (env.basicMode()) return requestConsentFor(card, this.spm)
+            return startClick(
+                card,
+                keys.start(),
+                noRebate = false,
+                noRebateReason = null,
+                userAuthRetry = false,
+                confirmed = who,
+                keepOffer = true,
+            )
+        }
+        if (!executor.copyTpwd(code)) return toast(COPY_FAILED_KEY)
+        if (!code.jumped) {
+            code.jumped = true
+            env.jumped(code.platform)
+        }
+        toast(NOT_INSTALLED_TPWD_COPIED_KEY)
+    }
+
+    private fun TpwdOffer.isFor(who: SessionIdentity): Boolean = who.account == account && who.loginEpoch == login
+
+    /** 收起安装说明与【复制淘口令】。 */
+    private fun dropOffer() {
+        offer = null
+        mutableState.value = mutableState.value.copy(notInstalled = false, notInstalledTpwd = false, tpwdOffer = null)
     }
 
     /** 加载层【取消】：只挡本机外跳，之后到达的响应只更新卡片（03 §4.5）。 */
@@ -578,6 +671,8 @@ class OpenPurchaseController(
         noRebateReason: String?,
         userAuthRetry: Boolean,
         confirmed: SessionIdentity? = null,
+        /** 重新要淘口令时，旧的那份（已过期，不会再复制）连同按钮留到有新结果，或服务端说这个 link 已失效（30144）。 */
+        keepOffer: Boolean = false,
     ) {
         // 没有 link_id 的卡买不了（契约 openLink 只按 link_id）：保守不发、提示失效
         val linkId = card.text("link_id") ?: return toast(REF_EXPIRED_KEY)
@@ -590,7 +685,7 @@ class OpenPurchaseController(
             return
         }
         click += 1
-        val installed = ports.installed(card.text("platform").orEmpty())
+        val installed = installed(card.text("platform").orEmpty())
         val attempt =
             PurchaseAttempt(
                 click = click,
@@ -603,13 +698,16 @@ class OpenPurchaseController(
                 installed = installed,
                 userAuthRetry = userAuthRetry,
             )
-        dropLoginPending()
+        // 新的一次点击接手：本页之前登记的待办（等登录、等补同意）不再恢复；别的页面登记的不动
+        clearMine()
+        consentCard = null
         this.card = card
         current = attempt
         ready = null
         grantPermit(attempt)
-        mutableState.value =
-            mutableState.value.copy(platform = attempt.platform, card = card, notInstalled = false, notInstalledTpwd = false, latest = card)
+        if (!keepOffer) dropOffer()
+        forgetTrip()
+        mutableState.value = mutableState.value.copy(platform = attempt.platform, card = card, latest = card)
         send(attempt, who)
     }
 
@@ -627,9 +725,10 @@ class OpenPurchaseController(
         cancelOwners()
         val owner = CallOwnership(api.epochs()) { !left && current === attempt && myRequest == request }
         // 会员发出的 open 固定这一刻的账号（03 §4.2）；游客为 null。之后这次尝试的弹窗与授权也只算它的（[stillFor]）
-        openAccount = account
-        openLogin = who.loginEpoch
+        openedBy = who
         heldFor = null
+        // 本人买的就是冷启动等着接着买的那件：那一次连同它的授权待办作废，不再自动买第二次（BR-ID-10）
+        if (coldResume?.takeOver(who, attempt.linkId, attempt.card.text("product_key"), pending.peek()) == true) pending.clear()
         owners += owner
         mutableState.value = mutableState.value.copy(phase = PurchasePhase.LOADING, dialog = null)
         timer?.cancel()
@@ -744,7 +843,7 @@ class OpenPurchaseController(
     /** 结果说的是这件商品买不了（下架、京东不支持返利）时的错误码。 */
     private fun refusalOf(result: ApiResult): Int? =
         when (result) {
-            is ApiResult.Failure -> result.code.takeIf { it == CODE_OFF_SHELF || it == CODE_UNSUPPORTED }
+            is ApiResult.Failure -> result.code.takeIf(env::refuses)
             is ApiResult.Success -> CODE_OFF_SHELF.takeIf { (result.data as? JsonObject)?.text("availability") == BuyBlock.OFF_SHELF }
             else -> null
         }
@@ -804,7 +903,7 @@ class OpenPurchaseController(
                 val member = env.identity().takeIf { openAccount == null && it.known && it.account != null }
                 if (member != null && !pending.held) return replayAs(attempt, member)
                 // 登记 pending_action 后进登录页；已登录但待办暂缓的只登记，释放后由 [resumeAfterLogin] 恢复
-                pending.register(
+                register(
                     pendingParams(
                         attempt.card,
                         attempt.linkId,
@@ -814,6 +913,7 @@ class OpenPurchaseController(
                         attempt.noRebateReason,
                         owner = ownerTag(attempt),
                     ),
+                    openedBy,
                 )
                 heldFor = member
                 if (member == null) env.open(LOGIN_ROUTE, JsonObject(emptyMap()))
@@ -826,7 +926,7 @@ class OpenPurchaseController(
                 authContext = AuthContext(failure.code, attempt.linkId, failure.data, attempt, openAccount)
                 // 自动弹出每平台每会话最多 2 次（BR-ID-18）；用户在二选一里主动【重试】进来的不算自动弹出、不受限（A-R1-10）
                 if (attempt.userAuthRetry || counter.tryAutoPop(platform)) {
-                    pending.register(
+                    register(
                         pendingParams(
                             attempt.card,
                             attempt.linkId,
@@ -836,8 +936,9 @@ class OpenPurchaseController(
                             reason = null,
                             owner = ownerTag(attempt),
                         ),
+                        openedBy,
                     )
-                    showDialog(PurchaseDialog.AuthSheet(platform))
+                    showDialog(PurchaseDialog.AuthSheet(platform, expired = failure.code == AUTH_EXPIRED))
                 } else {
                     // 同一会话第 3 次起不再自动拉起授权，直接给二选一（BR-ID-18）
                     clearMine()
@@ -862,7 +963,7 @@ class OpenPurchaseController(
                     }
 
                     // 平台不支持给这件商品返利（BR-PRICE-08）：结论交给发起页，不弹框、不给无返利购买
-                    failure.code == CODE_UNSUPPORTED -> {
+                    env.refuses(failure.code) -> {
                         cannotBuy(attempt, failure.code)
                     }
 
@@ -907,6 +1008,8 @@ class OpenPurchaseController(
             OpenErrorActions.REFETCH -> {
                 // 30144：按这张卡的 product_key + item_ref 重取（搜索卡与详情同样），替换后等用户再点（03 §4.2，A-R1-09）
                 toast(outcome.textKey ?: REF_EXPIRED_KEY)
+                // 重新要口令时留着的那份（[copyTpwd]）也是这个 link 的：收起，下一次点击是对页面上那张卡的普通购买
+                dropOffer()
                 val target = latestCard(attempt)
                 env.refetchCard(target, CardPatch.reload(CardPatch.revision(target)))
             }
@@ -938,12 +1041,12 @@ class OpenPurchaseController(
     private fun explainedInDetail(
         card: JsonObject,
         reason: String,
-        tpwdCopied: Boolean = false,
-    ): Boolean = env.explainInDetail(card, PurchaseStop(reason, tpwdCopied))
+        tpwd: TpwdOffer? = null,
+    ): Boolean = env.explainInDetail(card, PurchaseStop(reason, tpwd))
 
     /**
-     * 列表上的购买停在平台一侧、由这张详情来说明（[PurchaseEnv.explainInDetail] 打开的那一页，商品就绪后调一次）：只显示原因，不发 open、不外跳。
-     * 正在购买或有弹窗时不打断。
+     * 列表上的购买停在平台一侧、由这张详情来说明（[PurchaseEnv.explainInDetail] 打开的那一页，商品就绪后调一次）：只显示原因，不发 open、不外跳；
+     * 列表上要到的淘口令接着在这里等用户点。正在购买或有弹窗时不打断。
      */
     fun explain(
         card: JsonObject,
@@ -953,22 +1056,15 @@ class OpenPurchaseController(
         this.card = card
         mutableState.value = mutableState.value.copy(platform = card.text("platform").orEmpty(), card = card)
         when (stop.reason) {
-            PurchaseStop.NOT_INSTALLED -> showNotInstalled(card.text("platform").orEmpty(), stop.tpwdCopied)
+            PurchaseStop.NOT_INSTALLED -> showNotInstalled(stop.tpwd)
             PurchaseStop.MAINTENANCE -> toast(stop.textKey ?: MAINTENANCE_KEY, stop.traceId)
         }
     }
 
-    /**
-     * 安装提示（BR-ATTR-27 ②）。口令已复制时另有一句轻提示；淘宝还有常驻说明 +【复制淘口令】（G-D11，只换展示与键名，时机不变），
-     * 京东 / 拼多多维持原合并句。
-     */
-    private fun showNotInstalled(
-        platform: String,
-        copied: Boolean,
-    ) {
-        val tpwd = copied && platform == TAOBAO_PLATFORM
-        mutableState.value = mutableState.value.copy(notInstalled = true, notInstalledTpwd = tpwd)
-        if (copied) toast(if (tpwd) NOT_INSTALLED_TPWD_COPIED_KEY else NOT_INSTALLED_COPIED_KEY)
+    /** 安装说明（BR-ATTR-27 ②），有淘口令时另给【复制淘口令】（G-D11）。 */
+    private fun showNotInstalled(tpwd: TpwdOffer?) {
+        offer = tpwd
+        mutableState.value = mutableState.value.copy(notInstalled = true, notInstalledTpwd = tpwd != null, tpwdOffer = tpwd?.id)
     }
 
     /** 发起页没有自己的排法时（对话里的历史卡不改），用弹框说明买不了的原因，给【搜相似商品】（BR-TEXT-14 表 A）。 */
@@ -1090,8 +1186,9 @@ class OpenPurchaseController(
             }
 
             is PurchaseDialog.AuthSheet -> {
-                // 用户关闭授权：删除待办，给二选一（BR-ID-18）
-                if (dialog.busy) return
+                // 正在确认授权结果时不能关；其余时候用户关闭授权：在等的那次一并取消，删除待办，给二选一（BR-ID-17、BR-ID-18）
+                if (dialog.confirming) return
+                if (dialog.busy) cancelAuth()
                 clearMine()
                 showDialog(PurchaseDialog.AuthDeclined(dialog.platform, failed = false))
             }
@@ -1113,7 +1210,8 @@ class OpenPurchaseController(
 
     private fun proceed(jump: ReadyJump) {
         val granted = permit?.takeIf { it.attempt === jump.attempt } ?: return
-        if (!env.loggedIn()) return execute(jump)
+        // 第一步就是淘口令：这一下不外跳，不出下单须知（BR-ATTR-21 细则，D-20）
+        if (!env.loggedIn() || executor.startsWithTpwd(jump.plan, jump.attempt.platform, jump.identity)) return execute(jump)
         // 须知请求的归属绑定这次购买尝试与请求世代（F-AND-19）
         val owner = attemptOwner(jump.attempt)
         scope.launch {
@@ -1137,7 +1235,7 @@ class OpenPurchaseController(
         // 最终外跳前统一复核最新平台购买状态与这张卡的可购状态（共性第 32 条）：须知、确认框等异步等待之后的路径都经这里
         if (!purchasable(latestCard(jump.attempt))) return
         scope.launch {
-            // 执行器的两种许可分开（共性第 40 条）：「允许开始下一步」每个新步骤前（含 scheme 等系统返回、浏览器提示停留之后）复核续执行
+            // 执行器的两种许可分开（共性第 40 条）：「允许开始下一步」每个新步骤前（含 scheme 等系统返回之后）复核续执行
             // 许可 + 最新平台购买状态与可购状态；「允许上报已执行步骤」只看尝试与取消，已执行的步骤照常上报
             setJumping(true)
             val outcome =
@@ -1148,7 +1246,6 @@ class OpenPurchaseController(
                         jump.attempt.installed,
                         jump.identity,
                         allowed = { continuable(granted) },
-                        confirmBrowser = { confirmBrowser(granted) },
                         reportable = { reportable(granted) },
                     )
                 } finally {
@@ -1159,53 +1256,33 @@ class OpenPurchaseController(
         }
     }
 
-    private suspend fun confirmBrowser(granted: Permit): Boolean {
-        if (!allowed(granted)) return false
-        val decision = CompletableDeferred<Boolean>()
-        browserDecision = decision
-        mutableState.value = mutableState.value.copy(browserNotice = true)
-        val result = withTimeoutOrNull(browserNoticeMillis) { decision.await() } ?: true
-        browserDecision = null
-        mutableState.value = mutableState.value.copy(browserNotice = false)
-        return result && allowed(granted)
-    }
-
-    /** 「将通过浏览器打开」的【取消】。 */
-    fun cancelBrowser() {
-        browserDecision?.complete(false)
-    }
-
     private fun afterJump(
         jump: ReadyJump,
         outcome: JumpOutcome,
     ) {
-        if (outcome.cancelled || outcome.stopped) return
+        if (outcome.stopped) return
         if (outcome.expired) {
             // 方案过了 expire_at：不外跳，提示重新点购买取新方案（A-R1-12）
             toast(JUMP_EXPIRED_KEY)
             return
         }
+        // 重新要过口令的（[copyTpwd]）：旧的那份到这里为止
+        dropOffer()
+        val code = outcome.tpwd?.let { offerFor(jump, it) }
         when (outcome.run.final) {
             JumpTypes.FINAL_OPENED, JumpTypes.FINAL_BROWSER -> {
                 env.jumped(jump.attempt.platform)
-            }
-
-            JumpTypes.FINAL_COPIED -> {
-                env.jumped(jump.attempt.platform)
-                toast(COPIED_KEY)
-            }
-
-            // 平台未安装但口令已复制成功：同样算成功外跳（BR-ATTR-21，APP-08 共性第 33 条），回到前台后拉待跟单卡；安装提示照常
-            JumpTypes.FINAL_NOT_INSTALLED -> {
-                env.jumped(jump.attempt.platform)
-                if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED, tpwdCopied = true)) {
-                    showNotInstalled(jump.attempt.platform, copied = true)
-                }
+                rememberTrip(jump)
             }
 
             else -> {
                 val onlySdk = outcome.run.executed.all { it == JumpTypes.SDK }
                 when {
+                    // 口令等用户点：没点不写剪贴板、不算外跳（BR-ATTR-27 淘宝行）；没有口令可给的往下按没走通处理
+                    code != null -> {
+                        if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED, code)) showNotInstalled(code)
+                    }
+
                     // 淘宝 sdk 步骤不可用且没有可执行的后续步骤：提示、不外跳（BR-ATTR-27 淘宝行）
                     outcome.sdkUnavailable && onlySdk -> {
                         showDialog(PurchaseDialog.SdkFailed)
@@ -1213,9 +1290,7 @@ class OpenPurchaseController(
 
                     // 明确未安装（installed=false）、全部路径失败：安装提示（BR-ATTR-27 ②）；unknown 的失败不能当未安装（A-R1-13）
                     jump.attempt.installed == INSTALLED_FALSE -> {
-                        if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED)) {
-                            showNotInstalled(jump.attempt.platform, copied = false)
-                        }
+                        if (!explainedInDetail(latestCard(jump.attempt), PurchaseStop.NOT_INSTALLED)) showNotInstalled(tpwd = null)
                     }
 
                     // 通用跳转失败，按钮照常可再点
@@ -1225,6 +1300,47 @@ class OpenPurchaseController(
                 }
             }
         }
+    }
+
+    /** 这次购买能不能给【复制淘口令】：只给已登录、不是无返利购买的人（没授权的人到不了这里）。 */
+    private fun offerFor(
+        jump: ReadyJump,
+        code: String,
+    ): TpwdOffer? {
+        val account = openAccount.takeUnless { jump.attempt.noRebate } ?: return null
+        return TpwdOffer(code, jump.plan, jump.identity, jump.attempt.platform, jump.attempt.installed, account, openLogin)
+    }
+
+    // ---------------------------------------------------------------- 回到凑狸
+
+    /** 跳成功了，记下是谁的这一次；无返利的购买、游客不记。 */
+    private fun rememberTrip(jump: ReadyJump) {
+        trip = openAccount.takeUnless { jump.attempt.noRebate }?.let { Trip(it, openLogin, away = !foreground) }
+    }
+
+    private fun forgetTrip() {
+        trip = null
+        mutableState.value = mutableState.value.copy(returned = false)
+    }
+
+    /** 回到前台：跳出去又回来的还是那一次登录，出一次「已回到凑狸」（BR-ATTR-21）；换了人、退出或重新登录就不出，已经出了的收起。 */
+    private fun noticeReturn() {
+        val done = trip?.takeIf { it.away } ?: return
+        val now = env.identity()
+        if (now.known && now.account == done.account && now.loginEpoch == done.login) {
+            mutableState.value = mutableState.value.copy(returned = true)
+        } else {
+            forgetTrip()
+        }
+    }
+
+    /** 「已回到凑狸」的【继续浏览】与关闭。 */
+    fun dismissReturn() = forgetTrip()
+
+    /** 「已回到凑狸」的【查看已同步订单】。 */
+    fun openOrders() {
+        forgetTrip()
+        env.open(ORDERS_ROUTE, JsonObject(emptyMap()))
     }
 
     // ---------------------------------------------------------------- 授权
@@ -1242,6 +1358,7 @@ class OpenPurchaseController(
         authGen += 1
         val gen = authGen
         revokeAuthPermit()
+        stopAuthJob()
         val permit = AuthPermit().also { authPermit = it }
         resetAuthReturn()
         val authJump = context.data["auth_jump"] as? JsonObject
@@ -1249,14 +1366,17 @@ class OpenPurchaseController(
             // 发起前就登记「外跳在途」：拉起的回调可能晚于回前台通知（共性第 38 条）
             authJumpInFlight = true
             scope.launch {
+                val job = coroutineContext.job
+                authJob = job
                 val outcome =
                     executor.execute(
                         authJump,
                         context.platform,
-                        ports.installed(context.platform),
+                        installed(context.platform),
                         identity = null,
                         allowed = { authJumpAllowed(permit, context, gen) },
                     )
+                authJobEnded(job)
                 // 授权回流（回前台后查询）的归属与外跳许可分开：这里只看授权上下文仍是本次
                 if (!authLive(context, gen)) return@launch
                 authJumpInFlight = false
@@ -1281,8 +1401,11 @@ class OpenPurchaseController(
         // 晚到令牌的去向带在这个协程上：只有本页发起的这次授权判了取消之后到的令牌才交到 [onLateSdkToken]（D10-3738 Q1 乙）；
         // 眼前的二选一是后来另一次授权留下的（例如改走网页授权又取消），这个令牌不归它，丢弃
         scope.launch(BaichuanLateTokenSink { token -> lateSdkChoice?.gen == gen && onLateSdkToken(token) }) {
+            val job = coroutineContext.job
+            authJob = job
             // 含 30104 按 reason 的恢复：重新取授权上下文、换方式、新凭证与新幂等键（A-R2-05）
             val outcome = flow.run(context.platform, context.data)
+            authJobEnded(job)
             // 等待之后复核仍属本次授权（A-R3-01）
             if (!authLive(context, gen) || !stillFor(context.account)) return@launch
             when (outcome) {
@@ -1356,9 +1479,42 @@ class OpenPurchaseController(
         gen: Long,
     ): Boolean = permit.valid && authPermit === permit && authLive(context, gen) && foreground && isCurrent(context.account)
 
+    /**
+     * 用户不等了：这次授权作废，本页不再往下执行；之后才到本页的授权凭证或跳转结果不绑定、不查询、不接着买。网页授权已经打开、取消之后才回跳的，
+     * 没有页面在等，由 [WebCodeOrphanHandler] 提交绑定并提示再点一次购买，不外跳。
+     */
+    private fun cancelAuth() {
+        authGen += 1
+        revokeAuthPermit()
+        resetAuthReturn()
+        stopAuthJob()
+    }
+
+    /** 还在等结果的那次授权不再等：授权端口与网页回跳的等候位空出来，之后才到的回跳交给 [WebCodeOrphanHandler]。 */
+    private fun stopAuthJob() {
+        authJob?.cancel()
+        authJob = null
+    }
+
+    /** [job] 等到结果了：接下来的核对、接着买仍在这个协程里走，期间作废授权（[invalidateAuth]）不能把它自己取消掉。 */
+    private fun authJobEnded(job: Job) {
+        if (authJob === job) authJob = null
+    }
+
     private fun revokeAuthPermit() {
         authPermit?.valid = false
         authPermit = null
+    }
+
+    /** 打开网页授权时带上发起它的那条购买待办的标识 [purchase]，30104 之后重新打开也是同一条；本页的待办已经不在了就没有标识。 */
+    private class StartedByPurchase(
+        private val real: WebCodeAuthorizer,
+        private val purchase: String?,
+    ) : WebCodeAuthorizer by real {
+        override suspend fun authorize(
+            authUrl: String,
+            state: String,
+        ): AuthStepResult = real.authorize(authUrl, state, purchase)
     }
 
     private fun taobaoFlow(
@@ -1368,13 +1524,13 @@ class OpenPurchaseController(
     ): TaobaoAuthFlow =
         TaobaoAuthFlow(
             api,
-            webCode,
+            StartedByPurchase(webCode, myPending(context)?.let(PurchasePendingOwner::purchaseOf)),
             baichuan,
             keyGenerator,
             owner = { authOwner(context, gen) },
             // 每一步等待之后、提交 bindings 与重新取授权地址之前：会话仍确认是发起授权的账号
             alive = { authLive(context, gen) && isCurrent(context.account) },
-            installed = ports::installed,
+            installed = ::installed,
             // 每次拉起授权（含 30104 恢复后的再次授权）之前：用户点【去授权】发出的许可仍有效、页面在前台（共性第 25、31 条）
             canJump = { authJumpAllowed(permit, context, gen) },
             onCredential = { confirming(context, gen) },
@@ -1385,7 +1541,7 @@ class OpenPurchaseController(
 
     /**
      * 拿到授权凭证、bindings 还没结果（设计稿 §6.1「确认中」）：AuthSheet 显示「正在确认授权结果」（界面按 confirming 取 auth.confirming），
-     * 仍为 busy（不可关闭、不可再点）。只改本次授权仍有效时那张 AuthSheet。
+     * 仍为 busy，不可关闭、不可再点。只改本次授权仍有效时那张 AuthSheet。
      */
     private fun confirming(
         context: AuthContext,
@@ -1441,8 +1597,8 @@ class OpenPurchaseController(
     private fun confirmedAs(
         account: String?,
         signedInAgain: Boolean = false,
+        now: SessionIdentity = env.identity(),
     ): SessionIdentity? {
-        val now = env.identity()
         if (now.known && if (signedInAgain) now.account == account else now.isSame(account)) return now
         voidPurchase()
         if (!now.known) toast(GENERIC_KEY)
@@ -1506,8 +1662,8 @@ class OpenPurchaseController(
     ): CallOwnership = CallOwnership(api.epochs()) { authLive(context, gen) }.also { owners += it }
 
     /**
-     * 作废旧的授权归属（A-R3-01）：新的 open 请求发出前调用。世代加 1（在途查询、授权流程的结果与延迟恢复一律丢弃），清掉授权上下文、
-     * 「等授权回来」，以及属于旧授权上下文的授权待办（之后不会被旧查询自动执行）。
+     * 作废旧的授权归属（A-R3-01）：新的 open 请求发出前、这次购买作废时调用。世代加 1（在途查询、授权流程的结果与延迟恢复一律丢弃），取消
+     * 还在等结果的那次授权，清掉授权上下文、「等授权回来」，以及属于旧授权上下文的授权待办（之后不会被旧查询自动执行）。
      */
     private fun invalidateAuth() {
         authGen += 1
@@ -1517,6 +1673,7 @@ class OpenPurchaseController(
         lateSdkAuth = null
         revokeAuthPermit()
         resetAuthReturn()
+        stopAuthJob()
         if (old != null) {
             pending
                 .peek()
@@ -1550,7 +1707,7 @@ class OpenPurchaseController(
     }
 
     /**
-     * 授权状态查询 / 绑定请求失败（A-R2-06）：42901 按 Retry-After（缺省 5 秒）禁用（购买按钮与【重试】置灰，执行层也拦下）；5xxxx 显示对应错误
+     * 授权状态查询 / 绑定请求失败，或查询成功而授权列表读不懂（A-R2-06）：42901 按 Retry-After（缺省 5 秒）禁用（购买按钮与【重试】置灰，执行层也拦下）；5xxxx 显示对应错误
      * 与 trace6；其它业务码与传输失败显示对应错误。都不清待办、不当成用户取消授权，给【重试】重新查询。业务码不是这几类的（3xxxx 等）按授权失败。
      */
     private fun authCheckFailed(
@@ -1566,51 +1723,54 @@ class OpenPurchaseController(
             authFailed(context.platform)
             return
         }
-        val textKey = if (failure != null) OpenErrorAction.map(failure.code, failure.data).textKey ?: GENERIC_KEY else NETWORK_KEY
+        val textKey =
+            when {
+                failure != null -> OpenErrorAction.map(failure.code, failure.data).textKey ?: GENERIC_KEY
+                result is ApiResult.Success -> GENERIC_KEY
+                else -> NETWORK_KEY
+            }
         val trace = failure?.traceId?.takeIf { code in SERVER_ERRORS }
         authContext = context
         showDialog(PurchaseDialog.AuthCheckFailed(context.platform, textKey, trace, afterBind))
     }
 
-    /** 授权结果查不到时的【重试】：重新查询授权状态（listUnionBindings）；42901 禁用期间执行层直接拦下。 */
+    /** 授权结果查不到时的【重新查询】：再查一次授权状态（listUnionBindings）；42901 禁用期间执行层直接拦下。 */
     fun recheckAuth() {
         val dialog = mutableState.value.dialog as? PurchaseDialog.AuthCheckFailed
         val context = authContext.takeIf { !left && !gate.active }
         if (dialog == null || context == null) return
         hideDialog()
-        queryBindings(context, dialog.afterBind)
+        queryBindings(context, dialog.afterBind, confirming = true)
     }
 
     /**
      * 查询授权状态（listUnionBindings）：查询成功且该平台 active → 自动执行一次 open（新键）；查询成功但没有授权 → 删除待办，给二选一
-     * （拼多多回来：未完成授权；淘宝绑定之后：授权失败）；请求失败 → [authCheckFailed]（A-R2-06）。
+     * （拼多多回来：未完成授权；淘宝绑定之后：授权失败）；请求失败、或列表读不懂（[bindingActive]）→ [authCheckFailed]（A-R2-06）。[confirming]：期间说「正在确认授权结果」，
+     * 不能关也不能购买——拼多多授权回来、用户点了【重新查询】时（BR-ID-17、BR-TEXT-14 auth.confirming）；淘宝授权停在半路的那次查询不盖住页面。
      */
     private fun queryBindings(
         context: AuthContext,
         afterBind: Boolean,
+        confirming: Boolean = context.platform != TAOBAO,
     ) {
         if (!stillFor(context.account)) return
         // 每次查询一个新世代：同一授权上下文的旧查询（重试之前的）也作废（A-R3-01）
         authGen += 1
         val gen = authGen
         val owner = authOwner(context, gen)
+        if (confirming) showConfirming(context)
         scope.launch {
             val result = api.send(ApiCall(TradeOperations.LIST_UNION_BINDINGS, ownership = owner, expectedAccount = context.account))
             owners -= owner
             // 返回时核对仍属当前购买尝试与本次查询：新点击之后到达的旧查询只丢弃，不清待办、不关弹窗、不自动 open（A-R3-01）
             if (!authLive(context, gen) || !stillFor(context.account)) return@launch
-            if (result !is ApiResult.Success) {
+            val active = (result as? ApiResult.Success)?.let { bindingActive(it.data, context.platform) }
+            if (active == null) {
                 authCheckFailed(context, result, afterBind)
                 return@launch
             }
-            val items = (result.data as? JsonObject)?.get("items") as? JsonArray
-            val active =
-                items?.any {
-                    (it as? JsonObject)?.let { row -> row.text("platform") == context.platform && row.text("status") == ACTIVE } ==
-                        true
-                }
             when {
-                active == true -> {
+                active -> {
                     authorized(context, gen)
                 }
 
@@ -1628,6 +1788,26 @@ class OpenPurchaseController(
     }
 
     /**
+     * 授权列表里 [platform] 授权了没有，形状按契约 UnionBindingsData：items 是数组，每行有 platform 和 status；没有它那一行就是没授权。别的平台
+     * 的行不看取值（规划/04「兼容」：/v1 会新增枚举值）。整份或任何一行不成样子、它自己的 status 不认识、或它有几行而说法不一，都是读不懂，
+     * 返回 null，不知道授权了没有（BR-ID-22）。
+     */
+    private fun bindingActive(
+        data: JsonElement?,
+        platform: String,
+    ): Boolean? {
+        val rows = (data as? JsonObject)?.get("items") as? JsonArray ?: return null
+        val read =
+            rows.mapNotNull { row ->
+                val name = (row as? JsonObject)?.text("platform")
+                val status = (row as? JsonObject)?.text("status")
+                if (name != null && status != null) name to status else null
+            }
+        val own = read.filter { it.first == platform }.map { it.second }
+        return (ACTIVE in own).takeIf { read.size == rows.size && own.all { it in BINDING_STATUSES } && own.distinct().size <= 1 }
+    }
+
+    /**
      * 回到前台（发起页的生命周期 ON_START）：先执行等前台的自动动作（登录、补同意后的恢复）；拼多多授权跳转之后由服务端确认
      * （listUnionBindings）：确认已授权 → 自动执行一次 open（新键）；查询成功但未授权 → 删除待办，给二选一（BR-ID-22 细则）；查询失败
      * （42901、5xxxx、传输失败）→ [PurchaseDialog.AuthCheckFailed]（A-R2-06）。
@@ -1639,6 +1819,8 @@ class OpenPurchaseController(
         // 离开期间换了账号：上一个人的弹窗、超时条不再留着
         voidStaleDialog()
         voidStaleTimeout()
+        refreshOffer()
+        noticeReturn()
         // 按类型逐槽执行（共性第 48 条）：授权、登录、补同意的恢复各自核对，不互相覆盖
         for (kind in DeferredResume.entries) {
             deferred.remove(kind)?.invoke()
@@ -1650,6 +1832,25 @@ class OpenPurchaseController(
         // 由服务端确认：查询成功才区分已授权 / 未完成授权；限流、服务端故障另行提示，不伪装成用户没授权（A-R2-06）
         queryBindings(context, afterBind = false)
     }
+
+    private fun showConfirming(context: AuthContext) =
+        showDialog(PurchaseDialog.AuthSheet(context.platform, busy = true, confirming = true, expired = context.code == AUTH_EXPIRED))
+
+    /**
+     * 离开期间换了登录，或平台 App 已经装上：安装说明与淘口令不再留着。没有淘口令时，查不出装没装也收起：不当成没装（BR-ATTR-27 ②），
+     * 购买按钮要能回来。
+     */
+    private fun refreshOffer() {
+        if (!mutableState.value.notInstalled) return
+        val now = env.identity()
+        val switched = offer?.let { now.known && !it.isFor(now) } == true
+        val app = installed(mutableState.value.platform)
+        val mayBeThere = if (offer == null) app != INSTALLED_FALSE else app == INSTALLED_TRUE
+        if (switched || mayBeThere) dropOffer()
+    }
+
+    /** 本机装没装平台 App：明确同意了隐私政策才查（BR-ID-11），否则按不知道。 */
+    private fun installed(platform: String): String = if (env.basicMode()) INSTALLED_UNKNOWN else ports.installed(platform)
 
     /**
      * 授权完成：前置完成即自动执行一次 open，用新键（BR-ID-10 / 22 细则）；待办已过期（> 10 分钟）就不执行，等用户再点。
@@ -1687,11 +1888,13 @@ class OpenPurchaseController(
     }
 
     /** 此刻的购买待办仍是 [context] 这次尝试登记的授权待办（未过期、本页、这次点击）。 */
-    private fun pendingMine(context: AuthContext): Boolean {
-        val record = pending.peek() ?: return false
-        return record.text("kind") == PENDING_AUTH && record.text("link_id") == context.linkId &&
-            record.text(OWNER) == ownerTag(context.attempt)
-    }
+    private fun pendingMine(context: AuthContext): Boolean = myPending(context) != null
+
+    /** [context] 这次尝试登记的授权待办；已经没有了、过期或换成别的为 null。 */
+    private fun myPending(context: AuthContext): JsonObject? =
+        pending.peek()?.takeIf {
+            it.text("kind") == PENDING_AUTH && it.text("link_id") == context.linkId && it.text(OWNER) == ownerTag(context.attempt)
+        }
 
     /** 授权完成后的延迟恢复仍属当前尝试：页面没离开、世代没变（期间没有新点击）、尝试仍是那次、没有在途请求或弹窗（A-R3-01）。 */
     private fun resumeStillMine(
@@ -1729,7 +1932,7 @@ class OpenPurchaseController(
         val gen = authGen
         revokeAuthPermit()
         resetAuthReturn()
-        showDialog(PurchaseDialog.AuthSheet(context.platform, busy = true, confirming = true))
+        showConfirming(context)
         val flow = taobaoFlow(context, gen, AuthPermit())
         scope.launch {
             val result = flow.submit(context.platform, state, AuthCredential.SdkToken(token.accessToken, token.expiresIn))
@@ -1770,26 +1973,42 @@ class OpenPurchaseController(
      * 认领冷启动恢复槽（FU-AND-TB-WEBCODE-B，设计稿 §6.4 第 6 步）：本页在前台、没离开、没有在途请求或弹窗，且 [card] 的 link_id 或 product_key
      * 与槽位一致时取走那张票（同一张只能认领一次）、删除购买待办，用新的幂等键对**票里（购买待办里）的 link_id** 发一次 open，之后照常按 jump 外跳
      * （视为用户点击触发，BR-ID-10）。认领了返回 true。平台与票不同、此刻不可购（下架、平台维护或未上线）、42901 禁用期间、待办被暂缓时都不认领（票留着，
-     * 到期由 WebCodeOrphanHandler 只提示再点一次）。
+     * 到期由 WebCodeOrphanHandler 只提示再点一次）。票只给登记它的那一次登录（[ColdAuthResume.Ticket.isFor]；BR-ID-10、BR-ID-17）：认领时与发送前各核对
+     * 一次，已不是就作废；暂时不知道是谁不认领也不作废。票对应的授权待办没有了、过期了或已换成别的购买也不认领，现有的待办不动。
      */
-    @Suppress("ReturnCount", "ComplexCondition") // 没接恢复槽、页面状态、没有票、平台或可购、票不符五个出口；页面状态逐项
+    @Suppress("ReturnCount", "ComplexCondition") // 没接恢复槽、页面状态、没有票、不是这次登录的、待办不在、平台或可购、票不符的出口；页面状态逐项
     fun claimColdAuthResume(card: JsonObject): Boolean {
         val slot = coldResume ?: return false
         if (left || !foreground || busy() || gate.active || pending.held) return false
         val offered = slot.peek() ?: return false
+        val who = ownerOf(offered, slot) ?: return false
+        if (!slot.waitsFor(pending.peek())) return false
         if (card.text("platform") != offered.platform || !purchasable(card, notify = false)) return false
         val ticket = slot.claim(card.text("link_id"), card.text("product_key")) ?: return false
-        // 认领时删除购买待办（冷启动前那个页面登记的，归属已不是本页）：只删这张票对应的淘宝授权待办
-        pending
-            .peek()
-            ?.takeIf { it.text("kind") == PENDING_AUTH && it.text("link_id") == ticket.linkId }
-            ?.let { pending.clear() }
+        // 刚核对过：此刻的待办就是这张票对应的那条（冷启动前那个页面登记的，归属不是本页）
+        pending.clear()
         spm = null
         // open 打票里（待办里）的 link_id（BR-ID-17「同一 link_id」），新键
         val target = card.with("link_id", JsonPrimitive(ticket.linkId))
-        startClick(target, keys.resendAfterAuth(), noRebate = false, noRebateReason = null, userAuthRetry = false)
+        val key = keys.resendAfterAuth()
+        // 已经认领，此刻读不出是谁也按认领时的身份发，由网络层再核对；确认换了登录就停下
+        if (switchedFrom(ticket)) return false
+        startClick(target, key, noRebate = false, noRebateReason = null, userAuthRetry = false, confirmed = who)
         return true
     }
+
+    /** 此刻就是登记 [ticket] 的那一次登录时交回读到的身份；已经是别的登录就把票作废，暂时不知道是谁不动它。 */
+    private fun ownerOf(
+        ticket: ColdAuthResume.Ticket,
+        slot: ColdAuthResume,
+    ): SessionIdentity? {
+        val now = env.identity()
+        if (now.known && !ticket.isFor(now)) slot.drop(ticket)
+        return now.takeIf(ticket::isFor)
+    }
+
+    /** 会话此刻确认已不是登记 [ticket] 的那一次登录；暂时不知道是谁不算。 */
+    private fun switchedFrom(ticket: ColdAuthResume.Ticket): Boolean = env.identity().let { it.known && !ticket.isFor(it) }
 
     /** 二选一的【重试】、50303 的【重试】：一次新的点击（新键）；二选一里的【重试】是用户主动授权，不受自动弹出次数限制（A-R1-10）。 */
     fun retryPurchase() {
@@ -1801,11 +2020,16 @@ class OpenPurchaseController(
         buy(attempt?.let(::latestCard) ?: card, spm, userAuthRetry = dialog is PurchaseDialog.AuthDeclined, who = who)
     }
 
-    /** 【仍去购买（无返利）】：no_rebate=true 的新请求（BR-ID-18、BR-PRICE-08）。 */
+    /**
+     * 【仍去购买（无返利）】：no_rebate=true 的新请求（BR-ID-18、BR-PRICE-08）；还等着授权结果的待办不再自动执行。此刻发不出去（42901 禁用
+     * 期间、有请求在途）就什么都不动：弹窗、待办与授权状态留着，到期可以再点。
+     */
     fun buyWithoutRebate() {
         val dialog = mutableState.value.dialog
         val who = dialogOwner() ?: return
+        if (left || mutableState.value.phase == PurchasePhase.LOADING || gate.active) return
         hideDialog()
+        clearMine()
         val reason =
             when {
                 dialog is PurchaseDialog.AuthDeclined && dialog.failed -> NO_REBATE_AUTH_FAILED
@@ -1813,7 +2037,6 @@ class OpenPurchaseController(
                 else -> null
             }
         authContext = null
-        if (left || busy() || gate.active) return
         val target = current?.let(::latestCard) ?: card
         startClick(target, keys.start(), noRebate = true, noRebateReason = reason, userAuthRetry = false, confirmed = who)
     }
@@ -1839,8 +2062,9 @@ class OpenPurchaseController(
     /**
      * 登录完成后（App 在会话由游客变为已登录、待办没有被暂缓时调；暂缓明确释放后再调一次，FU-AND-0716 ①）：本页登记的购买待办仍有效 → 删除并自动重放一次原尝试（原路径、原请求体、
      * 原键：10001 不写幂等记录，BR-ID-10 细则）。外跳类动作恢复执行仍视为用户点击触发；页面不在前台（登录页还盖着）时等回到前台再执行。
+     * 暂时读不出是谁时不重放也不删，下次回到前台再核对（[waitForIdentity]）。
      */
-    @Suppress("ReturnCount", "CyclomaticComplexMethod") // 已离开、暂缓、不在前台、没有待办、不是本页、不是原来的账号的出口
+    @Suppress("ReturnCount", "CyclomaticComplexMethod") // 已离开、暂缓、不在前台、没有待办、不是本页、读不出是谁、不是原来的账号的出口
     fun resumeAfterLogin() {
         if (left) return
         // FU-AND-0716 ①（iOS R1-01）：待办暂缓期间不读、不清、不重放（含延后到回前台的续执行）；释放后 App 再通知一次
@@ -1851,25 +2075,18 @@ class OpenPurchaseController(
         val attempt = current ?: return
         if (record.text("kind") != PENDING_LOGIN || record.text("link_id") != attempt.linkId) return
         if (record.text("idempotency_key") != attempt.key || record.text(OWNER) != ownerTag(attempt)) return
+        val now = env.identity()
+        if (!now.known) return waitForIdentity(DeferredResume.LOGIN, ::resumeAfterLogin)
         pending.clear()
         // 会员发起的购买只替他自己重放（BR-ID-10「切换账号时清除」）；游客发起的由登录的人继续，登记时已确认是谁登录的只替那一次登录
         val login = heldFor
         val who =
             when {
-                login != null -> confirmedAs(login.account, signedInAgain = true)?.takeIf { it.loginEpoch == login.loginEpoch }
-                openAccount == null -> knownIdentity()
-                else -> confirmedAs(openAccount, signedInAgain = true)
+                login != null -> confirmedAs(login.account, signedInAgain = true, now)?.takeIf { it.loginEpoch == login.loginEpoch }
+                openAccount == null -> now
+                else -> confirmedAs(openAccount, signedInAgain = true, now)
             } ?: return
         replayAs(attempt, who)
-    }
-
-    /** 新的一次点击接手：上一次尝试登记的登录待办不再有人恢复，删掉；别的页面登记的不动。 */
-    private fun dropLoginPending() {
-        val old = current ?: return
-        pending
-            .peek()
-            ?.takeIf { it.text("kind") == PENDING_LOGIN && it.text(OWNER) == ownerTag(old) && it.text("idempotency_key") == old.key }
-            ?.let { pending.clear() }
     }
 
     /** 登录之后以 [who] 重放一次原尝试（原路径、原请求体、原键）。重放前复核最新平台购买状态与这张卡的可购状态（共性第 27 条）：不可买就不发。 */
@@ -1888,9 +2105,10 @@ class OpenPurchaseController(
 
     /**
      * 补同意完成（隐私变为已同意时 App 调）：本页登记的购买待办仍有效 → 删除并按那张卡执行一次购买（还没发过请求，新键）；不在前台时等回到
-     * 前台。仍不同意时 Router 删除待办，这里什么都不做（BR-ID-11、03 §4.1）。
+     * 前台。仍不同意时 Router 删除待办，这里什么都不做（BR-ID-11、03 §4.1）。只替登记它的那一次登录买（[PurchasePendingOwner]，BR-ID-10）：已是别的
+     * 登录就只删掉；暂时读不出是谁时不买也不删，下次回到前台再核对（[waitForIdentity]）。
      */
-    @Suppress("ReturnCount") // 已离开、不在前台、没有待办、不是本页的出口
+    @Suppress("ReturnCount", "CyclomaticComplexMethod") // 已离开、不在前台、没有待办、不是本页、读不出是谁、不是那次登录的出口
     fun resumeAfterConsent() {
         if (left) return
         if (!foreground) return defer(DeferredResume.CONSENT, ::resumeAfterConsent)
@@ -1898,10 +2116,23 @@ class OpenPurchaseController(
         val record = pending.peek() ?: return
         if (record.text("kind") != PENDING_CONSENT || record.text("link_id") != target.text("link_id")) return
         if (record.text(OWNER) != "$pageTag#$CONSENT") return
+        val basic = env.basicMode()
+        val now = env.identity()
+        val verdict = PurchasePendingOwner.verdict(record, now)
+        if (!basic && verdict == IdentityVerdict.UNKNOWN) return waitForIdentity(DeferredResume.CONSENT, ::resumeAfterConsent)
         pending.clear()
         consentCard = null
-        if (env.basicMode()) return
-        buy(target, targetSpm)
+        if (basic || verdict == IdentityVerdict.CHANGED) return
+        buy(target, targetSpm, userAuthRetry = false, who = now)
+    }
+
+    /** 暂时读不出是谁：待办留着，提示稍后再试；下次回到前台再核对一次，这之前用户又点了购买就由那次点击接手（[startClick]）。 */
+    private fun waitForIdentity(
+        kind: DeferredResume,
+        resume: () -> Unit,
+    ) {
+        toast(GENERIC_KEY)
+        defer(kind, resume)
     }
 
     /** 发起页被盖住或 App 进入后台（ON_STOP）：作废续执行许可；在途响应之后只更新卡片（03 §4.5，A-R1-03）。 */
@@ -1911,6 +2142,7 @@ class OpenPurchaseController(
         // 授权外跳许可同样作废（共性第 25、31 条）；授权跳转在途或等回流时记下「离开过 App」（共性第 38 条）
         revokeAuthPermit()
         if (authJumpInFlight || awaitingAuthReturn) authLeftApp = true
+        trip?.away = true
         if (mutableState.value.phase == PurchasePhase.LOADING) {
             interrupt = LateResponsePolicy.BACKGROUND
             timer?.cancel()
@@ -1919,7 +2151,6 @@ class OpenPurchaseController(
             // 超时条照留、可以重试；晚到的结果不再当成用户还在等
             interrupt = LateResponsePolicy.BACKGROUND
         }
-        browserDecision?.complete(false)
     }
 
     /** 页面出栈（同步出口）：作废在途请求并取消传输；本页登记的购买待办删除（不能再自动执行）。 */
@@ -1929,10 +2160,12 @@ class OpenPurchaseController(
         interrupt = LateResponsePolicy.LEAVE
         revokePermit(cancel = true)
         revokeAuthPermit()
+        stopAuthJob()
         deferred.clear()
         timer?.cancel()
         gateTimer?.cancel()
-        browserDecision?.complete(false)
+        offer = null
+        trip = null
         cancelOwners()
         lateSdkChoice = null
         lateSdkAuth = null
@@ -1969,7 +2202,7 @@ class OpenPurchaseController(
     private fun live(granted: Permit): Boolean = granted.valid && permit === granted && granted.attempt === current && !left && foreground
 
     /**
-     * 外跳可以往下走：许可仍有效，会话仍是发起这次购买的会员（03 §4.5「授权与离页的恢复」②）。等下单须知、浏览器提示之后与每一次交给系统之前
+     * 外跳可以往下走：许可仍有效，会话仍是发起这次购买的会员（03 §4.5「授权与离页的恢复」②）。等下单须知之后与每一次交给系统之前
      * 都经这里；换了人或退出就作废这次购买，暂时不知道是谁也停下、提示再试（[stillFor]）。游客发起的不核对。
      */
     private fun allowed(granted: Permit): Boolean = live(granted) && (openAccount == null || stillFor(openAccount))
@@ -2008,8 +2241,19 @@ class OpenPurchaseController(
 
     private fun permitted(attempt: PurchaseAttempt): Boolean = permit?.let { it.attempt === attempt && live(it) } == true
 
+    /** 已经拿到购买方案、正要往下走（例如在查下单须知）：屏上可能暂时没有弹层，此刻盖住这一页，这次购买就停了。只读，不影响购买。 */
+    val proceeding: Boolean get() = ready?.let { permitted(it.attempt) } == true
+
     /** 本页这次尝试的待办归属标记。 */
     private fun ownerTag(attempt: PurchaseAttempt): String = "$pageTag#${attempt.click}"
+
+    /** 登记购买待办，记下它归 [who] 这一次登录（BR-ID-10「退出登录、切换账号时清除」）。 */
+    private fun register(
+        params: JsonObject,
+        who: SessionIdentity,
+    ) {
+        pending.register(PurchasePendingOwner.stamp(params, who))
+    }
 
     /** 只删本页登记的购买待办（共性第 44 条）：别的页面登记的待办不动。 */
     private fun clearMine() {
@@ -2108,12 +2352,10 @@ class OpenPurchaseController(
         /** TRADE-22：open 最多等 8 秒。 */
         const val TIMEOUT_MILLIS = 8_000L
 
-        /** 「将通过浏览器打开」的提示停留时长（可取消）。 */
-        const val BROWSER_NOTICE_MILLIS = 1_200L
-
         const val LOGIN_ROUTE = "Login"
         const val SEARCH_ROUTE = "Search"
         const val HELP_ROUTE = "Help"
+        const val ORDERS_ROUTE = "OrderList"
 
         const val INSTALLED_TRUE = "true"
         const val INSTALLED_FALSE = "false"
@@ -2132,7 +2374,7 @@ class OpenPurchaseController(
 
         /** 淘宝未安装、口令已复制（G-D11，三端同名，CT-16f）。 */
         const val NOT_INSTALLED_TPWD_COPIED_KEY = "trade.not_installed.tpwd_copied"
-        private const val TAOBAO_PLATFORM = "taobao"
+        const val COPY_FAILED_KEY = "trade.tpwd_copy_failed"
         const val REQUOTE_KEY = "trade.requote_notice"
         const val JUMP_FAILED_KEY = "trade.jump_failed"
         const val JUMP_EXPIRED_KEY = "trade.jump_expired"
@@ -2141,8 +2383,8 @@ class OpenPurchaseController(
         const val CANCELLED_PRICE_KEY = "buy.cancelled.price_updated"
 
         /** 买不了的商品：下架、平台不支持给它返利（error-codes.yaml）。 */
-        private const val CODE_OFF_SHELF = 30141
-        private const val CODE_UNSUPPORTED = 30121
+        internal const val CODE_OFF_SHELF = 30141
+        internal const val CODE_UNSUPPORTED = 30121
 
         /** 待办里的归属字段（本页 + 这次尝试，共性第 44 条；不是令牌，不上送）。 */
         internal const val OWNER = "client_owner"
@@ -2162,11 +2404,19 @@ class OpenPurchaseController(
         internal const val PENDING_CONSENT = "consent"
         const val NETWORK_KEY = "buy.timeout"
         private const val RATE_LIMITED = 42901
+
+        private const val TAOBAO = "taobao"
+
+        /** 平台授权已失效（error-codes.yaml）。 */
+        private const val AUTH_EXPIRED = 30102
         private val SERVER_ERRORS = 50_000..59_999
         private const val TIMEOUT = "timeout"
         private const val AMOUNT_UNKNOWN = "amount_unknown"
         private const val AUTH_UNAVAILABLE = "auth_unavailable"
         private const val ACTIVE = "active"
+
+        /** 契约 union_binding_status 的全部取值。 */
+        private val BINDING_STATUSES = UnionBindingStatus.known.map { it.raw }.toSet()
         private const val SPM_MAX = 128
         private const val TITLE_MAX = 60
 

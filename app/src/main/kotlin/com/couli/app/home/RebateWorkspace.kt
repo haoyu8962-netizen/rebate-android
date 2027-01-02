@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
+import com.couli.app.clipboard.LookupItem
 import com.couli.app.clipboard.RebateLookup
 import com.couli.app.clipboard.RebatePage
 import com.couli.core.clipboard.ClipboardRules
@@ -68,9 +69,8 @@ internal fun RebateWorkspace(
     val desk = board.rebateLookup
     val page = desk.page ?: return
     val prompt by board.prompt.collectAsStateWithLifecycle()
-    val result by board.result.collectAsStateWithLifecycle()
     // 从购物 App 分享回来等情形：提示在首页上，课程页不能盖住它
-    LaunchedEffect(prompt?.id, result?.id) { desk.makeWay(prompt, result) }
+    LaunchedEffect(prompt?.id) { desk.makeWay(prompt) }
     LifecycleResumeEffect(desk) {
         desk.returned()
         onPauseOrDispose {}
@@ -83,6 +83,42 @@ internal fun RebateWorkspace(
             RebatePage.LESSON -> ClipboardRules.displayNameOf(desk.platform.orEmpty())
             RebatePage.CHAPTER -> RebateCopy.chapterTitle((desk.chapter ?: 0) + 1)
         }
+    DeskPage(desk, page, title, desk::back) {
+        when (page) {
+            RebatePage.LOOKUP -> RebateInput(board, desk, onSearch)
+            RebatePage.GUIDE -> RebateGuide(board, onHelp)
+            RebatePage.CHAPTER -> RebateChapter(board, onOrders, onLedger)
+            RebatePage.LESSON -> desk.platform?.let { ShoppingSteps(desk, it) }
+        }
+    }
+}
+
+/**
+ * 搜索框里提交了几条链接：同一张查返利页，带着原文、已经自动查过一次，逐条核对、改一条不影响别的（BR-ID-16）。原文已经在这里，不放【粘贴】。
+ * 返回（[onBack]）回到搜索输入页。
+ */
+@Composable
+internal fun LinkCheckPage(
+    board: AppClipboard,
+    desk: RebateLookup,
+    onSearch: (String?) -> Unit,
+    onBack: () -> Unit,
+) {
+    val focus = LocalFocusManager.current
+    // 收起搜索框的键盘
+    LaunchedEffect(desk) { focus.clearFocus() }
+    BackHandler(onBack = onBack)
+    DeskPage(desk, RebatePage.LOOKUP, RebateCopy.CHECK, onBack) { RebateInput(board, desk, onSearch, submitted = true) }
+}
+
+@Composable
+private fun DeskPage(
+    desk: RebateLookup,
+    page: RebatePage,
+    title: String,
+    onBack: () -> Unit,
+    content: @Composable () -> Unit,
+) {
     Box(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -92,7 +128,7 @@ internal fun RebateWorkspace(
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
-            NavBar(title, RebateCopy.BACK, desk::back, handleSystemBack = false)
+            NavBar(title, RebateCopy.BACK, onBack, handleSystemBack = false)
             key(page, desk.chapter.takeIf { page == RebatePage.CHAPTER }) {
                 val scroll = remember { ScrollState(desk.savedPosition(page)) }
                 DisposableEffect(scroll) {
@@ -101,14 +137,7 @@ internal fun RebateWorkspace(
                 Column(
                     Modifier.verticalScroll(scroll).padding(CouliSpacing.space4),
                     verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-                ) {
-                    when (page) {
-                        RebatePage.LOOKUP -> RebateInput(board, onSearch)
-                        RebatePage.GUIDE -> RebateGuide(board, onHelp)
-                        RebatePage.CHAPTER -> RebateChapter(board, onOrders, onLedger)
-                        RebatePage.LESSON -> desk.platform?.let { ShoppingSteps(desk, it) }
-                    }
-                }
+                ) { content() }
             }
         }
     }
@@ -133,14 +162,16 @@ private fun RebateLookup.savePosition(
 @Composable
 private fun RebateInput(
     board: AppClipboard,
+    desk: RebateLookup,
     onSearch: (String?) -> Unit,
+    /** 内容是从搜索框带过来的：不再给【粘贴】和空白时的两个去处。 */
+    submitted: Boolean = false,
 ) {
-    val desk = board.rebateLookup
     val blocked by board.blocked.collectAsStateWithLifecycle()
     val version by board.purchaseStatusVersion.collectAsStateWithLifecycle()
     // 平台购买状态变了要重新判断这一条出不出卡
     val items = version.let { desk.items() }
-    val batch = desk.entries.size > 1 && desk.response != null
+    val batch = desk.listed
     // 有商品时先收起原文，让商品靠上；一件都没查到就摊开，方便直接改
     var open by remember(desk.response) { mutableStateOf(items.none { it.notice == null }) }
     Column(
@@ -148,15 +179,29 @@ private fun RebateInput(
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
     ) {
         if (batch) BatchSummary(desk, open, { open = !open }, onSearch)
-        if (!batch || open) RebateForm(board, blocked, titled = !batch)
+        if (!batch || open) RebateForm(board, desk, blocked, titled = !batch, canPaste = !submitted)
     }
     if (desk.loading) return
     if (desk.pastedNothing) PastedNothing()
+    LookupOutcome(board, desk, items, blocked, onSearch)
+    val idle = items.isEmpty() && desk.input.isBlank()
+    if (idle && !blocked && !submitted) LookupLinks(desk) { onSearch(null) }
+}
+
+/** 查完以后输入框下面：几件逐条列出、只有一件的那一份；都没有时限流说一句。平台都关着、一条没发的，上面已经逐条说清，这里只让读屏也听到。 */
+@Composable
+private fun LookupOutcome(
+    board: AppClipboard,
+    desk: RebateLookup,
+    items: List<LookupItem>,
+    blocked: Boolean,
+    onSearch: (String?) -> Unit,
+) {
     when {
-        items.size > 1 || (batch && items.any { it.notice == null }) -> LookupList(board, items, blocked, onSearch)
-        items.isNotEmpty() -> LookupResult(board, items.single(), blocked, onSearch)
+        desk.listed && desk.unsent -> ErrorAnnouncement(DefaultTexts.text(UNSUPPORTED_KEY).orEmpty(), actionFocus = null)
+        items.size > 1 || (desk.listed && items.any { it.notice == null }) -> LookupList(board, desk, items, blocked, onSearch)
+        items.isNotEmpty() -> LookupResult(board, desk, items.single(), blocked, onSearch)
         blocked -> Text(DefaultTexts.text(BUSY_KEY).orEmpty(), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        desk.input.isBlank() -> LookupLinks(desk) { onSearch(null) }
     }
 }
 
@@ -171,10 +216,11 @@ private fun PastedNothing() {
 @Composable
 private fun RebateForm(
     board: AppClipboard,
+    desk: RebateLookup,
     blocked: Boolean,
     titled: Boolean,
+    canPaste: Boolean,
 ) {
-    val desk = board.rebateLookup
     val busy by board.busy.collectAsStateWithLifecycle()
     val focus = LocalFocusManager.current
     val empty = desk.input.isBlank()
@@ -184,7 +230,7 @@ private fun RebateForm(
                 ?: if (empty) RebateCopy.PASTE_HERE else RebateCopy.SOURCE
         Text(title, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
     }
-    RebateField(board, !busy && !blocked && !desk.loading)
+    RebateField(board, desk, (!busy && !blocked && !desk.loading).takeIf { canPaste })
     val asked = !empty && (desk.response != null || desk.messageKey != null)
     CouliButton(
         if (asked) RebateCopy.AGAIN else RebateCopy.CHECK,
@@ -205,9 +251,10 @@ private fun RebateForm(
 @Composable
 private fun RebateField(
     board: AppClipboard,
-    canPaste: Boolean,
+    desk: RebateLookup,
+    /** 【粘贴】此刻能不能点；为 null 时没有这个按钮。 */
+    canPaste: Boolean?,
 ) {
-    val desk = board.rebateLookup
     CouliTextField(
         value = desk.input,
         onValueChange = desk::edit,
@@ -218,6 +265,7 @@ private fun RebateField(
         multilineMinLines = 3,
         mutedSurface = true,
         trailing = {
+            if (canPaste == null) return@CouliTextField
             CouliButton(
                 RebateCopy.PASTE,
                 { board.pasteForRebate()?.let(desk::edit) ?: desk.nothingToPaste() },
@@ -247,3 +295,4 @@ private fun LookupLinks(
 
 private const val BUSY_KEY = "error.42901"
 private const val UNRECOGNIZED_KEY = "error.30132"
+private const val UNSUPPORTED_KEY = "error.30131"

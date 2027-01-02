@@ -51,6 +51,7 @@ import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.HoldSheetBack
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
@@ -78,6 +79,9 @@ object TradeKeys {
     const val TIMEOUT = "buy.timeout"
     const val RETRY = "external_page.retry"
     const val BROWSER_NOTICE = "trade.browser_notice"
+
+    /** 没装拼多多：「将打开拼多多网页版下单」。 */
+    const val WEB_NOTICE = "trade.web_notice"
     const val PRICE_TITLE = "trade.price_changed.title"
 
     /** 有一个价格不知道，或者价格没变（只是券没了）时，标题不写数字。 */
@@ -97,6 +101,9 @@ object TradeKeys {
     const val CONTINUE = "trade.continue"
     const val BUY_NO_REBATE = "trade.buy_no_rebate"
     const val SIMILAR = "btn.search_similar"
+
+    /** 授权没完成、返利停用、查不到授权结果的框里的第三个出口「先不买了」（BR-TEXT-14 表 C）。 */
+    const val NOT_NOW = "buy.not_now"
     const val CLOSE = "trade.close"
     const val AUTH_REASON = "trade.auth.reason"
     const val AUTH_PRIVACY = "trade.auth.privacy"
@@ -106,6 +113,9 @@ object TradeKeys {
     const val DECLINED_BODY = "trade.auth_declined.body"
     const val FAILED_TITLE = "error.30104.credential_invalid"
     const val FAILED_BODY = "trade.auth_failed.body"
+    const val CHECK_FAILED_TITLE = "trade.auth_check.title"
+    const val CHECK_FAILED_BODY = "trade.auth_check.body"
+    const val CHECK_AGAIN = "trade.auth_check.again"
     const val UNAVAILABLE_BODY = "trade.auth_unavailable.body"
 
     /** 「正在确认授权结果」（AuthSheet 确认中、冷启动回跳的浮层；D10-3680，契约补键前走 App 的草稿，TODO(N-28)）。 */
@@ -119,16 +129,30 @@ object TradeKeys {
     const val SDK_FAILED_BODY = "trade.sdk_failed.body"
     const val NOT_INSTALLED = "trade.not_installed"
 
-    /** 淘宝未安装、口令已复制后的按钮文字「复制淘口令」（G-D11，三端同名，CT-16f）。 */
+    /** 手上有淘口令时的按钮文字「复制淘口令」（G-D11，三端同名，CT-16f）。 */
     const val NOT_INSTALLED_COPY_TPWD = "trade.not_installed.copy_tpwd"
     const val CONTACT = "trade.contact"
+
+    /** 「已回到凑狸」半屏。 */
+    const val RETURN_TITLE = "trade.return.title"
+    const val RETURN_BODY = "trade.return.body"
+    const val RETURN_ORDERS = "trade.return.orders"
+    const val RETURN_STAY = "trade.return.stay"
     const val RETRY_LATER = "card.retry_later"
     const val NOT_LAUNCHED = "error.50301.not_launched"
 
     fun platform(platform: String): String = "platform.$platform"
 
-    /** AuthSheet 标题：30101 / 30102 / 30111 的提示原文（ProductAuthSheet）。 */
-    fun authTitle(platform: String): String = if (platform == "pdd") "error.30111" else "error.30101"
+    /** AuthSheet 标题：30101 / 30102（[expired]）/ 30111 的提示原文（ProductAuthSheet）。 */
+    fun authTitle(
+        platform: String,
+        expired: Boolean = false,
+    ): String =
+        when {
+            platform == "pdd" -> "error.30111"
+            expired -> "error.30102"
+            else -> "error.30101"
+        }
 }
 
 /** 测试与冒烟用的标记。 */
@@ -137,7 +161,6 @@ object TradeTags {
     const val LOADING_CANCEL = "trade_loading_cancel"
     const val TIMEOUT = "trade_timeout"
     const val TIMEOUT_RETRY = "trade_timeout_retry"
-    const val BROWSER = "trade_browser_notice"
     const val AUTH_SHEET = "trade_auth_sheet"
     const val AUTHORIZE = "trade_authorize"
 
@@ -145,23 +168,21 @@ object TradeTags {
     const val CONFIRMING = "trade_webcode_confirming"
     const val JUMP_TIP = "trade_jump_tip"
     const val TOAST = "trade_toast"
-    const val NOT_INSTALLED = "trade_not_installed"
+    const val DIRECTION = "trade_direction"
+    const val RETURNED = "trade_returned"
 }
 
 /**
- * 购买流程 → 按钮覆盖（加载、限流、未安装提示）；没有覆盖为 null。点击结果的禁用不在这里：下架写进那张卡、平台停用按平台进卡片映射
- * （A-R1-05 / 06），由卡片自己的按钮状态表达。
- *
- * 淘宝未安装且口令已复制（[PurchaseState.notInstalledTpwd]）：详情底栏上方有常驻说明（[PurchaseNotInstalledBanner]），按钮写【复制淘口令】
- * （G-D11；再点仍是一次新的购买，复制由服务端下发的步骤执行）。[copyTpwd] = false 时（搜索卡，没有常驻说明行）仍写安装说明句。
+ * 购买流程 → 按钮覆盖（加载、限流、【复制淘口令】）；没有覆盖为 null。点击结果的禁用不在这里：下架写进那张卡、平台停用按平台进卡片映射
+ * （A-R1-05 / 06），由卡片自己的按钮状态表达。没装平台 App 的说明不写在按钮上，在底栏上方（[PurchaseDirectionBanner]）。[onCopy]：点了
+ * 【复制淘口令】，带着画这个按钮时给出的那一份（[OpenPurchaseController.copyTpwd]）；购买的点击不走它。
  */
 fun purchaseButton(
     state: PurchaseState,
     texts: TradeTexts,
-    copyTpwd: Boolean = true,
-): BuyButtonOverride? {
-    val vars = mapOf("platform_name" to texts.text(TradeKeys.platform(state.platform)))
-    return when {
+    onCopy: (offered: Long) -> Unit,
+): BuyButtonOverride? =
+    when {
         state.phase == PurchasePhase.LOADING -> {
             BuyButtonOverride(BuyButtonState.LOADING, null)
         }
@@ -170,35 +191,41 @@ fun purchaseButton(
             BuyButtonOverride(BuyButtonState.DISABLED, null)
         }
 
-        state.notInstalled && state.notInstalledTpwd && copyTpwd -> {
-            BuyButtonOverride(BuyButtonState.NORMAL, texts.text(TradeKeys.NOT_INSTALLED_COPY_TPWD))
-        }
-
-        state.notInstalled -> {
-            BuyButtonOverride(BuyButtonState.NORMAL, texts.format(TradeKeys.NOT_INSTALLED, vars))
+        state.notInstalled && state.notInstalledTpwd -> {
+            BuyButtonOverride(BuyButtonState.NORMAL, texts.text(TradeKeys.NOT_INSTALLED_COPY_TPWD)) { state.tpwdOffer?.let(onCopy) }
         }
 
         else -> {
             null
         }
     }
-}
 
 /**
- * 搜索结果卡的购买按钮覆盖（[card] 是列表里的这张卡，[current] 是本页购买流程正在处理的卡）：42901 限流按 Retry-After 置灰本页每一张卡
- * （执行层同样拦下，与详情一致，APP-06b 共性第 36 条）；加载、未安装提示只给正在购买的那张卡。
+ * 商品卡的购买按钮覆盖（[card] 是页面上的这张卡，[current] 是本页购买流程正在处理的卡）：42901 限流按 Retry-After 置灰本页每一张卡
+ * （执行层同样拦下，与详情一致，APP-06b 共性第 36 条）；加载、未安装提示只给正在购买的那张卡。卡片旁边没有说明行：说不进详情的安装说明
+ * 写在这张卡的按钮上。[onCopy] 同 [purchaseButton]。
  */
 fun searchPurchaseButton(
     state: PurchaseState,
     texts: TradeTexts,
     card: JsonObject,
     current: JsonObject,
+    onCopy: (offered: Long) -> Unit,
 ): BuyButtonOverride? =
     when {
         state.rateLimited -> BuyButtonOverride(BuyButtonState.DISABLED, null)
-        CardPatch.sameCard(card, current) -> purchaseButton(state, texts, copyTpwd = false)
+        CardPatch.sameCard(card, current) -> purchaseButton(state, texts, onCopy) ?: installOnButton(state, texts)
         else -> null
     }
+
+private fun installOnButton(
+    state: PurchaseState,
+    texts: TradeTexts,
+): BuyButtonOverride? {
+    if (!state.notInstalled) return null
+    val vars = mapOf("platform_name" to texts.text(TradeKeys.platform(state.platform)))
+    return BuyButtonOverride(BuyButtonState.NORMAL, texts.format(TradeKeys.NOT_INSTALLED, vars))
+}
 
 /**
  * 超时提示条（ProductBuyTimeout）：底栏上方「网络不稳定，请重试」+【重试】（沿用原键，TRADE-22）。出现时播报一次（03 §10.5）。
@@ -245,7 +272,7 @@ fun PurchaseTimeoutBanner(
 }
 
 /**
- * 购买浮层：加载层（ProductBuyOpening，可取消）、「将通过浏览器打开」（ProductJumpBrowser）、各确认框与半屏、轻提示。
+ * 购买浮层：加载层（ProductBuyOpening，可取消）、各确认框与半屏、轻提示。
  * [buyFocus] 是购买按钮的焦点：弹层关闭后焦点回到它（A11yFocusAuthSheet「返回」）。
  * [toastAnchor]：轻提示放在页面底部，让开挂了这个标记的底栏或提示条。
  */
@@ -264,14 +291,6 @@ fun PurchaseOverlay(
             texts.text(TradeKeys.OPENING_CANCEL),
             controller::cancelLoading,
             TradeTags.LOADING,
-        )
-    }
-    if (state.browserNotice) {
-        BlockingLayer(
-            texts.format(TradeKeys.BROWSER_NOTICE, vars),
-            texts.text(TradeKeys.OPENING_CANCEL),
-            controller::cancelBrowser,
-            TradeTags.BROWSER,
         )
     }
     state.dialog?.let { PurchaseDialogs(it, controller, texts, vars, buyFocus) }
@@ -410,7 +429,7 @@ private fun PurchaseDialogs(
         }
 
         is PurchaseDialog.AuthSheet -> {
-            AuthSheet(dialog, controller, texts, vars, buyFocus)
+            AuthSheet(dialog, AuthSheetActions(controller::dismissDialog, controller::authorize, controller.guide), texts, vars, buyFocus)
         }
 
         is PurchaseDialog.AuthDeclined -> {
@@ -422,6 +441,7 @@ private fun PurchaseDialogs(
                 onDismissRequest = controller::dismissDialog,
                 dismissText = texts.text(TradeKeys.BUY_NO_REBATE),
                 onDismiss = controller::buyWithoutRebate,
+                leaveText = texts.text(TradeKeys.NOT_NOW),
                 restoreFocusTo = buyFocus,
                 // 授权失败（ProductAuthFailed-v2）标题前错误色警告；用户拒绝（ProductAuthDeclined-v2）无图标
                 titleIcon = CouliIcons.alert.takeIf { dialog.failed },
@@ -431,22 +451,21 @@ private fun PurchaseDialogs(
         }
 
         is PurchaseDialog.AuthCheckFailed -> {
-            // 授权结果查不到（A-R2-06）：对应错误（5xxxx 带 trace6）+【重试】重新查询（42901 期间置灰）+【取消】
-            val title =
-                ResultSignals.withTrace6(
-                    texts.format(
-                        dialog.textKey ?: OpenPurchaseController.GENERIC_KEY,
-                        vars + ("trace6" to ResultSignals.trace6(dialog.traceId)),
-                    ),
-                    dialog.traceId,
-                )
+            // 授权结果查不到（A-R2-06，purchase.check）：不说没授权，也不说已授权；5xxxx 带 trace6，42901 期间【重新查询】【仍去购买（无返利）】都置灰，
+            // 正文下另起一行说明原因（error.42901），到期一起恢复
+            val body = ResultSignals.withTrace6(texts.format(TradeKeys.CHECK_FAILED_BODY, vars), dialog.traceId)
+            val limited = dialog.textKey?.takeIf { state.rateLimited && it == OpenPurchaseController.RATE_LIMITED_KEY }
             CouliDialog(
-                title = title,
-                confirmText = texts.text(TradeKeys.RETRY),
+                title = texts.text(TradeKeys.CHECK_FAILED_TITLE),
+                message = listOfNotNull(body, limited?.let { texts.text(it) }).joinToString("\n"),
+                confirmText = texts.text(TradeKeys.CHECK_AGAIN),
                 onConfirm = controller::recheckAuth,
                 confirmEnabled = !state.rateLimited,
                 onDismissRequest = controller::dismissDialog,
-                dismissText = texts.text(TradeKeys.CANCEL),
+                dismissText = texts.text(TradeKeys.BUY_NO_REBATE),
+                onDismiss = controller::buyWithoutRebate,
+                dismissEnabled = !state.rateLimited,
+                leaveText = texts.text(TradeKeys.NOT_NOW),
                 restoreFocusTo = buyFocus,
                 scrim = CouliColors.overlayScrim,
             )
@@ -472,6 +491,8 @@ private fun PurchaseDialogs(
                 title = texts.text(TradeKeys.TIP_TITLE),
                 onDismissRequest = controller::dismissDialog,
                 restoreFocusTo = buyFocus,
+                // 只是关掉不算看过，下次点购买还会出现
+                closeLabel = texts.text(TradeKeys.CLOSE),
                 // 容器保持半屏（定稿画板 ProductJumpTip-v2，G-D15），标题 20/700
                 titleStyle = CouliTextStyles.sheetTitle,
                 actions = {
@@ -482,9 +503,11 @@ private fun PurchaseDialogs(
                     )
                 },
             ) {
+                // 丢单提醒要先验证过才写，按平台的开关，默认不写（BR-TEXT-12）
+                val claims = controller.guide.claimsEnabled(dialog.platform)
                 // 下单须知正文 17 / 25.5（ProductJumpTip-v2）；授权说明仍 14 原档
                 BulletLines(
-                    listOf(texts.text(TradeKeys.TIP_LINE_1), texts.text(TradeKeys.TIP_LINE_2)),
+                    listOfNotNull(texts.text(TradeKeys.TIP_LINE_1), texts.text(TradeKeys.TIP_LINE_2).takeIf { claims }),
                     boxed = false,
                     style = CouliTypography.body,
                     bulletTop = CouliSpacing.space2 + CouliSpacing.space1 / 2,
@@ -534,6 +557,7 @@ private fun NoticeDialog(
         onDismissRequest = controller::dismissDialog,
         dismissText = secondary?.let { texts.text(it.first) },
         onDismiss = { (secondary?.second ?: OpenPurchaseController::dismissDialog)(controller) },
+        leaveText = texts.text(TradeKeys.NOT_NOW).takeIf { dialog.contactFirst() },
         restoreFocusTo = buyFocus,
         titleIcon =
             when {
@@ -546,24 +570,39 @@ private fun NoticeDialog(
     )
 }
 
+/** 授权说明半屏的两个出口：关闭（按钮、遮罩、返回）与【去授权】；[guide] 给后台配置的说明。 */
+internal class AuthSheetActions(
+    private val dismiss: () -> Unit,
+    private val agree: () -> Unit,
+    val guide: PurchaseGuide,
+) {
+    fun dismissDialog() = dismiss()
+
+    fun authorize() = agree()
+}
+
 /**
  * 平台授权说明半屏（ProductAuthSheet、AdaptShortAuthSheet、A11yFocusAuthSheet）：标题 → 关闭 → 正文（说明框，内部滚动）→【去授权】
- * （固定在底部）。读屏焦点打开时进标题、只在半屏内循环；关闭（按钮、遮罩、返回）= 用户拒绝授权，焦点回到购买按钮。
+ * （固定在底部）。读屏焦点打开时进标题、只在半屏内循环；关闭（按钮、遮罩、返回）= 用户拒绝授权，焦点回到购买按钮。正在确认授权结果时关不掉，
+ * 【去授权】也点不了。正文先用后台配置的说明，没有配置用包内的几句。
  */
 @Composable
-private fun AuthSheet(
+internal fun AuthSheet(
     dialog: PurchaseDialog.AuthSheet,
-    controller: OpenPurchaseController,
+    controller: AuthSheetActions,
     texts: TradeTexts,
     vars: Map<String, String>,
     buyFocus: FocusRequester?,
 ) {
     val taobao = dialog.platform == TAOBAO
     CouliSheet(
-        title = texts.text(TradeKeys.authTitle(dialog.platform)),
+        title = texts.text(TradeKeys.authTitle(dialog.platform, dialog.expired)),
         onDismissRequest = controller::dismissDialog,
         restoreFocusTo = buyFocus,
-        closeLabel = texts.text(TradeKeys.CLOSE),
+        closeLabel = texts.text(TradeKeys.CLOSE).takeUnless { dialog.confirming },
+        // 确认结果期间控制器不接受关闭（[OpenPurchaseController.dismissDialog]），返回、下滑、点外面都不收起半屏；等授权时关闭就是取消
+        dismissOnSwipe = !dialog.confirming,
+        dismissOnClickOutside = !dialog.confirming,
         // 标题 20/700 + 前置 32 平台官方图标（ProductAuthSheet-v2，G-D14；装饰，读屏只读标题）
         titleStyle = CouliTextStyles.sheetTitle,
         titleLeading = { PlatformIcon(platformCode = dialog.platform, size = PlatformIconSize.SHEET) },
@@ -576,12 +615,15 @@ private fun AuthSheet(
             )
         },
     ) {
+        HoldSheetBack(active = dialog.confirming)
         val lines =
-            listOfNotNull(
-                texts.format(TradeKeys.AUTH_REASON, vars),
-                texts.text(TradeKeys.AUTH_PRIVACY).takeIf { taobao },
-                texts.text(TradeKeys.REBIND_NOTE).takeIf { taobao },
-            ).filter(String::isNotEmpty)
+            controller.guide.authTips(dialog.platform).ifEmpty {
+                listOfNotNull(
+                    texts.format(TradeKeys.AUTH_REASON, vars),
+                    texts.text(TradeKeys.AUTH_PRIVACY).takeIf { taobao },
+                    texts.text(TradeKeys.REBIND_NOTE).takeIf { taobao },
+                ).filter(String::isNotEmpty)
+            }
         if (!dialog.confirming) {
             Box(Modifier.testTag(TradeTags.AUTH_SHEET)) { BulletLines(lines, boxed = true) }
         } else {

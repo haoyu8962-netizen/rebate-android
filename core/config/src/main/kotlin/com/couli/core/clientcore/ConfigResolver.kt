@@ -17,10 +17,25 @@ import kotlinx.serialization.json.JsonPrimitive
  *   TODO(N-21): 三层都缺、取值为 null 或不认识时结果未定（rule-gaps 第 4 条）：这里按缺失回落，都没有返回 null，由调用方决定。
  * - [linkPatterns]：带版本的完整链接形态表（version 为非空字符串、rules 为数组）按 当前 → 上一次成功 → 包内 取用；
  *   明确的空规则数组是完整的表，不等于缺失。TODO(N-21): 损坏、同版本异内容、版本回退的处理未定，按「不完整即跳过」。
+ * - [conservative]：配置过期或只有包内默认时用的保守值（02 §10）：购买按维护中，AI 入口关。
  * - [bridgeDisabledMethodsIn]：只读调用方选定的那一份生效配置（不逐层回落），整键校验，形状不对整键按 `[]`。
  */
+@Suppress("TooManyFunctions") // 配置里每个键一个取值入口
 object ConfigResolver {
     private val SEARCH_VALUES = setOf("on", "off")
+    private const val FEATURES = "features"
+    private const val PLATFORM_STATUS = "platform_status"
+    private const val FLAGS = "flags"
+    private const val AGENT = "agent"
+    private const val AGENT_ENTRY = "agent.entry.visible"
+
+    /** features.platform_status 的取值（PlatformPurchaseStatus）。 */
+    const val PURCHASE_MAINTENANCE = "maintenance"
+    const val PURCHASE_NOT_LAUNCHED = "not_launched"
+
+    /** 配置可用多久（秒）：没有 lkg_max_age_sec 或它不是正整数时 7 天（04 §10.1）。 */
+    private const val DEFAULT_MAX_AGE_SEC = 604_800
+    private const val MILLIS_PER_SECOND = 1_000L
     private const val BRIDGE_DISABLED_METHODS = "bridge_disabled_methods"
 
     /** 契约 Config.bridge_disabled_methods 的 items pattern（`域.方法`）。 */
@@ -60,6 +75,48 @@ object ConfigResolver {
         val value = (status[platformKey] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
         return value.takeIf { it in SEARCH_VALUES }
     }
+
+    /** 一层里的 features.platform_status.<platform>；没有这个平台或不是字符串为 null。 */
+    fun purchaseStatusIn(
+        layer: JsonObject,
+        platformKey: String,
+    ): String? = (child(child(layer, FEATURES), PLATFORM_STATUS)[platformKey] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** 一层里的 lkg_max_age_sec，换成毫秒。 */
+    fun maxAgeMillisIn(layer: JsonObject): Long {
+        val seconds = (layer["lkg_max_age_sec"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()
+        return (seconds?.takeIf { it > 0 } ?: DEFAULT_MAX_AGE_SEC) * MILLIS_PER_SECOND
+    }
+
+    /**
+     * 保守值（02 §10、03 §4.3）：各平台购买按维护中，还没开放的平台照旧是没开放；AI 入口与 AI 总开关关掉。其余键原样，浏览、搜索、帮助、
+     * 协议版本照常。
+     */
+    fun conservative(layer: JsonObject): JsonObject {
+        val features = child(layer, FEATURES)
+        val status =
+            child(features, PLATFORM_STATUS).mapValues { (platform, value) ->
+                if (purchaseStatusIn(layer, platform) == PURCHASE_NOT_LAUNCHED) value else JsonPrimitive(PURCHASE_MAINTENANCE)
+            }
+        val flags = child(features, FLAGS) + (AGENT_ENTRY to JsonPrimitive(false))
+        val closed = features + mapOf(PLATFORM_STATUS to JsonObject(status), FLAGS to JsonObject(flags))
+        val agent = child(layer, AGENT) + ("enabled" to JsonPrimitive(false))
+        return JsonObject(layer + mapOf(FEATURES to JsonObject(closed), AGENT to JsonObject(agent)))
+    }
+
+    /** 一层的 texts（自定义文字键 → 文字），不是字符串的项不算。 */
+    fun textsIn(layer: JsonObject): Map<String, String> =
+        child(layer, "texts")
+            .mapNotNull { (key, value) -> (value as? JsonPrimitive)?.takeIf { it.isString }?.let { key to it.content } }
+            .toMap()
+
+    /** 一层的 dict_version；没有或不是字符串为 null。 */
+    fun dictVersionIn(layer: JsonObject): String? = (layer["dict_version"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun child(
+        layer: JsonObject,
+        key: String,
+    ): JsonObject = layer[key] as? JsonObject ?: JsonObject(emptyMap())
 
     /** 一层里完整的 link_patterns（version 为非空字符串、rules 为数组），否则 null。 */
     @Suppress("ReturnCount") // 缺失或不完整即 null

@@ -24,6 +24,7 @@ import com.couli.core.network.MemorySessionTokens
 import com.couli.core.network.NetworkContext
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
+import com.couli.core.network.SessionIdentity
 import com.couli.core.network.UnregisteredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.router.PrivacyState
@@ -31,13 +32,16 @@ import com.couli.core.router.SessionState
 import com.couli.feature.product.ProductDetailController
 import com.couli.feature.trade.ColdAuthResume
 import com.couli.feature.trade.OpenPurchaseController
+import com.couli.feature.trade.PurchasePendingOwner
 import com.couli.feature.trade.TradeOperations
 import javax.inject.Provider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,7 +107,10 @@ class ProductColdResumeClaimWiringTest {
             clock = { ProductVisualFixtures.now },
             canUpload = { false },
         )
-    private val trade = AppTrade(api, store, routing, Provider { queue }, ports, ports, ports)
+
+    /** 此刻的会员。 */
+    private var member = MEMBER
+    private val trade = AppTrade(api, store, routing, Provider { queue }, ports, ports, ports, sessionAccount = { member })
     private val search = AppSearch(client, store, routing, { PrivacyState.CONSENTED }, api = api, trade = trade)
 
     @After
@@ -117,7 +124,21 @@ class ProductColdResumeClaimWiringTest {
     private fun opens() = api.calls(TradeOperations.OPEN_LINK)
 
     /** 冷启动前那个页面登记的票：link_id 是待办里的旧值，product_key 与本页详情卡一致。 */
-    private fun ticket() = ColdAuthResume.Ticket("link-old", productKey, "taobao", Long.MAX_VALUE)
+    private fun ticket() = ColdAuthResume.Ticket("link-old", productKey, "taobao", Long.MAX_VALUE, account = MEMBER)
+
+    /** 那个页面第 [click] 次点购买登记的授权待办。 */
+    private fun purchase(click: Int = 1): JsonObject {
+        val params =
+            """{"kind":"auth","link_id":"link-old","platform":"taobao","client_owner":"page-before#$click","product_key":"$productKey"}"""
+        val who = SessionIdentity(known = true, account = MEMBER, loginEpoch = 0L, partition = null)
+        return PurchasePendingOwner.stamp(Json.parseToJsonElement(params).jsonObject, who)
+    }
+
+    /** 授权回来登记的票，连同它那条还在本地的授权待办。 */
+    private fun offerWithItsPurchase() {
+        trade.pending.register(purchase())
+        trade.coldResume.offer(ticket(), checkNotNull(trade.pending.peek()))
+    }
 
     private fun page(): OpenPurchaseController = checkNotNull(search.purchaseController(ENTRY))
 
@@ -150,7 +171,7 @@ class ProductColdResumeClaimWiringTest {
 
     @Test
     fun w01_aTicketWaitingWhenTheDetailCardBecomesReadyIsClaimedOnce() {
-        trade.coldResume.offer(ticket())
+        offerWithItsPurchase()
         openDetail()
         assertOpenedTheTicketLink()
         page().onBackground()
@@ -165,7 +186,7 @@ class ProductColdResumeClaimWiringTest {
         openDetail()
         assertTrue("没有票：不 open", opens().isEmpty())
         page().onBackground()
-        trade.coldResume.offer(ticket())
+        offerWithItsPurchase()
         idle()
         assertTrue("不在前台：票刚登记也不认领", opens().isEmpty())
         assertNotNull("票留着", trade.coldResume.peek())
@@ -183,7 +204,7 @@ class ProductColdResumeClaimWiringTest {
     fun w03_aTicketOfferedWhileTheDetailIsShownIsClaimedOnce() {
         openDetail()
         assertTrue("没有票：不 open", opens().isEmpty())
-        trade.coldResume.offer(ticket())
+        offerWithItsPurchase()
         idle()
         assertOpenedTheTicketLink()
         page().onBackground()
@@ -191,6 +212,37 @@ class ProductColdResumeClaimWiringTest {
         assertFalse("同一张票：之后的触发都认领不到", search.claimColdAuthResume(ENTRY))
         idle()
         assertEquals("只 open 一次", 1, opens().size)
+    }
+
+    /** 票登记之后，同一件商品又登记了一条新的授权待办（link 没变）：票等的不是它，详情页不拿它去买，它也原样留着。 */
+    @Test
+    fun w03c_aNewerPurchaseOfTheSameLinkIsNotBoughtWithTheOlderTicket() {
+        offerWithItsPurchase()
+        trade.pending.register(purchase(click = 2))
+        val newer = trade.pending.peek()
+        openDetail()
+        page().onBackground()
+        page().onForeground()
+        assertFalse("不认领", search.claimColdAuthResume(ENTRY))
+        idle()
+        assertTrue("不发 open：${api.calls.map { it.call.operationId }}", opens().isEmpty())
+        assertEquals("新的待办不动", newer, trade.pending.peek())
+        assertEquals("没有外跳", emptyList<String>(), ports.jumps)
+    }
+
+    /** 票登记之后、详情就绪之前直接换成别的会员（没有经过游客）：他打开同一件商品，没点购买就什么都不发生。 */
+    @Test
+    fun w03b_openingTheSameProductAsAnotherMemberStartsNoPurchase() {
+        offerWithItsPurchase()
+        member = "fixture-member-b"
+        openDetail()
+        page().onBackground()
+        page().onForeground()
+        search.claimColdAuthResume(ENTRY)
+        idle()
+        assertTrue("没点购买不发 open：${api.calls.map { it.call.operationId }}", opens().isEmpty())
+        assertNull("票作废", trade.coldResume.peek())
+        assertEquals("没有外跳", emptyList<String>(), ports.jumps)
     }
 
     @Test
@@ -202,17 +254,18 @@ class ProductColdResumeClaimWiringTest {
         search.followBackStackIds(setOf("another-entry"))
         assertNull("执行器已作废", search.purchaseController(ENTRY))
         assertEquals("离开就退订：订阅数回到原值（评审 r1 F7）", before, coldResumeSubscribers())
-        trade.coldResume.offer(ticket())
+        trade.coldResume.offer(ticket(), purchase())
         idle()
         assertTrue("离开后票刚登记也不认领", opens().isEmpty())
         assertNotNull("票留着（到期由处理器只提示再点一次）", trade.coldResume.peek())
         assertFalse(search.claimColdAuthResume(ENTRY))
         idle()
-        trade.coldResume.offer(ticket())
+        trade.coldResume.offer(ticket(), purchase())
         assertTrue("再登记一次：本页的订阅不再被调用，主线程上没有排进任何认领", shadowOf(Looper.getMainLooper()).isIdle)
     }
 
     private companion object {
         const val ENTRY = "cold-resume-detail"
+        const val MEMBER = "fixture-member-a"
     }
 }

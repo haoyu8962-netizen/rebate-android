@@ -1,5 +1,6 @@
 package com.couli.app.purchase
 
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,11 +41,13 @@ import com.couli.feature.trade.JumpTipService
 import com.couli.feature.trade.MemoryPurchasePending
 import com.couli.feature.trade.OpenPurchaseController
 import com.couli.feature.trade.PurchaseEnv
+import com.couli.feature.trade.PurchaseGuide
 import com.couli.feature.trade.PurchaseOverlay
 import com.couli.feature.trade.PurchaseTimeoutBanner
 import com.couli.feature.trade.TradeJumpExecutor
 import com.couli.feature.trade.TradeOperations
 import com.couli.feature.trade.purchaseButton
+import java.time.Duration
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,10 +57,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.robolectric.Shadows.shadowOf
 
 /** 真详情 + 真购买控制器 + 真外跳执行器；只替换网络/系统端口，不注入 PurchaseState。 */
 internal class PurchaseVisualTestHost(
     private val rule: ComposeContentTestRule,
+    /** 后台配置的购买说明；缺省没有配置。 */
+    guide: PurchaseGuide = PurchaseGuide.NONE,
 ) : AutoCloseable {
     val api = PurchaseVisualApi()
     val ports = PurchaseVisualPorts()
@@ -76,6 +82,12 @@ internal class PurchaseVisualTestHost(
     var showTip = false
     var card = ProductVisualFixtures.card()
     var status = "on"
+
+    /** 时钟比固定的此刻走了多久（限流到期用，见 [pass]）。 */
+    private var elapsed = 0L
+
+    /** 此刻的会员账号；缺省 null（游客）。 */
+    var member: String? = null
     var primaryColor = Color.Unspecified
     var secondaryColor = Color.Unspecified
     var warningColor = Color.Unspecified
@@ -88,6 +100,8 @@ internal class PurchaseVisualTestHost(
     val env =
         object : PurchaseEnv {
             override fun loggedIn(): Boolean = true
+
+            override fun account(): String? = member
 
             override fun platformStatus(platform: String): String = status
 
@@ -151,9 +165,9 @@ internal class PurchaseVisualTestHost(
             webCode = ports,
             baichuan = ports,
             scope = scope,
-            clock = { ProductVisualFixtures.now },
+            clock = { ProductVisualFixtures.now + elapsed },
             keyGenerator = { "purchase-v-${++sequence}" },
-            browserNoticeMillis = 60_000L,
+            guide = guide,
         )
 
     fun launch(
@@ -234,7 +248,7 @@ internal class PurchaseVisualTestHost(
                     },
                     button = {
                         val state by controller.state.collectAsStateWithLifecycle()
-                        purchaseButton(state, TradeDraftTexts)
+                        purchaseButton(state, TradeDraftTexts) { controller.copyTpwd(it) }
                     },
                 ),
         )
@@ -256,6 +270,13 @@ internal class PurchaseVisualTestHost(
         data: JsonObject = JsonObject(emptyMap()),
     ) {
         rule.runOnIdle { api.fail(code, data) }
+        rule.waitForIdle()
+    }
+
+    /** 过 [millis] 毫秒：控制器的时钟和主线程上排着的延时一起走。 */
+    fun pass(millis: Long) {
+        rule.runOnIdle { elapsed += millis }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
         rule.waitForIdle()
     }
 

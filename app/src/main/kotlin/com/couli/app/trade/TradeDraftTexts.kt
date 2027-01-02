@@ -1,8 +1,8 @@
 package com.couli.app.trade
 
 import com.couli.app.search.SearchDraftTexts
+import com.couli.core.clientcore.TextTable
 import com.couli.feature.trade.TradeTexts
-import com.couli.generated.DefaultTexts
 
 /**
  * 购买流程、AuthSheet、JumpTip、AuthManage 里契约 texts.default.json 还没有的文案键（APP-06b rule-gaps【Android 实现发现】，TODO(N-28)）。
@@ -18,8 +18,9 @@ internal object TradeDraftTexts : TradeTexts {
     /** TODO(N-28) 待定稿，不得提审。键 → 草稿文字。 */
     val DRAFTS: Map<String, String> =
         mapOf(
-            // ---- 浏览器打开（ProductJumpBrowser，BR-ATTR-27 京东行「将通过浏览器打开京东」）
+            // ---- 没装平台 App 时的去向（ProductJumpBrowser，BR-ATTR-27 京东行「将通过浏览器打开京东」、拼多多细则「将打开拼多多网页版下单」）
             "trade.browser_notice" to "将通过浏览器打开{platform_name}",
+            "trade.web_notice" to "将打开{platform_name}网页版下单",
             // ---- 价格变动 / 券失效（BR-PRICE-13 / 14）
             "trade.price_changed.title" to "价格已变动：{old_price} → {new_price}，继续购买？",
             // 有一个价格不知道：不写数字
@@ -40,6 +41,8 @@ internal object TradeDraftTexts : TradeTexts {
             // requote_failed（BR-PRICE-13「用返回链接外跳，同时提示价格以下单页为准」；没有画板）
             "trade.requote_notice" to "暂时无法确认最新价格，以下单页为准",
             "trade.buy_no_rebate" to "仍去购买（无返利）",
+            // BR-TEXT-14 表 C 的原键
+            "buy.not_now" to "先不买了",
             // ---- AuthSheet / 关闭 / 失败 / 不可用（BR-ID-17 / 18 / 24）
             "trade.close" to "关闭",
             // 授权管理页未授权行的用途说明（08 BR-TEXT-14 表 C）
@@ -51,7 +54,11 @@ internal object TradeDraftTexts : TradeTexts {
             "trade.auth_failed.body" to "未授权将无法获得返利。可以重新授权，或不授权直接去{platform_name}购买（这笔订单不计返利）。",
             "trade.auth_unavailable.body" to "商品信息保留在本页，稍后可以再点购买。",
             "trade.ok" to "知道了",
-            // ---- JumpTip（BR-ATTR-21；文案后台可配 jump_tip.<platform>，配置为空时用画板的两句）
+            // 拼多多授权回来查不到结果（BR-ID-22，设计稿 app-product-buy purchase.check）
+            "trade.auth_check.title" to "暂时无法确认授权结果",
+            "trade.auth_check.body" to "尚未打开{platform_name}商品。可以重新查询，未授权将无法获得返利。",
+            "trade.auth_check.again" to "重新查询",
+            // ---- JumpTip（BR-ATTR-21；第二句要 jump_tip.<platform>.claims_enabled 打开才写，BR-TEXT-12）
             "trade.jump_tip.title" to "下单须知",
             "trade.jump_tip.line1" to "在打开的商品页直接下单",
             "trade.jump_tip.line2" to "不要加购后隔天再买",
@@ -59,36 +66,31 @@ internal object TradeDraftTexts : TradeTexts {
             // ---- 外跳失败（BR-ATTR-27）
             "trade.sdk_failed.body" to "这次没有跳转，商品信息保留在本页，稍后可以再点购买。",
             "trade.not_installed" to "安装{platform_name}后下单才有返利",
-            "trade.not_installed.copied" to "安装{platform_name}后下单才有返利，口令已复制",
-            // 淘宝未安装、口令已复制（ProductJumpNotInstalled-v2，08 BR-TEXT-14 表 C，G-D11；三端同名，登记 CT-16f）：按钮与轻提示
+            // 给用户点的淘口令（ProductJumpNotInstalled-v2，08 BR-TEXT-14 表 C，G-D11；三端同名，登记 CT-16f）：按钮与轻提示
             "trade.not_installed.copy_tpwd" to "复制淘口令",
             "trade.not_installed.tpwd_copied" to "已复制淘口令",
+            // 系统没写进剪贴板（规则没有这一句，同「联系客服」页复制失败的说法）
+            "trade.tpwd_copy_failed" to "复制失败，请重试",
             "trade.jump_failed" to "暂时无法打开{platform_name}，请稍后再试",
             // 跳转方案过了 expire_at（A-R1-12；没有画板与文案键，草稿，TODO(N-28)）
             "trade.jump_expired" to "购买链接已过期，请重新点购买",
+            // ---- 回到凑狸（设计稿 app-product-buy purchase.return，BR-ATTR-21）
+            "trade.return.title" to "已回到凑狸",
+            "trade.return.body" to "已付款的订单同步后会显示在「我的订单」。",
+            "trade.return.orders" to "查看已同步订单",
+            "trade.return.stay" to "继续浏览",
             // ---- 联系客服（统一客服出口未接入，暂经 Router 打开帮助中心，TODO(N-28)）
             "trade.contact" to "联系客服",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable({ DRAFTS[it] ?: SearchDraftTexts.DRAFTS[it] })
 
-    private fun raw(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key] ?: SearchDraftTexts.DRAFTS[key]
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    /** 先取契约字典，再取草稿；带 {变量} 的文案（没有给值）用 fallback。缺键返回空串。 */
-    override fun text(key: String): String {
-        val raw = raw(key) ?: DefaultTexts.fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
-
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback（BR-TEXT-14：缺变量回退）。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = raw(key) ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }

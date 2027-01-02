@@ -123,8 +123,12 @@ internal class HomeVisualApi : PageApi {
     val calls = mutableListOf<ApiCall>()
     var reply: (ApiCall) -> ApiResult = { ApiResult.Success(JsonObject(emptyMap()), "visual-api", null) }
 
+    /** 不为空时，请求发出后一直等到它完成，用来停在「正在识别」。 */
+    var hold: CompletableDeferred<Unit>? = null
+
     override suspend fun send(call: ApiCall): ApiResult {
         calls += call
+        hold?.await()
         return reply(call)
     }
 

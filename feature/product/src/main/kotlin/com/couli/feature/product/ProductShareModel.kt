@@ -8,7 +8,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * 分享文案的可勾选段（契约 ShareCopyPart；BR-TEXT-20 细则「分享页文案」）。声明顺序就是拼接顺序（契约 ShareCopyParts：客户端按这个顺序逐行拼）。
- * [lock] 为口令 / 链接行：固定接在可编辑正文之后，与价格口径句一起不能编辑（编辑态锁定）；两者至少保留一项勾选（都不勾时不能复制文案）。
+ * [lock] 为口令 / 链接行：固定接在可编辑正文之后，与价格口径句一起不能编辑（编辑态锁定）；哪一项必选见 [ShareCopy.required]。
  */
 enum class SharePart(
     val wire: String,
@@ -50,6 +50,8 @@ data class ShareMaterialsModel(
     val basisLine: String?,
     val estPromo: ShareEstPromo?,
     val quotedAt: String?,
+    /** 分享的是哪个平台的商品；没给为空串。 */
+    val platform: String = "",
 ) {
     /** 网格与预览的全部素材（同序）：海报在前（「含二维码」，有 poster_url 时），之后是商品图。 */
     val tiles: List<ShareTileSource>
@@ -59,18 +61,29 @@ data class ShareMaterialsModel(
     val hasCoupon: Boolean get() = SharePart.COUPON_LINE in parts
 
     companion object {
-        /** 解析 createShare 的 data；缺必填字段（link_id、share_url、copy.default_text）为 null（按生成失败处理）。 */
-        @Suppress("ReturnCount") // 三个必填字段逐个短路
-        fun parse(data: JsonObject): ShareMaterialsModel? {
-            val linkId = data.text("link_id") ?: return null
-            val shareUrl = data.text("share_url") ?: return null
+        /**
+         * 解析 createShare 的 data；下面任何一样缺失、为空或只有空白，整份不收（null，按生成失败处理，BR-ATTR-10「不出半份结果」）：
+         * - 契约必填的 link_id、share_url、copy.default_text；
+         * - 这个平台下单靠的那一段文案（[orderPart]）：契约里各段都可以没有，按 BR-TEXT-20 细则「分享页文案」必选；
+         * - 淘宝的 tpwd（契约：淘宝一定有；BR-ATTR-10 细则「淘宝分享实现」）。京东、拼多多没有口令，带了也不用。
+         */
+        @Suppress("ReturnCount") // 必填的几样逐个短路
+        fun parse(
+            data: JsonObject,
+            platform: String = "",
+        ): ShareMaterialsModel? {
+            val linkId = data.filled("link_id") ?: return null
+            val shareUrl = data.filled("share_url") ?: return null
+            val tpwd = data.filled("tpwd").takeIf { ShareCopy.orderPart(platform) != SharePart.LINK_LINE }
+            if (tpwd == null && ShareCopy.orderPart(platform) == SharePart.TPWD_LINE) return null
             val copy = data["copy"] as? JsonObject
-            val defaultText = copy?.text("default_text") ?: return null
+            val defaultText = copy?.filled("default_text") ?: return null
             val partsJson = copy["parts"] as? JsonObject ?: JsonObject(emptyMap())
             val parts =
                 SharePart.entries
-                    .mapNotNull { part -> partsJson.text(part.wire)?.takeIf(String::isNotEmpty)?.let { part to it } }
+                    .mapNotNull { part -> partsJson.filled(part.wire)?.let { part to it } }
                     .toMap()
+            if (ShareCopy.orderPart(platform)?.let { it !in parts } == true) return null
             val include =
                 (copy["include_default"] as? JsonArray)
                     ?.mapNotNull { element ->
@@ -85,7 +98,7 @@ data class ShareMaterialsModel(
             return ShareMaterialsModel(
                 linkId = linkId,
                 shareUrl = shareUrl,
-                tpwd = data.text("tpwd")?.takeIf(String::isNotEmpty),
+                tpwd = tpwd,
                 posterUrl = data.text("poster_url")?.takeIf(String::isNotEmpty),
                 images = images,
                 parts = parts,
@@ -94,6 +107,7 @@ data class ShareMaterialsModel(
                 basisLine = basisLine(defaultText, parts.values),
                 estPromo = (data["est_promo"] as? JsonObject)?.let(::estPromo),
                 quotedAt = data.text("quoted_at"),
+                platform = platform,
             )
         }
 
@@ -114,6 +128,9 @@ data class ShareMaterialsModel(
         }
 
         private fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content
+
+        /** 有内容的文字；缺失、为空、只有空白都是 null。 */
+        private fun JsonObject.filled(key: String): String? = text(key)?.takeIf(String::isNotBlank)
 
         private fun JsonObject.fen(key: String): Long? = (get(key) as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull
     }
@@ -159,16 +176,23 @@ object ShareSelection {
             else -> order + index
         }
 
-    /** 【全选】：按网格顺序补上没选的；已全选时清空（按钮变为「取消全选」）。 */
+    /** 【全选】：按网格顺序补上没选、又能选的（[selectable]：已经加载好的）；能选的都选上时清空（按钮变为「取消全选」）。 */
     fun selectAll(
         order: List<Int>,
         count: Int,
-    ): List<Int> = if (allSelected(order, count)) emptyList() else order + (0 until count).filter { it !in order }
+        selectable: (Int) -> Boolean = { true },
+    ): List<Int> =
+        if (allSelected(order, count, selectable)) {
+            emptyList()
+        } else {
+            order + (0 until count).filter { it !in order && selectable(it) }
+        }
 
     fun allSelected(
         order: List<Int>,
         count: Int,
-    ): Boolean = count > 0 && (0 until count).all { it in order }
+        selectable: (Int) -> Boolean = { true },
+    ): Boolean = (0 until count).filter(selectable).let { can -> can.isNotEmpty() && can.all { it in order } }
 
     /** 第 [index] 格的分享序号（从 1 起）；没选为 null。 */
     fun ordinal(
@@ -179,7 +203,7 @@ object ShareSelection {
 
 /**
  * 分享文案的本机状态（BR-TEXT-20 细则「分享页文案」）：[ticked] 勾选的段；[edited] 已完成编辑的正文（null = 未编辑，正文按勾选生成）；
- * [draft] 编辑中的草稿（非 null = 编辑态，勾选与复制、分享都暂停）；[pendingToggle] 编辑过之后又点的勾选（等「会重新生成文案」确认）。
+ * [draft] 编辑中的草稿（非 null = 编辑态，勾选与复制、分享都暂停）；[editorShown] 编辑窗口开着（收起时草稿还在）；[pendingToggle] 编辑过之后又点的勾选（等「会重新生成文案」确认）。
  * 只在本机，不上传；离开页面即丢弃。
  */
 data class ShareCopyState(
@@ -187,6 +211,7 @@ data class ShareCopyState(
     val edited: String? = null,
     val draft: String? = null,
     val pendingToggle: SharePart? = null,
+    val editorShown: Boolean = false,
 ) {
     val editing: Boolean get() = draft != null
 }
@@ -194,10 +219,11 @@ data class ShareCopyState(
 /** 分享文案的规则（纯函数）：勾选拼文案、口令 / 链接行固定在末尾、编辑与覆盖确认。 */
 @Suppress("TooManyFunctions") // 拼接、勾选、编辑、确认各一个入口
 object ShareCopy {
-    /** 默认全部勾选（include_default，只含返回的段）；口令与链接都没在默认里时补上第一项（至少保留一项）。 */
+    /** 默认全部勾选（include_default，只含返回的段）；平台的必选项总是勾上，没有必选项时口令与链接里至少勾一项。 */
     fun initial(materials: ShareMaterialsModel): ShareCopyState {
         val ticked = materials.includeDefault.filter { it in materials.parts }.toMutableSet()
         val locks = lockParts(materials)
+        orderPart(materials.platform)?.takeIf { it in materials.parts }?.let { ticked += it }
         if (locks.isNotEmpty() && locks.none { it in ticked }) ticked += locks.first()
         return ShareCopyState(ticked = ticked)
     }
@@ -208,12 +234,25 @@ object ShareCopy {
     /** 返回的口令 / 链接段。 */
     fun lockParts(materials: ShareMaterialsModel): List<SharePart> = visibleParts(materials).filter { it.lock }
 
-    /** 这一段此刻能不能取消勾选：口令 / 链接里最后一个勾着的不能取消（「至少保留一项」，显示为置灰勾选的「必选」）。 */
+    /**
+     * 这一段是不是必选（显示为置灰勾选的「必选」，不能取消）：淘宝是口令，京东、拼多多是链接（BR-TEXT-20 细则「分享页文案」）。
+     * 不认识的平台没有必选的一段，口令或链接里最后一个勾着的不能取消。
+     */
     fun required(
         materials: ShareMaterialsModel,
         state: ShareCopyState,
         part: SharePart,
-    ): Boolean = part.lock && part in state.ticked && lockParts(materials).count { it in state.ticked } <= 1
+    ): Boolean =
+        part == orderPart(materials.platform) ||
+            (part.lock && part in state.ticked && lockParts(materials).count { it in state.ticked } <= 1)
+
+    /** 这个平台下单靠哪一段（BR-TEXT-20 细则「分享页文案」）；不认识的平台为 null。 */
+    fun orderPart(platform: String): SharePart? =
+        when (platform) {
+            "taobao" -> SharePart.TPWD_LINE
+            "jd", "pdd" -> SharePart.LINK_LINE
+            else -> null
+        }
 
     /** 按勾选生成的可编辑正文（口令 / 链接以外的段）。 */
     fun generatedBody(
@@ -247,11 +286,11 @@ object ShareCopy {
         basis: String,
     ): String = (listOf(body(materials, state)) + tail(materials, state, basis)).filter(String::isNotEmpty).joinToString(LINE)
 
-    /** 能不能复制文案 / 分享：不在编辑中，且口令 / 链接至少勾了一项（都没返回时不限制）。 */
+    /** 能不能复制文案 / 分享：不在编辑中，且口令 / 链接至少勾了一项。 */
     fun canUse(
         materials: ShareMaterialsModel,
         state: ShareCopyState,
-    ): Boolean = !state.editing && (lockParts(materials).isEmpty() || lockParts(materials).any { it in state.ticked })
+    ): Boolean = !state.editing && lockParts(materials).any { it in state.ticked }
 
     /**
      * 点勾选：编辑中不响应；必选项不响应；编辑过的先挂起等确认（[pendingToggle]，确认框「会重新生成文案，你的修改不保留」）；否则直接改。
@@ -276,11 +315,22 @@ object ShareCopy {
     /** 取消覆盖：保留原编辑与原勾选。 */
     fun cancelOverwrite(state: ShareCopyState): ShareCopyState = state.copy(pendingToggle = null)
 
-    /** 【编辑】：草稿从当前正文开始。 */
+    /** 【编辑文案】【继续编辑文案】：打开编辑窗口；没有草稿时从当前正文开始。 */
     fun startEdit(
         materials: ShareMaterialsModel,
         state: ShareCopyState,
-    ): ShareCopyState = if (state.editing) state else state.copy(draft = body(materials, state), pendingToggle = null)
+    ): ShareCopyState =
+        if (state.editing) {
+            state.copy(editorShown = true)
+        } else {
+            state.copy(draft = body(materials, state), pendingToggle = null, editorShown = true)
+        }
+
+    /** 收起编辑窗口：改过的草稿留着；一个字都没改就当没有编辑。 */
+    fun collapseEditor(
+        materials: ShareMaterialsModel,
+        state: ShareCopyState,
+    ): ShareCopyState = state.copy(draft = state.draft?.takeIf { it != body(materials, state) }, editorShown = false)
 
     fun updateDraft(
         state: ShareCopyState,
@@ -294,11 +344,11 @@ object ShareCopy {
     ): ShareCopyState {
         val draft = state.draft ?: return state
         val edited = draft.takeIf { it != generatedBody(materials, state.ticked) }
-        return state.copy(edited = edited, draft = null)
+        return state.copy(edited = edited, draft = null, editorShown = false)
     }
 
-    /** 【取消】：丢弃草稿，回到编辑前（原编辑结果保留）。 */
-    fun cancelEdit(state: ShareCopyState): ShareCopyState = state.copy(draft = null)
+    /** 【放弃修改】：丢弃草稿，回到上一次完成的文案。 */
+    fun cancelEdit(state: ShareCopyState): ShareCopyState = state.copy(draft = null, editorShown = false)
 
     private fun flip(
         ticked: Set<SharePart>,

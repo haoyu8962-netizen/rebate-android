@@ -47,7 +47,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -138,26 +137,23 @@ class ClipboardServiceSources0724Test {
                     controller.buy(CARD, "home.product.buy")
                     runCurrent()
                     assertEquals(1, ports.requests.size)
+                    var epoch: Any? = null
+                    val whileJumping = mutableListOf<Any?>()
+                    ports.onBrowser = {
+                        // 真实执行器正在把网址交给系统：外跳中
+                        whileJumping += trade.jumpInProgress.value
+                        f.process.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+                        runCurrent()
+                        epoch =
+                            f.clipboard.importCoordinator
+                                .snapshot()
+                                .epoch
+                        whileJumping.addAll(listOf(f.system.reads, f.parseBodies().size, f.clipboard.result.value))
+                    }
                     ports.open.complete(ApiResult.Success(OPEN_RESULT, "trace-0724", ports.requests.single().idempotencyKey))
                     runCurrent()
-                    assertTrue("独立见证：执行器已进入外跳中的浏览器提示等待", controller.state.value.browserNotice)
-                    assertTrue("live controller 的真实外跳必须投影到 AppTrade", trade.jumpInProgress.value)
-                    f.process.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
-                    runCurrent() // 排空当前时点工作，不提前越过正在验证的浏览器提示期限。
-                    val epoch =
-                        f.clipboard.importCoordinator
-                            .snapshot()
-                            .epoch
-                    val readsWhileJumping = f.system.reads
-                    val parsesWhileJumping = f.parseBodies().size
-                    assertEquals(0, readsWhileJumping)
-                    assertEquals(0, parsesWhileJumping)
-                    assertNull(f.clipboard.result.value)
-                    assertEquals(0, ports.browserCalls)
-                    advanceTimeBy(BROWSER_NOTICE_MS)
-                    runCurrent() // 虚拟时钟到期，真实执行器调用系统端口并收到失败。
                     assertEquals(1, ports.browserCalls)
-                    assertFalse(controller.state.value.browserNotice)
+                    assertEquals("外跳中投影到 AppTrade，回前台不读、不识别、没有结果", listOf(true, 0, 0, null), whileJumping)
                     assertFalse("外跳失败必须解除服务状态，不能永远为 true", trade.jumpInProgress.value)
                     f.settle()
                     assertEquals(
@@ -276,7 +272,6 @@ class ClipboardServiceSources0724Test {
             UnavailableBaichuan(),
             UnavailableWebCodeAuthorizer,
             ports,
-            browserNoticeMillis = BROWSER_NOTICE_MS,
         )
     }
 
@@ -304,8 +299,11 @@ class ClipboardServiceSources0724Test {
             value: String,
         ) = error("本例只有 h5 步骤")
 
+        var onBrowser: () -> Unit = {}
+
         override fun openBrowser(url: String): Boolean {
             browserCalls += 1
+            onBrowser()
             return false
         }
 
@@ -401,7 +399,6 @@ class ClipboardServiceSources0724Test {
 
     companion object {
         private const val WAIT_SECONDS = 5L
-        private const val BROWSER_NOTICE_MS = 2_000L
         private val CARD =
             Clipboard0724Fixture.json(
                 """

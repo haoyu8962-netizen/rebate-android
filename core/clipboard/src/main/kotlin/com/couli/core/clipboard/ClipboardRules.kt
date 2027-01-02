@@ -145,19 +145,6 @@ object ClipboardText {
     fun linkSpans(text: String): List<ClipboardSpan> = LINK.findAll(text).map { ClipboardSpan(it.value, it.range.first) }.toList()
 
     /**
-     * 上传内容（G04）：候选（最多 [maxLinks] 个，按出现顺序）加「」内的标题，换行连接；原文其余部分不上传。FU-CLIP 共性第 5 条（S0）：标题先经
-     * [ClipboardTitlePolicy.minimize] 最小化——剔除其中的白名单链接与口令，含非白名单链接、无法识别的口令或其他链接形态时整段舍弃。
-     */
-    fun uploadText(
-        links: List<String>,
-        text: String,
-        maxLinks: Int,
-        rules: ClipboardRules = ClipboardRules.defaults,
-        shareDomains: List<String> = emptyList(),
-    ): String =
-        (links.take(maxLinks) + listOfNotNull(ClipboardTitlePolicy.minimize(quotedTitle(text), rules, shareDomains))).joinToString("\n")
-
-    /**
      * 本地 30132（没有候选、不上传）的【用商品名搜索】预填（BR-TEXT-14：「」内或首行，提取不到留空）。预填点了就发搜索，与上传同一套最小化
      * （共性第 5 条）：有「」标题时只用最小化后的标题（被整段舍弃时留空，不退回首行）；首行含链接形态或像口令的片段时留空。
      */

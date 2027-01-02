@@ -3,6 +3,7 @@ package com.couli.app.home
 import android.content.Context
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.Density
@@ -30,11 +32,13 @@ import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RoutingPrivacyHooks
 import com.couli.app.shell.AppShell
 import com.couli.core.clientcore.AmountMaskStore
+import com.couli.core.clientcore.ClientEvent
 import com.couli.core.config.CouliPreferenceNamespaces
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.LocalPlatformIconImages
 import com.couli.core.designsystem.LocalProductImageLoader
 import com.couli.core.designsystem.ProductImageLoader
 import com.couli.core.home.HomeLevel
@@ -72,9 +76,15 @@ internal class HomeVisualTestHost(
     val api = HomeVisualApi()
     val system = HomeVisualClipboard()
     val tokens = MemorySessionTokens()
+
+    /** 首页和搜索页置顶位发出的埋点。 */
+    val events = mutableListOf<ClientEvent>()
     var config = HomeVisualFixtures.config
     var images: ProductImageLoader = HomeVisualFixtures.images
     var overlay: @Composable () -> Unit = {}
+
+    /** 后台替换过的平台图标；缺省没有，画包内图。 */
+    var platformIcons: Map<String, ImageBitmap> = emptyMap()
 
     /** 首页上属于会员本人的内容（铃铛未读、「我的返利」）要用到「我的」的接线；缺省不接，和没登录前一样只画公共部分。 */
     var withMe = false
@@ -97,6 +107,14 @@ internal class HomeVisualTestHost(
         private set
     private lateinit var privacy: AppPrivacy
 
+    private fun forgetClipboard() {
+        context
+            .getSharedPreferences(CouliPreferenceNamespaces.CLIPBOARD, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
     fun launch(
         level: String = HomeLevel.MEMBER,
         dark: Boolean = false,
@@ -104,13 +122,9 @@ internal class HomeVisualTestHost(
         statusBar: Boolean = false,
         autoRead: Boolean? = false,
     ) {
-        context
-            .getSharedPreferences(CouliPreferenceNamespaces.CLIPBOARD, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-        val decision = if (level == HomeLevel.BASIC) "basic_mode" else "consented"
-        val gate = PrivacyGate(HomeVisualPrivacyStore(decision), { HomeVisualFixtures.NOW }, bundledPolicyVersion = "3")
+        forgetClipboard()
+        val store = HomeVisualPrivacyStore(if (level == HomeLevel.BASIC) "basic_mode" else "consented")
+        val gate = PrivacyGate(store, { HomeVisualFixtures.NOW }, bundledPolicyVersion = "3")
         gate.retryScheduler = RetryScheduler { _, _ -> }
         gate.withdrawalCleanup = { tokens.clear() }
         privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { HomeVisualFixtures.NOW }).also { it.coldStart() }
@@ -135,6 +149,7 @@ internal class HomeVisualTestHost(
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalProductImageLoader provides images,
+                LocalPlatformIconImages provides platformIcons,
             ) {
                 CouliTheme(darkTheme = dark) {
                     aiBackground = CouliColors.brandSubtle
@@ -143,16 +158,19 @@ internal class HomeVisualTestHost(
                     scrim = CouliColors.overlayScrim
                     Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         if (statusBar) Spacer(Modifier.height(54.dp))
-                        AppShell(
-                            routing = routing,
-                            privacy = privacy,
-                            homeContent = { HomeRoute(home) },
-                            navController = rememberNavController(),
-                            home = home,
-                            clipboard = clipboard,
-                            me = me,
-                            agent = agent,
-                        )
+                        // 与正式入口一样叠放：轻提示、弹窗盖在页面上，不排在页面下面
+                        Box(Modifier.weight(1f)) {
+                            AppShell(
+                                routing = routing,
+                                privacy = privacy,
+                                homeContent = { HomeRoute(home) },
+                                navController = rememberNavController(),
+                                home = home,
+                                clipboard = clipboard,
+                                me = me,
+                                agent = agent,
+                            )
+                        }
                         overlay()
                     }
                 }
@@ -205,7 +223,7 @@ internal class HomeVisualTestHost(
                 images = images,
                 envKey = { "test" },
                 configData = { config },
-                track = {},
+                track = { events += it },
                 serverForced = {},
                 cardTexts = HomeVisualFixtures.cardTexts,
                 appVersion = "1.10.0",

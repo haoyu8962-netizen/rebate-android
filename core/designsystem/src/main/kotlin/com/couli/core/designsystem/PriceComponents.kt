@@ -440,11 +440,11 @@ fun DisclaimerInfoButton(
 }
 
 /**
- * 平台来源标签（GUIDE §7.1 / 03 §10.2：白底 + 1 描边、中性文字）。图标在左：有内置官方图的平台画 14 档原图
+ * 平台来源标签（GUIDE §7.1 / 03 §10.2：白底 + 1 描边、中性文字）。图标在左：有官方图的平台画 14 档原图
  * （[PlatformIcon]，不着色），暂缺 / 未知编码只显示文字，不画占位方块（F-X-05a）。
  * 读屏整枚只读 [name] 一次（平台中文名，调用方从字典给）；图标是装饰，文字节点对读屏隐藏。
  * [platformCode] 显式给时以它取图（空串 / 未知 = 无图）；为 null 的旧调用按已知中文名兼容取图。
- * [remoteIconUrl] 只是 F-X-05 后台替换图的签名预留，本任务不使用。[icon] 是旧矢量参数，仅为源码兼容保留，不再绘制（缺图 / 空码 / 未知码一律只文字）。
+ * [remoteIconUrl] 是旧签名，不使用：后台替换图从 [LocalPlatformIconImages] 来。[icon] 是旧矢量参数，仅为源码兼容保留，不再绘制（缺图 / 空码 / 未知码一律只文字）。
  */
 @Composable
 fun PlatformBadge(
@@ -468,7 +468,7 @@ fun PlatformBadge(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
-        if (platformIconAssetPath(iconCode) != null) {
+        if (hasPlatformIcon(iconCode)) {
             PlatformIcon(platformCode = iconCode, size = PlatformIconSize.BADGE, remoteUrl = remoteIconUrl)
         }
         Text(
@@ -482,10 +482,12 @@ fun PlatformBadge(
 }
 
 /** 徽标左侧图标（含间距）要占的宽度；无图时为 0。供行内占位计算，与 [PlatformBadge] 同一取图规则。 */
+@Composable
+@ReadOnlyComposable
 private fun platformBadgeIconWidth(
     name: String,
     platformCode: String?,
-): Dp = if (platformIconAssetPath(badgeIconCode(name, platformCode)) != null) PlatformIconSize.BADGE.dp + CouliSpacing.space1 else 0.dp
+): Dp = if (hasPlatformIcon(badgeIconCode(name, platformCode))) PlatformIconSize.BADGE.dp + CouliSpacing.space1 else 0.dp
 
 /**
  * 标题前平台文字标签的底色；认不出的平台返回 null，由 [BadgedTitle] 退回描边样式。
@@ -497,7 +499,8 @@ private fun platformTagColor(
     name: String,
     platformCode: String?,
 ): Color? {
-    val tmall = name == DefaultTexts.text(ProductCardKeys.TAG_TMALL)
+    // 这里只能凭标签上的字认天猫，字可以由后台改（BR-TEXT-12），所以包内那一句也认
+    val tmall = name == DefaultTexts.text(ProductCardKeys.TAG_TMALL) || name == DefaultTexts.bundled(ProductCardKeys.TAG_TMALL)
     return when (if (tmall && platformCode == null) Platform.TAOBAO.raw else badgeIconCode(name, platformCode)) {
         Platform.TAOBAO.raw -> if (tmall) CouliColors.platformTagTmall else CouliColors.platformTagTaobao
         Platform.JD.raw -> CouliColors.platformTagJd

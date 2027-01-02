@@ -454,7 +454,7 @@ internal fun ShoppingSteps(
 ) {
     val guide = RebateLessons.platform(shop) ?: return
     val name = ClipboardRules.displayNameOf(shop)
-    PlatformIcon(shop, Modifier.size(54.dp).clip(CircleShape), size = PlatformIconSize.HOME)
+    PlatformIcon(shop, Modifier.size(54.dp), size = PlatformIconSize.HOME)
     val accent = CouliColors.brandEmphasis
     Text(
         buildAnnotatedString {

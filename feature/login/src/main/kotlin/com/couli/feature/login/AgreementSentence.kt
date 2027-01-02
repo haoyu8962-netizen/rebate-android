@@ -22,8 +22,9 @@ data class AgreementSentence(
 ) {
     companion object {
         /**
-         * [links]：协议类型 → 链接原文（如 agreement → 《用户协议》）。按 Map 的声明顺序在整句里找第一次出现的位置，与已占用的区间重叠的
-         * 不要（先声明的先占位），找不到的丢掉；最后按起点排序。区间都是 UTF-16 下标（与 Kotlin String 下标一致，含 emoji 代理对）。
+         * [links]：协议类型 → 链接原文（如 agreement → 《用户协议》）。按 Map 的声明顺序在整句里找每一次出现的位置（同一份协议写了两遍，两处都
+         * 能点），与已占用的区间重叠的不要（先声明的先占位），找不到的丢掉；最后按起点排序。区间都是 UTF-16 下标（与 Kotlin String 下标一致，
+         * 含 emoji 代理对）。
          */
         fun of(
             text: String,
@@ -32,10 +33,12 @@ data class AgreementSentence(
             val spans = mutableListOf<AgreementSpan>()
             links.forEach { (type, needle) ->
                 if (needle.isEmpty()) return@forEach
-                val start = text.indexOf(needle)
-                if (start < 0) return@forEach
-                val span = AgreementSpan(type, start, start + needle.length)
-                if (spans.none { it.start < span.end && span.start < it.end }) spans += span
+                var start = text.indexOf(needle)
+                while (start >= 0) {
+                    val span = AgreementSpan(type, start, start + needle.length)
+                    if (spans.none { it.start < span.end && span.start < it.end }) spans += span
+                    start = text.indexOf(needle, span.end)
+                }
             }
             return AgreementSentence(text, spans.sortedBy { it.start }, text)
         }

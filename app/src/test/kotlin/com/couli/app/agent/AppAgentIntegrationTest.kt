@@ -1,13 +1,16 @@
 package com.couli.app.agent
 
 import android.app.Application
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -46,6 +49,9 @@ import com.couli.core.agent.AgentStreamHandle
 import com.couli.core.agent.AgentStreamSink
 import com.couli.core.agent.AgentTimer
 import com.couli.core.clientcore.ClientEvent
+import com.couli.core.clientcore.ClientPlatformRaw
+import com.couli.core.clientcore.PrivacyStateRaw
+import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.designsystem.CouliTheme
@@ -74,20 +80,25 @@ import com.couli.core.router.UpdateCheck
 import com.couli.core.tradejump.UnavailableBaichuan
 import com.couli.feature.agent.AgentTags
 import com.couli.feature.trade.CardPatch
+import com.couli.feature.trade.JumpPorts
 import com.couli.feature.trade.PurchasePending
 import com.couli.feature.trade.PurchasePhase
 import com.couli.feature.trade.TradeTags
 import com.couli.feature.trade.UnavailableWebCodeAuthorizer
 import java.io.File
 import java.time.Duration
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.inject.Provider
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -141,6 +152,16 @@ class AppAgentIntegrationTest {
     private val consentBodies = mutableListOf<String>()
     private var env = "test"
     private var portEnabled = true
+    private val privacyStore = MemoryStore()
+    private var onConclusionChanging: () -> Unit = {}
+
+    /** 查过哪些平台的 App 装没装。 */
+    private val installedChecks = mutableListOf<String>()
+    private var consentPrompts = 0
+
+    /** 会员购买的埋点队列与它报出去的事件（一行一条 JSON）。 */
+    private val reported = mutableListOf<String>()
+    private lateinit var tracked: TrackerQueue
 
     /** openLink 的请求（路径与幂等键）与脚本化回答（R1-02 / R1-03）。 */
     private val openRequests = mutableListOf<Pair<String, String?>>()
@@ -263,6 +284,15 @@ class AppAgentIntegrationTest {
         override var withdrawalCleanupPending: Boolean = false
     }
 
+    private inner class RecordingPorts(
+        private val real: JumpPorts,
+    ) : JumpPorts by real {
+        override fun installed(platform: String): String {
+            installedChecks += platform
+            return real.installed(platform)
+        }
+    }
+
     private object Device : DeviceCredentials {
         override val deviceId: String = "device-fixture-ABC123"
         override val installSecret: String = "install-fixture"
@@ -301,10 +331,12 @@ class AppAgentIntegrationTest {
     private fun launch(
         user: String? = "user-a",
         withTrade: Boolean = false,
+        /** 接真实会话身份与埋点队列的购买（淘口令只给登录着的那个人）；给了它 [withTrade] 不用再给。 */
+        memberTrade: Boolean = false,
         extra: @Composable () -> Unit = {},
     ) {
         gate =
-            PrivacyGate(MemoryStore(), clock = { clock }, bundledPolicyVersion = "3").apply { retryScheduler = RetryScheduler { _, _ -> } }
+            PrivacyGate(privacyStore, clock = { clock }, bundledPolicyVersion = "3").apply { retryScheduler = RetryScheduler { _, _ -> } }
         privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { clock }).also { it.coldStart() }
         val environment = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.also { it.settleAtStartup() }
         tokens = if (user == null) MemorySessionTokens() else MemorySessionTokens("access-$user", "refresh-$user", "full", user)
@@ -321,6 +353,8 @@ class AppAgentIntegrationTest {
                 initialUpdate = UpdateCheck.OK,
             )
         privacy.onConclusionChanged { routing.privacy.value = it }
+        // 排在外壳与 AppAgent 的订阅之前：结论已经变了、页面还没跟着变的那一刻
+        privacy.onConclusionChanged(beforeRouting = true) { onConclusionChanging() }
         api =
             ApiClient(
                 identity = ClientIdentity(appId = "couli", platform = "android", appVersion = "1.0.0", build = "1", channel = "official"),
@@ -358,7 +392,9 @@ class AppAgentIntegrationTest {
                     track = { events += it },
                     serverForced = {},
                     trade =
-                        if (withTrade) {
+                        if (memberTrade) {
+                            tradeOfTheMember()
+                        } else if (withTrade) {
                             AppTrade(
                                 api = ApiClientPageApi(api),
                                 store = null,
@@ -401,6 +437,35 @@ class AppAgentIntegrationTest {
     }
 
     // ---------------------------------------------------------------- 工具
+
+    private fun tradeOfTheMember(): AppTrade {
+        val queue =
+            TrackerQueue(
+                readFile = { null },
+                writeFile = {},
+                sink = { reported.addAll(it) },
+                privacy = PrivacyStateRaw.CONSENTED,
+                userId = { null },
+                deviceId = "fixture-device",
+                platform = ClientPlatformRaw.ANDROID,
+                appVersion = "1.0.0",
+                sessionId = "fixture-session",
+                clock = { 0L },
+                canUpload = { true },
+            ).also { tracked = it }
+        return AppTrade(
+            api = ApiClientPageApi(api),
+            store = null,
+            routing = routing,
+            tracker = Provider { queue },
+            baichuan = UnavailableBaichuan(),
+            webCode = UnavailableWebCodeAuthorizer,
+            ports = RecordingPorts(AndroidJumpPorts(context)),
+            consentPrompt = { consentPrompts += 1 },
+            sessionAccount = api::activeUserId,
+            sessionIdentity = api::sessionIdentity,
+        )
+    }
 
     private fun open(route: String) {
         composeRule.runOnUiThread { routing.router.open(RouteRequest(route, JsonObject(emptyMap()), RouteSource.IN_APP)) }
@@ -839,9 +904,9 @@ class AppAgentIntegrationTest {
         settle()
     }
 
-    private fun buyFirstProduct() {
+    private fun buyFirstProduct(reply: List<String> = fixtureLines("normal")) {
         send()
-        push(fixtureLines("normal"))
+        push(reply)
         val before = openRequests.size
         clickBuy()
         idleUntil {
@@ -874,6 +939,123 @@ class AppAgentIntegrationTest {
         // 已释放的执行器在入口同步拒绝（不进加载态）
         quiet { old.state.value.phase != PurchasePhase.LOADING }
         assertEquals(before, openRequests.size)
+    }
+
+    /** 系统剪贴板里的文字；没有内容为 null。 */
+    private fun clipboardText(): String? =
+        context
+            .getSystemService(ClipboardManager::class.java)
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
+
+    /** 淘口令方案，[expireAt] 到期。 */
+    private fun tpwdReply(expireAt: String = "2099-10-22T11:00:00+08:00"): MockResponse =
+        json(
+            """{"code":0,"msg":"","data":{"attempt_id":"attempt-1","jump":{"primary":{"type":"copy_tpwd","value":"$TPWD"},""" +
+                """"fallbacks":[],"expire_at":"$expireAt"},"price_changed":false,"old_final_price_fen":5990,""" +
+                """"new_final_price_fen":5990,"new_link_id":null,"requote_failed":false,"new_rebate_min_fen":200,""" +
+                """"new_rebate_max_fen":200,"no_rebate_cause":null,"availability":"ok",""" +
+                """"quoted_at":"2026-10-06T10:00:05+08:00"},"trace_id":"trace-000128"}""",
+        )
+
+    /** 对话里第一件商品换成淘宝的，点它的购买。 */
+    private fun buyFirstTaobaoProduct() =
+        buyFirstProduct(
+            fixtureLines("normal").map { it.replace("\"jd:", "\"taobao:").replace("\"platform\":\"jd\"", "\"platform\":\"taobao\"") },
+        )
+
+    /** 那张卡的【复制淘口令】。按钮的文字在它的子节点上：在未合并的树里找。 */
+    private fun copyButton(): SemanticsNodeInteraction {
+        val copy = hasClickAction() and hasAnyDescendant(hasText(COPY_CODE)) and hasAnyAncestor(hasTestTag(AgentTags.buy("c1", "c2")))
+        return composeRule.onNode(copy, useUnmergedTree = true)
+    }
+
+    private fun tapCopy() {
+        val button = copyButton()
+        runCatching { button.performScrollTo() }
+        button.performClick()
+        settle()
+    }
+
+    /** AI 对话里的外跳记在 AI 页上（link_jump 的 page）。 */
+    @Test
+    fun aJumpFromTheChatIsReportedFromTheChat() {
+        launch(memberTrade = true)
+        openReply = { tpwdReply() }
+        buyFirstTaobaoProduct()
+        tapCopy()
+        assertEquals("前提：复制了", TPWD, clipboardText())
+        composeRule.runOnUiThread { tracked.flush() }
+        val sent = reported.map { Json.parseToJsonElement(it).jsonObject }
+        val jumps = sent.filter { it.getValue("name").jsonPrimitive.content == "link_jump" }
+        assertEquals(listOf("AgentChat"), jumps.map { it.getValue("page").jsonPrimitive.content })
+    }
+
+    /** 对话里的口令过期、重新要时链接失效（30144）：那张卡的按钮回到购买，再点照常发一次，不停在【复制淘口令】上。 */
+    @Test
+    fun aCodeWhoseLinkIsGoneGivesTheChatCardItsPurchaseButtonBack() {
+        launch(memberTrade = true)
+        openReply = { tpwdReply(expireAt = Instant.now().plusMillis(CODE_VALID_MS).toString()) }
+        buyFirstTaobaoProduct()
+        copyButton().assertExists("前提：按钮换成【复制淘口令】")
+        // 口令按真实的墙上时钟判过期
+        Thread.sleep(CODE_VALID_MS + 1)
+        openReply = { json("""{"code":30144,"msg":"","data":{},"trace_id":"trace-000130"}""") }
+        tapCopy()
+        idleUntil { openRequests.size == 2 && replayAnswered() }
+        settle()
+        copyButton().assertDoesNotExist()
+        assertNull("不复制", clipboardText())
+        clickBuy()
+        idleUntil { openRequests.size == 3 && replayAnswered() }
+        assertEquals("再点照常发一次", 3, openRequests.size)
+        assertEquals("每次一个新键", 3, openRequests.distinctBy { it.second }.size)
+    }
+
+    /** AI 对话里的淘宝商品：要到淘口令之后按钮换成【复制淘口令】，点了才写剪贴板，不重新要方案（BR-ATTR-27 淘宝行、BR-TEXT-14 表 C）。 */
+    @Test
+    fun aTaobaoCodeBoughtFromTheChatIsCopiedByTheButtonOfThatCard() {
+        launch(memberTrade = true)
+        openReply = { tpwdReply() }
+        buyFirstTaobaoProduct()
+        copyButton().assertExists("这张卡的按钮没有换成【复制淘口令】")
+        assertEquals("别的卡不换", 1, composeRule.onAllNodes(hasText(COPY_CODE)).fetchSemanticsNodes().size)
+        assertNull("没点不复制", clipboardText())
+        tapCopy()
+        assertEquals("点了写进剪贴板", TPWD, clipboardText())
+        assertEquals("不重新要方案", 1, openRequests.size)
+    }
+
+    /**
+     * 还没对隐私政策做决定时，AI 页的购买先去补同意：不查本机装没装平台 App，不发 open（BR-ID-11）。没有明确同意时对话会清空、旧卡片的点击也不再受理，
+     * 页面上造不出这一下，所以直接交给这一页的购买执行器，时机是结论刚变、执行器还没被释放。
+     */
+    @Test
+    fun buyingInTheChatBeforeDecidingOnPrivacyAsksForConsentOnly() {
+        launch(memberTrade = true)
+        openReply = { json("""{"code":50001,"msg":"","data":{},"trace_id":"trace-000129"}""") }
+        buyFirstProduct()
+        val executor = checkNotNull(agent.purchaseController())
+        val checked = installedChecks.size
+        assertTrue("前提：同意之后点购买会查装没装", checked > 0)
+        assertEquals("前提：没有去补同意", 0, consentPrompts)
+        var tappedIn: PrivacyState? = null
+        onConclusionChanging = {
+            tappedIn = privacy.conclusion
+            executor.buy(executor.currentCard, "AgentChat.card.buy")
+        }
+        composeRule.runOnUiThread {
+            privacyStore.decisionRaw = "not_decided"
+            privacy.disagree()
+        }
+        settle()
+        assertEquals("前提：点的那一刻还没决定", PrivacyState.NOT_DECIDED, tappedIn)
+        assertEquals("去补同意", 1, consentPrompts)
+        assertEquals("不查装没装", checked, installedChecks.size)
+        assertEquals("不发 open", 1, openRequests.size)
+        assertFalse("对话清空，没有购买按钮可点", has(AgentTags.buy("c1", "c2")))
     }
 
     @Test
@@ -923,6 +1105,93 @@ class AppAgentIntegrationTest {
                 .snapshot.value.turns
                 .isEmpty(),
         )
+    }
+
+    /**
+     * 游客点的商品登录后才知道买不了（BR-PRICE-14、BR-PRICE-08）：那张卡在游客的对话里，会员的新对话什么都不多，原因用说明框说；共用的记录照记。
+     */
+    @Test
+    fun anOffShelfAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30141, "商品已下架")
+
+    @Test
+    fun anUnsupportedAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30121, "京东这个商品暂不支持返利")
+
+    @Test
+    fun aNotPromotedAnswerAfterSigningInStaysOutOfTheNewConversation() = assertExplainedOutsideTheNewConversation(30148, "这件商品暂无返利")
+
+    private fun assertExplainedOutsideTheNewConversation(
+        code: Int,
+        sentence: String,
+    ) {
+        val answer = signInDuringPurchase(code)
+        assertEquals(AgentPhase.READY, agent.controller.value!!.currentPhase)
+        send("会员自己问的")
+        push(fixtureLines("normal"))
+        val feed = {
+            agent.controller.value!!
+                .snapshot.value.feed
+        }
+        val before = feed()
+        assertEquals("前提：新对话里只有会员自己的一轮", 1, before.size)
+        answer()
+        assertEquals("$code 新对话没有多东西", before.map { it.key }, feed().map { it.key })
+        assertFalse(has(AgentTags.GONE))
+        assertSaidInDialog(sentence)
+        assertEquals("$code 照样记下", code, agent.trade!!.unbuyable.code("jd", "jd:demo-0001"))
+    }
+
+    /** 对话此刻没有显示（没加载出来）：同样退回说明框，标题就是那一句。 */
+    @Test
+    fun withoutAConversationAnUnsupportedProductIsExplainedInADialog() = assertExplainedWithoutAConversation(30121, "京东这个商品暂不支持返利")
+
+    @Test
+    fun withoutAConversationAProductNotPromotedIsExplainedInADialog() = assertExplainedWithoutAConversation(30148, "这件商品暂无返利")
+
+    private fun assertExplainedWithoutAConversation(
+        code: Int,
+        sentence: String,
+    ) {
+        val answer =
+            signInDuringPurchase(code) {
+                port.current = AgentHttpResult(false, 500, 50001, "error", JsonObject(emptyMap()), "trace", null)
+            }
+        assertNotEquals("前提：对话没加载出来", AgentPhase.READY, agent.controller.value!!.currentPhase)
+        answer()
+        assertSaidInDialog(sentence)
+    }
+
+    /** 游客点购买 → 去登录 → 登录后按原键续买，答复先扣着。返回的函数放出 [code]，等执行器处理完。 */
+    private fun signInDuringPurchase(
+        code: Int,
+        beforeSigningIn: () -> Unit = {},
+    ): () -> Unit {
+        launch(user = null, withTrade = true)
+        openReply = { json("""{"code":10001,"msg":"","data":{},"trace_id":"trace-000125"}""") }
+        buyFirstProduct()
+        assertEquals("Login", topRoute())
+        val held = CountDownLatch(1)
+        openReply = {
+            held.await(HELD_SECONDS, TimeUnit.SECONDS)
+            json("""{"code":$code,"msg":"","data":{},"trace_id":"trace-000126"}""")
+        }
+        beforeSigningIn()
+        composeRule.runOnUiThread {
+            tokens.save("access-b", "refresh-b", "full", "user-b")
+            routing.updateSession(SessionState.PHONE_BOUND, resumePending = true)
+        }
+        settle()
+        open("AgentChat")
+        idleUntil { openRequests.size >= 2 }
+        assertEquals("原来的链接、原来的键", openRequests[0], openRequests[1])
+        return {
+            held.countDown()
+            quiet { replayAnswered() }
+        }
+    }
+
+    private fun assertSaidInDialog(sentence: String) {
+        composeRule.onNode(hasText(sentence) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertExists()
+        composeRule.onNode(hasText("搜相似商品") and hasClickAction() and hasAnyAncestor(isDialog())).assertExists()
     }
 
     @Test
@@ -1029,48 +1298,39 @@ class AppAgentIntegrationTest {
         assertNotEquals(k1, k4)
         assertNotEquals(k2, k4)
         timeoutNow()
-        // ⑤ 点 P2 得到 30141：只有第二轮的 P2 回写为下架，第一轮同编号的 P1 不动
+        // ⑤ 点 P2 得到 30141：两张历史卡都不动，末尾说明是哪一件（BR-PRICE-14）
         openReply = { json("""{"code":30141,"msg":"","data":{},"trace_id":"trace-000127"}""") }
         clickBuyIn(1)
         idleUntil { openRequests.size >= 5 }
         assertTrue(openRequests[4].first.contains(LINK_2))
         assertNotEquals(k2, openRequests[4].second)
         idleUntil {
-            agent
-                .purchaseController()
-                ?.state
-                ?.value
-                ?.phase != PurchasePhase.LOADING
+            agent.controller.value!!
+                .snapshot.value.gone
+                .isNotEmpty()
         }
         settle()
         val after =
             agent.controller.value!!
-                .snapshot.value.turns
+                .snapshot.value
         assertEquals(
-            "off_shelf",
-            availabilityOf(
-                after[1]
-                    .cards
-                    .first()
-                    .products
-                    .first()
-                    .json,
-            ),
+            listOf("ok", "ok"),
+            after.turns.map {
+                availabilityOf(
+                    it.cards
+                        .first()
+                        .products
+                        .first()
+                        .json,
+                )
+            },
         )
-        assertEquals(
-            "ok",
-            availabilityOf(
-                after[0]
-                    .cards
-                    .first()
-                    .products
-                    .first()
-                    .json,
-            ),
-        )
+        val said = after.gone.single()
+        assertEquals("商品已下架" to after.turns.size, said.text to said.after)
+        assertEquals("说的是 P2", (p2.json["title"] as JsonPrimitive).content, said.title)
     }
 
-    /** 京东这个商品暂不支持返利（30121）：原因留在弹框里，能去【搜相似商品】；对话里的卡不改。 */
+    /** 京东这个商品暂不支持返利（30121）：不弹框，对话末尾说明原因，能【换一批】或【搜相似商品】；对话里的卡不改。再点同一件不再发请求。 */
     @Test
     fun anUnsupportedProductKeepsItsReasonAndItsCard() {
         launch(withTrade = true)
@@ -1095,16 +1355,26 @@ class AppAgentIntegrationTest {
         }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
         settle()
-        composeRule.onNode(hasText("京东这个商品暂不支持返利") and hasAnyAncestor(isDialog())).assertExists()
+        assertEquals("不弹框", 0, composeRule.onAllNodes(isDialog()).fetchSemanticsNodes().size)
+        val inGone = hasAnyAncestor(hasTestTag(AgentTags.GONE))
+        composeRule.onNode(hasText("京东这个商品暂不支持返利") and inGone, useUnmergedTree = true).assertExists()
         composeRule.onNode(hasText("仍去购买", substring = true)).assertDoesNotExist()
+        composeRule.onNodeWithTag(AgentTags.GONE_REFRESH).assertExists()
         assertEquals("历史卡不改", before, products())
-        composeRule.onNode(hasText("搜相似商品") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        clickBuy()
+        assertEquals("已经知道买不了，不再发请求", 1, openRequests.size)
+        assertEquals(
+            "末尾已经是这一件，不重复加",
+            1,
+            agent.controller.value!!
+                .snapshot.value.gone.size,
+        )
+        composeRule.onNodeWithTag(AgentTags.GONE_SEARCH).performClick()
         settle()
         assertEquals("Search", topRoute())
-        assertEquals(1, openRequests.size)
     }
 
-    /** 用户已经取消，30121 晚到：不弹框，对话里的卡不改。 */
+    /** 用户已经取消，30121 晚到：不弹框、末尾也不说，对话里的卡不改。 */
     @Test
     fun anUnsupportedProductAnsweredAfterCancellingSaysNothing() {
         launch(withTrade = true)
@@ -1223,6 +1493,9 @@ class AppAgentIntegrationTest {
 
         val META: String by lazy { fixtureLines("normal").first() }
 
+        const val TPWD = "FIXTURE-TPWD"
+        const val COPY_CODE = "复制淘口令"
+        const val CODE_VALID_MS = 3_000L
         const val LINK_1 = "019a0000-0000-7000-8000-000000000301"
         const val LINK_2 = "019a0000-0000-7000-8000-000000000391"
 

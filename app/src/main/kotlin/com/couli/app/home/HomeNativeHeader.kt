@@ -27,9 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.app.clipboard.AppClipboard
-import com.couli.app.clipboard.HomeClipboardTop
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.me.AppMe
 import com.couli.app.share.HomePromotions
@@ -54,11 +52,11 @@ object HomeNativeHeader {
 }
 
 /**
- * 首页列表的原生头部项，自上而下（app-home §2，第 4 批）：剪贴板提示条与内联提示 → 平台返利 → 互动卡组 → 会员「我的返利」/ 游客的登录引导。
+ * 首页列表的原生头部项，自上而下（app-home §2，第 4 批）：平台返利 → 互动卡组 → 会员「我的返利」/ 游客的登录引导。
  * 键一律走 [HomeListKeys.header]（不进 SDUI 卡片命名空间，共性第 24 条）；每项限宽 600、左右 16，与 SDUI 卡同一宽度。
  * [rebate] 为 false（基本模式、只读首页、只测外壳）时没有平台栏和卡组，游客价值卡用压矮的那一张。首页任何情况都不放粘贴入口（D-29）。
  * [guest] 来自可观察的会话状态：登录后立即撤掉价值卡，不等新首页加载。
- * 有分享提示时带上它的编号（[HomeHeaderItems.reveal]），列表据此回到顶部让提示条露出来。
+ * 邀请与系统分享的提示条浮在底栏上方（外壳里的 HomeClipboardTop），不在列表里。
  */
 @Composable
 internal fun rememberHomeNativeHeader(
@@ -70,15 +68,8 @@ internal fun rememberHomeNativeHeader(
     deck: DeckMemory = remember { DeckMemory() },
 ): HomeHeaderItems {
     val login by rememberUpdatedState(onLogin)
-    val prompt = clipboard?.let { board -> board.prompt.collectAsStateWithLifecycle().value }
-    val reveal = prompt?.takeIf { it.share }?.id
-    return remember(clipboard, guest, rebate, member, deck, reveal) {
-        HomeHeaderItems(reveal) {
-            if (clipboard != null) {
-                item(key = HomeListKeys.header("clipboard"), contentType = "home_native") {
-                    NativeItem { HomeClipboardTop(clipboard) }
-                }
-            }
+    return remember(clipboard, guest, rebate, member, deck) {
+        HomeHeaderItems {
             if (rebate && clipboard != null) {
                 val desk = clipboard.rebateLookup
                 item(key = HomeListKeys.header("platforms"), contentType = "home_native") {

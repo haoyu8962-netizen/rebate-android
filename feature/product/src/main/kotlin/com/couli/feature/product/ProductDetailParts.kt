@@ -88,6 +88,13 @@ internal fun BottomBarFrame(content: @Composable (Modifier) -> Unit) {
     }
 }
 
+/** 没有底栏时，上面那一行说明的底让开导航栏。 */
+@Composable
+internal fun BottomBarInset() {
+    val navigation = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxWidth().height(maxOf(navigation, CouliSpacing.space2)).background(CouliColors.backgroundSurface))
+}
+
 /**
  * 底栏排法（G-D13）：左侧图标入口 + 主按钮占余宽；按测量放不下（主按钮文字一行的宽 > 余宽，窄屏 + 大字号）时改两行：
  * 上行左对齐入口，下行通栏主按钮（按钮文字可折行、不省略）。没有入口时主按钮通栏。

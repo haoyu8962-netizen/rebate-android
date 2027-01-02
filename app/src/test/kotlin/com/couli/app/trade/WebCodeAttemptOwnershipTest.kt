@@ -3,6 +3,7 @@ package com.couli.app.trade
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.feature.trade.AuthStepResult
@@ -36,8 +37,15 @@ internal class TaggedWebCodeAttempts : WebCodeAttemptStore {
         state: String,
         nowMillis: Long,
         accountTag: String?,
+    ) = record(state, nowMillis, accountTag, null)
+
+    override fun record(
+        state: String,
+        nowMillis: Long,
+        accountTag: String?,
+        purchase: String?,
     ) {
-        attempt = WebCodeAttempt(webCodeSha256(state), nowMillis, accountTag)
+        attempt = WebCodeAttempt(webCodeSha256(state), nowMillis, accountTag, purchase)
     }
 
     override fun current(): WebCodeAttempt? = attempt
@@ -130,6 +138,21 @@ class WebCodeAttemptOwnershipTest {
             assertNull("自己的记录照样删（热路径不变）", attempts.current())
         }
 
+    /** 由购买发起的授权记下是哪次购买发起的（BR-ID-17「绑定 link_id」）；没说是谁发起的（授权管理页）就没有。 */
+    @Test
+    fun o05_theAuthorizerRecordsThePurchaseThatStartedIt() =
+        runTest {
+            val attempts = TaggedWebCodeAttempts()
+            val authorizer = BrowserWebCodeAuthorizer(launcher, inbox, attempts, signal, clock = { now }, accountTag = { TAG_A })
+            backgroundScope.async { authorizer.authorize(URL_A, STATE_A, PURCHASE) }
+            runCurrent()
+            assertEquals("连同发起它的购买", WebCodeAttempt(webCodeSha256(STATE_A), now, TAG_A, PURCHASE), attempts.current())
+            backgroundScope.async { authorizer.authorize(URL_B, STATE_B) }
+            runCurrent()
+            assertEquals("后一次不是购买发起的", WebCodeAttempt(webCodeSha256(STATE_B), now, TAG_A, null), attempts.current())
+            assertEquals("都照常打开授权页", listOf(URL_A, URL_B), launcher.opened)
+        }
+
     // ---------------------------------------------------------------- SharedPreferences 实现
 
     @Test
@@ -166,7 +189,42 @@ class WebCodeAttemptOwnershipTest {
         assertEquals("新的覆盖旧的，旧标签不留", WebCodeAttempt(webCodeSha256(STATE_B), 2L, null), store.current())
     }
 
+    @Test
+    fun p04_theStoreKeepsThePurchaseThatStartedTheAttempt() {
+        SharedPreferencesWebCodeAttempts(prefs).record(STATE_A, 42L, TAG_A, PURCHASE)
+        assertEquals(
+            "新建实例（进程重启）读得回",
+            WebCodeAttempt(webCodeSha256(STATE_A), 42L, TAG_A, PURCHASE),
+            SharedPreferencesWebCodeAttempts(prefs).current(),
+        )
+    }
+
+    /** 新的尝试没有标识（授权管理页发起）：不留上一次的。 */
+    @Test
+    fun p05_aNewerAttemptDoesNotInheritThePurchase() {
+        val store = SharedPreferencesWebCodeAttempts(prefs)
+        store.record(STATE_A, 1L, TAG_A, PURCHASE)
+        assertEquals("前提：记下了", PURCHASE, store.current()?.purchase)
+        for (record in listOf({ store.record(STATE_B, 2L, TAG_A) }, { store.record(STATE_B, 2L, TAG_A, null) })) {
+            store.record(STATE_A, 1L, TAG_A, PURCHASE)
+            record()
+            assertEquals(WebCodeAttempt(webCodeSha256(STATE_B), 2L, TAG_A, null), store.current())
+        }
+    }
+
+    /** 旧版本写下的三项：照样读得出，没有标识。 */
+    @Test
+    fun p06_aRecordOfAnOlderVersionHasNoPurchase() {
+        prefs.edit {
+            putString("state_sha256", webCodeSha256(STATE_A))
+            putLong("started_at", 42L)
+            putString("account_tag", TAG_A)
+        }
+        assertEquals(WebCodeAttempt(webCodeSha256(STATE_A), 42L, TAG_A, null), SharedPreferencesWebCodeAttempts(prefs).current())
+    }
+
     private companion object {
+        const val PURCHASE = "fixture-purchase"
         const val STATE_A = "st_A-1"
         const val STATE_B = "st_B-2"
         const val URL_A = "https://oauth.taobao.com/authorize?state=st_A-1"

@@ -1,5 +1,6 @@
 package com.couli.core.agent
 
+import com.couli.core.clientcore.TextTable
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.generated.DefaultTexts
 
@@ -120,21 +121,21 @@ object AgentDraftTexts : AgentTexts {
     /** 带 {month} 的原文，留给 [format] 填；先取契约，再取钱包草稿（[WalletDraftTexts.text] 会去掉没填的占位）。 */
     private val WALLET_EARLIEST: String get() = DefaultTexts.text(EARLIEST_KEY) ?: WalletDraftTexts.DRAFTS[EARLIEST_KEY].orEmpty()
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable(DRAFTS::get)
 
-    /** 契约优先（texts.default.json），其次本表；都没有返回空串（不显示原始键）。带 {变量} 的原文原样返回，由 [format] 填。 */
-    override fun text(key: String): String = DefaultTexts.text(key) ?: DRAFTS[key].orEmpty()
+    /** 下发的文字 → 契约 → 本表（[TextTable]，BR-TEXT-12）；都没有返回空串（不显示原始键）。带 {变量} 的原文原样返回，由 [format] 填。 */
+    override fun text(key: String): String = TABLE.raw(key).orEmpty()
 
     /** 服务端给的一句话；服务端字典没接上时会把键名原样下发，这时换成本机的同键文字，不把键名显示给用户。 */
     fun resolve(serverText: String): String = text(serverText).ifEmpty { serverText }
 
     fun has(key: String): Boolean = DefaultTexts.text(key) != null || key in DRAFTS
 
-    /** 填 {变量}；仍有没填上的变量时去掉占位（不把占位符显示给用户）。 */
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示（不把占位符显示给用户）。 */
     fun format(
         key: String,
         vars: Map<String, String>,
-    ): String = vars.entries.fold(text(key)) { acc, (name, value) -> acc.replace("{$name}", value) }.replace(PLACEHOLDER, "")
+    ): String = TABLE.format(key, vars)
 
     /** 收益卡预估收益下的说明行（鸿蒙 R1-15）：「最早预计 11 月结算」+ 逾期时「入账核对中」，用 · 连接；都没有为空串。 */
     fun earningsCredit(
