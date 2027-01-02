@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 百川 SDK 端口（TB-APP-AUTH-AND 计划 §4.2）：逻辑层只经它和 SDK 打交道，不引用 SDK 的任何类。绑定层（`app/src/baichuanSdk` 的
@@ -49,6 +50,17 @@ interface BaichuanSdkPort {
         onSuccess: (token: String, expire: String?) -> Unit,
         onError: (code: Int, msg: String?) -> Unit,
     ) = showAuth(activity, appKey, onSuccess, onError)
+
+    /**
+     * `AlibcTrade.openByUrl` / `openByCode`：从前台 [activity] 直接打开淘宝 App。绑定层必须覆写它，缺省按没调起交回。
+     * 没拉起时 SDK 不保证回调，由 [SdkBaichuanAdapter] 计时。
+     */
+    fun open(
+        activity: Any,
+        target: BaichuanOpenTarget,
+        onSuccess: (code: Int) -> Unit,
+        onFailure: (code: Int) -> Unit,
+    ) = onFailure(CODE_NOT_LAUNCHED)
 
     /** `AlibcLogin.logout`：清掉 SDK 里的淘宝登录态；[onDone] 带是否成功（SDK 对同一次回调多次的，适配层只认第一次）。 */
     fun logout(onDone: (succeeded: Boolean) -> Unit)
@@ -138,6 +150,8 @@ class SdkBaichuanAdapter(
     private val main: CoroutineDispatcher = Dispatchers.Main,
     /** 取消判定的静默时长 T（Q1：默认 8 秒，实验定）。 */
     private val cancelTimeoutMillis: Long = CANCEL_TIMEOUT_MILLIS,
+    /** 等打开淘宝的回调的上限。 */
+    private val openTimeoutMillis: Long = OPEN_TIMEOUT_MILLIS,
     /** 诊断日志（绑定层以 TBAPPAUTH 标签输出）：只收事件、长度与格式，不收令牌和 msg 原文。 */
     private val diagnostics: (String) -> Unit = {},
     /** 耗时诊断用的时钟（毫秒，只取差值）：缺省单调时钟 [System.nanoTime]，单测注入虚拟时间。 */
@@ -240,10 +254,58 @@ class SdkBaichuanAdapter(
     }
 
     /**
-     * 百川打开商品页不在本单范围（只做授权，D10-3762 (5)）：不论 SDK 是否已就绪，一律报 [BaichuanOpenResult.INIT_FAILED]，与不可用实现、
-     * 改之前的骨架完全一样（执行器照旧记 sdk_init_failed、按 fallbacks 继续）。
+     * 打开淘宝（BR-ATTR-27 淘宝行）：没就绪（含撤回同意之后）是 [BaichuanOpenResult.INIT_FAILED]；没有前台页面、SDK 报错、抛异常、
+     * [openTimeoutMillis] 内没有回调都是 [BaichuanOpenResult.FAILED]，由执行器走服务端给的下一步。只认第一个回调；到时、调用方取消之后到的只记日志。
      */
-    override fun open(value: String): BaichuanOpenResult = BaichuanOpenResult.INIT_FAILED
+    override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult =
+        withContext(main) {
+            val front = activity()
+            when {
+                !ready -> {
+                    BaichuanOpenResult.INIT_FAILED
+                }
+
+                front == null -> {
+                    diagnostics("open refused reason=no_activity")
+                    BaichuanOpenResult.FAILED
+                }
+
+                else -> {
+                    withTimeoutOrNull(openTimeoutMillis) { callOpen(front, target) } ?: run {
+                        diagnostics("open timeout ms=$openTimeoutMillis")
+                        BaichuanOpenResult.FAILED
+                    }
+                }
+            }
+        }
+
+    private suspend fun callOpen(
+        front: Any,
+        target: BaichuanOpenTarget,
+    ): BaichuanOpenResult =
+        suspendCancellableCoroutine { continuation ->
+            val by = if (target is BaichuanOpenTarget.Url) "url" else "code"
+            val startedAt = nowMillis()
+            val returned = AtomicBoolean(false)
+
+            fun finish(
+                result: BaichuanOpenResult,
+                detail: String,
+            ) {
+                if (!returned.compareAndSet(false, true)) return
+                val late = if (continuation.isActive) "" else " late"
+                diagnostics("open by=$by$late result=$result $detail ms=${nowMillis() - startedAt}")
+                continuation.resume(result)
+            }
+            runCatching {
+                port.open(
+                    front,
+                    target,
+                    onSuccess = { code -> finish(BaichuanOpenResult.LAUNCHED, "code=$code") },
+                    onFailure = { code -> finish(BaichuanOpenResult.FAILED, "code=$code") },
+                )
+            }.onFailure { finish(BaichuanOpenResult.FAILED, "threw=${it.javaClass.simpleName}") }
+        }
 
     override suspend fun authorize(appKey: String): BaichuanAuthResult {
         val tappedAt = nowMillis()
@@ -717,6 +779,9 @@ class SdkBaichuanAdapter(
 
         /** 拉起请求到达时没有前台 Activity：等下一次 onResume 的上限（D10-3917），过了按 NotLaunched。 */
         const val RESUME_WAIT_MILLIS = 2_000L
+
+        /** 等打开淘宝的回调的上限：真机上成功回调在 0.4–1.2 秒内到（首次要拉 SDK 配置的较慢），不降级时失败可能根本不回调。 */
+        const val OPEN_TIMEOUT_MILLIS = 5_000L
 
         /** 初始化最多发起的次数：同意后 1 次 + 重试 1 次（BR-ATTR-27）。 */
         private const val MAX_INIT_ATTEMPTS = 2

@@ -463,11 +463,11 @@
     },
     {
       "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/SdkBaichuanAdapter.kt",
-      "h": "877afe093ed794d0662ae837bc7b9b950f3978e16305202960434ca7a019c540"
+      "h": "a1bf83a26f8bbada52486f7b0ed9af0d0c2f8371443e726986deee0e7edcbca3"
     },
     {
       "p": "core/tradejump/src/main/kotlin/com/couli/core/tradejump/TradeJumpModule.kt",
-      "h": "f8998bed6ca45c0d197cd6384cfcc785a08099531c6c84efc66f37cc15e509ae"
+      "h": "e009be89cad71ac7c791ca8e73a46fe5eabe5738c1948e71a9dd10e0479a9cea"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
@@ -559,7 +559,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "8806ba224eab8f11e33cbfbe30653e16e40d6829c3384759048f97aa2ff400fc"
+      "h": "a9ddc90e38e8c95e7626e3f92fe514b75492d77cc20299e4b70090c0ac12ff4d"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",
@@ -579,7 +579,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt",
-      "h": "ac4e0f3187fdb20c7ced2d1f7748fe2de0d7fd4b4702cf520de94382f4cd07fb"
+      "h": "c401794e98fd466e29b3580ae35ec68fb8145227ad5ca3c684f027065a778c90"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeServices.kt",

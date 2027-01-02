@@ -1251,7 +1251,8 @@ class OpenPurchaseController(
                 } finally {
                     setJumping(false)
                 }
-            if (left) return@launch
+            // 等打开淘宝的回调期间离开了，或换了人：结果不给新的人看，也不登记成他的外跳
+            if (!reportable(granted)) return@launch
             afterJump(jump, outcome)
         }
     }
@@ -2179,7 +2180,9 @@ class OpenPurchaseController(
 
     // ---------------------------------------------------------------- 工具
 
-    private fun busy(): Boolean = mutableState.value.phase == PurchasePhase.LOADING || mutableState.value.dialog != null
+    /** 请求在途、弹窗开着，或正在外跳（打开淘宝要等 SDK 回调，约一秒）：这时再点不重复发起。 */
+    private fun busy(): Boolean =
+        mutableState.value.phase == PurchasePhase.LOADING || mutableState.value.dialog != null || mutableJumping.value
 
     private fun grantPermit(attempt: PurchaseAttempt) {
         permit?.let {
@@ -2210,8 +2213,12 @@ class OpenPurchaseController(
     /** 外跳执行器「允许开始下一步」（共性第 40 条）：许可仍有效，且这张卡此刻仍可购买（平台状态、下架；不重复提示）。 */
     private fun continuable(granted: Permit): Boolean = allowed(granted) && purchasable(latestCard(granted.attempt), notify = false)
 
-    /** 外跳执行器「允许上报已执行步骤」（共性第 40 条）：只看尝试仍是当前的、没被取消、页面没离开（进入后台照常上报）。 */
-    private fun reportable(granted: Permit): Boolean = !granted.cancelled && granted.attempt === current && !left
+    /**
+     * 外跳执行器「允许上报已执行步骤」（共性第 40 条）：只看尝试仍是当前的、没被取消、页面没离开、没有确认换了人（进入后台照常上报）。
+     * 游客发起的不核对，与 [allowed] 一致。
+     */
+    private fun reportable(granted: Permit): Boolean =
+        !granted.cancelled && granted.attempt === current && !left && (openAccount == null || !switchedFrom(openAccount))
 
     /**
      * 此刻这张卡能发 open / 继续外跳（共性第 27、32 条）：所有发 open 与继续外跳的入口都经这里——点击、超时同键重试、授权后自动执行、

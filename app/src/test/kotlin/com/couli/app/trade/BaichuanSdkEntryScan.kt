@@ -10,7 +10,7 @@ internal object BaichuanSdkEntryScan {
     const val SDK_SET = "app/src/baichuanSdk"
     const val SDK_KOTLIN = "app/src/baichuanSdk/kotlin/com/couli/app/trade/baichuan"
 
-    /** 任务书的 7 个符号所在的 6 个类（InitStrategy 是 AlibcTradeSDK 的内部类，只经 AlibcTradeSDK 写）。 */
+    /** 授权用的 6 个类（InitStrategy 是 AlibcTradeSDK 的内部类，只经 AlibcTradeSDK 写），加上打开淘宝用的 7 个。 */
     val ALLOWED_SDK_CLASSES =
         listOf(
             "com.baichuan.nb_trade.core.AlibcTradeSDK",
@@ -19,13 +19,24 @@ internal object BaichuanSdkEntryScan {
             "com.randy.alibcextend.auth.AuthCallback",
             "com.alibaba.alibclogin.AlibcLogin",
             "com.alibaba.alibcprotocol.callback.AlibcLoginCallback",
+            "com.baichuan.nb_trade.AlibcTrade",
+            "com.alibaba.alibcprotocol.callback.AlibcTradeCallback",
+            "com.alibaba.alibcprotocol.param.AlibcBizParams",
+            "com.alibaba.alibcprotocol.param.AlibcDegradeType",
+            "com.alibaba.alibcprotocol.param.AlibcShowParams",
+            "com.alibaba.alibcprotocol.param.AlibcTaokeParams",
+            "com.alibaba.alibcprotocol.param.OpenType",
         )
 
-    /** 「会进容器的入口」：任务书点名的 9 个类 / 方法，加上同类的其余入口。按标识符整词认。 */
+    /** 淘宝 App 的包名（查装没装用）：sdk-root 里只放行这一个完整的包名。 */
+    private const val TAOBAO_PACKAGE = "com.taobao.taobao"
+
+    /**
+     * 「会进容器的入口」：按标识符整词认。openByUrl / openByCode 不在这里：它们是打开淘宝 App 的正式入口，由 member（只许经 AlibcTrade 调）、
+     * open-native（只许拉起淘宝 App、不降级到 SDK 的网页容器）和 init-triver-off（不装小程序容器）三条一起管住。
+     */
     val DENIED_NAMES =
         listOf(
-            "openByUrl",
-            "openByCode",
             "openByCodeOld",
             "buildTradeContext",
             "AlibcContainerManager",
@@ -61,7 +72,21 @@ internal object BaichuanSdkEntryScan {
             "InitStrategy" to listOf(".BEFORE_CALL_API"),
             "TopAuth" to listOf(".showAuthDialog("),
             "AlibcLogin" to listOf(".getInstance().logout("),
+            // 连第三 / 第四个实参一起定死：打开参数只能是 [NATIVE_ONLY] 那一份 show（传 null 会落到 SDK 缺省的打开方式）
+            "AlibcTrade" to listOf(".openByUrl(host,target.url,show,", ".openByCode(host,DETAIL_SUITE,item,show,"),
+            "OpenType" to listOf(".Native"),
+            "AlibcDegradeType" to listOf(".NONE"),
         )
+
+    /** open-native：每处 `AlibcShowParams(` 后面都要紧跟这一段（去空白后比）。 */
+    private const val NATIVE_ONLY = ").apply{openType=OpenType.NativedegradeType=AlibcDegradeType.NONE}"
+    private val SHOW_PARAMS = Regex("""(?<![$IDENT])AlibcShowParams\s*\(""")
+    private val SHOW_DECLARED = Regex("""(?<![$IDENT])val\s+show\s*=\s*$""")
+
+    /** 打开方式、降级方式的写入口（属性与 setter）：整个源码集只许出现在 [NATIVE_ONLY] 那一段里，造好之后不许再改。 */
+    private val SHOW_FIELDS = listOf("openType" to "setOpenType", "degradeType" to "setDegradeType")
+    private val TRIVER_OFF = Regex("""(?<![$IDENT])INIT_TRIVER_KEYtofalse(?![$IDENT])""")
+    private val TRIVER_KEY = Regex("""const\s+val\s+INIT_TRIVER_KEY\s*=\s*"initTriver"(?![$IDENT])""")
 
     private val ALLOWED_STRATEGIES = setOf("AlibcTradeSDK.InitStrategy.BEFORE_CALL_API", "InitStrategy.BEFORE_CALL_API")
 
@@ -127,6 +152,9 @@ internal object BaichuanSdkEntryScan {
     private val HEADER_LINE = Regex("""^\s*(import|package)\b""")
     private val WHITESPACE = Regex("""\s+""")
     private val IDENT_CHAR = Regex("[$IDENT]")
+
+    /** 不在两个标识符之间的空白：去掉它不会把相邻两句粘成一个词（`OpenType.Native` 换行后接 `degradeType`）。 */
+    private val LOOSE_SPACE = Regex("""\s+(?![\s$IDENT])|(?<![\s$IDENT])\s+""")
 
     /** 全限定类名：小写开头的包段（点号或斜杠）+ 大写开头的类名。 */
     private val FQ_CLASS = Regex("""(?<![$IDENT./])([a-z][a-z0-9_]*(?:[./][a-z][a-z0-9_]*)+)[./]([A-Z][$IDENT]*)""")
@@ -196,7 +224,27 @@ internal object BaichuanSdkEntryScan {
     private fun appPackage(pkg: String): Boolean =
         APP_PREFIXES.any { "$pkg.".startsWith(it) } && DENIED_APP_PREFIXES.none { "$pkg.".startsWith(it) }
 
-    private fun allowedChain(chain: String) = ALLOWED_SDK_CLASSES.any { chain == it || chain.startsWith("$it.") }
+    private fun allowedChain(chain: String) = chain == TAOBAO_PACKAGE || ALLOWED_SDK_CLASSES.any { chain == it || chain.startsWith("$it.") }
+
+    /** open-native：打开参数只许「拉起淘宝 App、不降级」，写法固定，认不出的一律按违规。 */
+    private fun nativeOnlyRules(
+        path: String,
+        code: String,
+        out: MutableList<String>,
+    ) {
+        for (m in SHOW_PARAMS.findAll(code)) {
+            val after = code.substring(m.range.last + 1).replace(WHITESPACE, "")
+            if (!after.startsWith(NATIVE_ONLY) || !SHOW_DECLARED.containsMatchIn(code.substring(0, m.range.first))) {
+                out += "$path:${lineOf(code, m.range.first)}: [open-native] 打开参数只许 val show，OpenType.Native + AlibcDegradeType.NONE"
+            }
+        }
+        for ((field, setter) in SHOW_FIELDS) {
+            val uses = Regex("""(?<![$IDENT])(?:$field|$setter)(?![$IDENT])""").findAll(code).toList()
+            uses.drop(SHOW_PARAMS.findAll(code).count()).forEach {
+                out += "$path:${lineOf(code, it.range.first)}: [open-native] $field 造好之后不许再改"
+            }
+        }
+    }
 
     /** 成员用法：每处「类名 + 紧跟的写法」→ 是否允许（[MEMBER_RULES]）。不看 import / package 行。 */
     fun memberUses(code: String): Map<String, Boolean> {
@@ -204,7 +252,7 @@ internal object BaichuanSdkEntryScan {
         val out = linkedMapOf<String, Boolean>()
         for ((name, allowed) in MEMBER_RULES) {
             for (m in Regex("""(?<![$IDENT])$name(?![$IDENT])""").findAll(text)) {
-                val after = text.substring(m.range.last + 1).take(MEMBER_LOOKAHEAD).replace(WHITESPACE, "")
+                val after = text.substring(m.range.last + 1).take(MEMBER_LOOKAHEAD).replace(LOOSE_SPACE, "")
                 val hit = allowed.firstOrNull { continues(after, it) }
                 val key = name + (hit ?: after.take(MEMBER_SNIPPET))
                 out[key] = (out[key] ?: true) && hit != null
@@ -213,11 +261,11 @@ internal object BaichuanSdkEntryScan {
         return out
     }
 
-    /** [after] 以 [allowed] 开头：以左括号结尾的写法后面就是实参；其余写法后面不能再接标识符字符（BEFORE_CALL_APIX 不算）。 */
+    /** [after] 以 [allowed] 开头：以左括号、逗号结尾的写法后面就是实参；其余写法后面不能再接标识符字符（BEFORE_CALL_APIX 不算）。 */
     private fun continues(
         after: String,
         allowed: String,
-    ) = after.startsWith(allowed) && (allowed.endsWith("(") || !IDENT_CHAR.matches(after.removePrefix(allowed).take(1)))
+    ) = after.startsWith(allowed) && (allowed.last() in "(," || !IDENT_CHAR.matches(after.removePrefix(allowed).take(1)))
 
     /** baichuanSdk 源码集的全部规则。[files] 的键是相对仓库根的路径。 */
     fun sdkSetViolations(files: Map<String, String>): List<String> {
@@ -234,6 +282,7 @@ internal object BaichuanSdkEntryScan {
             initResultRules(path, lexed, out)
             importRules(path, lexed.code, out)
             referenceRules(path, lexed.code, out)
+            nativeOnlyRules(path, lexed.code, out)
             denyRules(path, lexed.code, out)
         }
         if (initCalls != 1) out += "$SDK_SET: [init-once] AlibcTradeSDK.init( 要恰好一处，实际 $initCalls 处"
@@ -256,6 +305,10 @@ internal object BaichuanSdkEntryScan {
             val strategy = callArguments(lexed, call.range.last)?.lastOrNull()?.replace(WHITESPACE, "")
             if (strategy !in ALLOWED_STRATEGIES) {
                 out += "$path:${lineOf(lexed.bare, call.range.first)}: [init-strategy] 策略只能是 BEFORE_CALL_API，实际 $strategy（D10-3805）"
+            }
+            val params = callArguments(lexed, call.range.last).orEmpty().joinToString(",").replace(WHITESPACE, "")
+            if (!TRIVER_OFF.containsMatchIn(params) || !TRIVER_KEY.containsMatchIn(lexed.code)) {
+                out += "$path:${lineOf(lexed.bare, call.range.first)}: [init-triver-off] init 参数里要关掉小程序容器（initTriver = false）"
             }
         }
         STRATEGY_INIT.findAll(lexed.code).forEach { out += "$path:${lineOf(lexed.code, it.range.first)}: [init-strategy-init] 不得用 INIT 策略" }
@@ -514,9 +567,9 @@ internal object BaichuanSdkEntryScan {
                     .orEmpty()
                     .replace('/', '.')
                     .trimEnd('.')
-            if (!allowedChain(chain)) out += "$path:${lineOf(text, m.range.first)}: [sdk-root] 百川包名只许作为 6 个允许类的全限定名出现：$chain"
+            if (!allowedChain(chain)) out += "$path:${lineOf(text, m.range.first)}: [sdk-root] 百川包名只许作为允许类的全限定名出现：$chain"
         }
-        memberUses(code).filterValues { !it }.keys.forEach { out += "$path: [member] 不在 7 个允许符号里的用法：$it" }
+        memberUses(code).filterValues { !it }.keys.forEach { out += "$path: [member] 不在允许符号里的用法：$it" }
     }
 
     /** deny：上面的入口逐个点名，import 行也看。 */

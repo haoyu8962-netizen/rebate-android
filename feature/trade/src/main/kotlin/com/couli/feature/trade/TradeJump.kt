@@ -2,6 +2,7 @@ package com.couli.feature.trade
 
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonObject
@@ -97,12 +98,13 @@ class TradeJumpExecutor(
 ) {
     /**
      * 执行方案。每一步执行前（含 sdk 初始化这些等待之后）都复核：[allowed]（「允许开始下一步」：本次点击的续执行许可仍有效、
-     * 页面在前台，购买外跳还要平台此刻仍可购买）与 expire_at（[now] 已到或无法判定即停）；不满足即停止，这一步与之后的步骤不执行、不上报。
+     * 页面在前台，购买外跳还要平台此刻仍可购买）与 expire_at（[now] 已到或无法判定即停；淘宝按商品编号打开的一步没有链接，不受它限制，
+     * 契约 JumpPlan.expire_at）；不满足即停止，这一步与之后的步骤不执行、不上报。
      * 已执行步骤的上报只看 [reportable]（「允许上报已执行步骤」：尝试仍是当前的、没被取消；进入后台、平台此刻关闭都照常上报，APP-06b
      * 共性第 40 条），缺省与 [allowed] 相同。
      */
     @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod") // 方案、平台、安装状态、归属与许可逐项给
-    fun execute(
+    suspend fun execute(
         plan: JsonObject,
         platform: String,
         installed: String,
@@ -117,18 +119,18 @@ class TradeJumpExecutor(
         val app = installed.toBooleanStrictOrNull()
         val expireAt = expireAtMillis(plan)
 
-        fun halted(): Boolean {
+        fun halted(step: JsonObject): Boolean {
             if (expired || stopped) return true
             if (!allowed()) {
                 stopped = true
-            } else if (expireAt == null || now() >= expireAt) {
+            } else if (!opensByCode(step) && (expireAt == null || now() >= expireAt)) {
                 expired = true
             }
             return stopped || expired
         }
         val run =
             JumpPlanRunner.run(JumpPlanRunner.steps(plan), app) { _, step ->
-                if (halted()) return@run JumpTypes.FAILED
+                if (halted(step)) return@run JumpTypes.FAILED
                 val type = step.text("type").orEmpty()
                 val value = step.text("value").orEmpty()
                 if (offersTpwd(step, platform, identity)) {
@@ -139,7 +141,13 @@ class TradeJumpExecutor(
                 val result =
                     when (type) {
                         JumpTypes.SDK -> {
-                            sdk(value).also { if (it != JumpTypes.LAUNCHED) sdkFailed = true }
+                            sdk(step).also {
+                                if (it != JumpTypes.LAUNCHED) {
+                                    sdkFailed = true
+                                    // 等 SDK 回调期间许可已作废（进了后台、离开）：到此为止，不在后台走后备步骤，也不提示打不开
+                                    if (!allowed()) stopped = true
+                                }
+                            }
                         }
 
                         JumpTypes.SCHEME, JumpTypes.UNIVERSAL_LINK -> {
@@ -221,13 +229,41 @@ class TradeJumpExecutor(
             ).forEach(sink::report)
     }
 
-    private fun sdk(value: String): String {
+    private suspend fun sdk(step: JsonObject): String {
         // 下一次执行 sdk 步骤之前重试初始化 1 次（BR-ATTR-27 淘宝行）；仍不可用就跳过、记 sdk_init_failed
         if (!baichuan.ready && !baichuan.retryInitIfFailed()) return JumpTypes.SDK_INIT_FAILED
-        return when (baichuan.open(value)) {
+        // 只按 sdk 对象执行；缺参数、不认识的写法不臆造（03 §4.5），按失败走下一步
+        val target = (step["sdk"] as? JsonObject)?.let(::openTarget)
+        return when (target?.let { baichuan.open(it) }) {
             BaichuanOpenResult.LAUNCHED -> JumpTypes.LAUNCHED
             BaichuanOpenResult.INIT_FAILED -> JumpTypes.SDK_INIT_FAILED
-            BaichuanOpenResult.FAILED -> JumpTypes.FAILED
+            BaichuanOpenResult.FAILED, null -> JumpTypes.FAILED
+        }
+    }
+
+    /** 淘宝按商品编号打开的 sdk 步骤。 */
+    private fun opensByCode(step: JsonObject): Boolean =
+        step.text("type") == JumpTypes.SDK && (step["sdk"] as? JsonObject)?.text("open_by") == OPEN_BY_CODE
+
+    /** 契约 BaichuanOpen → 交给百川的目标，字段原样（BR-ATTR-05）；按商品编号打开必须有合格的推广位，没有就不打开（订单会没有归属）。 */
+    private fun openTarget(sdk: JsonObject): BaichuanOpenTarget? {
+        fun JsonObject.filled(key: String) = text(key)?.takeIf { it.isNotEmpty() }
+        if (sdk.text("provider") != "baichuan") return null
+        return when (sdk.text("open_by")) {
+            "url" -> {
+                sdk.filled("url")?.let(BaichuanOpenTarget::Url)
+            }
+
+            OPEN_BY_CODE -> {
+                val item = sdk.filled("item_id")?.takeIf { sdk.text("page") == "detail" }
+                val taoke = sdk["taoke"] as? JsonObject
+                val pid = taoke?.text("pid")?.takeIf(TAOBAO_PID::matches)
+                if (item != null && pid != null) BaichuanOpenTarget.Detail(item, pid, taoke.filled("relation_id")) else null
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -259,6 +295,10 @@ class TradeJumpExecutor(
 
     private companion object {
         const val TAOBAO = "taobao"
+        const val OPEN_BY_CODE = "code"
+
+        /** 契约 BaichuanTaoke.pid 的格式。 */
+        val TAOBAO_PID = Regex("""mm_\d+_\d+_\d+""")
 
         /** 执行器真的会去做的步骤；口令的那一步在用户点了之后另行上报。 */
         val LAUNCH_TYPES = setOf(JumpTypes.SDK, JumpTypes.SCHEME, JumpTypes.UNIVERSAL_LINK, JumpTypes.H5)

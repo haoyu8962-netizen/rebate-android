@@ -1146,6 +1146,34 @@ class AppOrdersIntegrationTest {
         composeRule.runOnUiThread { orders.followBackStackIds(emptySet()) }
     }
 
+    /** 淘宝先盖上来、凑狸进了后台，SDK 的成功回调才到：回来照样拉一次，之后不因这次再拉。 */
+    @Test
+    fun g07_theJumpReportedWhileAlreadyAwayStillCounts() {
+        launch()
+        synchronized(answers) { answers[PENDING_PATH] = { envelope(pendingTwo()) } }
+        lateinit var page: AppOrders.PendingPage
+        composeRule.runOnUiThread { page = orders.pendingFor("product-entry")!! }
+        val before = count(PENDING_PATH)
+        composeRule.runOnUiThread {
+            orders.onAppBackground()
+            page.jumped("taobao")
+            page.onStart()
+        }
+        idleUntil {
+            page.service.state.value.cards
+                .isNotEmpty()
+        }
+        assertEquals(before + 1, count(PENDING_PATH))
+        // 回来以后的下一次外跳：没离开过不拉
+        composeRule.runOnUiThread {
+            page.jumped("taobao")
+            page.onStart()
+        }
+        settle()
+        assertEquals(before + 1, count(PENDING_PATH))
+        composeRule.runOnUiThread { orders.followBackStackIds(emptySet()) }
+    }
+
     // ---------------------------------------------------------------- TECH-20（断网缓存）
 
     @Test

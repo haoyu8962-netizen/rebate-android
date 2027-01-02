@@ -26,16 +26,18 @@ import org.junit.Test
  * - scope：只许有 kotlin 目录里的 .kt、覆盖清单 AndroidManifest.xml、.gitkeep（扫描器只懂 Kotlin，别的语言不放行）；
  * - init-once：`AlibcTradeSDK.init(` 在整个源码集里恰好一处；
  * - init-strategy：那一处的最后一个实参是 `AlibcTradeSDK.InitStrategy.BEFORE_CALL_API`（或 `InitStrategy.BEFORE_CALL_API`）；
+ * - init-triver-off：init 参数里要带 `INIT_TRIVER_KEY to false`（`"initTriver"`）：第一次打开淘宝会触发完整初始化，不关就会去装小程序容器；
+ * - open-native：打开淘宝的参数只许 `OpenType.Native` + `AlibcDegradeType.NONE`（只拉起淘宝 App，不落到 SDK 自带的网页容器）；
  * - init-strategy-init：任何地方不得出现 `InitStrategy.INIT`；check-is-init：不得出现 `checkIsInit`；
  * - init-callback-silent（提交 4c，D10-3805：适配层不等 init 回调）：`AlibcTradeSDK.init(` 的实参里、AlibcTradeInitCallback 的实现里，
  *   不得出现 BaichuanSdkPort.init 交回结果的 onSuccess / onFailure（覆写声明 `fun onSuccess` 不算；接口的真名由 e04 核对）；
  * - init-sync（同上）：init 调用写在 `override fun init(onSuccess, onFailure)` 里，`runCatching { … }.exceptionOrNull()` 包住，
  *   紧跟 `if (t == null) { …; onSuccess() } else { …; onFailure(…) }`：没抛就同步交回成功，抛了就交回失败；别处不得转存、另外交回；
- * - import：import 只许是 6 个允许的百川类（不许别名、不许星号），或 Android / Kotlin / Java / 凑狸自己的包；
- * - fq：代码和字符串里的全限定类名同样只许是这 6 个类或上面那些包；
- * - sdk-root：代码和字符串里出现百川一族的包名根（点号或斜杠写法），必须是这 6 个类的全限定名开头（拦反射拼包名）；
+ * - import：import 只许是允许清单里的 13 个百川类（不许别名、不许星号），或 Android / Kotlin / Java / 凑狸自己的包；
+ * - fq：代码和字符串里的全限定类名同样只许是这些类或上面那些包；
+ * - sdk-root：代码和字符串里出现百川一族的包名根（点号或斜杠写法），必须是这些类的全限定名开头（拦反射拼包名），或淘宝 App 的完整包名；
  * - member：这几个类只许这样用——`AlibcTradeSDK.init(`、`AlibcTradeSDK.InitStrategy.BEFORE_CALL_API`、`TopAuth.showAuthDialog(`、
- *   `AlibcLogin.getInstance().logout(`；三个回调接口只当类型用。合起来就是任务书的 7 个符号；
+ *   `AlibcLogin.getInstance().logout(`、`AlibcTrade.openByUrl(` / `.openByCode(`、`OpenType.Native`、`AlibcDegradeType.NONE`；回调接口只当类型用；
  * - deny：「会进容器的入口」逐个点名，即使上面几条已经拦住也单独报；
  * - lex：注释去掉后再判（注释里写什么都行），字符串、模板、反引号照编译器的分法；没闭合算失败。
  * 源码集之外（e03 / r12）：app 除 baichuanSdk 与测试之外的源码集（main / debug / staging / release / debugFeatures / baichuanStub）和
@@ -69,7 +71,7 @@ class BaichuanSdkEntryGuardTest {
 
     private fun ruleIds(violations: List<String>): Set<String> = violations.mapNotNull { RULE_ID.find(it)?.groupValues?.get(1) }.toSet()
 
-    /** 一个最小的、合规的 baichuanSdk 源码集（7 个符号都用到）；反例在它上面改一处。 */
+    /** 一个最小的、合规的 baichuanSdk 源码集；反例在它上面改一处。 */
     private fun sample(extra: String = ""): Map<String, String> =
         mapOf(
             "$SDK_KOTLIN/AlibcSdkPort.kt" to PORT_SAMPLE + extra,
@@ -112,8 +114,8 @@ class BaichuanSdkEntryGuardTest {
     }
 
     @Test
-    fun e02_theScannerSeesTheSevenSymbolsInTheRealPort() {
-        // 证明扫描不是空转：真实 AlibcSdkPort 里认出了 6 个允许的 import，和 4 个类的允许用法（InitStrategy 那处算两个类各一次）
+    fun e02_theScannerSeesEveryAllowedSymbolInTheRealPort() {
+        // 证明扫描不是空转：真实 AlibcSdkPort 里认出了全部允许的 import，和每个类的允许用法（InitStrategy 那处算两个类各一次）
         val port = lex(sdkSetFiles().getValue("$SDK_KOTLIN/AlibcSdkPort.kt"))
         assertEquals(emptyList<String>(), port.problems)
         assertEquals(ALLOWED_SDK_CLASSES.toSet(), imports(port.code).map { it.path }.filter { it in ALLOWED_SDK_CLASSES }.toSet())
@@ -124,10 +126,14 @@ class BaichuanSdkEntryGuardTest {
                 "InitStrategy.BEFORE_CALL_API" to true,
                 "TopAuth.showAuthDialog(" to true,
                 "AlibcLogin.getInstance().logout(" to true,
+                "AlibcTrade.openByUrl(host,target.url,show," to true,
+                "AlibcTrade.openByCode(host,DETAIL_SUITE,item,show," to true,
+                "OpenType.Native" to true,
+                "AlibcDegradeType.NONE" to true,
             ),
             memberUses(port.code),
         )
-        for (type in listOf("AlibcTradeInitCallback", "AuthCallback", "AlibcLoginCallback")) {
+        for (type in listOf("AlibcTradeInitCallback", "AuthCallback", "AlibcLoginCallback", "AlibcTradeCallback")) {
             assertTrue("$type 当类型用", Regex("""(?<![A-Za-z0-9_$])$type(?![A-Za-z0-9_$])""").containsMatchIn(port.code))
         }
     }
@@ -199,7 +205,8 @@ class BaichuanSdkEntryGuardTest {
     @Test
     fun r05_importsAreAllowListed() {
         for (line in listOf(
-            "import com.baichuan.nb_trade.AlibcTrade",
+            "import com.baichuan.nb_trade.core.AlibcTradeBiz",
+            "import com.alibaba.alibcprotocol.param.*",
             "import com.alibaba.alibclogin.AlibcLogin as Login",
             "import com.randy.alibcextend.auth.*",
             "import com.baichuan.nb_trade.core.AlibcTradeSDK.InitStrategy.INIT",
@@ -215,7 +222,7 @@ class BaichuanSdkEntryGuardTest {
 
     @Test
     fun r06_fullyQualifiedReferencesAreAllowListedToo() {
-        assertCaughtWith("fq", "\nfun o(a: android.app.Activity) = com.baichuan.nb_trade.AlibcTrade.openByUrl(a, \"u\")\n")
+        assertCaughtWith("fq", "\nfun o() = com.baichuan.nb_trade.core.AlibcTradeBiz.turnOnDebug()\n")
         assertCaughtWith("fq", "\nval c = anetwork.channel.config.NetworkConfigCenter.isSpdyEnabled()\n")
         assertCaughtWith("fq", "\nval c = Class.forName(\"org.chromium.base.ContextUtils\")\n")
         assertCaughtWith("fq", "\nval c = com.alibaba.alibcprotocol.route.proxy.AlibcProxy.get(Any::class.java)\n")
@@ -227,11 +234,13 @@ class BaichuanSdkEntryGuardTest {
         assertCaughtWith("sdk-root", "\nval p = \"com/alibaba/alibcprotocol/container\"\n")
         assertCaughtWith("sdk-root", "\nval p = \"mtopsdk.mtop\"\n")
         assertCaughtWith("sdk-root", "\nval p = \"com.taobao.\" + name\n")
+        assertCaughtWith("sdk-root", "\nval p = \"com.taobao.taobao.Main\"\n")
+        assertEquals("淘宝 App 的包名放行", emptyList<String>(), sdkSetViolations(sample("\nval p = \"com.taobao.taobao\"\n")))
         assertCaughtWith("sdk-root", "\nval p = \"com.alibaba.alibclogin.AlibcLoginX\"\n")
     }
 
     @Test
-    fun r08_theFourSdkClassesMayOnlyBeUsedThroughTheSevenSymbols() {
+    fun r08_theSdkClassesMayOnlyBeUsedThroughTheListedSymbols() {
         for (use in listOf(
             "AlibcLogin.getInstance().init(cb)",
             "AlibcLogin.getInstance()",
@@ -241,6 +250,12 @@ class BaichuanSdkEntryGuardTest {
             "enumValueOf<AlibcTradeSDK.InitStrategy>(\"BEFORE_CALL_API\")",
             "with(TopAuth) { showAuthDialog(a, 0, \"n\", \"k\", cb) }",
             "Class.forName(\"com.alibaba.alibclogin.AlibcLogin\")",
+            "AlibcTrade::openByUrl",
+            "with(AlibcTrade) { openByUrl(a, u, s, t, m, c) }",
+            "OpenType.Auto",
+            "OpenType.valueOf(\"Auto\")",
+            "AlibcDegradeType.H5",
+            "AlibcDegradeType.Download",
         )) {
             assertCaughtWith("member", "\nfun m(cb: AuthCallback) { val x = $use }\n")
         }
@@ -261,15 +276,41 @@ class BaichuanSdkEntryGuardTest {
     @Test
     fun r10_codeHiddenBehindStringsThatLookLikeCommentsIsStillSeen() {
         for (line in listOf(
-            "val u = \"https://x\"; val y = AlibcTrade.openByUrl(a, u)",
-            "val u = \"/*\"; val y = AlibcTrade.openByUrl(a, u) // \"*/\"",
-            "val u = \"${'$'}{\"//\"}\" + AlibcTrade.openByUrl(a, u)",
-            "val u = \"\"\"a // b\"\"\" + AlibcTrade.openByUrl(a, u)",
-            "val q = '\"'; val y = AlibcTrade.openByUrl(a, u)",
-            "val y = AlibcTrade.`openByUrl`(a, u)",
+            "val u = \"https://x\"; val y = AlibcTrade.openByCodeOld(a, u)",
+            "val u = \"/*\"; val y = AlibcTrade.openByCodeOld(a, u) // \"*/\"",
+            "val u = \"${'$'}{\"//\"}\" + AlibcTrade.openByCodeOld(a, u)",
+            "val u = \"\"\"a // b\"\"\" + AlibcTrade.openByCodeOld(a, u)",
+            "val q = '\"'; val y = AlibcTrade.openByCodeOld(a, u)",
+            "val y = AlibcTrade.`openByCodeOld`(a, u)",
         )) {
-            assertCaughtWith("deny:openByUrl", "\n$line\n")
+            assertCaughtWith("deny:openByCodeOld", "\n$line\n")
         }
+    }
+
+    @Test
+    fun r16_openingTaobaoNeverFallsIntoTheSdkContainers() {
+        assertEquals("样本本身合规", emptyList<String>(), sdkSetViolations(sample()))
+        // 缺省的打开方式 / 降级方式会落到 SDK 自带的网页容器；写法认不出的同样拦
+        assertCaught("open-native", replaced("openType = OpenType.Native\n", "\n"))
+        assertCaught("open-native", replaced("degradeType = AlibcDegradeType.NONE\n", "\n"))
+        assertCaught("open-native", replaced("degradeType = AlibcDegradeType.NONE\n", "degradeType = other\n"))
+        assertCaughtWith("open-native", "\nval show = AlibcShowParams()\n")
+        assertCaughtWith("open-native", "\nval show = AlibcShowParams().also { it.openType = OpenType.Native }\n")
+        // 造好之后再改、改用别的参数打开，也拦
+        for (tail in listOf(
+            "\nfun f() { show.openType = show.openType.javaClass.enumConstants.first() }\n",
+            "\nfun f() { show.setOpenType(other) }\n",
+            "\nfun f() { with(show) { degradeType = other } }\n",
+        )) {
+            assertCaughtWith("open-native", tail)
+        }
+        assertCaught("open-native", replaced("val show =", "val other ="))
+        assertCaught("member", replaced("target.url, show, null", "target.url, null, null"))
+        assertCaughtWith("member", "\nfun f() { AlibcTrade.openByCode(host, DETAIL_SUITE, item, null, taoke, hashMapOf(), done) }\n")
+        // 小程序容器必须关
+        assertCaught("init-triver-off", replaced(", INIT_TRIVER_KEY to false", ""))
+        assertCaught("init-triver-off", replaced("INIT_TRIVER_KEY to false", "INIT_TRIVER_KEY to true"))
+        assertCaught("init-triver-off", replaced("INIT_TRIVER_KEY = \"initTriver\"", "INIT_TRIVER_KEY = \"initTriverX\""))
     }
 
     @Test
@@ -375,7 +416,7 @@ class BaichuanSdkEntryGuardTest {
         /** 在 SDK 回调里交回结果的类体（r13）。 */
         const val RELAY_BODY = "\n    override fun onSuccess() = onSuccess()\n    override fun onFailure(code: Int, msg: String?) = Unit\n"
 
-        /** 合规样本：照真实 AlibcSdkPort 的形状，7 个符号各用一次（提交 4c 起 init 照真实写法同步交回，满足 init-sync）。 */
+        /** 合规样本：照真实 AlibcSdkPort 的形状，每类符号至少用一次（提交 4c 起 init 照真实写法同步交回，满足 init-sync）。 */
         val PORT_SAMPLE =
             """
             |package com.couli.app.trade.baichuan
@@ -384,6 +425,11 @@ class BaichuanSdkEntryGuardTest {
             |import android.app.Application
             |import com.alibaba.alibclogin.AlibcLogin
             |import com.alibaba.alibcprotocol.callback.AlibcLoginCallback
+            |import com.alibaba.alibcprotocol.callback.AlibcTradeCallback
+            |import com.alibaba.alibcprotocol.param.AlibcDegradeType
+            |import com.alibaba.alibcprotocol.param.AlibcShowParams
+            |import com.alibaba.alibcprotocol.param.OpenType
+            |import com.baichuan.nb_trade.AlibcTrade
             |import com.baichuan.nb_trade.callback.AlibcTradeInitCallback
             |import com.baichuan.nb_trade.core.AlibcTradeSDK
             |import com.randy.alibcextend.auth.AuthCallback
@@ -398,7 +444,7 @@ class BaichuanSdkEntryGuardTest {
             |            runCatching {
             |                AlibcTradeSDK.init(
             |                    app,
-            |                    hashMapOf<String, Any>("timeout" to 5000),
+            |                    hashMapOf<String, Any>("timeout" to 5000, INIT_TRIVER_KEY to false),
             |                    object : AlibcTradeInitCallback {
             |                        override fun onSuccess() = Unit
             |
@@ -413,6 +459,19 @@ class BaichuanSdkEntryGuardTest {
             |    fun show(a: Activity, auth: AuthCallback) = TopAuth.showAuthDialog(a, 0, "凑狸", "key", auth)
             |
             |    fun logout(done: AlibcLoginCallback) = AlibcLogin.getInstance().logout(done)
+            |
+            |    fun open(host: Activity, target: BaichuanOpenTarget.Url, done: AlibcTradeCallback) {
+            |        val show =
+            |            AlibcShowParams().apply {
+            |                openType = OpenType.Native
+            |                degradeType = AlibcDegradeType.NONE
+            |            }
+            |        AlibcTrade.openByUrl(host, target.url, show, null, hashMapOf(), done)
+            |    }
+            |
+            |    private companion object {
+            |        const val INIT_TRIVER_KEY = "initTriver"
+            |    }
             |}
             |
             """.trimMargin()
@@ -426,7 +485,7 @@ class BaichuanSdkEntryGuardTest {
             |    com.alibaba.alibclogin.AlibcLogin.getInstance().logout(null)
             |    val r = androidx.appcompat.R.style.Theme_AppCompat_Light_NoActionBar
             |}
-            |// 注释里随便写：AlibcTrade.openByUrl、checkIsInit、InitStrategy.INIT、com.alibaba.triver
+            |// 注释里随便写：AlibcTrade.openByCodeOld、checkIsInit、InitStrategy.INIT、com.alibaba.triver
             |/* 块注释 /* 嵌套 */ AlibcContainerManager.loadUrl */
             |
             """.trimMargin()
@@ -446,8 +505,6 @@ class BaichuanSdkEntryGuardTest {
         /** 每个入口一条用法（类 / 方法按代码写，命名空间按反射字符串写，ariver 用斜杠写法）。 */
         val DENIED_USES =
             mapOf(
-                "openByUrl" to "AlibcTrade.openByUrl(a, u)",
-                "openByCode" to "AlibcTrade.openByCode(a, c)",
                 "openByCodeOld" to "AlibcTrade.openByCodeOld(a, c)",
                 "buildTradeContext" to "AlibcTrade.buildTradeContext(a)",
                 "AlibcContainerManager" to "AlibcContainerManager.loadUrl(r, a, b, c)",

@@ -33,6 +33,7 @@ import com.couli.core.router.SessionState
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import com.couli.feature.trade.JumpPorts
 import com.couli.feature.trade.UnavailableWebCodeAuthorizer
 import java.io.File
@@ -83,7 +84,7 @@ class BaichuanWiringTest {
 
         override fun retryInitIfFailed(): Boolean = false
 
-        override fun open(value: String): BaichuanOpenResult = BaichuanOpenResult.INIT_FAILED
+        override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult = BaichuanOpenResult.INIT_FAILED
 
         override val supportsSdkToken: Boolean get() = false
 

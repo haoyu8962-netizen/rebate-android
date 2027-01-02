@@ -18,6 +18,7 @@ import org.junit.Test
  * - p03：排除用的 glob 能盖住 SDK 里那 3 个库、3 种 ABI 的真实路径（java.nio 的 glob 语义，带不带前导斜杠都试），盖不到别的 so；
  * - p04：构建期断言只在 SDK 启用的 staging 注册；spec 里没写禁用文件名就不注册；
  * - p05：断言的文件名判定：任何目录、不分大小写都算命中，别的 so 和非 so 不算；
+ * - p08：必须有的条目（安全图片在原路径、V1 签名），缺一项报一项，并说清去哪里改；
  * - p06 / p07：断言读真实的 zip：有命中报出 APK 名和条目；没命中通过；一个 APK 都没有、APK 不存在、不是 zip 都算失败（fail-closed）。
  * 接线（AGP variant API、任务挂在 assemble / package 上）在 VendorSdkWiring.kt，build-logic 单测编不到 AGP，由锁内带 SDK 的 staging 构建确认。
  */
@@ -89,8 +90,10 @@ class VendorSdkPackagingTest {
             assertFalse("无包时 $type 不注册", VendorApkGuard.apkCheckRequired(spec, type, absent))
             assertFalse("配错时 $type 不注册", VendorApkGuard.apkCheckRequired(spec, type, rejected))
         }
-        val nothingForbidden = spec.copy(stagingJniExcludes = emptyList(), forbiddenApkFileNames = emptyList())
-        assertFalse("没写禁用文件名就不注册", VendorApkGuard.apkCheckRequired(nothingForbidden, CouliBuildTypes.STAGING, verified))
+        val onlyRequired = spec.copy(forbiddenApkFileNames = emptyList())
+        assertTrue("只写了必须有的条目也要注册", VendorApkGuard.apkCheckRequired(onlyRequired, CouliBuildTypes.STAGING, verified))
+        val nothingForbidden = onlyRequired.copy(stagingJniExcludes = emptyList(), requiredApkEntries = emptyMap())
+        assertFalse("什么都没写就不注册", VendorApkGuard.apkCheckRequired(nothingForbidden, CouliBuildTypes.STAGING, verified))
         assertEquals(emptyList<String>(), VendorApkGuard.jniExcludesFor(nothingForbidden, CouliBuildTypes.STAGING, verified))
     }
 
@@ -141,6 +144,21 @@ class VendorSdkPackagingTest {
         val notZip = File(root, "broken.apk").apply { writeText("not a zip") }
         val threw = runCatching { VendorApkGuard.apkCheckFailures(listOf(notZip), spec.forbiddenApkFileNames) }.exceptionOrNull()
         assertTrue("不是 zip 要抛异常（构建失败），不能当作通过：$threw", threw != null)
+    }
+
+    @Test
+    fun p08_theSecurityImageAndTheV1SignatureMustBeInTheApk() {
+        fun failures(vararg entries: String): List<String> {
+            val apk = zip("app-${entries.hashCode()}.apk", "classes.dex", *entries)
+            return VendorApkGuard.apkCheckFailures(listOf(apk), spec.forbiddenApkFileNames, spec.requiredApkEntries)
+        }
+        val image = "res/drawable/yw_1222_baichuan.jpg"
+        assertEquals(emptyList<String>(), failures(image, "META-INF/CERT.RSA"))
+        assertEquals("按密度放的目录也认", emptyList<String>(), failures("res/drawable-nodpi-v4/yw_1222_baichuan.jpg", "META-INF/COULI.EC"))
+        val shortened = failures("res/P_.jpg", "META-INF/CERT.RSA").single()
+        assertTrue("图片路径被改短：$shortened", "yw_1222_baichuan" in shortened && "enableResourceOptimizations" in shortened)
+        val unsigned = failures(image, "META-INF/MANIFEST.MF", "META-INF/services/x.RSA").single()
+        assertTrue("没有 V1 签名：$unsigned", "enableV1Signing" in unsigned)
     }
 
     private companion object {

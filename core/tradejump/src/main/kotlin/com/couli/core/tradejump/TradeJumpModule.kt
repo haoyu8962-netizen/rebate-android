@@ -11,14 +11,29 @@ object TradeJumpModule
 
 /** 百川打开结果。 */
 enum class BaichuanOpenResult {
-    /** 已拉起淘宝（或百川内的商品页）。 */
+    /** 已拉起淘宝 App。 */
     LAUNCHED,
 
-    /** 已初始化但拉起失败（含电商 SDK 未开通）。 */
+    /** 没能拉起：没装淘宝、SDK 报错（含电商 SDK 未开通、安全初始化失败）、到时没有回调。 */
     FAILED,
 
     /** 初始化失败（重试 1 次后仍失败），与 [FAILED] 分开上报 sdk_init_failed（BR-ATTR-27 淘宝行）。 */
     INIT_FAILED,
+}
+
+/** 淘宝 sdk 步骤要打开什么（契约 BaichuanOpen）：服务端给什么就交给 SDK 什么，不改、不补、不丢（BR-ATTR-05）。 */
+sealed interface BaichuanOpenTarget {
+    /** `open_by=url`：我方推广链接。链接自带归属，不再另传推广位（SDK 不支持二次转链，BR-ATTR-27 淘宝行）。 */
+    data class Url(
+        val url: String,
+    ) : BaichuanOpenTarget
+
+    /** `open_by=code`：按商品编号打开详情，由 SDK 用 [pid]、[relationId] 转链。契约可选的 sku_id 服务端不下发，SDK 也没有对应参数。 */
+    data class Detail(
+        val itemId: String,
+        val pid: String,
+        val relationId: String?,
+    ) : BaichuanOpenTarget
 }
 
 /** 百川授权结果（sdk_token，BR-ID-17 细则「授权方式」）。 */
@@ -52,7 +67,7 @@ sealed interface BaichuanAuthResult {
  * 百川适配层（BR-ATTR-27 淘宝行、03 §4.5）：
  * - [initialize] 只由 PrivacyGate.onConsented 的「联盟」步骤调用（BR-ID-11，硬规则 5）；失败时记下；
  * - 下一次执行淘宝 sdk 步骤之前 [retryInitIfFailed] 重试初始化 1 次，仍失败就跳过 sdk 步骤、按 fallbacks 继续；
- * - [open] 原样交出服务端下发的 sdk 步骤 value，不改不补参数（BR-ATTR-05）。
+ * - [open] 原样交出服务端下发的 sdk 步骤目标，不改不补参数（BR-ATTR-05）。
  */
 interface BaichuanAdapter {
     /** SDK 当前可用（已初始化成功）。 */
@@ -64,8 +79,8 @@ interface BaichuanAdapter {
     /** 初始化曾失败时重试 1 次（下一次执行 sdk 步骤之前）；返回重试后是否可用。没失败过（或从未初始化）不重试，按当前结论返回。 */
     fun retryInitIfFailed(): Boolean
 
-    /** 执行 sdk 步骤（value 原样）。 */
-    fun open(value: String): BaichuanOpenResult
+    /** 执行 sdk 步骤：直接打开淘宝 App，挂起到 SDK 回调（或到时）。 */
+    suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult
 
     /** 能否执行 sdk_token 授权（AuthMethodPicker 的本端能力）。 */
     val supportsSdkToken: Boolean
@@ -111,7 +126,7 @@ class UnavailableBaichuan : BaichuanAdapter {
         return false
     }
 
-    override fun open(value: String): BaichuanOpenResult = BaichuanOpenResult.INIT_FAILED
+    override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult = BaichuanOpenResult.INIT_FAILED
 
     override val supportsSdkToken: Boolean get() = false
 

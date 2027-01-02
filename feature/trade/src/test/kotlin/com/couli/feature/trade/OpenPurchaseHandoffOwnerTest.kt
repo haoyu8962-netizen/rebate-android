@@ -4,6 +4,7 @@ import com.couli.core.network.SessionIdentity
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -87,9 +88,9 @@ class OpenPurchaseHandoffOwnerTest {
         val launched get() = ports.base.launched
         private val sdk =
             object : BaichuanAdapter by baichuan {
-                override fun open(value: String): BaichuanOpenResult {
-                    launched += "sdk:$value"
-                    return baichuan.open(value)
+                override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult {
+                    launched += "sdk:${(target as BaichuanOpenTarget.Url).url}"
+                    return baichuan.open(target)
                 }
             }
         private var keySeq = 0

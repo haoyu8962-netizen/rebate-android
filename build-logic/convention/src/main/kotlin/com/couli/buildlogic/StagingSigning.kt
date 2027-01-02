@@ -165,5 +165,7 @@ internal fun ApplicationExtension.useStagingSigning(decision: StagingSigning.Dec
     fixed.storePassword = injected.storePassword
     fixed.keyAlias = injected.keyAlias
     fixed.keyPassword = injected.keyPassword
+    // 百川的安全组件只认 V1 签名（官方常见问题：高版本要在 build.gradle 里指定），minSdk ≥ 24 时 AGP 缺省不打
+    fixed.enableV1Signing = true
     buildTypes.getByName(CouliBuildTypes.STAGING).signingConfig = fixed
 }

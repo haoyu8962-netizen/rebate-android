@@ -89,6 +89,7 @@ import com.couli.core.router.SessionState
 import com.couli.core.tradejump.BaichuanAdapter
 import com.couli.core.tradejump.BaichuanAuthResult
 import com.couli.core.tradejump.BaichuanOpenResult
+import com.couli.core.tradejump.BaichuanOpenTarget
 import com.couli.feature.trade.AuthCredential
 import com.couli.feature.trade.AuthManageTags
 import com.couli.feature.trade.AuthStepResult
@@ -621,7 +622,7 @@ internal class AuthManageVisualPorts :
 
     override fun retryInitIfFailed(): Boolean = false
 
-    override fun open(value: String): BaichuanOpenResult {
+    override suspend fun open(target: BaichuanOpenTarget): BaichuanOpenResult {
         sdkOpens += 1
         return BaichuanOpenResult.INIT_FAILED
     }
