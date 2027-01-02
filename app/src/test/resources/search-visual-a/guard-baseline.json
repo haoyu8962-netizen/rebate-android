@@ -653,7 +653,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ResultCard(",
       "end": "/** 列表末行只有三种",
-      "h": "396af26feba53cce6e104bcd97b9a1877b0af1da4374a13450201c735b74ea45"
+      "h": "655a0072fa30926b0cf6d5ba19f4ffd19e7f2be2e48af91ad37fb347eab08ec0"
     },
     {
       "n": "disclaimer-rules-and-auto-load",
@@ -843,7 +843,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "e18321412845818e453951e084a8f2ac9b12bee48b766191734d9597b1e378ea",
+  "appSearchQ11Normalized": "df90f1d523afcdeb21cfd119ad80997b598f58694b9c9f5b85a03dc1f86536de",
   "draftKeys": [
     "basic.search.disabled",
     "btn.search_by_name",

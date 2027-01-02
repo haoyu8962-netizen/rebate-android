@@ -107,6 +107,14 @@ internal class HomeVisualTestHost(
         private set
     private lateinit var privacy: AppPrivacy
 
+    private fun forgetClipboard() {
+        context
+            .getSharedPreferences(CouliPreferenceNamespaces.CLIPBOARD, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
+
     fun launch(
         level: String = HomeLevel.MEMBER,
         dark: Boolean = false,
@@ -114,13 +122,9 @@ internal class HomeVisualTestHost(
         statusBar: Boolean = false,
         autoRead: Boolean? = false,
     ) {
-        context
-            .getSharedPreferences(CouliPreferenceNamespaces.CLIPBOARD, Context.MODE_PRIVATE)
-            .edit()
-            .clear()
-            .commit()
-        val decision = if (level == HomeLevel.BASIC) "basic_mode" else "consented"
-        val gate = PrivacyGate(HomeVisualPrivacyStore(decision), { HomeVisualFixtures.NOW }, bundledPolicyVersion = "3")
+        forgetClipboard()
+        val store = HomeVisualPrivacyStore(if (level == HomeLevel.BASIC) "basic_mode" else "consented")
+        val gate = PrivacyGate(store, { HomeVisualFixtures.NOW }, bundledPolicyVersion = "3")
         gate.retryScheduler = RetryScheduler { _, _ -> }
         gate.withdrawalCleanup = { tokens.clear() }
         privacy = AppPrivacy(gate, environmentSettled = { true }, clock = { HomeVisualFixtures.NOW }).also { it.coldStart() }

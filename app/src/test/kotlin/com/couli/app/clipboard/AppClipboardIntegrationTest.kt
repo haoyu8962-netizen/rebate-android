@@ -1828,8 +1828,12 @@ class AppClipboardIntegrationTest {
             copy(text)
             val before = clipboard.result.value?.id
             pasteHome()
-            idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != before } }
-            assertEquals(text, name, (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+            idleUntil { clipboard.result.value.let { it is ClipboardResult.CardList && it.id != before } }
+            val sheet = clipboard.result.value as ClipboardResult.CardList
+            val said = sheet.refused.values.single()
+            assertEquals("整批只有一句：$text", 1, sheet.rows.size)
+            assertEquals("error.30132", said.notice?.textKey)
+            assertEquals(text, name, said.prefill)
             assertEquals("搜索框提交：$text", name, clipboard.searchSubmitCandidate(text)?.title)
         }
     }

@@ -2246,11 +2246,11 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "01564cbce91c9773de6ccf36dfba540658c8233ed843f879f7a9bc9cae3df605"
+   "h": "90fadeb3b6c7eaab2f4da89158ded579b680e429a9ba7778aa6ac0ee2c18fb95"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "cb9a4ba7fa2f91c45daaff82b4af4197cb970275060934d34a872cccb14c2231"
+   "h": "02a39b44275a221d2fe43a64bc5bb96e625926ba008f95995ceb1768dedfa827"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",

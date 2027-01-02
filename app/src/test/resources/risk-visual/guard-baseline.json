@@ -1712,6 +1712,6 @@
   "contracts/snapshot/contracts/routes.json",
   "contracts/snapshot/contracts/texts.default.json"
  ],
- "settingsGuardNormalized": "24c84f6662368a488652fb14035809e74a0e78efe0426f66bb2d93a423c3fb64",
- "privacyGuardNormalized": "d1dd742bf08f08b1580047b48a4d11024c13a107a2db6676bd96d2da798f83c9"
+ "settingsGuardNormalized": "3e203487cc57cbe628c19f92c8d94a21c8313193a3101862ed6577fe775fc040",
+ "privacyGuardNormalized": "775d7396d9a091f3ae517d6d31478747b4ec48098c87fc0d5f42cb700667d767"
 }

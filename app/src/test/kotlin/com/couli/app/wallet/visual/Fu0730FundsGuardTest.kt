@@ -167,7 +167,9 @@ class Fu0730FundsGuardTest {
         // 画面不变。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 e7be1de1…c59d
         // 看大图的顶栏重钉：只改 ImageViewer.kt——顶栏从叠在图上改成自己占一行，图片从它下面开始，白底图不再垫在关闭、页码下面；网页看大图跟着
         // 往下挪一个顶栏。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 b3ab873f…035e
-        const val DESIGN_SYSTEM_DIGEST = "f0d400d14e732f576ffc193526d18d12107509bf02a4e6c71d06564113e96b6f"
+        // 首页识别半屏重钉：只改 ProductCard.kt——商品卡加两个可选项：半屏里只有一张卡时按钮通宽（hero，默认关），「稍后再试」可以点了再查一次
+        // （retryLater，默认无，仍是置灰）。钱包和提现没有商品卡，金额怎么取、怎么格式化都没有动。文件数不变。旧值 f0d400d1…6b6f
+        const val DESIGN_SYSTEM_DIGEST = "adb2056144d373b0720f3638bc673c746402445f0b0c815cba87e6e7e0b05239"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

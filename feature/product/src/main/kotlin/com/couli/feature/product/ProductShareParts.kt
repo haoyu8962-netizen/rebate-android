@@ -77,12 +77,12 @@ import com.couli.core.designsystem.couliFocusRing
 import com.couli.core.designsystem.focusRingVisible
 import com.couli.core.designsystem.subLines
 
-/** 收益只给本人看：没有收益、取不到或为 0 时不写金额与结算提示，只留规则入口。 */
+/** 收益只给本人看：没有收益、取不到或为 0 时不写金额与结算提示，只留规则入口。[modifier] 给【分享规则】。 */
 @Composable
 internal fun EstPromoBanner(
     promo: ShareEstPromo?,
     texts: ProductTexts,
-    rulesModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     onRules: () -> Unit,
 ) {
     val amount = promo?.takeIf { it.basis in PROMO_BASES }?.let { CouliFormat.rebateRange(it.minFen, it.maxFen) }
@@ -117,7 +117,7 @@ internal fun EstPromoBanner(
             leadingIcon = CouliIcons.info,
             leadingIconSize = CouliSizes.iconSmall,
             textStyle = CouliTextStyles.captionSemibold,
-            modifier = rulesModifier.testTag(ShareTags.RULES),
+            modifier = modifier.testTag(ShareTags.RULES),
         )
     }
 }
@@ -266,7 +266,7 @@ internal fun ShareCopyCard(
     controller: ProductShareController,
     texts: ProductTexts,
     basis: String,
-    editModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
 ) {
     Column(
         modifier =
@@ -276,7 +276,7 @@ internal fun ShareCopyCard(
                 .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
-        CopyHeader(copy, controller, texts, editModifier)
+        CopyHeader(copy, controller, texts, modifier)
         ShareCopyParts(materials, copy, controller, texts)
         // 与复制和系统分享保持同一文本，仅在展示时将固定尾注与可编辑正文区分开。
         val full = ShareCopy.fullText(materials, copy, basis)
@@ -380,7 +380,7 @@ private fun CopyHeader(
     copy: ShareCopyState,
     controller: ProductShareController,
     texts: ProductTexts,
-    editModifier: Modifier,
+    modifier: Modifier,
 ) {
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -406,7 +406,7 @@ private fun CopyHeader(
             textStyle = CouliTextStyles.captionSemibold,
             variant = CouliButtonVariant.TEXT,
             size = CouliButtonSize.COMPACT,
-            modifier = editModifier.testTag(ShareTags.EDIT),
+            modifier = modifier.testTag(ShareTags.EDIT),
         )
     }
 }
