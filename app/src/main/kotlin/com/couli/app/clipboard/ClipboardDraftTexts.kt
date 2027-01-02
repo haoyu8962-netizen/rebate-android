@@ -26,12 +26,13 @@ internal object ClipboardDraftTexts {
             // ---- 30132 的【用商品名搜索】（BR-TEXT-14 表 A；ShareHubInvalid 的提示样式）
             "clipboard.search_by_name" to "用商品名搜索",
             "clipboard.notice.close" to "关闭",
-            // ---- 多卡弹层（没有专稿，按搜索卡样式列出，标题措辞待定稿）
+            // ---- 识别半屏的标题（08 README §7 的键，契约未收录；与 AI 助手页同键同字）；从别的 App 分享来的、搜索框提交的不是复制来的，用 card_list.title
+            "clipboard.sheet.title" to "你复制的商品",
+            "clipboard.sheet.title_multi" to "你复制的 {count} 件商品",
             "clipboard.card_list.title" to "识别到的商品",
             "clipboard.card_list.close" to "关闭",
-            // ---- FU-AND-0724：手动粘贴命中被服务端关闭的平台（R09 ①，G18 草稿键 clipboard.platform_off，登记 N-30）；网络异常结果上的显式重试（R24）
-            "clipboard.platform_off" to "该平台暂不支持",
-            "clipboard.retry" to "重试",
+            // ---- 游客在邀请条上点【绑定】之后（BR-INV-04）：只说记下了，登录成功后才绑定
+            "clipboard.invite_saved" to "已记下好友邀请码 {invite_code}",
             // ---- FU-CLIP C6 / C7：系统分享提示条与「上传前可见平台」（K26、K28；TODO(N-34) 待契约补键，提审前替换；与鸿蒙同键同字）
             "clipboard.share_prompt" to "收到分享的{platform_name}商品，查返利？",
             "clipboard.share_prompt.action" to "查返利",

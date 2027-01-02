@@ -1,6 +1,7 @@
 package com.couli.app.home
 
 import android.app.Application
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertCountEquals
@@ -359,12 +360,70 @@ class RebateLookupResultTest {
         searchByName("乙商品")
     }
 
-    private fun askWithJdClosed(text: String) {
+    /** 查完以后平台才关：那一条从结果里撤下，改在上面占一行说明，能改、能搜；另一张卡还在、还能打开。 */
+    @Test fun aPlatformClosedAfterTheAnswerOnlyChangesItsOwnLine() {
+        host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"), card("jd:1", "乙", "jd"))), "t", null) }
+        ask("$LINK 「甲商品」\n$JD 「乙商品」")
+        rule.onNodeWithTag("rebate.product.1").assertExists()
+        rule.runOnUiThread {
+            closeJd()
+            host.clipboard.onRulesChanged()
+        }
+        host.idle()
+        rule.onNodeWithTag("rebate.product.1").assertDoesNotExist()
+        rule.onNodeWithTag("rebate.entry.2").assertExists()
+        rule.onNodeWithTag("rebate.fix.2").assertExists()
+        rule.onNodeWithTag("rebate.entry.search.2").assertExists()
+        assertEquals(1, parses())
+        rule.onNodeWithTag("rebate.product.0").performClick()
+        host.idle()
+        assertEquals("ProductDetail", openedRoute())
+    }
+
+    /** 平台刚关、页面还没重画，就点到了它原来那颗【重试】：什么都不发，不会去重查挪到这个位置的另一件。 */
+    @Test fun aTapOnTheLineThatJustClosedRetriesNothing() = tapBeforeRedraw("$JD\n$OTHER", closed = 0)
+
+    /** 关着的是最后一行也一样：不会变成把剩下的整批再查一次。 */
+    @Test fun aTapOnTheLastLineThatJustClosedRetriesNothing() = tapBeforeRedraw("$OTHER\n$JD", closed = 1)
+
+    private fun tapBeforeRedraw(
+        text: String,
+        closed: Int,
+    ) {
+        host.api.reply = {
+            ApiResult.Success(Clipboard0724Fixture.json(rows("""{"error_code":50001}""", """{"error_code":50001}""")), "t", null)
+        }
+        ask(text)
+        val taps = rule.onAllNodesWithText("重试").fetchSemanticsNodes().map { checkNotNull(it.config[SemanticsActions.OnClick].action) }
+        assertEquals(2, taps.size)
+        rule.runOnUiThread {
+            closeJd()
+            host.clipboard.onRulesChanged()
+            taps[closed]()
+        }
+        host.idle()
+        assertEquals(1, parses())
+        rule.onNodeWithTag("rebate.next").performClick()
+        host.idle()
+        assertEquals("留下的那一件照样能重试", 2, parses())
+        val sent =
+            host.api.calls
+                .last { it.operationId == "parseInput" }
+                .body
+                .orEmpty()
+        assertTrue(sent, OTHER in sent && JD !in sent)
+    }
+
+    private fun closeJd() {
         host.config =
             Clipboard0724Fixture.json(
                 """{"clipboard":{"consent_version":"1"},"features":{"flags":{"clipboard.enabled.jd":false},
                 "platform_status":{"taobao":"on"},"search_status":{"taobao":"on"}}}""",
             )
+    }
+
+    private fun askWithJdClosed(text: String) {
+        closeJd()
         host.api.reply = { ApiResult.Success(Clipboard0724Fixture.json(rows(card("tb:1", "甲"))), "t", null) }
         ask(text)
     }
@@ -388,8 +447,9 @@ class RebateLookupResultTest {
     private fun card(
         key: String,
         title: String,
-    ) = """{"card":{"product_key":"$key","item_ref":"v1.a.b","platform":"taobao","title":"$title","price_fen":5990,"final_price_fen":4990,
-        "coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal","availability":"ok",
+        platform: String = "taobao",
+    ) = """{"card":{"product_key":"$key","item_ref":"v1.a.b","platform":"$platform","title":"$title","price_fen":5990,
+        "final_price_fen":4990,"coupon_fen":1000,"rebate_min_fen":312,"rebate_max_fen":312,"rebate_basis":"normal","availability":"ok",
         "disclaimer_keys":["price_basis","rebate_estimate"]}}"""
 
     private fun priceless(

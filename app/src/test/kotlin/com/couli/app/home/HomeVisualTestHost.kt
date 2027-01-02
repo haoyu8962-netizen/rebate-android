@@ -3,6 +3,7 @@ package com.couli.app.home
 import android.content.Context
 import android.os.Looper
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -153,16 +154,19 @@ internal class HomeVisualTestHost(
                     scrim = CouliColors.overlayScrim
                     Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         if (statusBar) Spacer(Modifier.height(54.dp))
-                        AppShell(
-                            routing = routing,
-                            privacy = privacy,
-                            homeContent = { HomeRoute(home) },
-                            navController = rememberNavController(),
-                            home = home,
-                            clipboard = clipboard,
-                            me = me,
-                            agent = agent,
-                        )
+                        // 与正式入口一样叠放：轻提示、弹窗盖在页面上，不排在页面下面
+                        Box(Modifier.weight(1f)) {
+                            AppShell(
+                                routing = routing,
+                                privacy = privacy,
+                                homeContent = { HomeRoute(home) },
+                                navController = rememberNavController(),
+                                home = home,
+                                clipboard = clipboard,
+                                me = me,
+                                agent = agent,
+                            )
+                        }
                         overlay()
                     }
                 }

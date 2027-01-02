@@ -34,6 +34,18 @@ class ClipboardBatchEntriesTest {
 
     @Test fun linksBeyondTheLimitAreMarked() = assertEquals(listOf(READY, READY, READY, OVER_LIMIT), states("$A\n$B\n$C\n$D"))
 
+    /** 件数：重复的算一件；淘宝分享文案里的链接和口令是同一件，只有口令时一条口令一件，别的平台的链接不和口令合。 */
+    @Test fun aTokenIsNotOneMoreProductThanItsLink() {
+        fun count(text: String) = ClipboardCandidates.productCount(ClipboardCandidates.extract(text, ClipboardRules.defaults, emptyList()))
+        assertEquals(1, count("$A $TOKEN"))
+        assertEquals(1, count("$TOKEN\n$A"))
+        assertEquals(1, count("$A\n$A"))
+        assertEquals(2, count("$A $TOKEN\n$B"))
+        assertEquals(2, count("$TOKEN\n$OTHER_TOKEN"))
+        assertEquals(2, count("$JD\n$TOKEN"))
+        assertEquals(3, count("$A\n$B\n$C"))
+    }
+
     /** 一件商品的分享文案常有好几行，仍然只是一条。 */
     @Test fun theLinesOfOneShareTextAreOneEntry() {
         val share = "【淘宝】假一赔四 $A\n「儿童保温杯」\n点击链接直接打开"
@@ -238,6 +250,8 @@ class ClipboardBatchEntriesTest {
         const val B = "https://e.tb.cn/h.Other1"
         const val C = "https://e.tb.cn/h.Other2"
         const val D = "https://e.tb.cn/h.Other3"
+        const val TOKEN = "￥Zx8Cv7Bn6Mq￥"
+        const val OTHER_TOKEN = "￥AbCdEfGh12￥"
         const val JD = "https://u.jd.com/AbC123"
     }
 }

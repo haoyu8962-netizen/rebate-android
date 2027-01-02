@@ -34,6 +34,7 @@ import com.couli.core.designsystem.CouliSnackbar
 import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.router.SessionState
 import com.couli.feature.login.BindPhoneGuideDialog
@@ -141,7 +142,10 @@ fun SettingsRoute(
  * 不改变登录后的路由计划（AFTER-03）。显示在外壳上（登录页已关闭）。
  */
 @Composable
-fun LoginNoticeHost(login: AppLogin) {
+fun LoginNoticeHost(
+    login: AppLogin,
+    anchor: SnackbarAnchor? = null,
+) {
     val notice by login.notice.collectAsStateWithLifecycle()
     val texts = LoginDraftTexts
     val current = notice
@@ -152,8 +156,8 @@ fun LoginNoticeHost(login: AppLogin) {
                 login.consumeNotice()
             }
             val message = (current as? LoginNotice.Message)?.text ?: texts.text("invite.bound_toast")
-            // 挂在 App 根部，不知道下面是哪一页：留出一条底栏的高度
-            CouliSnackbarHost(Modifier.padding(bottom = CouliSpacing.space16 + CouliSpacing.space4)) {
+            // 挂在 App 根部，不知道下面是哪一页：留出一条底栏的高度；给了 [anchor] 时也不压住浮在底栏上的提示条
+            CouliSnackbarHost(Modifier.padding(bottom = CouliSpacing.space16 + CouliSpacing.space4), anchor) {
                 CouliSnackbar(message = message, icon = if (current is LoginNotice.Message) null else CouliIcons.check)
             }
         }

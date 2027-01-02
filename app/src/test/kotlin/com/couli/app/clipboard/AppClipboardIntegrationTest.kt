@@ -945,20 +945,27 @@ class AppClipboardIntegrationTest {
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         composeRule.onNodeWithTag(ClipboardScreens.CARD_LIST).assertIsDisplayed()
-        composeRule.onNodeWithText("暂不支持这个链接或平台", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("暂不支持这个链接或平台", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("u.jd.com", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).performClick()
         idleUntil { routes().lastOrNull() == RouteNames.PRODUCT_DETAIL_FOR_TEST }
         assertEquals(0, productRequests())
     }
 
     @Test
-    fun manualPasteWithoutCandidatesFinishesSilently() {
+    fun manualPasteWithoutCandidatesSaysItCannotBeRead() {
         launchForManualPaste()
         copy("￥12345678901￥「全脂纯牛奶 250ml」")
         pasteHome()
         idleUntil { system.reads == 1 && activeApiCalls.get() == 0 && !clipboard.busy.value }
         assertEquals("无候选不上传", 0, parseRequests().size)
-        assertNull("无候选安静结束，不弹失败", clipboard.result.value)
+        assertTrue("手动粘贴总有回应", clipboard.result.value.unread())
+        assertNull(
+            "整段文字不带去搜索",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
         assertFalse("不擅自导航", "Search" in routes())
         assertEquals(0, system.writes)
     }
@@ -1147,16 +1154,16 @@ class AppClipboardIntegrationTest {
         launchForManualPaste()
         copy("$LINK 「全脂纯牛奶 250ml」看不懂的口令")
         pasteHome()
-        idleUntil { clipboard.result.value is ClipboardResult.Unrecognized }
-        val first = clipboard.result.value as ClipboardResult.Unrecognized
+        idleUntil { clipboard.result.value.unread() }
+        val first = clipboard.result.value as ClipboardResult.CardList
         copy("$LINK 「低脂酸奶 100g」另一段口令")
         pasteHome()
-        idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != first.id } }
-        val second = clipboard.result.value as ClipboardResult.Unrecognized
+        idleUntil { clipboard.result.value.let { it.unread() && it?.id != first.id } }
+        val second = clipboard.result.value as ClipboardResult.CardList
         assertTrue("新结果已替换旧结果", first != second)
         composeRule.runOnUiThread {
             clipboard.consumeResult(first)
-            clipboard.searchByName(first)
+            clipboard.followRefused(first, 0)
         }
         composeRule.waitForIdle()
         assertTrue("旧关闭回调不清掉新结果", clipboard.result.value === second)
@@ -1241,11 +1248,11 @@ class AppClipboardIntegrationTest {
         val list = clipboard.result.value as ClipboardResult.CardList
         composeRule.onNodeWithTag(ClipboardScreens.CARD_LIST).assertIsDisplayed()
         composeRule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).assertIsNotEnabled()
-        composeRule.onNodeWithTag(ClipboardScreens.ROW_SEARCH_BY_NAME_PREFIX + 2).assertIsDisplayed().assertIsNotEnabled()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_2").assertIsDisplayed().assertIsNotEnabled()
         val before = routes()
         composeRule.runOnUiThread {
             clipboard.openCard(list, checkNotNull(list.rows[0].card))
-            clipboard.searchByName(list, list.rows[2])
+            clipboard.followRefused(list, 2)
         }
         composeRule.waitForIdle()
         assertEquals("执行层不开详情、不去搜索", before, routes())
@@ -1264,17 +1271,17 @@ class AppClipboardIntegrationTest {
         val text = "$LINK 「全脂纯牛奶 250ml」看不懂的口令"
         copy(text)
         pasteHome()
-        idleUntil { clipboard.result.value is ClipboardResult.Unrecognized }
-        val first = clipboard.result.value as ClipboardResult.Unrecognized
+        idleUntil { clipboard.result.value.unread() }
+        val first = clipboard.result.value as ClipboardResult.CardList
         copy(text)
         pasteHome()
-        idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != first.id } }
-        val second = clipboard.result.value as ClipboardResult.Unrecognized
-        assertEquals("内容相同", first.copy(id = second.id), second)
+        idleUntil { clipboard.result.value.let { it.unread() && it?.id != first.id } }
+        val second = clipboard.result.value as ClipboardResult.CardList
+        assertEquals("内容相同", first.rows to first.refused, second.rows to second.refused)
         assertTrue("编号不同：第二次发布没有被合并", first.id != second.id)
         composeRule.runOnUiThread {
             clipboard.consumeResult(first)
-            clipboard.searchByName(first)
+            clipboard.followRefused(first, 0)
         }
         composeRule.waitForIdle()
         assertTrue("旧关闭回调不清掉内容相同的新结果", clipboard.result.value === second)
@@ -1353,8 +1360,9 @@ class AppClipboardIntegrationTest {
         idleUntil { system.reads == 1 && activeApiCalls.get() == 0 && !clipboard.busy.value }
         assertEquals(1, system.reads)
         assertEquals(0, parseRequests().size)
-        assertNull(clipboard.result.value)
+        assertEquals("说一声识别不了，不预填", "error.30132" to null, clipboard.result.value.let { it.said() to it.only()?.prefill })
         assertFalse("空内容不自动导航", "Search" in routes())
+        composeRule.runOnUiThread { clipboard.consumeResult(checkNotNull(clipboard.result.value)) }
         composeRule.onNodeWithTag(LOOKUP_CARD).assertIsDisplayed()
     }
 
@@ -1365,27 +1373,35 @@ class AppClipboardIntegrationTest {
         copy(LINK)
         foreground()
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
-        idleUntil { clipboard.result.value is ClipboardResult.Notice }
-        val notice = clipboard.result.value as ClipboardResult.Notice
+        idleUntil { clipboard.result.value.only() != null }
+        val notice =
+            checkNotNull(
+                clipboard.result.value
+                    .only()
+                    ?.notice,
+            )
         assertTrue("5xxxx 带 trace_id 末 6 位", notice.text.endsWith("（000123）"))
     }
 
     // ---------------------------------------------------------------- 第 1 轮评审（A-R1-02 / 04 / 05 / 06 / 07）
 
-    private fun openSearchAndPaste(sent: () -> Boolean) {
+    private fun openSearchAndPaste(
+        text: String = LINK,
+        sent: () -> Boolean,
+    ) {
         // App 在前台（剪贴板还是空的：首页这次自动读取什么都不出）
         foreground(cold = true)
         composeRule.runOnUiThread { routing.router.open(RouteRequest(SEARCH, JsonObject(emptyMap()), RouteSource.IN_APP)) }
         composeRule.waitForIdle()
         assertEquals(SEARCH, routes().last())
-        copy(LINK)
+        copy(text)
         composeRule.onNodeWithTag(ClipboardUi.PASTE_ENTRY).performClick()
         idleUntil(sent)
     }
 
-    private fun openSearchAndPasteThenHold() {
+    private fun openSearchAndPasteThenHold(text: String = LINK) {
         hold = CountDownLatch(1)
-        openSearchAndPaste { parseRequests().size == 1 }
+        openSearchAndPaste(text) { parseRequests().size == 1 }
     }
 
     /**
@@ -1439,7 +1455,7 @@ class AppClipboardIntegrationTest {
     fun manyResultsHandleEachRowErrorByItsCode() {
         parseAnswer = { envelope(0, mixedResults()) }
         launch()
-        copy(LINK)
+        copy("$LINK\n￥Zx8Cv7Bn6Mq￥「全脂纯牛奶 250ml」\nhttps://u.jd.com/x")
         foreground()
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
@@ -1447,9 +1463,9 @@ class AppClipboardIntegrationTest {
         assertEquals("多结果保留 trace_id", "trace-000123", list.traceId)
         composeRule.onNodeWithTag(ClipboardScreens.CARD_LIST).assertIsDisplayed()
         composeRule.onNodeWithText("（000123）", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithTag(ClipboardScreens.ROW_SEARCH_BY_NAME_PREFIX + 1).assertIsDisplayed()
-        composeRule.onNodeWithTag(ClipboardScreens.ROW_SEARCH_BY_NAME_PREFIX + 2).assertDoesNotExist()
-        composeRule.onNodeWithTag(ClipboardScreens.ROW_SEARCH_BY_NAME_PREFIX + 1).performClick()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_1").assertIsDisplayed()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_2").assert(hasText(DefaultTexts.text("state.retry").orEmpty()))
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_1").performClick()
         composeRule.waitForIdle()
         assertEquals(SEARCH, routes().last())
         val params = checkNotNull(navController.currentBackStackEntry).toRoute<RouteDestination>().paramsJson
@@ -1505,6 +1521,9 @@ class AppClipboardIntegrationTest {
     fun largeScreenHomeClipboardAreaIsWidthLimitedCenteredAndReachable() {
         launchForManualPaste()
         val root = composeRule.onRoot().getUnclippedBoundsInRoot()
+        // 有提示条时才有这一块：游客粘贴到邀请内容
+        copy("邀请码 K7M2QX")
+        pasteHome()
         val area = composeRule.onNodeWithTag(ClipboardScreens.HOME_AREA).getUnclippedBoundsInRoot()
         val width = area.right - area.left
         assertTrue("限宽 600dp：$width", width <= HOME_MAX_WIDTH)
@@ -1544,8 +1563,13 @@ class AppClipboardIntegrationTest {
         copy(LINK)
         foreground()
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
-        idleUntil { clipboard.result.value is ClipboardResult.Notice }
-        val notice = clipboard.result.value as ClipboardResult.Notice
+        idleUntil { clipboard.result.value.only() != null }
+        val notice =
+            checkNotNull(
+                clipboard.result.value
+                    .only()
+                    ?.notice,
+            )
         val generic = ClipboardDraftTexts.text("error.50001")
         assertTrue("通用正文不为空", generic.isNotEmpty())
         assertTrue("通用正文 + trace6：${notice.text}", notice.text.startsWith(generic) && notice.text.endsWith("（000123）"))
@@ -1561,8 +1585,13 @@ class AppClipboardIntegrationTest {
         copy(LINK)
         foreground()
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
-        idleUntil { clipboard.result.value is ClipboardResult.Notice }
-        val notice = clipboard.result.value as ClipboardResult.Notice
+        idleUntil { clipboard.result.value.only() != null }
+        val notice =
+            checkNotNull(
+                clipboard.result.value
+                    .only()
+                    ?.notice,
+            )
         val generic = ClipboardDraftTexts.text("error.50001")
         assertTrue("通用正文 + trace6：${notice.text}", notice.text.startsWith(generic) && notice.text.endsWith("（000123）"))
     }
@@ -1581,9 +1610,9 @@ class AppClipboardIntegrationTest {
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         val list = clipboard.result.value as ClipboardResult.CardList
-        val text = clipboard.rowText(list, list.rows[1])
+        val text = list.refused[1]?.notice?.text
         assertEquals(ClipboardDraftTexts.text("error.50001") + "（000123）", text)
-        composeRule.onNodeWithText(text, substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(checkNotNull(text), substring = true).assertIsDisplayed()
     }
 
     /**
@@ -1595,23 +1624,23 @@ class AppClipboardIntegrationTest {
         val row = """{"hit":{"platform":"taobao","kind":"tpwd","raw":"￥Zx8Cv7Bn6Mq￥「全脂纯牛奶 250ml」"},"error_code":30132}"""
         parseAnswer = { envelope(0, """{"results":[$row]}""") }
         launch()
-        openSearchAndPasteThenHold()
+        openSearchAndPasteThenHold("$LINK 「全脂纯牛奶 250ml」")
         val searchEntry = checkNotNull(navController.currentBackStackEntry).id
         composeRule.onNodeWithTag(SearchTags.INPUT).performTextInput("耳机")
         composeRule.onNodeWithTag(SearchTags.SUBMIT).performClick()
         idleUntil { composeRule.onAllNodesWithText("降噪蓝牙耳机 5.3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         val searches = synchronized(requests) { requests.count { it.first.startsWith(SEARCH_PATH) } }
         hold?.countDown()
-        idleUntil { clipboard.result.value is ClipboardResult.Unrecognized }
-        composeRule.onNodeWithTag(ClipboardScreens.UNRECOGNIZED).assertIsDisplayed()
+        idleUntil { clipboard.result.value.unread() }
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED + "_0").assertIsDisplayed()
         // error.30132 文案随锁 a89c1ec3a 换值（FU-X-CTA-KEY-DRIFT，#24）
         composeRule.onNodeWithText("这个链接或口令暂时识别不了").assertIsDisplayed()
-        composeRule.onNodeWithTag(ClipboardScreens.SEARCH_BY_NAME).assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_0").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals("填进本页，不另开一页", searchEntry, checkNotNull(navController.currentBackStackEntry).id)
         composeRule.onNodeWithTag(SearchTags.INPUT).assert(hasText("全脂纯牛奶 250ml"))
         idleUntil { synchronized(requests) { requests.count { it.first.startsWith(SEARCH_PATH) } } > searches }
-        composeRule.onNodeWithTag(ClipboardScreens.UNRECOGNIZED).assertDoesNotExist()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED + "_0").assertDoesNotExist()
         assertEquals(0, system.writes)
     }
 
@@ -1723,23 +1752,38 @@ class AppClipboardIntegrationTest {
         launchForManualPaste()
         copy("$LINK 「HTTP转接头 USB3.0」")
         pasteHome()
-        idleUntil { clipboard.result.value is ClipboardResult.Unrecognized }
-        assertEquals("HTTP转接头 USB3.0", (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        idleUntil { clipboard.result.value.unread() }
+        assertEquals(
+            "HTTP转接头 USB3.0",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
 
         parseAnswer = { envelope(UNRECOGNIZED, """{"raw":"服务端给的标题"}""") }
         copy("$LINK 「全脂纯牛奶 250ml」")
         var before = clipboard.result.value!!.id
         pasteHome()
-        idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != before } }
-        assertEquals("不依赖契约外的 data.raw", "全脂纯牛奶 250ml", (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        idleUntil { clipboard.result.value.let { it.unread() && it?.id != before } }
+        assertEquals(
+            "不依赖契约外的 data.raw",
+            "全脂纯牛奶 250ml",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
 
         parseAnswer = { envelope(UNRECOGNIZED, "null") }
         copy("看看 $LINK")
         before = clipboard.result.value!!.id
         pasteHome()
-        idleUntil { clipboard.result.value.let { it is ClipboardResult.Unrecognized && it.id != before } }
-        assertNull((clipboard.result.value as ClipboardResult.Unrecognized).prefill)
-        composeRule.onNodeWithTag(ClipboardScreens.SEARCH_BY_NAME).performClick()
+        idleUntil { clipboard.result.value.let { it.unread() && it?.id != before } }
+        assertNull(
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_0").performClick()
         composeRule.waitForIdle()
         assertEquals(SEARCH, routes().last())
         val params = checkNotNull(navController.currentBackStackEntry).toRoute<RouteDestination>().paramsJson
@@ -1754,8 +1798,13 @@ class AppClipboardIntegrationTest {
         copy("$LINK 「HTTP转接头 USB3.0」")
         foreground()
         idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
-        idleUntil { clipboard.result.value is ClipboardResult.Unrecognized }
-        assertEquals("HTTP转接头 USB3.0", (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        idleUntil { clipboard.result.value.unread() }
+        assertEquals(
+            "HTTP转接头 USB3.0",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
     }
 
     /**
@@ -1786,8 +1835,8 @@ class AppClipboardIntegrationTest {
     }
 
     /**
-     * 第 32 条：多卡弹层的商品卡应用平台购买状态（与搜索卡同一映射）：not_launched 隐藏返利金额、显示「X返利即将开放」且购买不可点；
-     * 50301 覆盖变成 maintenance 时按当前结果重新映射（金额回来、购买「稍后再试」不可点）；结果编号不变。
+     * 第 32 条：识别半屏的商品卡应用平台购买状态（与搜索卡同一映射）：not_launched 不出卡，只说这个平台暂不支持返利、没有按钮；50301 覆盖变成
+     * maintenance 时按当前结果重新画——卡和金额回来，购买「稍后再试」不可点；结果编号不变。
      */
     @Test
     fun fu0710_l32_cardListAppliesThePlatformPurchaseStatus() {
@@ -1798,33 +1847,26 @@ class AppClipboardIntegrationTest {
         )
         copy(LINK)
         foreground()
-        idleUntil { clipboard.parseCount > 0 } // 0724：自动直接 parse，不点击商品提示条
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
         val id = clipboard.result.value!!.id
-        val card = hasTestTag(ClipboardScreens.CARD_PREFIX + 0)
-        val notLaunched = "淘宝返利即将开放"
-        idleUntil {
-            composeRule.onAllNodes(hasText(notLaunched, substring = true) and hasAnyAncestor(card), true).fetchSemanticsNodes().isNotEmpty()
-        }
-        assertTrue(
-            "not_launched 不显示返利金额",
-            composeRule.onAllNodes(hasText("2.69", substring = true) and hasAnyAncestor(card), true).fetchSemanticsNodes().isEmpty(),
-        )
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED + "_0").assertIsDisplayed()
+        composeRule.onNodeWithText("淘宝暂不支持返利", substring = true).assertExists()
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_0").assertDoesNotExist()
+        composeRule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).assertDoesNotExist()
 
         composeRule.runOnUiThread { tradeRef!!.markPlatformStatus("taobao", "maintenance") }
         composeRule.waitForIdle()
+        val card = hasTestTag(ClipboardScreens.CARD_PREFIX + 0)
         idleUntil {
-            composeRule
-                .onAllNodes(
-                    hasText("2.69", substring = true) and hasAnyAncestor(card),
-                    true,
-                ).fetchSemanticsNodes()
-                .isNotEmpty()
+            composeRule.onAllNodes(hasText("2.69", substring = true) and hasAnyAncestor(card), true).fetchSemanticsNodes().isNotEmpty()
         }
-        assertTrue(
-            "maintenance：不再是即将开放",
-            composeRule.onAllNodes(hasText(notLaunched, substring = true) and hasAnyAncestor(card), true).fetchSemanticsNodes().isEmpty(),
-        )
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED + "_0").assertDoesNotExist()
+        composeRule
+            .onNode(hasText("稍后再试") and hasAnyAncestor(card))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onAllNodes(hasText("购买", substring = true) and hasAnyAncestor(card), true).assertCountEquals(0)
         assertEquals("结果编号不变", id, clipboard.result.value!!.id)
     }
 
@@ -1848,15 +1890,15 @@ class AppClipboardIntegrationTest {
         assertEquals("重组不重复读", 2, count(unrecognized))
 
         parseAnswer = { envelope(0, twoResults()) }
-        val title = ClipboardDraftTexts.text("clipboard.card_list.title")
+        val title = ClipboardDraftTexts.text("clipboard.sheet.title")
+        assertEquals("打开时由移焦读标题，只有换成第二份时补读", 1, count(title))
         copy(LINK)
         pasteHome()
         idleUntil { clipboard.result.value is ClipboardResult.CardList }
-        composeRule.waitForIdle()
-        assertEquals("弹层打开时由移焦读标题，不另外播报", 0, count(title))
+        idleUntil { count(title) == 2 }
         copy("$LINK ")
         pasteHome()
-        idleUntil { count(title) == 1 }
+        idleUntil { count(title) == 3 }
     }
 
     // ---------------------------------------------------------------- 样例

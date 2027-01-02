@@ -131,6 +131,8 @@ fun TabShell(
     agentAsSearch: Boolean = false,
     onSearch: () -> Unit = {},
     showTabs: Boolean = true,
+    /** 浮在内容之上、贴着底栏上沿的一条（邀请、系统分享的提示条）；不推动 Tab 页的内容。 */
+    floating: (@Composable () -> Unit)? = null,
     tabRoot: @Composable (ShellTab) -> Unit,
 ) {
     val again = remember { MutableSharedFlow<ShellTab>(extraBufferCapacity = 1) }
@@ -144,15 +146,12 @@ fun TabShell(
             } else {
                 Modifier
             }
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .then(insets)
-                    .tabFadeIn(selected),
-        ) {
-            CompositionLocalProvider(LocalTabAgain provides again) { tabRoot(selected) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.fillMaxSize().then(insets).tabFadeIn(selected)) {
+                CompositionLocalProvider(LocalTabAgain provides again) { tabRoot(selected) }
+            }
+            // 放在重算 inset 的那一层外面：那一层里的东西从没有到有时不会重新对齐到底边
+            if (floating != null) Box(Modifier.align(Alignment.BottomCenter)) { floating() }
         }
         if (showTabs) {
             TabBar(

@@ -3,7 +3,7 @@
   "files": [
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/AppClipboard.kt",
-      "h": "ef5887d2110514f59b267684abd17e7a6e7c739743b042c6634d24c9e3696f6a"
+      "h": "26a21e7465cd92a0cc448a0e05065123a350843f9b61f938bbdd0d3f3dd1c2e1"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardConversation.kt",
@@ -11,11 +11,11 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
-      "h": "f1915c71160032575c131f7c06661815200a97b3234799a62469b222e931c608"
+      "h": "dd95b6af9d644fecc86e602c47061bb7c80e6441b908c07dfd5d9dc7404c5b54"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardScreens.kt",
-      "h": "e721f05c806c96fa42734f877659af23b919a23dbd0232543247e724c2a882fa"
+      "h": "09364bc871634e0296518cc1cfe6dd66c3ea6f8266770539aa5a42c420465b45"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardStores.kt",
@@ -23,7 +23,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/RebateLookup.kt",
-      "h": "89259f3f19c60c045a5f52409fca490387167494624ed77831c37e07cbcc1e36"
+      "h": "e2928666fcf4f66e66a9471ed9a6f670be641767c29da710324df145c82540b7"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ShareReceiverActivity.kt",
@@ -35,7 +35,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "081b720bddf9c249f62c8427337712017ebee7a8960c89f134d3db20e68db070"
+      "h": "2477a4ca914eb2c5d05540e82d58b60089aac347af610011624dfbb25a085e18"
     },
     {
       "p": "contract.lock",
@@ -355,7 +355,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
-      "h": "15c3a0f1840c3cbdc797e8be8505536fc72fd29d91cdba3186646b5a28928c93"
+      "h": "5cbc485f66a2504a60283ffc534df386ab92b24618d94a825f8d1b3f728a521e"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
@@ -483,7 +483,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "f62de4f0fe773a0f453aba3febebc2deeb992801643466daa49a3922a33556bc"
+      "h": "02eae48e1e2cdb853f907a629a6df2588fbdd7789b5fe63c92f9a1557f64dd27"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -567,7 +567,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PlatformAuth.kt",
-      "h": "6a97c1e713255938af896e76b7ad82bdebd4ed5e71385ee1c9ffae91cce35af7"
+      "h": "b153826d726531d3751d0f3261eb121084e9227ee806a70456c3a52c0325b48f"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt",
@@ -587,7 +587,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt",
-      "h": "b9cb62af13e927850973f14a6a0abb2773c60b28e5c90727ad56004084f2333d"
+      "h": "64527a08b8f17ffbea4c70a786b1af99209a9800297d3ec2c9ddf3db91c3e3f2"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeAttempts.kt",

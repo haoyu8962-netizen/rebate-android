@@ -2,6 +2,7 @@ package com.couli.app.search
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -27,6 +30,7 @@ import com.couli.app.clipboard.SearchTypingPasteResult
 import com.couli.app.discovery.AppProductFavorites
 import com.couli.app.discovery.FavoriteKey
 import com.couli.app.home.AppHome
+import com.couli.app.home.LinkCheckPage
 import com.couli.app.me.AppMe
 import com.couli.app.orders.AppOrders
 import com.couli.app.orders.PendingPageLifecycle
@@ -136,7 +140,7 @@ class AppSearch(
     private val api: PageApi = ApiClientPageApi(client),
     val trade: AppTrade? = null,
     /** 剪贴板识别（APP-07）：SearchTyping 的「粘贴查返利」与 parse 卡片种子；没有接（只测外壳的单测）时不显示粘贴入口。 */
-    private val clipboard: AppClipboard? = null,
+    internal val clipboard: AppClipboard? = null,
     /** 订单（APP-08）：发起购买的页面在外跳回到前台后显示同平台的待跟单卡（G07）；没有接时不显示。 */
     val orders: AppOrders? = null,
     private val enableHotWords: Boolean = false,
@@ -524,6 +528,7 @@ class AppSearch(
                     onSimilar = { card -> purchase?.similar(card) ?: openSimilar(card) },
                 ),
             bindLeave = { leave -> bind(entryId, leave) },
+            bindInputClear = { clear -> clipboard?.bindInputClear(entryId, clear) },
             purchase = purchase?.let(::searchSlots) ?: SearchPurchaseSlots(),
             bindController = { controller -> purchase?.search = controller },
             unbuyable = { card -> unbuyableCode(card.text("platform"), card.text("product_key")) != null },
@@ -555,17 +560,19 @@ class AppSearch(
      * 输入框提交先识别链接 / 口令（FU-AND-SEARCH-LINK-SUBMIT，D10-640）：提交时读此刻的隐私结论，不是已同意（基本模式 BR-ATTR-29、未决定）不识别；
      * 候选按手动粘贴的口径本地抽取（普通词、非白名单链接不上传，照关键词搜）；候选在 42901 共享禁用期中停止本次提交（评审 S1-3）。是候选时，
      * 搜索页作废旧提交之后调 [SearchLinkStart.Recognize.begin]：由剪贴板发号（[AppClipboard.beginSearchSubmit]，D10-768），归属从此只看这个号。
+     * 只有识别关着的平台的链接时同样走这条路：在本机说不支持，不当关键词发出去。
      */
     private fun linkSubmit(
         board: AppClipboard,
         origin: String,
     ): SearchLinkPort =
         SearchLinkPort { text ->
-            val candidate = if (privacy() == PrivacyState.CONSENTED) board.searchSubmitCandidate(text) else null
+            val consented = privacy() == PrivacyState.CONSENTED
+            val candidate = if (consented) board.searchSubmitCandidate(text) else null
             when {
-                candidate == null -> null
-                candidate.blocked -> SearchLinkStart.Blocked
-                else -> SearchLinkStart.Recognize { ClipboardSearchSubmit(board, origin, candidate, board.beginSearchSubmit(origin)) }
+                !consented || (candidate == null && !board.namesProduct(text)) -> null
+                candidate?.blocked == true -> SearchLinkStart.Blocked
+                else -> SearchLinkStart.Recognize { ClipboardSearchSubmit(board, origin, text, candidate, board.beginSearchSubmit(origin)) }
             }
         }
 
@@ -577,7 +584,9 @@ class AppSearch(
     private inner class ClipboardSearchSubmit(
         private val board: AppClipboard,
         private val origin: String,
-        private val candidate: SearchSubmitCandidate,
+        private val text: String,
+        /** 为 null 时 [text] 里只有识别关着的平台的链接：没有能上传的。 */
+        private val candidate: SearchSubmitCandidate?,
         private val id: Long,
     ) : SearchSubmit {
         private val held = board.searchSubmitTicket(id)
@@ -600,8 +609,18 @@ class AppSearch(
         override fun drop() = board.dropSearchSubmit(id)
 
         /** 识别 1 次并按剪贴板出口呈现；发送前（写出前守卫）与呈现前都只问 [owned]（失效即丢弃，[SearchLinkOutcome.Handled] 不回落、不预填）。 */
+        @Suppress("ReturnCount") // 已作废、几条链接、平台关着三个出口
         override suspend fun recognize(): SearchLinkOutcome {
             if (!owned()) return SearchLinkOutcome.Handled
+            // 几条链接：进逐条核对，由那一页带着原文自己查一次；搜索框里的字不动
+            if (board.severalLinks(text)) {
+                board.openLinkCheck(origin, text)
+                return SearchLinkOutcome.Handled
+            }
+            if (candidate == null) {
+                board.tellClosed(origin, text, copied = false)
+                return SearchLinkOutcome.Handled
+            }
             val session = board.unbuyable?.session()
             val outcome = parser.parse(candidate.upload, board.searchSubmitOwnership(id), candidate.title, expectedAccount = account)
             val action = outcome.action
@@ -930,14 +949,33 @@ fun SearchRoute(
 ) {
     val entryId = (LocalLifecycleOwner.current as? NavBackStackEntry)?.id
     val config = search.searchConfig(destination, entryId, home, onBack)
-    Box(Modifier.fillMaxSize()) {
-        SearchScreen(config)
-        Box(modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()) { config.purchase.banner() }
-    }
+    SearchPage(search.clipboard, entryId, config)
     config.purchase.overlay()
     PurchaseLifecycle(search.purchaseController(entryId))
     PendingPageLifecycle(search.orders?.pendingFor(entryId))
     BuyIntentNotice(search)
+}
+
+/** 搜索页；搜索框里提交了几条链接时，逐条核对盖在上面（[AppClipboard.linkCheck]）。 */
+@Composable
+internal fun SearchPage(
+    board: AppClipboard?,
+    entryId: String?,
+    config: SearchPageConfig,
+) {
+    val check = board?.linkCheck(entryId)
+    Box(Modifier.fillMaxSize()) {
+        // 逐条核对盖在搜索输入页上面：下面那一页留着（返回时框里还是原文），但读屏读不到、也点不到
+        Box(if (check == null) Modifier else Modifier.clearAndSetSemantics {}) {
+            SearchScreen(config)
+            Box(modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()) { config.purchase.banner() }
+        }
+        if (board != null && check != null) {
+            Box(Modifier.pointerInput(Unit) { detectTapGestures {} }) {
+                LinkCheckPage(board, check, board::openSearch) { board.closeLinkCheck(entryId) }
+            }
+        }
+    }
 }
 
 /** ProductDetail 路由：真实详情页（APP-06a）。参数不全（Router 已校验，这里兜底）时返回。 */

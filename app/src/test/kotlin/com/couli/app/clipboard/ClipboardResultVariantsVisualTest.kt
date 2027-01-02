@@ -2,11 +2,11 @@ package com.couli.app.clipboard
 
 import android.app.Application
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -32,7 +32,7 @@ class ClipboardResultVariantsVisualTest {
 
     @After fun close() = driver.close()
 
-    @Test fun priceUnavailableHidesEveryAmountAndPlacesOutlineActionInsideBottomRight() {
+    @Test fun priceUnavailableHidesEveryAmountAndOffersAnOutlinedRetryBelowTheCard() {
         driver.launch()
         // 故意保留旧金额：availability 优先，不能把服务端残留价格画出来。
         driver.parse(ClipboardVisualFixtures.cards(ClipboardVisualFixtures.card(availability = "price_unavailable")))
@@ -47,10 +47,11 @@ class ClipboardResultVariantsVisualTest {
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
-        val action = rule.onNode(hasText("稍后再试") and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsNotEnabled()
+        val action = rule.onNode(hasText("稍后再试") and hasAnyAncestor(isDialog())).assertIsDisplayed().assertIsEnabled()
         val b = action.fetchSemanticsNode().boundsInRoot
         assertTrue("提示上、操作下", hint.bottom <= b.top)
-        assertTrue("操作在卡内右侧", b.center.x > card.boundsInRoot.center.x && card.boundsInRoot.contains(b.center))
+        assertTrue("操作在卡内、通宽", card.boundsInRoot.contains(b.center) && b.width >= card.boundsInRoot.width * 0.8f)
+        assertFalse("整卡点不动", SemanticsActions.OnClick in card.config)
         OverlayVisualProbe(rule).assertOutline(action.fetchSemanticsNode(), driver.host.surface.toArgb(), driver.host.border.toArgb())
     }
 

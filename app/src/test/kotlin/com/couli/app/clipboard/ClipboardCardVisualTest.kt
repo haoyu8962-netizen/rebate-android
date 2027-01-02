@@ -9,10 +9,10 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,11 +37,10 @@ class ClipboardCardVisualTest {
 
     @After fun close() = driver.close()
 
-    @Test fun singleCardHasNoVisibleHeadingButKeepsPaneTitle() {
+    @Test fun theSheetSaysItIsWhatYouCopied() {
         driver.launch()
         driver.parse()
-        rule.onNodeWithText("识别到的商品", useUnmergedTree = true).assertDoesNotExist()
-        rule.onAllNodes(paneNamed("识别到的商品"), useUnmergedTree = true).assertCountEquals(1)
+        rule.onNode(hasText("你复制的商品") and isHeading()).assertIsDisplayed()
         rule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).assertIsDisplayed()
         val close = rule.onNodeWithContentDescription("关闭").assertIsDisplayed().fetchSemanticsNode()
         val card = rule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).fetchSemanticsNode().boundsInRoot
@@ -49,7 +48,7 @@ class ClipboardCardVisualTest {
         probe.assertTarget48(close)
     }
 
-    @Test fun onePriceBasisLineIsBelowCardInsideSheet() {
+    @Test fun priceAndRebateNotesAreBelowTheCardInsideSheet() {
         driver.launch()
         driver.parse()
         val basis = checkNotNull(DisclaimerKeys.text("price_basis"))
@@ -57,6 +56,8 @@ class ClipboardCardVisualTest {
         val card = rule.onNodeWithTag(ClipboardScreens.CARD_PREFIX + 0).fetchSemanticsNode().boundsInRoot
         assertTrue("口径在卡下，不借用被遮住的首页页脚", footer.fetchSemanticsNode().boundsInRoot.top >= card.bottom)
         rule.onAllNodes(hasText(basis) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertCountEquals(1)
+        val rebate = checkNotNull(DisclaimerKeys.text("rebate_estimate"))
+        rule.onAllNodes(hasText(rebate) and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test fun multipleProductsStayAListAndRetainAllRows() {
@@ -114,5 +115,22 @@ class ClipboardCardVisualTest {
                 .flatMap { it.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
         assertTrue("返利区间仍完整", texts.joinToString().contains("¥0.56") && texts.joinToString().contains("¥1.12"))
         probe.assertTarget48(rule.onNodeWithContentDescription("关闭").assertIsDisplayed().fetchSemanticsNode())
+    }
+
+    /** 几件时每张卡的按钮都写全；窄屏大字一行放不下就折行，不裁切、不省略，金额整段在同一行。 */
+    @Test
+    @Config(qualifiers = "w320dp-h1600dp-xhdpi")
+    fun font200KeepsEveryBuyAmountWholeWhenThereAreSeveral() {
+        driver.launch(fontScale = 2f)
+        val cards = listOf("tb:first", "tb:second").map(ClipboardVisualFixtures::oneRebate)
+        driver.parse(ClipboardVisualFixtures.cards(*cards.toTypedArray()))
+        repeat(2) { index ->
+            val label = hasText("购买预估返 ¥1.12") and hasAnyAncestor(hasTestTag(ClipboardScreens.CARD_PREFIX + index))
+            val button = rule.onNode(label, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+            probe.assertTextFits(button)
+            val layout = button.overlayTextLayout()
+            val text = layout.layoutInput.text.text
+            assertEquals("金额不拆行", layout.getLineForOffset(text.indexOf('¥')), layout.getLineForOffset(text.lastIndex))
+        }
     }
 }

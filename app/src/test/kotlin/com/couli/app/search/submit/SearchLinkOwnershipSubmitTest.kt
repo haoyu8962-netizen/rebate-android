@@ -63,10 +63,13 @@ class SearchLinkOwnershipSubmitTest {
         stale(
             "$LINK $SECOND_LINK",
             SubmitReplies.cards(SubmitReplies.card(), SubmitReplies.card(SECOND_KEY, "jd", SECOND_LINK)),
-        ) { f ->
-            f.withdrawPrivacy()
-            assertEquals("前提：已撤回隐私同意", PrivacyState.BASIC_MODE, f.privacy.conclusion)
-        }
+            { f ->
+                f.withdrawPrivacy()
+                assertEquals("前提：已撤回隐私同意", PrivacyState.BASIC_MODE, f.privacy.conclusion)
+            },
+            // 多条链接的原文是拿去逐条核对的：撤回同意后不留在搜索框里
+            inputAfter = "",
+        )
 
     @Test
     fun accountSwitchWhileUnsupportedReplyWaitsNeitherNoticesNorPrefills() =
@@ -145,12 +148,13 @@ class SearchLinkOwnershipSubmitTest {
 
     /**
      * 提交 [input] → 只发出识别 → 响应 [reply] 已到（未被主线程消费）→ [change] 推进世代 → 主线程消费：旧结果一律丢弃。
-     * 先放行响应、再推进世代：网络层写出前 / 返回时的世代核对覆盖不到这个窗口（评审 S1-1）。
+     * 先放行响应、再推进世代：网络层写出前 / 返回时的世代核对覆盖不到这个窗口（评审 S1-1）。[inputAfter] 是之后搜索框里应有的字。
      */
     private fun stale(
         input: String,
         reply: ApiResult,
         change: (SearchSubmitFixture) -> Unit,
+        inputAfter: String = input,
     ) = runTest {
         SearchSubmitFixture(backgroundScope).use { f ->
             f.onSearchPage()
@@ -158,7 +162,7 @@ class SearchLinkOwnershipSubmitTest {
             f.api.parseReply.complete(reply)
             change(f)
             advanceUntilIdle()
-            assertDropped(f, input, owner)
+            assertDropped(f, inputAfter, owner)
         }
     }
 

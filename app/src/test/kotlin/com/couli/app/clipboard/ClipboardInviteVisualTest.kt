@@ -6,9 +6,12 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -42,8 +45,9 @@ class ClipboardInviteVisualTest {
         rule.onNodeWithTag(ClipboardUi.PROMPT_ACTION).assert(hasContentDescription("绑定邀请人")).assertIsDisplayed()
     }
 
-    @Test fun inviteStaysBetweenSearchAndGuestCardWith48DpClose() {
+    @Test fun inviteFloatsAboveTheTabBarWithoutPushingTheHomePage() {
         driver.launch(guest = true)
+        val before = rule.onNodeWithTag(HomeVisualFixtures.GUEST_CARD).fetchSemanticsNode().boundsInRoot
         driver.invite()
         val search = rule.onNodeWithTag(HOME_SEARCH_ENTRY_TAG).fetchSemanticsNode().boundsInRoot
         val prompt =
@@ -53,7 +57,16 @@ class ClipboardInviteVisualTest {
                 .fetchSemanticsNode()
                 .boundsInRoot
         val guest = rule.onNodeWithTag(HomeVisualFixtures.GUEST_CARD).fetchSemanticsNode().boundsInRoot
-        assertTrue(search.bottom <= prompt.top && prompt.bottom <= guest.top)
+        assertEquals("首页内容一点不动", before, guest)
+        assertTrue(
+            "不挡搜索行和第一行入口",
+            prompt.top > search.bottom && prompt.top > rule
+                .onRoot()
+                .fetchSemanticsNode()
+                .size.height / 2,
+        )
+        val tab = rule.onNode(hasText("首页") and isSelectable()).fetchSemanticsNode().boundsInRoot
+        assertTrue("贴在底栏上面", prompt.bottom <= tab.top)
         OverlayVisualProbe(rule).assertTarget48(rule.onNodeWithTag(ClipboardUi.PROMPT_CLOSE).assertIsDisplayed().fetchSemanticsNode())
     }
 
@@ -70,6 +83,12 @@ class ClipboardInviteVisualTest {
         assertNull("APP-17c：不跳登录", driver.host.routing.lastTrace.value)
         assertEquals("不发绑定或识别请求", emptyList<Any>(), driver.host.api.calls)
         rule.onNodeWithTag(ClipboardUi.PROMPT_BAR).assertDoesNotExist()
+        // 只说记下了：还没登录，没有绑定
+        rule.onNodeWithText("已记下好友邀请码 ${ClipboardVisualFixtures.INVITE}", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("已绑定", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        val toast = rule.onNodeWithTag(ClipboardScreens.NOTICE).fetchSemanticsNode().boundsInRoot
+        val tab = rule.onNode(hasText("首页") and isSelectable()).fetchSemanticsNode().boundsInRoot
+        assertTrue("轻提示在底栏上面", toast.bottom <= tab.top)
     }
 
     @Test fun inviteQuestionDoesNotSplitAcrossLinesAndCloseDoesNotOverlapBind() {

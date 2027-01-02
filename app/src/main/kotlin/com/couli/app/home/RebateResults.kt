@@ -89,6 +89,7 @@ private const val STACKED_FONT_SCALE = 1.3f
 @Composable
 internal fun LookupResult(
     board: AppClipboard,
+    desk: RebateLookup,
     item: LookupItem,
     blocked: Boolean,
     onSearch: (String?) -> Unit,
@@ -104,9 +105,10 @@ internal fun LookupResult(
         val card = item.card
         val notice = item.notice
         if (notice != null) {
-            NoticeBlock(notice, blocked) { board.rebateLookup.follow(notice, item, onSearch) }
+            val row = desk.rowAt(0)
+            NoticeBlock(notice, blocked || desk.retrying != null) { desk.follow(notice, item, row, onSearch) }
         } else if (card != null) {
-            LookupQuote(board, card)
+            LookupQuote(board, desk, card)
         }
     }
 }
@@ -114,6 +116,7 @@ internal fun LookupResult(
 @Composable
 private fun LookupQuote(
     board: AppClipboard,
+    desk: RebateLookup,
     card: JsonObject,
 ) {
     // 商品没变、只是平台购买状态变了，也要按新状态重画
@@ -121,7 +124,7 @@ private fun LookupQuote(
     val mapped = version.let { board.mapped(card) }
     val data = mapped.data
     if (!mapped.priceUnavailable) RebateHeadline(data)
-    val open = { board.rebateLookup.viewCard(card) }
+    val open = { desk.viewCard(card) }
     val live = board.canViewProduct(card)
     LookupProduct(data, "rebate.product.0", live, showRebate = false) { open() }
     CouliButton(
@@ -253,6 +256,7 @@ private fun NoticeBlock(
 @Composable
 internal fun LookupList(
     board: AppClipboard,
+    desk: RebateLookup,
     items: List<LookupItem>,
     blocked: Boolean,
     onSearch: (String?) -> Unit,
@@ -278,11 +282,13 @@ internal fun LookupList(
                 val card = item.card
                 val notice = item.notice
                 if (notice != null) {
-                    NoticeRow(item, notice, blocked) { board.rebateLookup.follow(notice, item, onSearch) }
+                    val row = desk.rowAt(index)
+                    val retry = RowRetry(row != null, desk.retrying?.let { it == index })
+                    NoticeRow(item, notice, blocked, retry = retry) { desk.follow(notice, item, row, onSearch) }
                 } else if (card != null) {
                     val mapped = version.let { board.mapped(card) }
                     val live = board.canViewProduct(card)
-                    LookupProduct(mapped.data, "rebate.product.$index", live, showRebate = true) { board.rebateLookup.viewCard(card) }
+                    LookupProduct(mapped.data, "rebate.product.$index", live, showRebate = true) { desk.viewCard(card) }
                     if (!board.canBuyProduct(card)) RetryLater(mapped.retryLaterText)
                 }
             }
@@ -305,6 +311,12 @@ private fun BasisNote(cards: List<ProductCardData>) {
     }
 }
 
+/** 一行的【重试】：[allowed] 为 false 时说不清是提交的哪一条，不给；[running] 是这一行（true）或别的行（false）正在重新查。 */
+internal class RowRetry(
+    val allowed: Boolean = true,
+    val running: Boolean? = null,
+)
+
 /** 几条一起查时，不出卡的那一条占一行；带上第几条和取得到的标题，好分清是哪一件。给了 [fix] 就在旁边多一个【修改】。 */
 @Composable
 internal fun NoticeRow(
@@ -312,6 +324,7 @@ internal fun NoticeRow(
     notice: ParseNotice,
     blocked: Boolean,
     fix: (() -> Unit)? = null,
+    retry: RowRetry = RowRetry(),
     act: () -> Unit,
 ) {
     Column(Modifier.padding(vertical = CouliSpacing.space2), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
@@ -329,16 +342,20 @@ internal fun NoticeRow(
         }
         val sentence = listOfNotNull(notice.text, notice.detail).joinToString("\n")
         Text(sentence, style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        if (notice.action == null && fix == null) return@Column
+        val action = notice.action.takeUnless { it == ParseNoticeAction.RETRY && !retry.allowed }
+        if (action == null && fix == null) return@Column
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-            notice.action?.let { action ->
+            if (action != null) {
+                val retries = action == ParseNoticeAction.RETRY
                 CouliButton(
                     action.label(),
                     act,
                     Modifier.testTag("rebate.next"),
                     variant = CouliButtonVariant.SECONDARY,
                     size = CouliButtonSize.COMPACT,
-                    enabled = action != ParseNoticeAction.RETRY || !blocked,
+                    enabled = !retries || (!blocked && retry.running != false),
+                    loading = retries && retry.running == true,
+                    loadingDescription = RebateCopy.PROGRESS,
                 )
             }
             if (fix != null) EntryAction(RebateCopy.FIX, item.number?.let(RebateCopy::resultNumber), "rebate.fix.${item.number ?: 1}", fix)
@@ -514,7 +531,7 @@ private fun FixDialog(
 
 // ---------------------------------------------------------------- 共用
 
-private fun AppClipboard.mapped(card: JsonObject): MappedProductCard =
+internal fun AppClipboard.mapped(card: JsonObject): MappedProductCard =
     ProductCardMapper.map(card, SearchDraftTexts, purchaseStatus = purchaseStatusOf(card))
 
 /** 能查的、超过条数的不单独说（超过条数另有一句）。 */
@@ -526,22 +543,24 @@ private fun ClipboardCandidates.Entry.stateText(): String? =
         ClipboardCandidates.EntryState.READY, ClipboardCandidates.EntryState.OVER_LIMIT -> null
     }
 
-private fun ParseNoticeAction.label(): String =
+internal fun ParseNoticeAction.label(): String =
     when (this) {
         ParseNoticeAction.SEARCH_BY_NAME -> ClipboardDraftTexts.text("clipboard.search_by_name")
         ParseNoticeAction.SEARCH_SIMILAR -> DefaultTexts.text("btn.search_similar").orEmpty()
         ParseNoticeAction.RETRY -> DefaultTexts.text("state.retry").orEmpty()
     }
 
+/** [row]：画这颗按钮时那一行的身份（[RebateLookup.rowAt]）。 */
 private fun RebateLookup.follow(
     notice: ParseNotice,
     item: LookupItem,
+    row: RebateLookup.RowId?,
     onSearch: (String?) -> Unit,
 ) {
     when (notice.action) {
         ParseNoticeAction.SEARCH_BY_NAME -> if (item.unbuyable) searchByName(item) else onSearch(item.prefill)
         ParseNoticeAction.SEARCH_SIMILAR -> searchSimilar(item)
-        ParseNoticeAction.RETRY -> submit()
+        ParseNoticeAction.RETRY -> if (row != null) retry(row)
         null -> Unit
     }
 }

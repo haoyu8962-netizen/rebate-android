@@ -82,7 +82,7 @@ class ClipboardInviteManualDedupTest {
                 assertEquals("每次点击都读一次剪贴板（被挡下也是读后静默）", reads + 3, f.system.reads)
                 val confirms = seen.filterIsInstance<ClipboardResult.InviteConfirm>().map { it.id }.toSet()
                 assertEquals("24 小时内同一原文只出 1 个确认条，实际=$seen", 1, confirms.size)
-                assertTrue("被挡下不换结果、不出轻提示或 30132", seen.none { it is ClipboardResult.Notice || it is ClipboardResult.Unrecognized })
+                assertTrue("被挡下不换结果、不出轻提示或 30132", seen.none { it is ClipboardResult.Notice || it is ClipboardResult.CardList })
                 assertEquals("被挡下不上传", 0, f.parseBodies().size)
                 assertEquals("被挡下不打开 / 预填搜索", emptyList<Any>(), f.navigations)
                 assertNull("没点确认，不预填待绑定码", f.clipboard.pendingInvite.peek())
@@ -280,7 +280,7 @@ class ClipboardInviteManualDedupTest {
             val newFallback =
                 (
                     result != null && result.id != beforeResult?.id &&
-                        (result is ClipboardResult.Notice || result is ClipboardResult.Unrecognized)
+                        (result is ClipboardResult.Notice || result is ClipboardResult.CardList)
                 ) ||
                     f.navigations.size > beforeNavigations
             val actual =

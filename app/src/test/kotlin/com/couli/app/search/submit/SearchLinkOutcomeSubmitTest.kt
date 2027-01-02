@@ -111,12 +111,21 @@ class SearchLinkOutcomeSubmitTest {
     fun multipleCardsSuccessDoesNotWriteSearchHistory() =
         runTest {
             SearchSubmitFixture(backgroundScope).use { f ->
+                f.onSearchPage()
                 submitAndReply(
                     f,
                     "$LINK $SECOND_LINK",
                     cards(card("tb:7Kq9LmN3pQ", "taobao", "第一件示例商品"), card("jd:100200", "jd", "第二件示例商品")),
                 )
-                assertTrue("前提：多卡出 CardList", f.clipboard.result.value is ClipboardResult.CardList)
+                runCurrent()
+                assertEquals(
+                    "前提：几条链接进逐条核对",
+                    2,
+                    f.clipboard
+                        .linkCheck(SearchSubmitFixture.ENTRY)
+                        ?.rows()
+                        ?.size,
+                )
                 assertEquals(listOf("parseInput"), operations(f))
                 assertNoHistory(f)
             }

@@ -393,7 +393,7 @@ class FuClipIntegrationTest {
             assertFalse("$url 不出商品提示", promptShown())
             composeRule.runOnUiThread { clipboard.paste(ManualPasteAction.ENTRY_HOME) }
             composeRule.waitForIdle()
-            assertNull("$url 无候选安静结束", clipboard.result.value)
+            assertTrue("$url 手动粘贴只说识别不了", clipboard.result.value.unread())
         }
         assertEquals("parse 请求数 0", 0, parseBodies().size)
         assertEquals(0, system.writes)
@@ -622,13 +622,31 @@ class FuClipIntegrationTest {
         launch()
         foreground(cold = true)
         share("这不是首行商品名 https://example.com/a 「保温杯 500ml」")
-        assertTrue(clipboard.result.value is ClipboardResult.Unrecognized)
-        assertEquals("保温杯 500ml", (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        assertTrue(clipboard.result.value.unread())
+        assertEquals(
+            "保温杯 500ml",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
         share("首行文字\n第二行")
-        assertNull("没有「」标题就留空，不拿首行", (clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        assertTrue(clipboard.result.value.unread())
+        assertNull(
+            "没有「」标题就留空，不拿首行",
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
         // 标题里夹带非白名单链接 → 预填整段舍弃（共性第 8 条）
+        val before = clipboard.result.value?.id
         share("看看 「订单 https://example.com/private?order=1」")
-        assertNull((clipboard.result.value as ClipboardResult.Unrecognized).prefill)
+        assertTrue("这一次也说了识别不了", clipboard.result.value.unread())
+        assertNotEquals("是这次分享的新结果，不是上一次留下的", before, clipboard.result.value?.id)
+        assertNull(
+            clipboard.result.value
+                .only()
+                ?.prefill,
+        )
         openRoute("Search")
         share("")
         assertTrue("空文本只回首页", routes().isEmpty())
@@ -753,15 +771,15 @@ class FuClipIntegrationTest {
         launch()
         foreground(cold = true)
         share("不是商品 「保温杯 500ml」")
-        val result = clipboard.result.value as ClipboardResult.Unrecognized
+        val result = clipboard.result.value as ClipboardResult.CardList
         val reply = CompletableDeferred<ApiResult>()
         gatedQueue += reply
         copy(LINK)
         composeRule.runOnUiThread { clipboard.paste(ManualPasteAction.ENTRY_HOME) }
         idleUntil { parseBodies().size == 1 }
         assertTrue(clipboard.busy.value)
-        composeRule.onNodeWithTag(ClipboardScreens.SEARCH_BY_NAME).assertIsNotEnabled()
-        composeRule.runOnUiThread { clipboard.searchByName(result) }
+        composeRule.onNodeWithTag(ClipboardScreens.REFUSED_ACTION + "_0").assertIsNotEnabled()
+        composeRule.runOnUiThread { clipboard.followRefused(result, 0) }
         composeRule.waitForIdle()
         assertTrue("在途时不跳搜索", routes().isEmpty())
         composeRule.runOnUiThread { reply.complete(ApiResult.TransportFailure("io", null, null, false)) }

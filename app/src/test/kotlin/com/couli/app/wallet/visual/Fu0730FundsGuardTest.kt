@@ -167,7 +167,7 @@ class Fu0730FundsGuardTest {
         // 画面不变。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 e7be1de1…c59d
         // 看大图的顶栏重钉：只改 ImageViewer.kt——顶栏从叠在图上改成自己占一行，图片从它下面开始，白底图不再垫在关闭、页码下面；网页看大图跟着
         // 往下挪一个顶栏。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 b3ab873f…035e
-        const val DESIGN_SYSTEM_DIGEST = "15f93bf7d1e49f12f5184f6242d2312a5665f101c5fe4c7d19e4b122571e55d4"
+        const val DESIGN_SYSTEM_DIGEST = "f0d400d14e732f576ffc193526d18d12107509bf02a4e6c71d06564113e96b6f"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

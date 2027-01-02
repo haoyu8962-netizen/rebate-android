@@ -1,5 +1,6 @@
 package com.couli.app.clipboard
 
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -46,6 +47,7 @@ import com.couli.core.clipboard.ParseAction
 import com.couli.core.clipboard.ParseFailure
 import com.couli.core.clipboard.ParseInputService
 import com.couli.core.clipboard.ParseNoticeAction
+import com.couli.core.clipboard.ParseNotices
 import com.couli.core.clipboard.ParseOutcome
 import com.couli.core.clipboard.ParseResultAction
 import com.couli.core.clipboard.ParseRow
@@ -115,14 +117,15 @@ sealed interface ClipboardResult {
     val origin: String
     val id: Long
 
-    /** 轻提示（30131、30141、42901、5xxxx 带 trace6；网络异常时另可显式重试，见 [AppClipboard.canRetry]）。 */
+    /** 底部轻提示：搜索框提交的 30131、42901 等；[done] 是刚办成一件事（游客记下邀请码），前面带勾。 */
     data class Notice(
         override val origin: String,
         val text: String,
         override val id: Long,
+        val done: Boolean = false,
     ) : ClipboardResult
 
-    /** 30132：error.30132 加【用商品名搜索】，预填「」内或首行（G10、BR-TEXT-14）。 */
+    /** 搜索框提交的 30132：error.30132 加【用商品名搜索】，预填「」内或首行（G10、BR-TEXT-14），在搜索页内联显示。 */
     data class Unrecognized(
         override val origin: String,
         val text: String,
@@ -131,16 +134,23 @@ sealed interface ClipboardResult {
     ) : ClipboardResult
 
     /**
-     * 商品卡（G09：单卡 rows=1 也在当前页弹出，点卡才进详情；多条结果按搜索卡样式列出）。行内 error_code 逐条按码处理（A-R1-05）：30132 给
-     * 【用商品名搜索】、42901 已启动共享禁用期、5xxxx 带 trace6（[traceId] 是本次响应的 trace_id）；文案由 [AppClipboard.rowText] 统一生成。
+     * 识别半屏（app-home §2「剪贴板识别」）：自动识别、手动粘贴与系统分享的每一种结果都在这一个半屏里，出卡的一件件列出，点卡才进详情。
+     * 行内 10405 进强更、42901 启动共享禁用期（A-R1-05）；[traceId] 是本次响应的 trace_id。
      */
     data class CardList(
         override val origin: String,
+        /** 每一行的 hitRaw 是它对应的那条上传（[ApprovedUpload.sources]）；说不清是哪一条时为 null，这一行不能单独重试。 */
         val rows: List<ParseRow>,
         val traceId: String? = null,
         override val id: Long,
-        /** 第几行（从 0 数）→ 那件商品买不了：不出卡，说一句、给一个按钮（BR-PRICE-08 细则「无返利不出卡」、BR-PRICE-14）。 */
+        /** 第几行（从 0 数）→ 不出卡：说一句、最多给一个按钮（BR-PRICE-08 细则「无返利不出卡」、BR-PRICE-14、BR-TEXT-14 表 A）。 */
         val refused: Map<Int, LookupItem> = emptyMap(),
+        /** 标题里的件数：几件都出卡时是卡的张数，有不出卡的按本机数出的件数（BR-TEXT-14 表 C `clipboard.sheet.title_multi`）；之后收起、恢复哪张都不变。 */
+        val count: Int = rows.size,
+        /** 用户复制来的；从别的 App 分享来的、搜索框里提交的为 false，标题不说「你复制的」。 */
+        val copied: Boolean = false,
+        /** 【重试】【稍后再试】重发的那一份；没有就不给这两个按钮。 */
+        internal val approved: ApprovedUpload? = null,
     ) : ClipboardResult
 
     /**
@@ -175,6 +185,67 @@ data class SearchSubmitCandidate(
     /** 每件商品各自的链接与商品名，按上传的顺序；不出卡的那一条用。 */
     val sources: List<LookupSource> = emptyList(),
 )
+
+/**
+ * 正在识别、结果要出在识别半屏里的那一次（对话页的加载在对话里，不算）。[over] 是在哪个结果上重试，[row] 是其中哪一行（整次重试为 null）；
+ * 两个都为 null 是新的一次识别，[count] 与 [copied] 同 [ClipboardResult.CardList]。
+ */
+data class ClipboardRecognizing(
+    val count: Int,
+    val copied: Boolean,
+    val over: Long? = null,
+    val row: Int? = null,
+)
+
+/**
+ * 已批准上传的东西（R23、G24）：本地抽出的候选与上传内容、最小化后的「」标题；自动任务另带候选摘要（G07）。不含原文。显式重试复用同一份（R24）。
+ */
+@Suppress("LongParameterList") // 一次上传的内容与来历逐项
+class ApprovedUpload(
+    val upload: String,
+    val title: String?,
+    val candidates: List<ClipboardCandidate>,
+    val rulesRev: Long,
+    val fingerprint: ClipboardFingerprint? = null,
+    val summary: String? = null,
+    /** 结果用：上传的每一条各自的链接或口令与商品名（[LookupSource]），按上传的顺序，重复的也各占一条。 */
+    val sources: List<LookupSource> = emptyList(),
+    /** 在 AI 助手页发起时，是哪一段对话（[ClipboardConversation.current]）；结果只进这一段。 */
+    val conversation: Any? = null,
+    val scene: String = ParseInputService.SCENE_CLIPBOARD,
+    /** 取定之后平台的识别被关过的那几条（原文）：再开也不重发（R2-05）。从同一次识别分出来的几份共用。 */
+    private val revoked: MutableSet<String> = mutableSetOf(),
+) {
+    /** 本机数出的件数（BR-PRICE-08 细则「无返利不出卡」、[ClipboardCandidates.productCount]）；不看服务端回了几条。 */
+    val count: Int get() = ClipboardCandidates.productCount(candidates)
+
+    /** [rules] 不再允许的那几条作废；别的平台的照旧能重发。 */
+    fun revoke(rules: ClipboardRules) {
+        candidates.filterNot { it.stillAllowed(rules) }.mapTo(revoked) { it.raw }
+    }
+
+    /** 已经作废的那几条。 */
+    fun closed(): List<LookupSource> = sources.filter { it.raw in revoked }.distinct()
+
+    /** 还能重发的一份：给了 [source] 就只含那一条，去掉作废的；一条都不剩时为 null。 */
+    @Suppress("ReturnCount") // 一条都不剩、原样重发两个出口
+    fun again(source: LookupSource?): ApprovedUpload? {
+        val sent = candidates.filter { source == null || it.raw == source.raw }.distinctBy { it.raw }
+        val left = sent.filterNot { it.raw in revoked }
+        if (left.isEmpty()) return null
+        if (left.size == candidates.distinctBy { it.raw }.size) return this
+        val kept = sources.filter { one -> left.any { it.raw == one.raw } }
+        return ApprovedUpload(
+            left.joinToString("\n") { it.raw },
+            kept.distinct().singleOrNull()?.title,
+            left,
+            rulesRev,
+            sources = kept,
+            scene = scene,
+            revoked = revoked,
+        )
+    }
+}
 
 /** 搜索框提交的识别已按粘贴出口呈现（[AppClipboard.presentSearchSubmit]）；[prefill] 非空时搜索页把它预填进输入框、不自动搜（30131）。 */
 data class SearchSubmitShown(
@@ -415,8 +486,18 @@ class AppClipboard(
      */
     val busy: StateFlow<Boolean> = mutableBusy.asStateFlow()
 
+    private val mutableRecognizing = MutableStateFlow<ClipboardRecognizing?>(null)
+
+    /** 识别半屏此刻在等的那一次；没有为 null。作废、离开页面、换账号时当场变回 null。 */
+    val recognizing: StateFlow<ClipboardRecognizing?> = mutableRecognizing.asStateFlow()
+
     private fun refreshBusy() {
-        mutableBusy.value = shareBusy != null || flights.values.any { it.live.get() }
+        val waiting = flights.values.filter { it.live.get() }
+        mutableBusy.value = shareBusy != null || waiting.isNotEmpty()
+        mutableRecognizing.value =
+            waiting.lastOrNull { conversationOf(it.origin) == null }?.let {
+                ClipboardRecognizing(it.approved.count, copied = true, it.over?.id, it.over?.row)
+            }
     }
 
     private fun takeShareBusy(): Long {
@@ -526,36 +607,18 @@ class AppClipboard(
     // ---------------------------------------------------------------- 自动识别：协调器与端口
 
     /**
-     * 自动 / 手动 product_lookup 已批准上传的东西（R23、G24）：本地抽出的候选与上传内容、最小化后的「」标题；自动任务另带候选摘要（G07）。
-     * 不含原文。网络异常时的显式重试复用同一份（R24）。
-     */
-    private class Approved(
-        val upload: String,
-        val title: String?,
-        val candidates: List<ClipboardCandidate>,
-        val rulesRev: Long,
-        val fingerprint: ClipboardFingerprint? = null,
-        val summary: String? = null,
-        /** 结果用：上传的每一条各自的链接或口令与商品名（[LookupSource]），按上传的顺序，重复的也各占一条。 */
-        val sources: List<LookupSource> = emptyList(),
-        /** 在 AI 助手页发起时，是哪一段对话（[ClipboardConversation.current]）；结果只进这一段。 */
-        val conversation: Any? = null,
-    ) {
-        /** 来源行的件数（BR-PRICE-08 细则「无返利不出卡」）：本机提取出几条就是几件，重复的算一条；不看服务端回了几条。 */
-        val count: Int get() = candidates.distinctBy { it.raw }.size
-    }
-
-    /**
      * 一次在途的商品 parse（按 requestId；显式重试用自己的编号）：[live] 是网络线程也能读的归属标记，任何作废出口（离开发起页、进后台、撤回、
      * 换会话、切环境、规则收紧、敏感浮层）都把它置 false。结果回来后交给协调器核对（自动 / 手动）或直接按发起页核对（重试）。
      */
     private class Flight(
         val origin: String,
-        val approved: Approved,
+        val approved: ApprovedUpload,
         /** 用户自己点的粘贴或重试。 */
         val manual: Boolean,
         /** 对话页里占着显示加载的那一块。 */
         var block: Long? = null,
+        /** 在哪个结果上重试，结果回来只换它。 */
+        val over: RetrySpot? = null,
     ) {
         val live = AtomicBoolean(true)
         var owner: CallOwnership? = null
@@ -565,12 +628,15 @@ class AppClipboard(
         var outcome: ParseOutcome? = null
     }
 
-    private val flights = LinkedHashMap<String, Flight>()
-    private val approvals = mutableMapOf<String, Approved>()
-    private var retrySerial = 0L
+    /** 识别半屏的结果 [id] 里的第 [row] 行；整次重试时为 null。 */
+    private class RetrySpot(
+        val id: Long,
+        val row: Int?,
+    )
 
-    /** 当前结果可显式重试的那一份（结果编号 → 已批准的上传）；结果被替换或消费即失效。 */
-    private var retryPlan: Pair<Long, Approved>? = null
+    private val flights = LinkedHashMap<String, Flight>()
+    private val approvals = mutableMapOf<String, ApprovedUpload>()
+    private var retrySerial = 0L
 
     private val ports =
         object : ImportCoordinatorPorts {
@@ -749,6 +815,8 @@ class AppClipboard(
         fills.keys.retainAll(ids)
         seeds.retain(ids)
         asides.removeAll { it.popped(ids) }
+        linkChecks.keys.retainAll(ids)
+        inputClears.keys.retainAll(ids)
         topRoute = top
         topEntryId = entryId
         homeOnTop = top == null
@@ -898,6 +966,7 @@ class AppClipboard(
     ) {
         if (state == PrivacyState.CONSENTED) return
         invalidateAll()
+        clearCheckedInputs()
         clearRecords()
         if (withdrawn) importPreferences.clearOnPrivacyWithdraw()
         importCoordinator.onConsentRevoked()
@@ -917,11 +986,13 @@ class AppClipboard(
      * 只在登录世代真的变了时作废（冷启动时会话状态恢复的通知不算换号，FU-CLIP 共性第 7 条）。
      */
     fun onSessionChanged() {
+        val changed = notifiedSession != sessionEpoch()
         notifiedSession = sessionEpoch()
         val keep = listOfNotNull(pendingShare, awaitingShare).all { it.session == sessionEpoch() }
         val pending = pendingShare
         val awaiting = awaitingShare
         invalidateAll()
+        if (changed) clearCheckedInputs()
         syncProductSession()
         if (keep) {
             pendingShare = pending
@@ -945,11 +1016,18 @@ class AppClipboard(
     }
 
     /** 切换环境：作废全部。 */
-    fun onEnvironmentSwitched() = invalidateAll()
+    fun onEnvironmentSwitched() {
+        invalidateAll()
+        clearCheckedInputs()
+    }
 
     private fun invalidateAll(keepLookupPage: Boolean = false) {
-        if (!keepLookupPage) asides.clear()
+        // 只是进后台：看着的识别半屏留着，多半是去购物 App 看一眼再回来
+        val sheet = (mutableResult.value as? ClipboardResult.CardList)?.takeIf { keepLookupPage && it.origin == currentOrigin() }
         if (!keepLookupPage) {
+            asides.clear()
+            linkChecks.values.forEach { it.reset() }
+            linkChecks.clear()
             resetLookup()
         } else if (!lookupAside()) {
             rebateLookup.pause()
@@ -967,6 +1045,10 @@ class AppClipboard(
         shareBusy = null
         refreshBusy()
         clearResult()
+        val origin = currentOrigin()
+        // 首页刚换了世代，编号跟着换；结果还是那一份，不重新播报
+        val here = sheet?.takeIf { it.origin == origin || (isHomeOrigin(it.origin) && isHomeOrigin(origin)) } ?: return
+        mutableResult.value = here.copy(origin = origin)
     }
 
     /** 界面世代加 1（首页世代已先换代时，当前界面标识随之同步，之后的回退栈通知不再重复加）。 */
@@ -1002,7 +1084,6 @@ class AppClipboard(
 
     private fun dropAllFlights() {
         flights.values.forEach(::drop)
-        retryPlan = null
         refreshBusy()
     }
 
@@ -1120,7 +1201,7 @@ class AppClipboard(
 
     /**
      * 提取端口（R21、R22、R25）：product_lookup 与自动任务共用候选提取；自动任务另做自写排除与候选摘要去重（只对自动，G14）。盐不可用时判断
-     * 不了自写与去重：自动不上传（按去重收束），手动照常。没有商品时走邀请分支；手动命中被关闭的平台给「该平台暂不支持」（R09 ①）。
+     * 不了自写与去重：自动不上传（按去重收束），手动照常。没有商品时走邀请分支；手动命中被关闭的平台说 30131 那一句（R09 ①）。
      */
     @Suppress("ReturnCount") // 限流、自写、去重、商品、邀请逐项短路
     private fun extractCandidates(
@@ -1152,19 +1233,19 @@ class AppClipboard(
         }
         // 42901 共享禁用期：自动识别不发 parse（手动入口执行层已拦）
         if (gate.active) return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
-        val title = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
+        val title = ClipboardCandidates.titleOf(product.candidates, text, rules, domains)
         val upload = product.uploadText ?: return ImportCandidateResult(ImportCandidateResult.KIND_NO_CANDIDATES)
         val sources = sourcesFor(text, product.candidates, title, rules, domains)
         val name = onlyName(product.candidates, sources)
         val talk = conversationOf(task.pageInstanceId)?.current()
         val approved =
             if (view == null) {
-                Approved(upload, name, product.candidates, rulesRev, sources = sources, conversation = talk)
+                ApprovedUpload(upload, name, product.candidates, rulesRev, sources = sources, conversation = talk)
             } else {
                 // G07：候选摘要（按提取顺序去重、换行连接，不含标题与包装）的持久盐 HMAC；24 小时内同一摘要只自动识别一次
                 val summary = view.fingerprint.hash(CandidateExtractor.summaryInput(product.candidates))
                 if (records.productSeenWithin24h(view.fingerprint, summary)) return ImportCandidateResult(ImportCandidateResult.KIND_DEDUP)
-                Approved(upload, name, product.candidates, rulesRev, view.fingerprint, summary, sources, talk)
+                ApprovedUpload(upload, name, product.candidates, rulesRev, view.fingerprint, summary, sources, talk)
             }
         approvals[task.requestId] = approved
         return ImportCandidateResult(ImportCandidateResult.KIND_CANDIDATES, product.candidates.map { it.raw })
@@ -1179,28 +1260,33 @@ class AppClipboard(
     ) {
         val auto = task.kind == ImportTask.KIND_AUTO
         val rules = rulesOf(data)
-        val inConversation = conversationOf(task.pageInstanceId) != null
-        // 只因平台被服务端关闭而没有候选：自动安静结束（只过滤、不停读取），手动提示「该平台暂不支持」（R09 ①，G18）；否则走邀请分支
+        // 只因平台被服务端关闭而没有候选：自动安静结束（只过滤、不停读取），手动说不支持（R09 ①，G18）；否则走邀请分支
         val closed = !auto && CandidateExtractor.extract(text, baseRules(data), domains).kindRaw == ClipboardClassifier.KIND_PRODUCT
         when {
-            closed && inConversation -> {
-                val name = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
-                tellConversation(null, ParseResultAction.UNSUPPORTED, name.takeIf { singleProduct(text, domains) })
-            }
-
             closed -> {
-                publishResult(ClipboardResult.Notice(task.pageInstanceId, ClipboardDraftTexts.text(PLATFORM_OFF_KEY), nextResultId()))
+                tellClosed(task.pageInstanceId, text, copied = true)
             }
 
-            // 查返利的手动粘贴什么都没认出来：说一声，搜索框留空，不上传（BR-ID-16 细则）；邀请内容归邀请分支
-            !auto && inConversation && !inviteText(text, domains, rules) -> {
-                tellConversation(null, ParseResultAction.UNRECOGNIZED, null)
+            // 手动粘贴什么都没认出来：说一声，搜索框留空，不上传（BR-ID-16 细则）；邀请内容归邀请分支
+            !auto && !inviteText(text, domains, rules) -> {
+                tell(task.pageInstanceId, ParseResultAction.UNRECOGNIZED, null)
             }
 
             else -> {
                 inviteBranch(task, text, rules, domains)
             }
         }
+    }
+
+    /** [text] 里只有识别关着的平台的商品：说不支持；原文总共只有一件时，可以用它的商品名搜。 */
+    internal fun tellClosed(
+        origin: String,
+        text: String,
+        copied: Boolean,
+    ) {
+        val domains = shareDomains()
+        val name = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules(), domains)
+        tell(origin, ParseResultAction.UNSUPPORTED, name.takeIf { singleProduct(text, domains) }, copied)
     }
 
     /**
@@ -1347,7 +1433,7 @@ class AppClipboard(
         refreshBusy()
         parseCount += 1
         scope.launch {
-            val outcome = parser.parse(approved.upload, owner, approved.title, expectedAccount = account)
+            val outcome = parser.parse(approved.upload, owner, approved.title, approved.scene, expectedAccount = account)
             // 已经收尾（撤销、过期）的任务：迟到的结果只丢弃
             if (flights[key] !== flight) return@launch
             flight.outcome = outcome
@@ -1356,7 +1442,7 @@ class AppClipboard(
         }
     }
 
-    /** 呈现端口（协调器已核对归属）：在发起页弹商品卡 1 次（G09）或给对应的提示；在途期间被作废的、规则已收紧的只丢弃。 */
+    /** 呈现端口（协调器已核对归属）：在发起页出识别半屏 1 次（G09）；在途期间被作废的、规则已收紧的只丢弃。 */
     private fun presentFlight(task: ImportTask) {
         takeFlight(task.requestId)?.let(::present)
     }
@@ -1385,19 +1471,171 @@ class AppClipboard(
             }
 
             else -> {
-                outcome.action?.let {
-                    act(
-                        it,
-                        flight.origin,
-                        cardInPlace = true,
-                        flight.approved,
-                        flight.approved.sources,
-                        flight.session,
-                    )
-                }
+                presentInSheet(flight, outcome)
             }
         }
     }
+
+    // ---------------------------------------------------------------- 识别半屏（app-home §2「剪贴板识别」）
+
+    private fun presentInSheet(
+        flight: Flight,
+        outcome: ParseOutcome,
+    ) {
+        val spot = flight.over
+        val shown = (mutableResult.value as? ClipboardResult.CardList)?.takeIf { it.id == spot?.id }
+        // 重试的那个结果已经关掉
+        if (spot != null && shown == null) return
+        val answered = read(outcome, flight.approved.sources, flight.session)
+        // 整次重试说得清是哪一条了：没有发出去的那几条（平台的识别关过）也各占一行；几条又都没查成的仍只有一句，还能再试
+        val traced = answered.orEmpty().any { it.first.card != null || it.first.hitRaw != null }
+        val found = if (spot != null && spot.row == null && traced) answered?.plus(closedRows(shown?.approved)) else answered
+        // 自动识别到的全是不支持的平台：不打扰；同一次里还有别的商品时照样各说一句，标题里的件数才对得上
+        if (found.isNullOrEmpty() || (!flight.manual && found.all { it.second.unsupported })) return
+        val sheet = sheetOf(flight.origin, found, flight.approved, copied = true, outcome.action?.traceId)
+        val row = spot?.row
+        publishResult(
+            when {
+                shown == null -> sheet
+
+                // 整次重发：来历和能重发的那一份不变，这次都出了卡时件数按卡算
+                row == null -> sheet.copy(count = countOf(found, shown.count), copied = shown.copied, approved = shown.approved)
+
+                else -> shown.withRow(row, sheet)
+            },
+        )
+    }
+
+    /** 只换第 [row] 行，别的商品、件数都不动。 */
+    private fun ClipboardResult.CardList.withRow(
+        row: Int,
+        fresh: ClipboardResult.CardList,
+    ): ClipboardResult.CardList =
+        copy(
+            id = fresh.id,
+            rows = rows.mapIndexed { index, old -> if (index == row) fresh.rows.first() else old },
+            refused = refused - row + listOfNotNull(fresh.refused[0]?.let { row to it }),
+        )
+
+    /** 平台的识别关过、不再重发的那几条：每条说一句不支持。 */
+    private fun closedRows(approved: ApprovedUpload?): List<Pair<ParseRow, LookupItem>> =
+        approved?.closed().orEmpty().map { ParseRow(null, ParseResultAction.UNSUPPORTED, it.raw) to closedItem(it) }
+
+    private fun closedItem(source: LookupSource?): LookupItem =
+        localNotice(ParseResultAction.UNSUPPORTED, source?.prefill).copy(title = source?.title)
+
+    private fun sheetOf(
+        origin: String,
+        found: List<Pair<ParseRow, LookupItem>>,
+        approved: ApprovedUpload,
+        copied: Boolean,
+        traceId: String?,
+    ) = ClipboardResult.CardList(
+        origin,
+        found.map { it.first },
+        traceId,
+        nextResultId(),
+        found.map { it.second }.silent(),
+        countOf(found, approved.count),
+        copied,
+        approved,
+    )
+
+    /** 标题里的件数：都出卡、或只认出一件商品时就是回来的条数（服务端把同一件合并成一条），否则是本机数出的 [local]。 */
+    private fun countOf(
+        found: List<Pair<ParseRow, LookupItem>>,
+        local: Int,
+    ): Int {
+        val recognised = found.all { it.second.notice == null } || found.singleOrNull()?.first?.card != null
+        return if (recognised) found.size else local
+    }
+
+    /** 不出卡的那几行。 */
+    private fun List<LookupItem>.silent(): Map<Int, LookupItem> =
+        withIndex().filter { it.value.notice != null }.associate { it.index to it.value }
+
+    /** 不支持的链接或平台：自动识别时不打扰（BR-ID-16 细则「服务端开关」）。 */
+    private val LookupItem.unsupported get() = notice?.textKey == UNSUPPORTED_KEY
+
+    /** 没有发请求就有结论：半屏里只有一句（AI 助手页说在对话里）。 */
+    private fun tell(
+        origin: String,
+        code: Int,
+        prefill: String?,
+        copied: Boolean = true,
+    ) {
+        if (conversationOf(origin) != null) {
+            tellConversation(null, code, prefill)
+            return
+        }
+        val item = localNotice(code, prefill?.take(SEARCH_Q_MAX))
+        val rows = listOf(ParseRow(null, code, null))
+        publishResult(ClipboardResult.CardList(origin, rows, null, nextResultId(), mapOf(0 to item), copied = copied))
+    }
+
+    /** 用户关掉半屏：看着的 [shown] 收起；又在识别的那一次一并作废，骨架和结果都不再弹出来。 */
+    internal fun closeSheet(shown: ClipboardResult.CardList?) {
+        if (shown != null && !current(shown)) return
+        shown?.let(::consumeResult)
+        dismissRecognizing()
+    }
+
+    /** 识别中用户关掉：这一次作废，回来的结果不再弹（已经用掉的这一轮自动识别不重来）。 */
+    fun dismissRecognizing() {
+        if (mutableRecognizing.value?.over != null) return
+        flights.values
+            .filter { conversationOf(it.origin) == null }
+            .map { it.origin }
+            .distinct()
+            .forEach(::leavePage)
+    }
+
+    /**
+     * 第 [index] 行的【重试】或查不到价格时的【稍后再试】：复用已批准的同一份候选与标题，不读此刻的剪贴板（R24）；几件里只重发这一件，别的不动。
+     * 期间平台的识别关过的不再上传，这一行改说不支持。
+     */
+    @Suppress("ReturnCount") // 没有这个按钮、此刻不能点、规则收紧逐项短路
+    fun retry(
+        result: ClipboardResult.CardList,
+        index: Int,
+    ) {
+        if (!canRetry(result, index) || !actionable(result) || !stillOnPage(result.origin)) return
+        applyRuleHistory()
+        val all = result.approved ?: return
+        all.revoke(rules())
+        // 整次没查成、说不清是哪一条时 [source] 为 null，整批再发；只有这一行、交的就是同一件（链接和口令一起）时也一起再发；
+        // 否则只发这一行自己的那一条（[canRetry] 已保证说得清）。与逐条核对同一口径（[RebateLookup.retry]）
+        val source = sourceOf(result.rows, index, all.sources)
+        val again = all.again(source.takeUnless { result.rows.size == 1 && all.count == 1 })
+        if (again == null) {
+            val closed = ParseRow(null, ParseResultAction.UNSUPPORTED, result.rows[index].hitRaw)
+            val rows = result.rows.mapIndexed { at, row -> if (at == index) closed else row }
+            publishResult(result.copy(id = nextResultId(), rows = rows, refused = result.refused + (index to closedItem(source))))
+            return
+        }
+        retrySerial += 1
+        val key = RETRY_KEY_PREFIX + retrySerial
+        val spot = RetrySpot(result.id, index.takeIf { result.rows.size > 1 })
+        launchParse(key, Flight(result.origin, again, manual = true, over = spot)) { takeFlight(key)?.let(::present) }
+    }
+
+    /** 第 [index] 行有【重试】或【稍后再试】可点：说得清它是上传的哪一条，或者整次都没查成。 */
+    @Suppress("ReturnCount") // 没有可重发的、说不清是哪一条、出了卡的逐项短路
+    internal fun canRetry(
+        result: ClipboardResult.CardList,
+        index: Int,
+    ): Boolean {
+        val row = result.rows.getOrNull(index)
+        val sources = result.approved?.sources
+        if (row == null || sources == null) return false
+        val whole = result.rows.size == 1 && row.card == null
+        if (!whole && sourceOf(result.rows, index, sources) == null) return false
+        val notice = silentRows(result)[index]?.notice ?: return row.card?.let(::priceUnknown) == true
+        return notice.action == ParseNoticeAction.RETRY
+    }
+
+    /** 查不到价格的商品：不进详情，只能稍后再试（BR-PRICE-01）。 */
+    private fun priceUnknown(card: JsonObject): Boolean = card.text("availability") == PRICE_UNAVAILABLE
 
     /** 不是在 AI 助手页发起的，或者还在发起时的那一段对话里、那一段也还能显示结果。 */
     private fun inItsConversation(flight: Flight): Boolean =
@@ -1422,27 +1660,43 @@ class AppClipboard(
         outcome: ParseOutcome,
         page: ClipboardConversation,
     ) {
+        val approved = flight.approved
+        val found = read(outcome, approved.sources, flight.session)
+        if (found == null) {
+            releaseBlock(flight)
+            return
+        }
+        val shown = found.map { it.second }.filter { flight.manual || !it.unsupported }
+        if (shown.isEmpty()) return
+        val block = flight.block
+        flight.block = null
+        showInConversation(page, block, shown, approved.count, flight.manual, approved)
+    }
+
+    /**
+     * 一次识别的每一条和它说什么；整次没查成时只有一条。每一行的 hitRaw 换成它对应的那条上传，说不清的为 null（[ClipboardResult.CardList.rows]）。
+     * 行内或整次的 10405 进已有的强更分流（APP-07 共性第 20 条），为 null；42901 启动共享禁用期。
+     * [session]：发请求那一刻的登录（[rememberUnbuyable]）。
+     */
+    private fun read(
+        outcome: ParseOutcome,
+        sources: List<LookupSource>,
+        session: Any?,
+    ): List<Pair<ParseRow, LookupItem>>? {
         val action = outcome.action
         val rows = action?.let(::cardsOf).orEmpty()
         val codes = rows.mapNotNull { it.errorCode } + listOfNotNull(action?.errorCode)
         if (ParseResultAction.FORCE_UPDATE_CODE in codes) {
             onForceUpdate()
-            releaseBlock(flight)
-            return
+            return null
         }
         if (ParseResultAction.RATE_LIMITED in codes) block(action?.disableMs ?: DEFAULT_BLOCK_MS)
-        val approved = flight.approved
         // 没有一条条的结果：整次没查成，或只有一条的错误码
         val listed = rows.ifEmpty { listOf(ParseRow(null, action?.errorCode ?: GENERIC_ERROR, action?.hitRaw)) }
         val coded = listed.map { it.copy(errorCode = codeOf(it.card, it.errorCode)) }
-        val found = itemsOf(coded, approved.sources, outcome.failure, action?.traceId)
-        rememberUnbuyable(found, flight.session)
-        // 自动识别到不支持的链接或平台：不打扰（BR-ID-16 细则「服务端开关」）
-        val shown = if (flight.manual) found else found.filter { it.notice?.textKey != UNSUPPORTED_KEY }
-        if (shown.isEmpty()) return
-        val block = flight.block
-        flight.block = null
-        showInConversation(page, block, shown, approved.count, flight.manual, approved)
+        val items = itemsOf(coded, sources, outcome.failure, action?.traceId)
+        rememberUnbuyable(items, session)
+        return coded.mapIndexed { at, row -> row.copy(hitRaw = sourceOf(coded, at, sources)?.raw) }.zip(items)
     }
 
     /** 没有发请求就有结论：对话里只出一句。 */
@@ -1464,7 +1718,7 @@ class AppClipboard(
         items: List<LookupItem>,
         count: Int,
         manual: Boolean,
-        approved: Approved?,
+        approved: ApprovedUpload?,
     ) {
         val id = block ?: page.begin() ?: return
         val shown =
@@ -1483,7 +1737,7 @@ class AppClipboard(
     private fun runNotice(
         item: LookupItem,
         block: Long,
-        approved: Approved?,
+        approved: ApprovedUpload?,
     ) {
         if (!stillOnPage(AGENT_ORIGIN)) return
         when (item.notice?.action) {
@@ -1511,7 +1765,7 @@ class AppClipboard(
     @Suppress("ReturnCount") // 限流与在途、页面、规则逐项短路
     private fun retryInConversation(
         block: Long,
-        approved: Approved,
+        approved: ApprovedUpload,
     ) {
         val page = conversation ?: return
         if (!pasteAllowed() || !importCoordinator.inForeground || !page.accepts()) return
@@ -1546,9 +1800,7 @@ class AppClipboard(
         }
         // 剪贴板是空的或读不出：和认不出说同一句（BR-ID-16 细则 ①）
         val unread = task.purpose == ImportTask.PURPOSE_PRODUCT_LOOKUP && terminalRaw == ImportTask.TERMINAL_UNAVAILABLE
-        if (unread && conversationOf(task.pageInstanceId) != null && stillOnPage(task.pageInstanceId)) {
-            tellConversation(null, ParseResultAction.UNRECOGNIZED, null)
-        }
+        if (unread && stillOnPage(task.pageInstanceId)) tell(task.pageInstanceId, ParseResultAction.UNRECOGNIZED, null)
     }
 
     // ---------------------------------------------------------------- 提示条（邀请、系统分享）
@@ -1625,11 +1877,26 @@ class AppClipboard(
             }
             val origin = currentOrigin()
             clearPrompt()
-            // 系统分享沿用原有的结果去向（单卡以种子打开详情，G19 不改分享流程）
-            val only = t.candidates.singleOrNull()
-            val sources = listOfNotNull(only?.let { LookupSource(it.raw, it.platform, t.title, t.title) })
-            outcome.action?.let { act(it, origin, cardInPlace = false, retry = null, sources, session) }
+            presentShared(t, upload, outcome, session, origin)
         }
+    }
+
+    /** 系统分享的结果：单件仍以种子打开详情（G19 不改分享流程），买不了的由详情页说同一句；其余出在识别半屏里。 */
+    private fun presentShared(
+        t: Ticket,
+        upload: String,
+        outcome: ParseOutcome,
+        session: Any?,
+        origin: String,
+    ) {
+        // 每件各记各的链接；整段文字里的那个商品名只有一件时才知道是谁的
+        val name = t.title.takeIf { t.candidates.size == 1 }
+        val sources = t.candidates.map { LookupSource(it.raw, it.platform, name, name) }
+        val found = read(outcome, sources, session) ?: return
+        val card = outcome.action?.takeIf { it.actionRaw == ParseResultAction.OPEN_DETAIL }?.card
+        if (card != null && openDetail(card)) return
+        val approved = ApprovedUpload(upload, t.title, t.candidates, t.rulesRev, sources = sources, scene = t.scene)
+        publishResult(sheetOf(origin, found, approved, copied = false, outcome.action?.traceId))
     }
 
     private fun confirmInvite(t: Ticket) {
@@ -1638,7 +1905,7 @@ class AppClipboard(
         val decision = InviteConfirmAction.decide(session, me = null)
         clearPrompt()
         // APP-17c（G19、AC-S1-63 ①）：游客只记待绑定码，留在当前页；登录页以小字行显示，短信登录提交时带上。共享判定值 prefill_login 不改
-        if (decision.actionRaw == InviteConfirmAction.PREFILL_LOGIN) pendingInvite.set(code)
+        if (decision.actionRaw == InviteConfirmAction.PREFILL_LOGIN) saveInvite(code, currentOrigin())
         // TODO(N-30) G01：已登录用户的补填绑定等契约补 POST /v1/me/inviter 与 InviteBackfill 路由
     }
 
@@ -1672,7 +1939,17 @@ class AppClipboard(
         if (result.origin != currentOrigin() || privacy() != PrivacyState.CONSENTED || !overlayClear()) return
         val session = if (guest()) InviteConfirmAction.SESSION_GUEST else InviteConfirmAction.SESSION_PHONE
         val decision = InviteConfirmAction.decide(session, me = null)
-        if (decision.actionRaw == InviteConfirmAction.PREFILL_LOGIN) pendingInvite.set(result.code)
+        if (decision.actionRaw == InviteConfirmAction.PREFILL_LOGIN) saveInvite(result.code, result.origin)
+    }
+
+    /** 游客记下待绑定码，只说记下了，不说已绑定（BR-INV-04）。 */
+    private fun saveInvite(
+        code: String,
+        origin: String,
+    ) {
+        pendingInvite.set(code)
+        val said = ClipboardDraftTexts.format(INVITE_SAVED_KEY, mapOf("invite_code" to code))
+        publishResult(ClipboardResult.Notice(origin, said, nextResultId(), done = true))
     }
 
     private fun guest(): Boolean = routing.session.value == SessionState.GUEST
@@ -1778,7 +2055,7 @@ class AppClipboard(
      * 主线程：按发布顺序逐份应用还没处理的规则快照——每一份只作废它发布之前就已取定候选（修订号更小）且在它之下不被允许的东西。
      * 停用自动读取的那一份撤掉在它之前出发的自动任务，之后又恢复也不续上；手动任务与用户的开关不动。
      */
-    private fun applyRuleHistory() {
+    internal fun applyRuleHistory() {
         while (true) {
             val snapshot = ruleHistory.poll() ?: return
             snapshot.autoReadStop?.let(importCoordinator::onAutoReadStopped)
@@ -1792,23 +2069,29 @@ class AppClipboard(
         revision: Long,
     ) {
         rebateLookup.rulesChanged(rules)
+        linkChecks.values.forEach { it.rulesChanged(rules) }
 
         fun stale(candidates: List<ClipboardCandidate>) = candidates.any { !it.stillAllowed(rules) }
         if (ticket?.let { it.rulesRev < revision && it.busyFree() && stale(it.candidates) } == true) clearPrompt()
         if (pendingShare?.let { it.rulesRev < revision && stale(it.decision.candidates) } == true) pendingShare = null
         if (awaitingShare?.let { it.rulesRev < revision && stale(it.decision.candidates) } == true) awaitingShare = null
-        dropDisallowedImports(revision, ::stale)
+        dropDisallowedImports(rules, revision, ::stale)
     }
 
     /** 在途识别、已批准未发出的上传、可重试结果：在修订号 [revision] 之前取定且已不被允许的作废。 */
     private fun dropDisallowedImports(
+        rules: ClipboardRules,
         revision: Long,
         stale: (List<ClipboardCandidate>) -> Boolean,
     ) {
-        fun disallowed(approved: Approved) = approved.rulesRev < revision && stale(approved.candidates)
+        fun disallowed(approved: ApprovedUpload) = approved.rulesRev < revision && stale(approved.candidates)
         flights.values.filter { disallowed(it.approved) }.forEach(::drop)
         approvals.values.removeAll(::disallowed)
-        if (retryPlan?.second?.let(::disallowed) == true) retryPlan = null
+        // 正显示着的、等着从别的页面返回的识别半屏：里面被关掉的那几条不再重发
+        (asides.map { it.result } + mutableResult.value)
+            .mapNotNull { (it as? ClipboardResult.CardList)?.approved }
+            .filter(::disallowed)
+            .forEach { it.revoke(rules) }
         refreshBusy()
     }
 
@@ -2001,7 +2284,7 @@ class AppClipboard(
             ShareImportAction.SEARCH_PREFILL -> {
                 // 非商品：本地 30132 同款提示，预填只取最小化后的「」标题（没有就留空，不拿原文首行），不上传
                 clearPrompt()
-                publishResult(unrecognized(currentOrigin(), decision.prefill))
+                tell(currentOrigin(), ParseResultAction.UNRECOGNIZED, decision.prefill, copied = false)
             }
 
             else -> {
@@ -2015,51 +2298,29 @@ class AppClipboard(
     private var serial = 0L
 
     /**
-     * parse 动作 → 结果。[cardInPlace]：剪贴板识别（自动、手动、重试）的单卡也在当前页弹卡（G09）；系统分享沿用以种子打开详情。[retry]：网络异常时
-     * 可显式重试的已批准上传（R24）。[session]：发请求那一刻的登录（[rememberUnbuyable]）。买不了的商品不出卡，说一句、给一个按钮。
+     * 搜索框提交的 parse 动作 → 结果：单卡以种子打开详情，打不开时与多条一样出识别半屏；30132 与轻提示留在搜索页。[session]：发请求那一刻的
+     * 登录（[rememberUnbuyable]）。
      */
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount") // parse 动作逐项；一次结果的去向与来历逐项；买不了、强更先短路
+    @Suppress("CyclomaticComplexMethod") // parse 动作逐项
     private fun act(
         action: ParseAction,
         origin: String,
-        cardInPlace: Boolean,
-        retry: Approved?,
         sources: List<LookupSource>,
         session: Any?,
     ) {
         dropAsideResult()
-        val rows = rowsOf(action)
-        val items = itemsOf(rows, sources, traceId = action.traceId)
-        rememberUnbuyable(items, session)
-        val refused = items.withIndex().filter { refuses(it.value) }.associate { it.index to it.value }
-        if (action.actionRaw == ParseResultAction.NOTICE && refused.isNotEmpty()) {
-            // 只有一件、买不了、没有卡（30141、30148、30121）：留在半屏里说清，不按轻提示消失
-            publishResult(ClipboardResult.CardList(origin, rows, action.traceId, nextResultId(), refused))
-            return
-        }
         when (action.actionRaw) {
-            ParseResultAction.OPEN_DETAIL -> {
-                val card = action.card ?: return
-                // 系统分享的单件仍打开详情：买不了的商品由详情页说同一句（BR-PRICE-08 细则「无返利不出卡」）
-                if (cardInPlace || !openDetail(card)) {
-                    val shown = listOf(ParseRow(card, null, null))
-                    publishResult(ClipboardResult.CardList(origin, shown, action.traceId, nextResultId(), refused))
-                }
-            }
-
-            ParseResultAction.CARD_LIST -> {
-                // 行内 10405（外层成功）：主动进入已有的强更分流（APP-07 共性第 20 条），不出弹层
-                if (action.rows.any { it.card == null && it.errorCode == ParseResultAction.FORCE_UPDATE_CODE }) {
-                    onForceUpdate()
-                    return
-                }
-                // 行内 42901：启动共享禁用期（成功响应没有 Retry-After，按 5 秒，A11）；其余行内码在弹层里逐条按码给动作（A-R1-05）
-                if (action.rows.any { it.card == null && it.errorCode == ParseResultAction.RATE_LIMITED }) block(DEFAULT_BLOCK_MS)
-                publishResult(ClipboardResult.CardList(origin, action.rows, action.traceId, nextResultId(), refused))
+            ParseResultAction.OPEN_DETAIL, ParseResultAction.CARD_LIST -> {
+                val found = read(ParseOutcome(action), sources, session) ?: return
+                val card = action.card
+                if (card != null && openDetail(card)) return
+                val refused = found.map { it.second }.silent()
+                publishResult(ClipboardResult.CardList(origin, found.map { it.first }, action.traceId, nextResultId(), refused))
             }
 
             ParseResultAction.SEARCH_PREFILL -> {
-                publishResult(unrecognized(origin, action.prefill))
+                val said = ClipboardDraftTexts.text(UNRECOGNIZED_KEY)
+                publishResult(ClipboardResult.Unrecognized(origin, said, action.prefill, nextResultId()))
             }
 
             ParseResultAction.RETRY_AFTER -> {
@@ -2069,8 +2330,6 @@ class AppClipboard(
 
             ParseResultAction.NOTICE, ParseResultAction.ERROR -> {
                 notice(origin, action.textKey, action.traceId.takeIf { action.showTrace6 != false })
-                // 网络异常（没有业务码）：不自动重读，结果上保留显式重试，复用已批准的候选（R24）
-                if (retry != null && networkFailure(action)) retryPlan = checkNotNull(mutableResult.value).id to retry
             }
 
             // 单条结果 error_code=10405（外层成功，网络层看到的是成功外壳）：主动进入已有的强更分流（APP-07 共性第 20 条）；整体 10405
@@ -2091,7 +2350,7 @@ class AppClipboard(
     private fun rowsOf(action: ParseAction): List<ParseRow> =
         cardsOf(action).ifEmpty { listOfNotNull(action.errorCode?.let { ParseRow(null, it, action.hitRaw) }) }
 
-    /** 每一条结果说什么。带了原链接的先按链接对；只查了一件的就是它；条数对不上（同款合并过）又没有原链接时不猜是哪一件。 */
+    /** 每一条结果说什么（[sourceOf] 是它的链接与商品名）。 */
     private fun itemsOf(
         rows: List<ParseRow>,
         sources: List<LookupSource>,
@@ -2099,17 +2358,21 @@ class AppClipboard(
         traceId: String? = null,
     ): List<LookupItem> =
         rows.mapIndexed { i, row ->
-            val source =
-                sources.firstOrNull { it.raw == row.hitRaw }
-                    ?: sources.distinct().singleOrNull()
-                    ?: sources.getOrNull(i).takeIf { sources.size == rows.size }
-            lookupItem(row.card, row.errorCode, source, failure = failure, traceId = traceId)
+            lookupItem(row.card, row.errorCode, sourceOf(rows, i, sources), failure = failure, traceId = traceId)
         }
 
-    private fun networkFailure(action: ParseAction): Boolean =
-        action.actionRaw == ParseResultAction.ERROR &&
-            action.errorCode == null &&
-            action.textKey == ParseInputService.NETWORK_TEXT_KEY
+    /**
+     * 第 [index] 行是哪一条：带了原链接的先按链接对；只查了一件、也只回一条的就是它；条数对得上时按顺序，但那一条已经有了自己的一行就不算；
+     * 其余（同款合并过、又对不上链接）不猜。
+     */
+    private fun sourceOf(
+        rows: List<ParseRow>,
+        index: Int,
+        sources: List<LookupSource>,
+    ): LookupSource? =
+        sources.firstOrNull { it.raw == rows[index].hitRaw }
+            ?: sources.distinct().singleOrNull().takeIf { rows.size == 1 || rows[index].hitRaw == null }
+            ?: sources.getOrNull(index).takeIf { one -> sources.size == rows.size && rows.none { it.hitRaw == one?.raw } }
 
     private fun notice(
         origin: String,
@@ -2120,20 +2383,13 @@ class AppClipboard(
         publishResult(ClipboardResult.Notice(origin, ResultSignals.withTrace6(text, traceId), nextResultId()))
     }
 
-    private fun unrecognized(
-        origin: String,
-        prefill: String?,
-    ) = ClipboardResult.Unrecognized(origin, ClipboardDraftTexts.text(UNRECOGNIZED_KEY), prefill, nextResultId())
-
-    /** 发布新结果：替换之前的结果（含留着等返回的那一份），旧结果上的重试随之失效。 */
+    /** 发布新结果：替换之前的结果（含留着等返回的那一份）。 */
     private fun publishResult(next: ClipboardResult) {
         dropAsideResult()
-        retryPlan = null
         mutableResult.value = next
     }
 
     private fun clearResult() {
-        retryPlan = null
         mutableResult.value = null
     }
 
@@ -2145,7 +2401,11 @@ class AppClipboard(
 
     /** 结果提示被关掉或显示完：只消费渲染时的那一条（按编号认，APP-07 共性第 18、26 条：旧关闭回调不清掉内容相同的新结果）。 */
     fun consumeResult(result: ClipboardResult) {
-        if (current(result)) clearResult()
+        if (!current(result)) return
+        clearResult()
+        // 正在它上面重试的也不用等了
+        flights.values.filter { it.over?.id == result.id }.forEach(::drop)
+        refreshBusy()
     }
 
     /** [result] 仍是当前结果（渲染时绑定的那一条，按发布编号核对；旧回调不读最新状态去执行，APP-07 共性第 16、18、26 条）。 */
@@ -2157,28 +2417,9 @@ class AppClipboard(
      */
     private fun actionable(result: ClipboardResult): Boolean = !gate.active && !mutableBusy.value && current(result)
 
-    /** [result] 是网络异常、可以显式重试的当前结果（R24）。 */
-    fun canRetry(result: ClipboardResult): Boolean = retryPlan?.first == result.id && current(result)
-
-    /**
-     * 网络异常结果上的【重试】（R24）：只重试仍是当前结果、仍在发起页的失败，复用原已批准的候选与标题（同一个请求体），不读此刻的剪贴板；重试后
-     * 旧结果的按钮不再生效。期间规则收紧不再允许的候选不重试。
-     */
-    @Suppress("ReturnCount") // 不可重试、不在发起页、规则失效逐项短路
-    fun retryResult(result: ClipboardResult) {
-        val plan = retryPlan?.takeIf { it.first == result.id }?.second ?: return
-        if (!actionable(result) || !stillOnPage(result.origin)) return
-        applyRuleHistory()
-        if (retryPlan?.first != result.id || plan.candidates.any { !it.stillAllowed(rules()) }) return
-        consumeResult(result)
-        retrySerial += 1
-        val key = RETRY_KEY_PREFIX + retrySerial
-        launchParse(key, Flight(result.origin, plan, manual = true)) { takeFlight(key)?.let(::present) }
-    }
-
     /**
      * 文案键的正文；键不存在或正文为空（未收录的 5xxxx 等）回落到 error.50001 的通用正文（A-R2-01，规划 03 §4.2、BR-TEXT-14）。
-     * 整体失败（[notice]）与多结果单条 error_code（[rowText]）共用，trace6 由调用方统一附加。
+     * trace6 由调用方附加。
      */
     private fun textOrGeneric(key: String): String = ClipboardDraftTexts.text(key).ifEmpty { ClipboardDraftTexts.text(GENERIC_ERROR_KEY) }
 
@@ -2187,30 +2428,6 @@ class AppClipboard(
         if (!actionable(result)) return
         consumeResult(result)
         searchByName(result.origin, result.prefill)
-    }
-
-    /** 商品卡弹层里行内 30132 的【用商品名搜索】（A-R1-05）：预填取这一行命中的「」内或首行（与单条 30132 同一规则）。 */
-    fun searchByName(
-        result: ClipboardResult.CardList,
-        row: ParseRow,
-    ) {
-        if (!actionable(result) || result.rows.none { it === row }) return
-        consumeResult(result)
-        searchByName(result.origin, ClipboardText.searchPrefill(row.hitRaw))
-    }
-
-    /**
-     * 商品卡弹层里一条错误行的文案（A-R1-05，按码）：30132 → error.30132（另给【用商品名搜索】）；42901 → error.42901（禁用期已启动）；
-     * 5xxxx → error.<码> 带本次 trace_id 末 6 位；其余（30131、30141…）→ error.<码>。
-     */
-    fun rowText(
-        result: ClipboardResult.CardList,
-        row: ParseRow,
-    ): String {
-        val code = row.errorCode ?: ParseResultAction.UNSUPPORTED
-        if (code < SERVER_ERROR_MIN) return ClipboardDraftTexts.text("error.$code")
-        // 5xxxx：没有专门文案的码用通用错误文案；统一带 trace6（不依赖文案里有占位符）
-        return ResultSignals.withTrace6(textOrGeneric("error.$code"), result.traceId)
     }
 
     private fun searchByName(
@@ -2234,15 +2451,18 @@ class AppClipboard(
         return JsonObject(fields.filterNot { it.second.isNullOrEmpty() }.associate { (name, value) -> name to JsonPrimitive(value) })
     }
 
-    /** 商品卡弹层点一张卡（G09：单卡也是点了才进详情）：以这张卡为种子打开详情，详情与购买沿用 parse 卡的 link_id，不重取商品。 */
+    /**
+     * 识别半屏点一张卡（G09：单卡也是点了才进详情）：以这张卡为种子打开详情，详情与购买沿用 parse 卡的 link_id，不重取商品。看完返回，半屏原样
+     * 还在；查不到价格的那一张不能点。
+     */
     fun openCard(
         result: ClipboardResult.CardList,
         card: JsonObject,
     ) {
-        val shown = result.rows.withIndex().any { (index, row) -> row.card === card && index !in result.refused }
-        if (!actionable(result) || !shown) return
-        consumeResult(result)
-        openDetail(card)
+        val silent = silentRows(result)
+        val shown = result.rows.withIndex().any { (index, row) -> row.card === card && index !in silent }
+        if (!actionable(result) || !shown || priceUnknown(card)) return
+        leaveWith(result) { openDetail(card) }
     }
 
     @Suppress("ReturnCount") // 缺平台、缺 product_key、打开三个出口
@@ -2274,7 +2494,7 @@ class AppClipboard(
         val product = CandidateExtractor.extract(text, rules, domains)
         if (product.kindRaw != ClipboardClassifier.KIND_PRODUCT || product.candidates.isEmpty()) return null
         val upload = product.uploadText ?: return null
-        val title = ClipboardTitlePolicy.minimize(ClipboardText.quotedTitle(text), rules, domains)
+        val title = ClipboardCandidates.titleOf(product.candidates, text, rules, domains)
         val sources = sourcesFor(text, product.candidates, title, rules, domains)
         return SearchSubmitCandidate(upload, onlyName(product.candidates, sources), blocked = gate.active, sources = sources)
     }
@@ -2392,7 +2612,7 @@ class AppClipboard(
             publishResult(ClipboardResult.Refused(origin, only, nextResultId()))
             return SearchSubmitShown(prefill = null)
         }
-        act(action, origin, cardInPlace = false, retry = null, sources, session)
+        act(action, origin, sources, session)
         return SearchSubmitShown(prefill = title.takeIf { action.errorCode == ParseResultAction.UNSUPPORTED })
     }
 
@@ -2413,26 +2633,53 @@ class AppClipboard(
         fill((if (similar) item.title else item.prefill)?.take(SEARCH_Q_MAX).orEmpty(), item.platform)
     }
 
-    /** 识别半屏里第 [index] 行那一句上的按钮：总是另开搜索页，回来整个半屏都还在，别的商品不丢。 */
+    /**
+     * 识别半屏里第 [index] 行那一句上的按钮。【重试】只重发这一条；去搜索的另开搜索页，回来整个半屏都还在，别的商品不丢。整个半屏只有「认不出」
+     * 这一句时，去搜了就不再摆回来。
+     */
     fun followRefused(
         result: ClipboardResult.CardList,
         index: Int,
     ) {
-        val item = result.refused[index]
-        if (item != null && actionable(result)) leaveFor(result, item)
+        val item = silentRows(result)[index] ?: return
+        val action = item.notice?.action ?: return
+        when {
+            action == ParseNoticeAction.RETRY -> {
+                retry(result, index)
+            }
+
+            !actionable(result) -> {
+                Unit
+            }
+
+            item.unbuyable || action == ParseNoticeAction.SEARCH_SIMILAR -> {
+                leaveFor(result, item)
+            }
+
+            result.rows.size > 1 -> {
+                leaveWith(result) { open(SEARCH_ROUTE, searchParams(item.prefill, null)) }
+            }
+
+            else -> {
+                consumeResult(result)
+                searchByName(result.origin, item.prefill)
+            }
+        }
     }
 
-    /** 从买不了的 [item] 那一句去搜索页：[result] 先收起，返回发起页时照原样显示；没打开搜索页就当没点过。 */
+    /** 从买不了的 [item] 那一句去搜索页。 */
     private fun leaveFor(
         result: ClipboardResult,
         item: LookupItem,
+    ) = leaveWith(result) {
+        if (item.notice?.action == ParseNoticeAction.SEARCH_SIMILAR) openSimilar(item) else openByName(item)
+    }
+
+    /** 从 [result] 去别的页面：先收起，返回发起页时照原样显示；没打开就当没点过。 */
+    private fun leaveWith(
+        result: ClipboardResult,
+        go: () -> Boolean,
     ) {
-        val go: () -> Boolean =
-            when (item.notice?.action) {
-                ParseNoticeAction.SEARCH_SIMILAR -> ({ openSimilar(item) })
-                ParseNoticeAction.SEARCH_BY_NAME -> ({ openByName(item) })
-                ParseNoticeAction.RETRY, null -> return
-            }
         clearResult()
         if (!setAside(Aside(result.origin, searchSubmitIdentity(), result = result), go)) mutableResult.value = result
     }
@@ -2440,7 +2687,7 @@ class AppClipboard(
     // ---------------------------------------------------------------- 去搜相似时留下的结果
 
     /**
-     * 点了【搜相似商品】离开的那一页留下的东西，回来照原样显示，不重新识别、不读剪贴板（BR-PRICE-08 细则「不动原卡」）。只在内存里；
+     * 点卡看详情、点【搜相似商品】离开的那一页留下的东西，回来照原样显示，不重新识别、不读剪贴板（BR-PRICE-08 细则「不动原卡」）。只在内存里；
      * 换账号、退出登录、撤回同意、切换环境时立刻清（[invalidateAll]），[owned] 在回来时再核对一次。用户关掉、发起页出栈也清。
      * 识别半屏的结果在别处有了新结果时以新的为准；查返利页、分享中心留的是那一页自己的查询，不因别的页面识别过什么而变。
      */
@@ -2478,7 +2725,11 @@ class AppClipboard(
     internal fun leaveLookup(
         lookup: RebateLookup,
         go: () -> Boolean,
-    ): Boolean = setAside(Aside(currentOrigin(), searchSubmitIdentity(), lookup = lookup, answer = lookup.answer()), go)
+    ): Boolean {
+        // 搜索页的逐条核对自己一直留着（[linkChecks]），不用另存一份
+        if (lookup in linkChecks.values) return go()
+        return setAside(Aside(currentOrigin(), searchSubmitIdentity(), lookup = lookup, answer = lookup.answer()), go)
+    }
 
     /** 查返利页正等着从搜索页返回：页面和结果不随离开首页清掉。 */
     private fun lookupAside(): Boolean = asides.any { it.lookup === rebateLookup && it.owned() }
@@ -2514,7 +2765,7 @@ class AppClipboard(
                 }
 
                 shown is ClipboardResult.CardList -> {
-                    mutableResult.value = shown.copy(origin = origin, id = nextResultId(), refused = refusedNow(shown))
+                    mutableResult.value = shown.copy(origin = origin, id = nextResultId(), refused = silentRows(shown))
                 }
 
                 shown is ClipboardResult.Refused -> {
@@ -2524,14 +2775,98 @@ class AppClipboard(
         }
     }
 
-    /** 离开期间又知道了别的几件买不了的，也不再出卡（BR-PRICE-14）。 */
-    private fun refusedNow(shown: ClipboardResult.CardList): Map<Int, LookupItem> {
+    /**
+     * 此刻不出卡的每一行：出结果以后又知道买不了的（BR-PRICE-14）、平台转为暂不支持返利的，也不再出卡；平台恢复了，那张卡就回来。商品自己买不了、
+     * 没有卡的不变。
+     */
+    internal fun silentRows(shown: ClipboardResult.CardList): Map<Int, LookupItem> {
+        val settled =
+            shown.refused.filter { (index, item) ->
+                val row = shown.rows[index]
+                row.card == null || row.errorCode != null || item.notice?.let(ParseNotices::productCode) != null
+            }
         val more = mutableMapOf<Int, LookupItem>()
         shown.rows.forEachIndexed { index, row ->
-            val card = row.card ?: return@forEachIndexed
-            if (index !in shown.refused && unbuyableCode(card) != null) more[index] = lookupItem(card, null, null)
+            val card = row.card?.takeIf { index !in settled } ?: return@forEachIndexed
+            lookupItem(card, null, null).takeIf { it.notice != null }?.let { more[index] = it }
         }
-        return shown.refused + more
+        return settled + more
+    }
+
+    // ---------------------------------------------------------------- 搜索框里的多条链接：逐条核对
+
+    /**
+     * 搜索页（回退栈条目）→ 那一页正在逐条核对的多条链接。与首页查返利同一套识别、限流和归属，各页各一份；搜索页出栈、换账号、撤回同意、
+     * 切换环境就清。原文只在内存里。
+     */
+    private val linkChecks = mutableStateMapOf<String, RebateLookup>()
+
+    /** [text] 里有两条及以上的链接或口令（重复的、平台关着的也算）。淘宝分享文案里的链接和口令说的是同一件，不算两条。 */
+    internal fun severalLinks(text: String): Boolean {
+        // 用包内默认规则数：平台关着的口令也算一条，才有它自己的那一句
+        val entries = ClipboardCandidates.batch(text, ClipboardRules.defaults, shareDomains()).entries
+        val links = entries.filter { it.candidate != null || ClipboardText.linkSpans(it.text).isNotEmpty() }
+        val different = links.mapNotNull { it.candidate }.distinctBy { it.raw }
+        val shared = different.size == links.size && ClipboardCandidates.productCount(different) == 1
+        return links.size > 1 && !shared
+    }
+
+    /**
+     * 所有平台都开着时，[text] 里有没有商品链接或口令。有、却没有能上传的（[searchSubmitCandidate] 为 null），就是平台的识别关着，不能当关键词
+     * 发出去（BR-ID-16 细则「服务端开关」）。
+     */
+    internal fun namesProduct(text: String): Boolean =
+        CandidateExtractor.extract(text, ClipboardRules.defaults, shareDomains()).kindRaw == ClipboardClassifier.KIND_PRODUCT
+
+    /** 搜索页（回退栈条目）→ 搜索框里的文字符合条件就清掉，连同它的保存状态。 */
+    private val inputClears = mutableMapOf<String, ((String) -> Boolean) -> Unit>()
+
+    internal fun bindInputClear(
+        entryId: String?,
+        clear: (matches: (String) -> Boolean) -> Unit,
+    ) {
+        if (entryId != null) inputClears[entryId] = clear
+    }
+
+    /** 换了人、撤回同意、切了环境：拿去逐条核对的那段原文不留在搜索框里；自己返回的不清。 */
+    private fun clearCheckedInputs() = inputClears.values.forEach { it(::severalLinks) }
+
+    /** 搜索页 [entryId] 正在逐条核对的那一份；没有为 null。 */
+    internal fun linkCheck(entryId: String?): RebateLookup? = entryId?.let(linkChecks::get)?.takeIf { it.page != null }
+
+    /** 搜索页 [origin] 的搜索框提交了多条链接：打开逐条核对，带着原文自动查一次。 */
+    internal fun openLinkCheck(
+        origin: String,
+        text: String,
+    ) {
+        if (origin != currentOrigin()) return
+        val here = { currentOrigin() == origin }
+        val desk =
+            RebateLookup(
+                this,
+                scope,
+                parser,
+                ready = { here() && pasteAllowed() },
+                limit = ::onRateLimited,
+                open = ::openDetail,
+                similar = ::openSimilar,
+                atSource = here,
+            )
+        desk.show(RebatePage.LOOKUP)
+        if (desk.page == null) return
+        linkChecks[origin] = desk
+        desk.edit(text)
+        desk.submit()
+    }
+
+    /** 逐条核对里的【用商品名搜索】：另开一页，回来还是这次的结果。 */
+    internal fun openSearch(query: String?) {
+        open(SEARCH_ROUTE, searchParams(query, null))
+    }
+
+    /** 从逐条核对返回搜索输入页；搜索框里还是原文。 */
+    internal fun closeLinkCheck(entryId: String?) {
+        linkChecks.remove(entryId)?.reset()
     }
 
     /** 自己发 parse 的识别入口（首页查返利、分享选品、第三方页）收到 42901：进入共享禁用期；没给时长的按默认。 */
@@ -2590,13 +2925,13 @@ class AppClipboard(
         const val AGENT_ORIGIN = TAB_ORIGIN_PREFIX + ImportGates.ROUTE_AGENT_CHAT
         private const val UNRECOGNIZED_KEY = "error.30132"
         private const val UNSUPPORTED_KEY = "error.30131"
-        private const val PLATFORM_OFF_KEY = "clipboard.platform_off"
+        private const val INVITE_SAVED_KEY = "clipboard.invite_saved"
+        private const val PRICE_UNAVAILABLE = "price_unavailable"
         private const val RETRY_KEY_PREFIX = "retry-"
 
         /** 通用错误正文（未收录的 5xxxx、网络失败）。 */
         private const val GENERIC_ERROR_KEY = ParseInputService.NETWORK_TEXT_KEY
         private const val DEFAULT_BLOCK_MS = 5_000L
-        private const val SERVER_ERROR_MIN = 50_000
         private const val GENERIC_ERROR = 50_001
 
         /** routes.json Search.q 的 maxLength。 */

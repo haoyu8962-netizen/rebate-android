@@ -93,6 +93,8 @@ internal class SearchSubmitFixture(
     clock: () -> Long = { NOW },
     savedState: SavedStateHandle = SavedStateHandle(),
     initialUpdate: UpdateCheck = UpdateCheck.OK,
+    /** 后台关掉识别的平台（features.flags 的 clipboard.enabled.<平台>）。 */
+    closed: List<String> = emptyList(),
 ) : AutoCloseable {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val preferenceName = "search-submit-${UUID.randomUUID()}"
@@ -137,12 +139,13 @@ internal class SearchSubmitFixture(
             initialPrivacy = privacy.conclusion,
             initialUpdate = initialUpdate,
         ).also { it.attach(navigator) }
+    private val flags = closed.joinToString(",") { "\"clipboard.enabled.$it\":false" }
     private val config =
         json(
             """
             {
               "clipboard":{"consent_version":"1"},
-              "features":{"flags":{},"search_status":{"taobao":"${if (searchEnabled) "on" else "off"}","jd":"off","pdd":"off"}}
+              "features":{"flags":{$flags},"search_status":{"taobao":"${if (searchEnabled) "on" else "off"}","jd":"off","pdd":"off"}}
             }
             """.trimIndent(),
         )

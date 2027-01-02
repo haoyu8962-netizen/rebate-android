@@ -188,6 +188,30 @@ class AgentPasteFlowTest {
         assertFalse("也不显示出来", allTexts().says(PRIVATE))
     }
 
+    /** 有一件的平台关着：它的链接和标题都不上传，只带所发那一件自己的标题（BR-ID-16 细则「服务端开关」）。 */
+    @Test
+    fun theTitleOfAClosedPlatformIsNotUploaded() {
+        launch(flags = """"clipboard.enabled.jd":false""")
+        system.content = ClipRead.Text("「蓝牙耳机」$JD\n「$TITLE」$LINK")
+        paste()
+        val body = json(checkNotNull(api.parses.single().body))
+        assertEquals("$LINK\n$TITLE", body.string("text"))
+    }
+
+    /** 平台关着没有发、别的已经发满三条，断网：那个平台再开，重试发的还是同一份，不带没发那一件的标题和链接。 */
+    @Test
+    fun retryingAfterAPlatformReopensUploadsTheSameThing() {
+        launch(flags = JD_OFF)
+        api.reply = OFFLINE
+        system.content = ClipRead.Text("「$KETTLE」$JD\n$THREE_LINKS")
+        paste()
+        flagsNow = ""
+        clickText(RETRY)
+        val bodies = api.parses.map { json(checkNotNull(it.body)) }
+        assertEquals(listOf(THREE_LINKS, THREE_LINKS), bodies.map { it.string("text") })
+        assertEquals("整个请求体都一样", bodies.first(), bodies.last())
+    }
+
     @Test
     fun theLocalResultIsNotMarkedAsAnAiReplyAndCarriesNoCommissionNotice() {
         launch()
@@ -840,6 +864,15 @@ class AgentPasteFlowTest {
     fun theSameLinkTwiceIsOneProduct() {
         launch()
         system.content = ClipRead.Text("$LINK\n$LINK")
+        paste()
+        assertTrue("${clipTexts()}", clipTexts().says("你复制的商品") && clipTexts().says(TITLE))
+    }
+
+    /** 淘宝分享文案里的链接和口令说的是同一件。 */
+    @Test
+    fun aShareWithALinkAndATokenIsOneProduct() {
+        launch()
+        system.content = ClipRead.Text("「$TITLE」$LINK ￥Zx8Cv7Bn6Mq￥")
         paste()
         assertTrue("${clipTexts()}", clipTexts().says("你复制的商品") && clipTexts().says(TITLE))
     }

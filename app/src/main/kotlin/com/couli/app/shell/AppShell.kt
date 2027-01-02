@@ -3,6 +3,7 @@ package com.couli.app.shell
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -32,6 +33,7 @@ import com.couli.app.agent.AppAgent
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardResultHost
 import com.couli.app.clipboard.ClipboardSettingsRow
+import com.couli.app.clipboard.HomeClipboardTop
 import com.couli.app.clipboard.RebatePage
 import com.couli.app.home.AppHome
 import com.couli.app.home.DeckMemory
@@ -63,6 +65,8 @@ import com.couli.app.update.AppUpdate
 import com.couli.app.update.UpdateUi
 import com.couli.app.wallet.AppWallet
 import com.couli.app.web.AppWeb
+import com.couli.core.designsystem.SnackbarAnchor
+import com.couli.core.designsystem.snackbarAnchor
 import com.couli.core.privacy.ShownPolicyVersions
 import com.couli.core.router.EntryGuard
 import com.couli.core.router.GuardDecision
@@ -292,6 +296,8 @@ fun AppShell(
     val top by navController.currentBackStackEntryAsState()
     LaunchedEffect(updateStatus, top?.id, navController) { syncForceUpdatePage(navController, updateStatus) }
 
+    // 底部轻提示排在底栏与浮着的提示条上面
+    val anchor = remember { SnackbarAnchor() }
     AppNavHost(
         routing = routing,
         home = {
@@ -300,11 +306,17 @@ fun AppShell(
             } else {
                 // 停在别的 Tab 时系统返回先回首页，在首页才退出；Tab 里自己处理返回的（后注册）仍优先
                 BackHandler(enabled = selection.tab != ShellTab.HOME) { onTabClick(ShellTab.HOME, routing) }
+                val basicMode = conclusion == PrivacyState.BASIC_MODE
+                val workspace = selection.tab == ShellTab.HOME && homeWorkspace(clipboard, basicMode, selection.readonly) != null
                 TabShell(
                     selected = selection.tab,
-                    showTabs =
-                        selection.tab != ShellTab.HOME ||
-                            homeWorkspace(clipboard, conclusion == PrivacyState.BASIC_MODE, selection.readonly) == null,
+                    showTabs = !workspace,
+                    floating = {
+                        Column(Modifier.snackbarAnchor(anchor)) {
+                            val board = clipboard?.takeIf { selection.tab == ShellTab.HOME && !basicMode && !workspace }
+                            if (board != null) HomeClipboardTop(board)
+                        }
+                    },
                     onSelect = { tab -> onTabClick(tab, routing) },
                     agentAsSearch = !agentEntryVisible,
                     onSearch = { routing.router.open(inAppRequest(SEARCH_ROUTE)) },
@@ -343,9 +355,9 @@ fun AppShell(
     val showRenewal = renewalAvailable && renewalDialog
     if (update != null) UpdatePromptHost(update, updateUi, hidden = showPrompt || topRoute == RouteNames.FORCE_UPDATE || showRenewal)
     // 登录成功后的提示（邀请绑定结果、绑手机引导）：显示在恢复的页面之上
-    if (login != null && !showPrompt) LoginNoticeHost(login)
-    // 剪贴板 parse / 手动粘贴的结果（轻提示、30132【用商品名搜索】、多卡弹层）：只在发起页仍是当前页时显示
-    if (clipboard != null && !showPrompt) ClipboardResultHost(clipboard)
+    if (login != null && !showPrompt) LoginNoticeHost(login, anchor)
+    // 剪贴板识别的半屏与轻提示：只在发起页仍是当前页时显示；外壳另有弹窗时半屏让到后面
+    if (clipboard != null && !showPrompt) ClipboardResultHost(clipboard, anchor, behind = showRenewal || updateDialog)
     // 统一客服出口的半屏、撤回同意落盘失败的提示（APP-12）
     if (me != null && !showPrompt) MeOverlayHost(me)
     // APP-13a G01 ③：10007 cooling 想打开不可用的 DeleteAccount → 只提示 error.10007（不进升级页、不导航）

@@ -8,6 +8,11 @@ import com.couli.core.clipboard.ClipRead
 import com.couli.core.clipboard.ManualPasteAction
 import com.couli.core.home.HomeLevel
 import com.couli.core.network.ApiResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.robolectric.RuntimeEnvironment
@@ -60,13 +65,37 @@ internal class ClipboardVisualDriver(
 
     fun parse(response: ApiResult = ClipboardVisualFixtures.cards(ClipboardVisualFixtures.card())) {
         host.api.reply = { response }
+        // 服务端一条链接回一条结果：回几条就当复制了几条
+        val rows = ((response as? ApiResult.Success)?.data as? JsonObject)?.get("results") as? JsonArray
+        val text = List(rows?.size?.coerceAtLeast(1) ?: 1) { copied(rows?.getOrNull(it), it) }.joinToString("\n")
         rule.runOnUiThread {
-            host.system.content = ClipRead.Text(ClipboardVisualFixtures.LINK)
+            host.system.content = ClipRead.Text(text)
             host.clipboard.paste(ManualPasteAction.ENTRY_HOME)
         }
         host.idle()
         assertEquals(1, host.api.calls.count { it.operationId == "parseInput" })
         assertNotNull("禁止把空首页录作结果快照", host.clipboard.result.value)
+    }
+
+    /** 第 [index] 件复制的文字：结果里的原文带着商品名就用它，否则只有链接。 */
+    private fun copied(
+        row: JsonElement?,
+        index: Int,
+    ): String {
+        val raw = ((row as? JsonObject)?.get("hit") as? JsonObject)?.get("raw") as? JsonPrimitive
+        return raw?.content?.takeIf { "「" in it } ?: ClipboardVisualFixtures.link(index)
+    }
+
+    /** 粘贴了一件，结果一直没回来：等到骨架出现。 */
+    fun waiting() {
+        host.api.hold = CompletableDeferred()
+        rule.runOnUiThread {
+            host.system.content = ClipRead.Text(ClipboardVisualFixtures.LINK)
+            host.clipboard.paste(ManualPasteAction.ENTRY_HOME)
+        }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(SKELETON_MILLIS)
+        rule.waitForIdle()
     }
 
     fun invite() {
@@ -88,9 +117,14 @@ internal class ClipboardVisualDriver(
 
     override fun close() {
         try {
+            host.api.hold?.cancel()
             host.close()
         } finally {
             RuntimeEnvironment.setFontScale(originalWindowFontScale)
         }
+    }
+
+    private companion object {
+        const val SKELETON_MILLIS = 1_000L
     }
 }

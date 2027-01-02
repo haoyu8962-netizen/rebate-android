@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -166,6 +167,14 @@ enum class ProductCardVariant {
     AI,
 }
 
+/** 「稍后再试」点了真的再查一次的卡（识别半屏里查不到价格的商品，BR-PRICE-01）：描边次按钮，[busy] 时按钮里转圈。 */
+@Immutable
+data class RetryLaterAction(
+    val enabled: Boolean,
+    val busy: Boolean,
+    val onClick: () -> Unit,
+)
+
 /**
  * 列表商品卡（全 App 一套写法，GUIDE §7.2.1、design/ui-rules README §2「商品 Cell」）：左图右文；标题前平台文字标签；优惠标签一行；
  * 价格行 = 口径词 + 主价 + 券标签；副行只留规格限定语与预售说明；动作行左口径 ⓘ、右购买按钮（放不下按钮整块换到下一行靠右）。
@@ -213,6 +222,10 @@ fun ProductCardList(
      * 卡下画一条分割线：平铺列表（[framed] = false，条目间距 space3）里除最后一条外都传 true。线到内容留 space3，与下一条的间距相同。
      */
     divider: Boolean = false,
+    /** 整个半屏只有这一张卡：标题右侧有进详情的箭头，口径 ⓘ 与通宽的购买按钮排在商品图下面。 */
+    hero: Boolean = false,
+    /** 给了就把「稍后再试」做成点得动的描边按钮；默认 null 保持置灰。 */
+    retryLater: RetryLaterAction? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     val toggleInfo: () -> Unit = onInfo ?: { expanded = !expanded }
@@ -233,11 +246,27 @@ fun ProductCardList(
             else -> CouliSpacing.space3
         }
     val actionRow: @Composable () -> Unit = {
-        ListActionRow(shown, action, buyState, grid, expanded, toggleInfo, infoFocus, onBuy, buyVariant, retryLaterOutlined)
+        ListActionRow(
+            shown,
+            action,
+            buyState,
+            grid,
+            expanded,
+            toggleInfo,
+            infoFocus,
+            onBuy,
+            buyVariant,
+            retryLaterOutlined,
+            hero,
+            retryLater,
+        )
     }
+    val chevron = hero && !shown.priceUnavailable
     BoxWithConstraints(modifier = modifier.fillMaxWidth().then(if (framed) Modifier.couliCard() else Modifier)) {
         // 右栏宽 = 卡宽 − 两侧内边距 − 左图 − 间距；任一金额段放不下右栏时价格区移到整卡宽度
-        val rightColumn = maxWidth - inset * 2 - CouliSizes.listThumbnail - CouliSpacing.space3
+        val rightColumn =
+            maxWidth - inset * 2 - CouliSizes.listThumbnail - CouliSpacing.space3 -
+                if (chevron) CouliSizes.iconSmall + CouliSpacing.space2 else CouliSpacing.space0
         val priceFullWidth = grid || priceBlockMinWidth > with(density) { rightColumn.roundToPx() }
         Column {
             if (grid) SearchGridImage(shown, statusLabel, inset)
@@ -258,15 +287,23 @@ fun ProductCardList(
                         BenefitTagRow(tags = shown.benefitTagsBesideCoupon())
                         if (!priceFullWidth) {
                             ListPriceBlock(data = shown, size = priceSize, tagInPrice = tagInPrice)
-                            actionRow()
+                            if (!hero) actionRow()
                         }
+                    }
+                    if (chevron) {
+                        Icon(
+                            CouliIcons.chevron,
+                            contentDescription = null,
+                            tint = CouliColors.textSecondary,
+                            modifier = Modifier.align(Alignment.CenterVertically).size(CouliSizes.iconSmall),
+                        )
                     }
                 }
                 if (priceFullWidth) ListPriceBlock(data = shown, size = priceSize, tagInPrice = tagInPrice)
                 shown.staleNote?.takeIf { !shown.priceUnavailable && shown.price != null }?.let {
                     Text(text = it, style = CouliTypography.caption, color = CouliColors.textSecondary)
                 }
-                if (priceFullWidth) actionRow()
+                if (priceFullWidth || hero) actionRow()
                 if (expanded && onInfo == null) DisclaimerFooter(lines = shown.disclaimer.map { DisclaimerLine(it, icon = null) })
             }
             if (divider) {
@@ -443,31 +480,61 @@ private fun ListActionRow(
     onBuy: () -> Unit,
     variant: CouliButtonVariant,
     retryLaterOutlined: Boolean,
+    hero: Boolean,
+    retryLater: RetryLaterAction?,
 ) {
     if (action == null && !data.showsDisclaimerButton) return
+    val again = retryLater?.takeIf { state == BuyButtonState.RETRY_LATER }
+    val size = if (hero) CouliButtonSize.STANDARD else CouliButtonSize.COMPACT
+    val style = if (grid) CouliTextStyles.captionSemibold else CouliTextStyles.footnoteSemibold
+    val button: @Composable (ListAction, Modifier) -> Unit = { shown, modifier ->
+        ListButton(shown, again, state, size, style.takeIf { !hero }, variant, modifier, onBuy)
+    }
+    if (hero) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DisclaimerInfo(data, expanded, toggleInfo, infoFocus)
+            if (action != null) button(action, Modifier.weight(1f))
+        }
+        return
+    }
     EndWrapRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalGap = if (grid) CouliSpacing.space0 else CouliSpacing.space2,
         start = { DisclaimerInfo(data, expanded, toggleInfo, infoFocus) },
         end = {
             if (action == null) return@EndWrapRow
-            if (retryLaterOutlined && state == BuyButtonState.RETRY_LATER) {
+            if (again == null && retryLaterOutlined && state == BuyButtonState.RETRY_LATER) {
                 OutlinedDisabledButton(text = action.text, size = CouliButtonSize.COMPACT)
                 return@EndWrapRow
             }
-            CouliButton(
-                text = action.text,
-                onClick = onBuy,
-                variant = variant,
-                size = CouliButtonSize.COMPACT,
-                enabled = state == BuyButtonState.NORMAL || state == BuyButtonState.LOADING,
-                loading = state == BuyButtonState.LOADING,
-                textStyle = if (grid) CouliTextStyles.captionSemibold else CouliTextStyles.footnoteSemibold,
-                accessibilityLabel = action.spoken,
-            )
+            button(action, Modifier)
         },
     )
 }
+
+/** 动作行上的那个按钮：购买，或能点的【稍后再试】（[again]）。 */
+@Suppress("LongParameterList") // 一个按钮的文字、状态与样式逐项
+@Composable
+private fun ListButton(
+    shown: ListAction,
+    again: RetryLaterAction?,
+    state: BuyButtonState,
+    size: CouliButtonSize,
+    style: TextStyle?,
+    variant: CouliButtonVariant,
+    modifier: Modifier,
+    onBuy: () -> Unit,
+) = CouliButton(
+    text = shown.text,
+    onClick = again?.onClick ?: onBuy,
+    modifier = modifier,
+    variant = if (again == null) variant else CouliButtonVariant.SECONDARY,
+    size = size,
+    enabled = again?.enabled ?: (state == BuyButtonState.NORMAL || state == BuyButtonState.LOADING),
+    loading = again?.busy ?: (state == BuyButtonState.LOADING),
+    textStyle = style,
+    accessibilityLabel = shown.spoken,
+)
 
 /** 列表卡价格行：主价 + 券标签；返利金额没写在按钮上时，返利标签也在这一行。 */
 @Composable

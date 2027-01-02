@@ -5,8 +5,8 @@ import com.couli.generated.DefaultTexts
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-/** 请求没有拿到结果的种类：断网，或超时与其他传输失败。 */
-enum class ParseFailure { OFFLINE, TIMEOUT }
+/** 请求没有拿到结果的种类：断网、超时，或连上了却拿不到像样的响应。 */
+enum class ParseFailure { OFFLINE, TIMEOUT, NO_RESPONSE }
 
 /** 不出卡的那一条给的按钮。 */
 enum class ParseNoticeAction { SEARCH_BY_NAME, SEARCH_SIMILAR, RETRY }
@@ -59,6 +59,7 @@ object ParseNotices {
     private const val OFFLINE_KEY = "net.unavailable"
     private const val OFFLINE_DETAIL_KEY = "net.unavailable.desc"
     private const val TIMEOUT_KEY = "state.timeout"
+    private const val NO_RESPONSE_KEY = "state.load_failed.desc"
     private const val OFF_SHELF = "off_shelf"
     private const val PRICE_UNAVAILABLE = "price_unavailable"
     private const val PLATFORM_VAR = "{platform_name}"
@@ -88,6 +89,10 @@ object ParseNotices {
 
             ParseFailure.TIMEOUT -> {
                 ParseNotice(TIMEOUT_KEY, sentence(TIMEOUT_KEY, null), action = ParseNoticeAction.RETRY)
+            }
+
+            ParseFailure.NO_RESPONSE -> {
+                ParseNotice(NO_RESPONSE_KEY, sentence(NO_RESPONSE_KEY, null), action = ParseNoticeAction.RETRY)
             }
         }
 

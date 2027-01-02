@@ -72,7 +72,7 @@ class UnbuyableResultsTest {
             }
         val named = title?.let { "\"$it\"" }
         return """{"hit":{"platform":"$platform","kind":"url","raw":"$raw"},"card":{"product_key":"$key","item_ref":"v1.ref.sig",
-            "platform":"$platform","title":$named,"price_fen":2990,"final_price_fen":2990,"coupon_fen":0,"rebate_min_fen":$rebate,
+            "platform":"$platform","title":$named,"image":"https://img.example.test/1.jpg","price_fen":2990,"final_price_fen":2990,"coupon_fen":0,"rebate_min_fen":$rebate,
             "rebate_max_fen":$rebate,"rebate_basis":"$basis","availability":"$availability"}}"""
     }
 

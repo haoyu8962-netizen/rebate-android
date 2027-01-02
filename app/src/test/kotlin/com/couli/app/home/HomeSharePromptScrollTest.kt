@@ -34,7 +34,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 首页列表与分享提示条：新的一条分享提示出现时列表回到顶部，提示条整条看得见；同一条提示只带一次，提示消失时列表不动。
+ * 首页列表与分享提示条：提示条浮在底栏上方，滚到哪里都整条看得见；出现、更新、消失时列表都停在用户滚到的位置。
  * 真实外壳、首页列表与剪贴板接线，只替换网络和系统剪贴板；屏幕高度取普通手机，首页有好几屏长。
  */
 @RunWith(AndroidJUnit4::class)
@@ -62,9 +62,10 @@ class HomeSharePromptScrollTest {
     @Test
     fun aShareReceivedWhileScrolledDownIsOfferedInView() {
         host.launch()
-        scrollToEnd()
+        val place = scrollToEnd()
         share(LINK)
         assertPromptInView()
+        assertPlace(place)
         assertEquals("只是让人看见，没有替用户确认", 0, parses())
         assertEquals("不读剪贴板", 0, host.system.reads)
     }
@@ -114,7 +115,7 @@ class HomeSharePromptScrollTest {
         assertPromptInView()
     }
 
-    // ---------------------------------------------------------------- 同一条提示：不再带回顶部
+    // ---------------------------------------------------------------- 提示还在：列表不动
 
     @Test
     fun rotatingKeepsThePlaceWhileTheSamePromptIsWaiting() {
@@ -181,7 +182,6 @@ class HomeSharePromptScrollTest {
     private fun scrollToEnd(): Float {
         rule.onNodeWithTag(HomeTags.LIST).performScrollToNode(hasTestTag(HomeTags.DISCLAIMER))
         host.idle()
-        rule.onNodeWithTag(ClipboardUi.PROMPT_ACTION).assertIsScrolledAway()
         rule.onNodeWithTag("rebate.card.0").assertIsScrolledAway()
         return endTop()
     }
@@ -194,7 +194,6 @@ class HomeSharePromptScrollTest {
 
     private fun assertPlace(expected: Float) {
         assertEquals("列表停在用户滚到的位置", expected, endTop(), 1f)
-        rule.onNodeWithTag(ClipboardUi.PROMPT_ACTION).assertIsScrolledAway()
     }
 
     private fun SemanticsNodeInteraction.assertIsScrolledAway() = assertFalse("此刻不在屏幕上", isDisplayed())

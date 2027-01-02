@@ -40,7 +40,7 @@ class UnbuyableSheetTest {
     }
 
     /** 去掉标题：弹层没关就换了一组结果时，标题按原规则再读一次。 */
-    private fun sentences() = spoken.filter { it != "识别到的商品" }
+    private fun sentences() = spoken.filter { it != "你复制的商品" }
 
     @Test fun theOnlySentenceIsReadOutOncePerResult() {
         rule.runOnUiThread { board.foreground() }
