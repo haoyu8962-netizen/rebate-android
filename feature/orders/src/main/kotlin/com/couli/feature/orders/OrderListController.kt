@@ -459,15 +459,15 @@ class OrderListController(
         data: OrderListData,
     ) {
         val tail = quietTail(data)
+        val onScreen = s.items.associateBy { it.orderId }
+        val fresh = data.items.map { row -> onScreen[row.orderId]?.takeIf { row.orderId in patchedWhileQuiet } ?: row }
         if (tail == null) {
             // 换成新的第一页：还在路上的翻页属于旧列表，一并作废
             begin()
-            firstPageLoaded(request, data)
+            firstPageLoaded(request, data.copy(items = fresh))
             return
         }
         if (tail.isEmpty()) nextCursor = data.nextCursor
-        val onScreen = s.items.associateBy { it.orderId }
-        val fresh = data.items.map { row -> onScreen[row.orderId]?.takeIf { row.orderId in patchedWhileQuiet } ?: row }
         update {
             it.copy(
                 phase = OrderListPhase.CONTENT,

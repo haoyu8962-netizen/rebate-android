@@ -34,9 +34,11 @@ import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.CallOwnership
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -159,7 +161,7 @@ class SignedLaborController(
     val labor: SignedLabor,
 ) {
     private var left = false
-    private var seq = 0L
+    private var download: Job? = null
     private val mutable = MutableStateFlow(SignedLaborState())
     val state: StateFlow<SignedLaborState> = mutable.asStateFlow()
 
@@ -168,23 +170,26 @@ class SignedLaborController(
     fun load() {
         val fetch = deps.laborText ?: return
         if (left || !labor.current) return
-        val request = ++seq
+        download?.cancel()
         mutable.value = SignedLaborState()
-        deps.service.launch {
-            val text =
-                try {
-                    fetch(labor.textUrl, labor.textSha256)?.takeIf { it.isNotBlank() }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                }
-            if (!left && seq == request && identity.current(deps.env)) mutable.value = SignedLaborState(text, failed = text == null)
-        }
+        download =
+            deps.service.launch {
+                val text =
+                    try {
+                        fetch(labor.textUrl, labor.textSha256)?.takeIf { it.isNotBlank() }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                if (isActive && identity.current(deps.env)) mutable.value = SignedLaborState(text, failed = text == null)
+            }
     }
 
+    /** 离开、换账号、退出：没下完的不再下载。 */
     fun leave() {
         left = true
+        download?.cancel()
     }
 }
 

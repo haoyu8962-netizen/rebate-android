@@ -2,7 +2,9 @@ package com.couli.app.web
 
 import android.app.Application
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clipboard.ClipboardReviewCipher0724
 import com.couli.app.web.ExternalPageHarness.Companion.BRAND
@@ -15,6 +17,7 @@ import com.couli.app.web.ExternalPageHarness.Companion.assertCancelled
 import com.couli.feature.web.BACK_TAG
 import com.couli.feature.web.CLOSE_TAG
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,20 +159,25 @@ class ExternalPageLoadingTest {
             assertEquals(0, closes)
         }
 
-    /** 取消之后系统又报同一地址开始、完成（原来的网页还在）：错误说明不收起，退一次露出上一页。 */
+    /** 取消之后系统又报同一地址开始、完成（原来的网页还在）：错误说明不收起，退一次露出上一页，标题栏也是上一页的。 */
     @Test
     fun aRejectedCertificateStaysAFailureWhenTheSameAddressIsReportedAgain() =
         page {
             history(BRAND)
-            follow(NEXT)
-            certificateRejected(NEXT)
-            pageStarted(NEXT, visible = false)
-            pageFinished(NEXT)
+            assertEquals(1, count(hasText(BRAND_HOST)))
+            follow(ELSEWHERE)
+            certificateRejected(ELSEWHERE)
+            pageStarted(ELSEWHERE, visible = false)
+            pageFinished(ELSEWHERE)
             assertShown(LOAD_FAILED)
             assertEquals(0, loadingHints())
             press(hasTestTag(BACK_TAG))
             assertEquals(0, count(LOAD_FAILED))
             assertEquals(0, closes)
+            assertEquals("标题栏是露出来的这一页的主机名", 1, count(hasText(BRAND_HOST)))
+            press(OPEN_IN_BROWSER)
+            val sent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+            assertEquals("交给浏览器的也是这一页", BRAND, sent?.dataString)
         }
 
     /** 取消之后留下一份空白网页、占了历史里的一格：退一次要退回上一页，不是露出那份空白。 */
@@ -199,10 +207,162 @@ class ExternalPageLoadingTest {
     fun aRejectedPictureOnTheCurrentPageDoesNotHideTheNextOne() =
         page {
             follow(NEXT)
-            certificateRejected("https://img.brand.test/a.png")
+            certificateRejected(PICTURE)
+            assertEquals("下一页还在等，不算它打不开", 0, count(LOAD_FAILED))
+            assertEquals(1, loadingHints())
             pageStarted(NEXT)
             assertEquals(0, count(LOAD_FAILED))
             assertEquals(1, buttons(OPEN_IN_BROWSER))
+        }
+
+    /** 当前网页的图和下一页自己的证书先后被拒，谁先谁后都一样：说打不开，迟到的「开始」不收起它，【重试】打开的是下一页。 */
+    @Test
+    fun aRejectedPictureThenTheNextPagesCertificateIsAFailure() = rejectedInOrder(PICTURE, NEXT)
+
+    @Test
+    fun theNextPagesCertificateThenARejectedPictureIsAFailure() = rejectedInOrder(NEXT, PICTURE)
+
+    @Test
+    fun theNextPagesCertificateReportedTwiceIsAFailure() = rejectedInOrder(NEXT, NEXT)
+
+    private fun rejectedInOrder(vararg urls: String) =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            urls.forEach(::certificateRejected)
+            pageStarted(NEXT, visible = false)
+            pageFinished(NEXT)
+            assertShown(LOAD_FAILED)
+            assertEquals(0, loadingHints())
+            press(RETRY)
+            assertEquals(NEXT, shadowOf(webView()).lastLoadedUrl)
+            pageStarted(NEXT)
+            assertEquals("重试成功", 0, count(LOAD_FAILED))
+        }
+
+    /** 下一页转到别的地址，那个地址的证书被拒：马上说打不开，迟到的「开始」不收起它，【重试】打开的是转到的地址。 */
+    @Test
+    fun aRejectedCertificateAfterARedirectIsThatPagesFailure() =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            assertFalse("前提：普通网页照常转过去", redirected(ELSEWHERE))
+            certificateRejected(ELSEWHERE)
+            assertShown(LOAD_FAILED)
+            pageStarted(ELSEWHERE, visible = false)
+            pageFinished(ELSEWHERE)
+            assertShown(LOAD_FAILED)
+            press(RETRY)
+            assertEquals(ELSEWHERE, shadowOf(webView()).lastLoadedUrl)
+        }
+
+    /** 连着点开两页，前一页证书被拒后才补报「开始」：它不算网页，接着等后一页；后一页没来就说打不开，【重试】打开的是后一页。 */
+    @Test
+    fun aRejectedCertificateOfAnAbandonedPageDoesNotEndTheWaitForTheNewerOne() =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            follow(ELSEWHERE)
+            certificateRejected(NEXT)
+            pageStarted(NEXT, visible = false)
+            pageFinished(NEXT)
+            assertEquals("还在等后一页", 1, loadingHints())
+            assertEquals(1, count(hasText(BRAND_HOST)))
+            timePasses(LIMIT_MS)
+            assertShown(LOAD_FAILED)
+            press(RETRY)
+            assertEquals(ELSEWHERE, shadowOf(webView()).lastLoadedUrl)
+        }
+
+    /** 上面的情形里后一页到了：照常显示；之后再打开前一页、证书好了也照常。 */
+    @Test
+    fun thePageAfterAnAbandonedRejectedOneShowsNormally() =
+        page {
+            follow(NEXT)
+            follow(ELSEWHERE)
+            certificateRejected(NEXT)
+            pageStarted(NEXT, visible = false)
+            pageStarted(ELSEWHERE)
+            assertEquals(0, count(LOAD_FAILED))
+            assertEquals(1, count(hasText("shop.other.test")))
+            follow(NEXT)
+            pageStarted(NEXT)
+            assertEquals(0, count(LOAD_FAILED))
+            assertEquals(0, loadingHints())
+            assertEquals(1, count(hasText(BRAND_HOST)))
+        }
+
+    /** 证书被拒、正显示打不开时又去开别的页，前一页才补报「开始」：不算网页。 */
+    @Test
+    fun aLateStartOfARejectedPageDoesNotEndTheNextAttempt() =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            certificateRejected(NEXT)
+            assertShown(LOAD_FAILED)
+            follow(ELSEWHERE)
+            pageStarted(NEXT, visible = false)
+            timePasses(LIMIT_MS)
+            assertShown(LOAD_FAILED)
+            press(RETRY)
+            assertEquals(ELSEWHERE, shadowOf(webView()).lastLoadedUrl)
+        }
+
+    /** 当前网页的图被拒过，下一页又没来（下载、服务器不给新网页）：当前网页不再给看。 */
+    @Test
+    fun aPageWithARejectedPictureIsNotShownWhenTheNextOneNeverComes() =
+        page {
+            follow(NEXT)
+            certificateRejected(PICTURE)
+            pageFinished(NEXT)
+            assertShown(LOAD_FAILED)
+            press(hasTestTag(BACK_TAG))
+            assertEquals("没有更早的网页，返回就是离开", 1, closes)
+        }
+
+    /** 等下一页时又点了一个被拦下的平台链接，加载提示收了；下一页的证书随后被拒，仍是下一页打不开，当前网页还在。 */
+    @Test
+    fun aRejectedCertificateAfterTheProgressEndedIsStillTheNextPagesFailure() =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            tapNewWindowLink(PLATFORM_PAGE)
+            settle()
+            assertEquals("前提：加载提示已收起", 0, loadingHints())
+            certificateRejected(NEXT)
+            pageStarted(NEXT, visible = false)
+            pageFinished(NEXT)
+            assertShown(LOAD_FAILED)
+            press(hasTestTag(BACK_TAG))
+            assertEquals(0, count(LOAD_FAILED))
+            assertEquals("露出原来的网页", 0, closes)
+        }
+
+    /** 等到时限才报证书被拒，再报「开始」：还是打不开。 */
+    @Test
+    fun aRejectedCertificateAfterTheLimitStaysAFailure() =
+        page {
+            history(BRAND)
+            follow(NEXT)
+            timePasses(LIMIT_MS)
+            certificateRejected(NEXT)
+            pageStarted(NEXT, visible = false)
+            pageFinished(NEXT)
+            assertShown(LOAD_FAILED)
+        }
+
+    /** 回到原来的网页之后它自己出错：【重试】刷新的是它，不是之前没打开的那个地址。 */
+    @Test
+    fun retryAfterReturningReloadsThePageOnScreen() =
+        page {
+            follow(NEXT)
+            timePasses(LIMIT_MS)
+            press(hasTestTag(BACK_TAG))
+            certificateRejected(PICTURE)
+            assertShown(LOAD_FAILED)
+            press(RETRY)
+            assertEquals(1, shadowOf(webView()).reloadInvocations)
+            assertEquals(BRAND, shadowOf(webView()).lastLoadedUrl)
         }
 
     /** 第一页就是证书有问题的网站首页：系统报的地址比打开时多一个「/」，仍是同一页。 */
@@ -222,7 +382,7 @@ class ExternalPageLoadingTest {
     @Test
     fun aRejectedCertificateInsideTheShownPageDoesNotBringItBack() =
         page {
-            certificateRejected("https://img.brand.test/a.png")
+            certificateRejected(PICTURE)
             assertShown(LOAD_FAILED)
             press(hasTestTag(BACK_TAG))
             assertEquals("没有更早的网页，返回就是离开", 1, closes)
@@ -302,6 +462,11 @@ class ExternalPageLoadingTest {
 
     private companion object {
         const val NEXT = "https://www.brand.test/next"
+        const val BRAND_HOST = "www.brand.test"
+        const val ELSEWHERE = "https://shop.other.test/next"
+
+        /** 当前网页里的一张图。 */
+        const val PICTURE = "https://img.brand.test/a.png"
         const val SITE = "https://www.brand.test"
 
         /** 加载时限 21 秒再多一点。 */

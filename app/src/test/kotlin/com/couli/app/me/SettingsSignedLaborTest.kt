@@ -204,6 +204,67 @@ class SettingsSignedLaborTest {
         }
     }
 
+    // ---------------------------------------------------------------- 正文还在下载就走了
+
+    @Test fun goingBackStopsTheDownloadAndReopeningStartsOnlyOne() {
+        holdDownloads()
+        launch()
+        openLabor()
+        host.settle("正文在下载") { downloading == 1 }
+        pressBack()
+        assertTrue("前提：回到设置", host.has(MeTags.SETTINGS_PAGE))
+        assertEquals("离开就停", 0, downloading)
+        openLabor()
+        host.settle("重新下载") { fetched.size == 2 }
+        assertEquals("只有一次在下载", 1, downloading)
+    }
+
+    @Test fun changingAccountsStopsTheDownload() = downloadStopsAfter(OTHER)
+
+    @Test fun loggingOutStopsTheDownload() = downloadStopsAfter(SettingsVisualEnv.guest())
+
+    @Test fun aNewDownloadReplacesTheOneInProgress() {
+        holdDownloads()
+        launch()
+        val labor = SignedLabor(signedVersion = 2, signedAt = 0L, version = 2, textUrl = URL, textSha256 = SHA)
+        val controller = SignedLaborController(host.deps, host.env.identity(), labor)
+        rule.runOnUiThread {
+            controller.load()
+            controller.load()
+        }
+        host.settle("正文在下载") { fetched.size == 2 }
+        assertEquals(1, downloading)
+    }
+
+    private fun downloadStopsAfter(next: MeIdentity) {
+        holdDownloads()
+        launch()
+        openLabor()
+        host.settle("正文在下载") { downloading == 1 }
+        rule.runOnUiThread { host.env.identityFlow.value = next }
+        host.idle()
+        assertEquals(0, downloading)
+    }
+
+    /** 正在下载的正文份数；被取消的减掉。 */
+    private var downloading = 0
+
+    private fun holdDownloads() {
+        answer = {
+            downloading += 1
+            try {
+                CompletableDeferred<String?>().await()
+            } finally {
+                downloading -= 1
+            }
+        }
+    }
+
+    private fun pressBack() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        host.idle()
+    }
+
     // ---------------------------------------------------------------- 看到什么
 
     @Test fun theCurrentVersionShowsItsFullTextAndSigningTimeReadOnly() {
@@ -222,8 +283,7 @@ class SettingsSignedLaborTest {
                 .map { it.operationId }
                 .toSet(),
         )
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        host.idle()
+        pressBack()
         assertTrue("返回到设置", host.has(MeTags.SETTINGS_PAGE))
         assertEquals(0, host.backs)
     }

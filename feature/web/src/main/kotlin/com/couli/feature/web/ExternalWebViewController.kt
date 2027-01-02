@@ -146,7 +146,7 @@ class ExternalWebViewController(
 
     private val loading =
         DocumentLoading(
-            onChanged = { callbacks.onLoadingChanged(it) },
+            onChanged = ::onLoadingChanged,
             onStalled = ::onStalled,
             startTimer = { task, delay -> main.postDelayed(task, delay) },
             stopTimer = { main.removeCallbacks(it) },
@@ -164,6 +164,15 @@ class ExternalWebViewController(
 
     /** 加载失败的主文档地址：WebView 随后会为它的错误页报一次「开始」，那次不算网页。 */
     private var errorUrl: String? = null
+
+    /** 最近请求的主文档，到有网页显示为止；加载提示收起后仍留着，迟到的证书错误靠它认出是哪一份文档的。 */
+    private var requested: String? = null
+
+    /** 等下一页时当前网页里有东西的证书被拒：下一页照常等；它没来的话，当前网页也不再给看。 */
+    private var pageRejected = false
+
+    /** 证书被拒过、之后没有再打开的地址：它们迟到的「开始」不是网页，不影响正在等的那一页。 */
+    private val rejected = mutableSetOf<String>()
 
     /** 有过提交的主文档。 */
     private var committedOnce = false
@@ -247,11 +256,35 @@ class ExternalWebViewController(
         webView.goBack()
     }
 
+    /** 用户从「打不开」回到还在下面的网页：没打开的那个地址不再重试。 */
+    fun returnToPage() {
+        unopened = null
+    }
+
     /** 主文档开始加载。 */
     private fun begin(url: String?) {
+        heading(url)
         errorUrl = null
         unopened = null
         loading.begin(url)
+    }
+
+    /** 主文档现在要打开的是 [url]（点开、重试或重定向到它）：它以前被拒过的不再算。 */
+    private fun heading(url: String?) {
+        requested = url
+        rejected.removeAll { DocumentLoading.sameDocument(it, url) }
+    }
+
+    /** [url] 的证书被拒过，而且不是正显示着「打不开」的那一份：系统为它补报的导航不算数。 */
+    private fun abandoned(url: String?): Boolean =
+        rejected.any { DocumentLoading.sameDocument(it, url) } && !DocumentLoading.sameDocument(url, errorUrl)
+
+    private fun onLoadingChanged(visible: Boolean) {
+        callbacks.onLoadingChanged(visible)
+        if (visible || !pageRejected || destroyed) return
+        pageRejected = false
+        pageKept = false
+        callbacks.onLoadFailed()
     }
 
     /** 到时仍没有新文档：停止加载，原来的网页（若有）还在。 */
@@ -268,15 +301,21 @@ class ExternalWebViewController(
         committedOnce = true
         reopening = false
         if (errorUrl != null && DocumentLoading.sameDocument(url, errorUrl)) return onErrorPage(url)
+        requested = null
+        pageRejected = false
         if (policy.ruleCount(linkPatterns()) == 0) return
         pageKept = true
         callbacks.onLoadRecovered()
     }
 
-    /** 错误页（或证书取消后的空白）开始了。它在历史里占了原来网页的位置时，原来的网页不在下面了：后退要真的退回去。 */
+    /**
+     * 错误页（或证书取消后的空白）开始了。它在历史里占了原来网页的位置时，原来的网页不在下面了：后退要真的退回去；没占的，当前页面仍是原来的网页，
+     * 标题栏主机名与浏览器出口按它算。
+     */
     private fun onErrorPage(url: String?) {
         val shown = webView.copyBackForwardList().currentItem?.url
-        if (!pageKept || !DocumentLoading.sameDocument(url, shown)) return
+        if (!pageKept || shown == null) return
+        if (!DocumentLoading.sameDocument(url, shown)) return mainFrameAt(shown)
         pageKept = false
         callbacks.onLoadFailed()
     }
@@ -598,7 +637,10 @@ class ExternalWebViewController(
             // 点击、脚本跳转、服务器重定向的每一跳都经这里：一律走统一入口（判定 + 抽样），不看手势
             val hit = onDocument(url, frame)
             if (hit.loads) {
-                if (request.isForMainFrame && request.isRedirect) loading.redirected(url)
+                if (request.isForMainFrame && request.isRedirect) {
+                    heading(url)
+                    loading.redirected(url)
+                }
                 return false
             }
             apply(hit, url, frame)
@@ -655,6 +697,7 @@ class ExternalWebViewController(
             url: String?,
             favicon: Bitmap?,
         ) {
+            if (abandoned(url)) return
             mainFrameAt(url)
             callbacks.onDocumentStarted()
             onCommitted(url)
@@ -680,7 +723,7 @@ class ExternalWebViewController(
             url: String?,
             isReload: Boolean,
         ) {
-            if (url != null && url != currentUrl) mainFrameAt(url)
+            if (url != null && url != currentUrl && !abandoned(url)) mainFrameAt(url)
         }
 
         override fun onReceivedSslError(
@@ -690,13 +733,27 @@ class ExternalWebViewController(
         ) {
             // CSB-02：证书错误一律取消，不提供「继续访问」
             handler.cancel()
-            // 新地址的证书：原来的网页还在；已经显示的网页里有证书错误：这一页也不再给看
-            val pending = loading.pendingUrl
-            unopened = pending
-            // 当前网页里的图片等也会报到这里，那时正在等的新网页仍可能正常到
-            if (pending != null && DocumentLoading.sameDocument(error.url, pending)) errorUrl = pending
-            if (pending == null) pageKept = false
-            fail()
+            rejected += error.url
+            val document = requested
+            when {
+                // 主文档的证书：它打不开，原来的网页还在
+                !committedOnce || (document != null && DocumentLoading.sameDocument(error.url, document)) -> {
+                    errorUrl = document
+                    unopened = document
+                    fail()
+                }
+
+                // 当前网页里的图片等，下一页还在路上：不算下一页打不开，接着等
+                loading.pendingUrl != null -> {
+                    pageRejected = true
+                }
+
+                // 已经显示的网页里有证书错误：这一页也不再给看
+                else -> {
+                    pageKept = false
+                    fail()
+                }
+            }
         }
 
         override fun onReceivedError(

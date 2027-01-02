@@ -16,6 +16,7 @@ import android.webkit.FakeWebResourceError
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -326,6 +327,39 @@ internal class ExternalPageHarness(
     fun pageFailed(url: String = BRAND) {
         val view = webView()
         rule.runOnUiThread { shadowOf(view).webViewClient.onReceivedError(view, PageRequest(url), FakeWebResourceError()) }
+        settle()
+    }
+
+    /** 网页里的一张图等没加载出来，主文档照常。 */
+    fun resourceFailed(url: String) {
+        val view = webView()
+        rule.runOnUiThread {
+            shadowOf(view).webViewClient.onReceivedError(view, PageRequest(url, main = false), FakeWebResourceError())
+        }
+        settle()
+    }
+
+    /** 网页请求全屏，返回容器让系统退出全屏的次数（系统随后照常通知全屏已结束）。 */
+    fun requestFullscreen(hidesAtOnce: Boolean = true): () -> Int {
+        val view = webView()
+        var exits = 0
+        rule.runOnUiThread {
+            val chrome = checkNotNull(shadowOf(view).webChromeClient)
+            chrome.onShowCustomView(View(context)) {
+                exits += 1
+                if (hidesAtOnce) chrome.onHideCustomView()
+            }
+        }
+        settle()
+        return { exits }
+    }
+
+    /** 按系统返回。 */
+    fun systemBack() {
+        rule.runOnUiThread {
+            val owner = checkNotNull(hostView?.findViewTreeOnBackPressedDispatcherOwner())
+            owner.onBackPressedDispatcher.onBackPressed()
+        }
         settle()
     }
 

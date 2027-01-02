@@ -627,11 +627,28 @@ internal class ExternalWebHolder : WebContainerHolder() {
         dismissBlocked()
     }
 
-    /** 整页换成「打不开」；[pageKept] 为原来的网页还在下面。 */
+    /** 整页换成「打不开」，正在全屏的先退出；[pageKept] 为原来的网页还在下面。 */
     fun onFailed(pageKept: Boolean) {
         leavingFailed = false
         notice = null
         if (!pageKept) pageVisible = false
+        leaveFullscreen()
+    }
+
+    /** 退出全屏并告诉系统（只说一次）；没在全屏时返回 false。 */
+    fun leaveFullscreen(): Boolean {
+        val current = fullscreen ?: return false
+        fullscreen = null
+        current.exit()
+        return true
+    }
+
+    /** 网页请求全屏；「打不开」还没解除时拒绝。 */
+    fun enterFullscreen(
+        view: View,
+        exit: () -> Unit,
+    ) {
+        if (failed) exit() else fullscreen = FullscreenView(view, exit)
     }
 
     /** 收起「打不开」，露出下面的网页。 */
@@ -718,6 +735,7 @@ internal class ExternalWebHolder : WebContainerHolder() {
             }
 
             failed && current.pageKept -> {
+                current.returnToPage()
                 reveal()
             }
 
@@ -780,8 +798,7 @@ fun ExternalWebScreen(
     holder.browserAvailable = browserAvailable
     val factory = LocalWebViewFactory.current
     BackHandler {
-        val current = holder.fullscreen
-        if (current != null) current.exit() else holder.back()
+        if (!holder.leaveFullscreen()) holder.back()
     }
     SystemBarsHidden(holder.fullscreen != null)
     val fontScale = LocalDensity.current.fontScale
@@ -955,9 +972,7 @@ private fun createExternalWebView(
                 override fun onEnterFullscreen(
                     view: View,
                     exit: () -> Unit,
-                ) {
-                    holder.fullscreen = FullscreenView(view, exit)
-                }
+                ) = holder.enterFullscreen(view, exit)
 
                 override fun onExitFullscreen() {
                     holder.fullscreen = null

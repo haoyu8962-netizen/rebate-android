@@ -307,6 +307,29 @@ class OrderListQuietRefreshTest {
         assertEquals("PAID", state().items[1].displayStatusRaw)
     }
 
+    /** 列表只有一页：单独重取先回来，更早发出的静默更新后到，重取的那一行留着，其余照新的第一页。 */
+    @Test fun aRetriedRowIsNotOverwrittenWhenTheWholeListIsOnePage() {
+        api.orders = ids(1..2)
+        open()
+        val held = CompletableDeferred<Unit>()
+        api.status = "REBATE_PENDING"
+        api.hold = held
+        refresh()
+        assertTrue(controller.retryAmounts("o1", state().round, state().identity))
+        idle()
+        val retried = state().items[0]
+        assertEquals("前提：这一笔已经补回", "CREDITED", retried.displayStatusRaw)
+        held.complete(Unit)
+        idle()
+        assertEquals(retried, state().items[0])
+        assertEquals("REBATE_PENDING", state().items[1].displayStatusRaw)
+        assertTrue(state().endReached)
+        now += LATER
+        api.hold = null
+        refresh()
+        assertEquals("下一次更新照常换成新的", "REBATE_PENDING", state().items[0].displayStatusRaw)
+    }
+
     @Test fun aChangedSessionOrALeftPageSendsNothingAndDropsTheAnswer() {
         open()
         session.epoch += 1
