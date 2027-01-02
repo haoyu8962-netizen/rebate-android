@@ -18,10 +18,10 @@ class ProductVisualWiringTest {
             "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCard.kt",
         ).readText().withoutComments()
 
-    @Test fun navigationDelegatesToDesignSystemAndOnlyPageHandlesSystemBack() {
+    @Test fun navigationDelegatesToDesignSystemAndSystemBackIsLeftToTheNavigator() {
         assertTrue("D1 必须使用系统 NavBar", Regex("\\bNavBar\\s*\\(").containsMatchIn(product))
-        assertTrue("页面已有 BackHandler，NavBar 必须关闭自己的系统返回", Regex("handleSystemBack\\s*=\\s*false").containsMatchIn(product))
-        assertEquals("页面只有一个系统返回处理器", 1, Regex("\\bBackHandler\\s*[( {]").findAll(product).count())
+        assertTrue("系统返回归导航，NavBar 必须关闭自己的系统返回", Regex("handleSystemBack\\s*=\\s*false").containsMatchIn(product))
+        assertEquals("页面不拦系统返回（android.md §1「返回」）", 0, Regex("\\bBackHandler\\s*[( {]").findAll(product).count())
     }
 
     @Test fun detailBadgedTitlePassesPlatformCodeExplicitly() {
