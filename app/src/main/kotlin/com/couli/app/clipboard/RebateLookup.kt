@@ -173,10 +173,11 @@ internal class RebateLookup(
     /** 打开指南或教程时首页上已有的提示条：用户看过了，不因为它关掉课程。 */
     private var seenPrompt: Long? = null
 
-    fun platforms(): List<String> =
-        board.rules().platforms.filter { code ->
-            code in SUPPORTED && board.purchaseStatus(code) == ProductCardMapper.PURCHASE_ON
-        }
+    /**
+     * 首页平台栏、教程与搜索示例列出的平台（BR-PROD-10）：已开放的和维护中的都在（配置过期按维护中），只有「即将开放」与没有状态的不列。
+     * 能不能买由各处的购买按钮按平台状态另判。
+     */
+    fun platforms(): List<String> = board.rules().platforms.filter { code -> code in SUPPORTED && board.purchaseStatus(code) in LISTED }
 
     fun show(
         target: RebatePage,
@@ -681,6 +682,7 @@ internal class RebateLookup(
 
     private companion object {
         val SUPPORTED = setOf("taobao", "jd", "pdd")
+        val LISTED = setOf(ProductCardMapper.PURCHASE_ON, ProductCardMapper.PURCHASE_MAINTENANCE)
         const val GENERIC_ERROR = 50001
     }
 }

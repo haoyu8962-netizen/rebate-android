@@ -3,6 +3,7 @@ package com.couli.core.network
 import com.couli.core.generated.ApiOperation
 import com.couli.core.generated.ApiOperations
 import com.couli.generated.ErrorCodes
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -29,8 +30,8 @@ import org.junit.Test
 @Suppress("LargeClass") // 8 条共性问题各自的复现场景
 class ApiClientCrossPlatformLessonsTest {
     private lateinit var server: MockWebServer
-    private val forceUpdates = mutableListOf<String?>()
-    private val effects = mutableListOf<ErrorEffect>()
+    private val forceUpdates = Collections.synchronizedList(mutableListOf<String?>())
+    private val effects = Collections.synchronizedList(mutableListOf<ErrorEffect>())
 
     @Volatile
     private var state = FULL_SUPPORTED

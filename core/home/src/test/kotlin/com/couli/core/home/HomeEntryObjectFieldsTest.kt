@@ -14,7 +14,7 @@ import org.junit.Test
 /**
  * 金刚区条目的对象字段（FU-AND-HOME-ENTRY-OBJECT-FIELDS，D10-2998；契约 rebate-platform 6c97062 home-schema.json
  * $defs/icon_grid_item、$defs/badge、$defs/icon_asset、$defs/instant）。只钉解析层：
- * - badge 对象：kind = text 显示 text；none 不显示；dot 只钉解析（条目照常、不带文字）；不合法只丢徽标、保留条目；
+ * - badge 对象：kind = text 显示 text；none 不显示；dot 显示红点，这里只钉解析（条目照常、不带文字）；不合法只丢徽标、保留条目；
  *   旧的字符串 badge 契约已不允许，同样只丢徽标（(a)）；expire_at 解析成绝对时刻（到点隐藏在 feature/home 的控制器测试）。
  * - icon 对象：url 合 pattern 且 sha256 合格 → 远程图取 url（首页不做摘要校验）；.svg 只丢这一条（(e)）；不合法只丢这一条。
  * - image（(c)）：没有 icon 时取 image 作同一图片位（https）；icon 与 image 都有时以 icon 为准，icon 不合法不回落 image。
@@ -58,8 +58,8 @@ class HomeEntryObjectFieldsTest {
     fun dotBadgeIsParsedAsDotAndKeepsTheItemWithoutText() {
         val items = items(entry("甲", "badge" to """{"kind":"dot"}"""))
         assertEquals("kind = dot 的条目照常保留", listOf("甲"), items.map { it.title })
-        assertNull("本单不显示红点，也没有文字", shown(items[0]))
-        // 只钉解析：dot 是合法徽标（与「不合法只丢徽标」区分开），留给 FU-AND-HOME-BADGE-DOT 出样式
+        assertNull("红点没有文字", shown(items[0]))
+        // dot 是合法徽标（与「不合法只丢徽标」区分开）
         val badge = badgeOf(items[0])
         assertNotNull("kind = dot 解析成徽标，不是丢掉", badge)
         assertEquals("dot", kindOf(badge!!))

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -49,6 +50,8 @@ data class SettingsState(
     val busy: Boolean = false,
     val clearing: Boolean = false,
     val version: Long = 0,
+    /** 本人签过的劳务协议；没签过、没查到为 null。 */
+    val labor: SignedLabor? = null,
 ) {
     companion object {
         const val NONE = ""
@@ -59,6 +62,7 @@ data class SettingsState(
 
         /** 换手机号子页（APP-13a G22：页内子页，不注册路由）。 */
         const val PHONE = "phone"
+        const val LABOR = "labor"
     }
 }
 
@@ -66,7 +70,7 @@ data class SettingsState(
  * 设置页执行器（Settings 路由；brief §2.3，G01、G02、G07、G30、G32；BR-ID-02 / 16）。构造时固定身份（共性第 18 条：身份变了页面重建本执行器，子页随之关闭、输入清空）；
  * 行、子页、半屏、确认框的回调都捕获渲染时的执行器与版本，执行时核对身份与版本（鸿蒙 R2-02 / H22）：
  * - 条目只按 [SettingsItems]（基本模式五项、游客五项 + Android 剪贴板开关、已登录三组）；
- * - 修改昵称、通知设置是页内子页（不注册路由，G32），子页执行器只按已登录身份建；
+ * - 修改昵称、通知设置、已签的劳务协议是页内子页（不注册路由，G32），子页执行器只按已登录身份建；
  * - 「重新显示下单须知」调 resetTip jump_tip（42901 执行层 + 页面）；清除缓存先确认；【退出登录】先确认，确认才调已有 logout()。
  */
 @Suppress("TooManyFunctions")
@@ -99,6 +103,11 @@ class SettingsController(
     /** 换号子页执行器（只在已登录、full 会话、本机知道号码时建，G02、G22）。 */
     var phoneChange: PhoneChangeController? = null
         private set
+
+    /** 已签劳务协议的只读子页。 */
+    var labor: SignedLaborController? = null
+        private set
+    private val laborLookup = SignedLaborLookup(deps, identity, ::alive) { found -> update { it.copy(labor = found) } }
 
     fun alive(): Boolean = !left && identity.current(deps.env)
 
@@ -188,12 +197,16 @@ class SettingsController(
     fun refresh() {
         if (!alive()) return
         if (identity.member) deps.repo.refresh(identity, this)
+        if (identity.member && accountIdentity?.restricted != true) laborLookup.want()
         val mine = ++cacheSeq
         deps.service.launch {
             val bytes = withContext(Dispatchers.IO) { deps.env.cacheBytes() }
             if (alive() && cacheSeq == mine) update { it.copy(cacheBytes = bytes) }
         }
     }
+
+    /** 资料读到了：还没查过已签劳务协议的这时查。 */
+    fun onProfile() = laborLookup.check()
 
     /** 账号资料加载失败的【重试】（R1-06）：受读取闸门控制（禁用期内执行层与页面都拦）。 */
     fun retryMe() {
@@ -272,6 +285,22 @@ class SettingsController(
         deps.env.open(SettingsItems.AGREEMENT, params)
     }
 
+    /** 协议半屏的「劳务协议」：打开只读的页内子页。 */
+    fun openLabor(
+        version: Long,
+        sheet: Long,
+    ) {
+        if (s.sheet != sheet) return
+        update { it.copy(sheet = null) }
+        val signed = s.labor?.takeIf { bound(version) } ?: return
+        labor = SignedLaborController(deps, identity, signed).also { it.load() }
+        update { it.copy(sub = SettingsState.LABOR, version = it.version + 1) }
+    }
+
+    fun closeLabor(sub: SignedLaborController) {
+        if (sub === labor) closeSub(nickname)
+    }
+
     /** 关闭半屏（同一编号才生效）。 */
     fun closeSheet(sheet: Long) {
         if (s.sheet == sheet) update { it.copy(sheet = null) }
@@ -298,9 +327,11 @@ class SettingsController(
         nickname?.leave()
         notify?.leave()
         phoneChange?.leave()
+        labor?.leave()
         nickname = null
         notify = null
         phoneChange = null
+        labor = null
         update { it.copy(sub = SettingsState.NONE, version = it.version + 1) }
     }
 
@@ -440,12 +471,15 @@ class SettingsController(
         if (left) return
         left = true
         deps.repo.release(this)
+        laborLookup.leave()
         nickname?.leave()
         notify?.leave()
         phoneChange?.leave()
+        labor?.leave()
         nickname = null
         notify = null
         phoneChange = null
+        labor = null
     }
 
     private inline fun update(change: (SettingsState) -> SettingsState) {
@@ -515,7 +549,7 @@ fun SettingsScreen(config: SettingsConfig) {
             SettingsController(deps, identity, config.entryId, accountDeps, accountIdentity)
         }) { it.leave() }
     if (accountDeps != null) {
-        androidx.compose.runtime.LaunchedEffect(controller) {
+        LaunchedEffect(controller) {
             accountDeps.notices.settings.collect { pending ->
                 if (pending != null) accountDeps.notices.take(accountIdentity)?.let(controller::showToast)
             }
@@ -530,6 +564,7 @@ fun SettingsScreen(config: SettingsConfig) {
     val readBlocked by deps.gates.read.blocked
         .collectAsStateWithLifecycle()
     OnResumed(controller) { controller.refresh() }
+    LaunchedEffect(controller, snapshot.me) { controller.onProfile() }
     val texts = deps.texts
     // 子页（G32）：系统返回先关子页
     when (state.sub) {
@@ -551,6 +586,13 @@ fun SettingsScreen(config: SettingsConfig) {
             val sub = controller.phoneChange
             if (sub != null && accountDeps != null) {
                 PhoneChangePage(accountDeps, sub)
+                return
+            }
+        }
+
+        SettingsState.LABOR -> {
+            controller.labor?.let { sub ->
+                SignedLaborPage(deps.texts, sub) { controller.closeLabor(sub) }
                 return
             }
         }
@@ -633,7 +675,7 @@ fun SettingsScreen(config: SettingsConfig) {
             }
         }
     }
-    state.sheet?.let { sheet -> AgreementSheet(deps, controller, model, version, sheet) }
+    state.sheet?.let { sheet -> AgreementSheet(deps, controller, model, version, sheet, signedLabor = state.labor != null) }
     // 确认框的回调捕获这一个确认框的编号（R1-02）：取消、确认之后旧闭包一律不生效
     val dialog = state.dialog
     when (dialog?.kind) {
@@ -763,6 +805,7 @@ private fun AgreementSheet(
     model: SettingsModel,
     version: Long,
     sheet: Long,
+    signedLabor: Boolean,
 ) {
     val texts = deps.texts
     val choices =
@@ -788,6 +831,9 @@ private fun AgreementSheet(
                     tag = if (user) MeTags.AGREEMENT_USER else MeTags.AGREEMENT_PRIVACY,
                     divider = index > 0,
                 ) { controller.openAgreement(params, version, sheet) }
+            }
+            if (signedLabor) {
+                AgreementSheetRow(texts.text("labor.name"), MeTags.AGREEMENT_LABOR, divider = true) { controller.openLabor(version, sheet) }
             }
         }
     }

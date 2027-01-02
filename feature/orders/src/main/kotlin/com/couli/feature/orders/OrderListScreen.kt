@@ -30,6 +30,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -334,6 +335,7 @@ private fun OrderListBody(
     val listState = rememberLazyListState(model.anchor.index, model.anchor.offset)
     val restoreGuard = remember(model) { RestoreGuard() }
     val head = listHead(state, pendingState, placement)
+    KeepTopOnUpdate(state, listState)
     ScrollKeeping(
         model,
         actions,
@@ -431,6 +433,23 @@ private fun OrderListBody(
             isRefreshing = state.refreshing,
             modifier = Modifier.align(Alignment.TopCenter),
         )
+    }
+}
+
+/** 停在最顶上时静默更新带来了新订单：仍停在最顶上，新订单直接可见；已往下滑的由列表按订单号保持原位。 */
+@Composable
+private fun KeepTopOnUpdate(
+    state: OrderListSnapshot,
+    listState: LazyListState,
+) {
+    val first = state.items.firstOrNull()?.orderId
+    val seen = remember(listState) { arrayOf<Any?>(state.round, first) }
+    SideEffect {
+        val inserted = seen[0] == state.round && seen[1] != null && seen[1] != first
+        seen[0] = state.round
+        seen[1] = first
+        val atTop = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        if (inserted && atTop && !listState.isScrollInProgress) listState.requestScrollToItem(0)
     }
 }
 

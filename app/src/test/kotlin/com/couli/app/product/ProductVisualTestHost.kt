@@ -15,7 +15,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onRoot
@@ -59,6 +62,7 @@ internal class ProductVisualTestHost(
     private var leave: () -> Unit = {}
     val api = ProductVisualApi()
     val spoken = mutableListOf<String>()
+    val vibrations = mutableListOf<HapticFeedbackType>()
     val similar = mutableListOf<JsonObject>()
     val buys = mutableListOf<Pair<JsonObject, Boolean>>()
     val aiVisible = MutableStateFlow(true)
@@ -107,6 +111,7 @@ internal class ProductVisualTestHost(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalProductImageLoader provides imageLoader,
                 LocalCouliAnnouncer provides CouliAnnouncer { spoken += it },
+                LocalHapticFeedback provides Vibrations(vibrations),
             ) {
                 CouliTheme(darkTheme = dark) {
                     placeholder = CouliColors.backgroundPlaceholder
@@ -222,6 +227,14 @@ internal class ProductVisualTestHost(
     override fun close() {
         rule.runOnIdle { leave() }
         TimeZone.setDefault(oldZone)
+    }
+}
+
+private class Vibrations(
+    private val sink: MutableList<HapticFeedbackType>,
+) : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        sink += hapticFeedbackType
     }
 }
 

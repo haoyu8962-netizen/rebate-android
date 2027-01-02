@@ -64,6 +64,7 @@ data class ExternalNavFlags(
 )
 
 /** ExternalWebView 交给外层（页面）的事件；都在主线程回调。 */
+@Suppress("TooManyFunctions") // 每种页面事件一个回调
 interface ExternalWebCallbacks {
     /** 拦下（平台页面或子框架里的商品页）：在容器自己的提示层提示，原页面不动。 */
     fun onBlocked(
@@ -82,6 +83,15 @@ interface ExternalWebCallbacks {
 
     /** 主框架换了一份文档（片段、pushState 这类页内跳转不算）。 */
     fun onDocumentStarted() = Unit
+
+    /** 主文档在加载（请求已发出、新页面还没显示出来）。 */
+    fun onLoadingChanged(loading: Boolean) = Unit
+
+    /** 一份真正的网页开始显示（WebView 自己的错误页不算）：之前的「打不开」不再成立，超时之后才到的也算。 */
+    fun onLoadRecovered() = Unit
+
+    /** 当前网页的内容已经看得见。 */
+    fun onDocumentVisible() = Unit
 
     fun onLoadFailed()
 
@@ -109,6 +119,7 @@ interface ExternalWebCallbacks {
  *   请求（shouldInterceptRequest，在发出前拦）都经 [ExternalNavPolicy]；新窗口请求（window.open、target=_blank）经
  *   onCreateWindow 交探针取出目标地址，按 NEW_WINDOW 类型判定与上报，不另开窗口（放行的在当前容器加载）；
  * - 只放行 https，其余取消并上报 external_page_blocked_nav（只记类别）；下载一律取消；证书错误一律取消（CSB-02）；
+ * - 主文档从发出请求到显示出来之间报「加载中」，到时仍没有新文档的停止加载、按打不开处理（[DocumentLoading]）；
  * - 标题栏固定显示当前主框架的主机名；系统浏览器出口按 can_open_in_browser 每次导航后重算。
  */
 @Suppress("TooManyFunctions", "LongParameterList") // 判定、规则表、开关、埋点、回调逐项注入
@@ -133,6 +144,31 @@ class ExternalWebViewController(
     @Volatile
     private var currentUrl: String? = null
 
+    private val loading =
+        DocumentLoading(
+            onChanged = { callbacks.onLoadingChanged(it) },
+            onStalled = ::onStalled,
+            startTimer = { task, delay -> main.postDelayed(task, delay) },
+            stopTimer = { main.removeCallbacks(it) },
+        )
+
+    /** 提示层下面还留着一份能看的网页（新地址没打开，WebView 仍停在它上面）。 */
+    var pageKept = false
+        private set
+
+    /** 没有提交任何文档就失败的那次加载的地址（超时、证书错误）：WebView 里没有它，重试要重新加载。 */
+    private var unopened: String? = null
+
+    /** 正在重新打开 [unopened]，原来的网页还在。 */
+    private var reopening = false
+
+    /** 加载失败的主文档地址：WebView 随后会为它的错误页报一次「开始」，那次不算网页。 */
+    private var errorUrl: String? = null
+
+    /** 有过提交的主文档。 */
+    private var committedOnce = false
+    private var destroyed = false
+
     init {
         val isolated = isolateCookies(webView)
         if (isolated) {
@@ -147,28 +183,115 @@ class ExternalWebViewController(
         available = isolated
     }
 
-    /** 打开第一个 URL（同样经过判定，frame=initial）。 */
-    fun open(url: String) {
+    /** 打开第一个 URL（同样经过判定，frame=initial）；重新打开后来点进的地址时 [frame] 为主框架导航。 */
+    fun open(
+        url: String,
+        frame: NavFrame = NavFrame.INITIAL,
+    ) {
         if (!available || policy.ruleCount(linkPatterns()) == 0) {
             // TODO(N-21)：包内快照的规则为空时没有可用规则表；保守地不在 App 内打开第三方页面（BR-ATTR-29 细则）
+            dropPage()
             callbacks.onUnavailable()
             return
         }
-        val hit = onDocument(url, NavFrame.INITIAL)
-        if (hit.loads) webView.loadUrl(url) else apply(hit, url, NavFrame.INITIAL)
+        val hit = onDocument(url, frame)
+        if (!hit.loads) return apply(hit, url, frame)
+        begin(url)
+        webView.loadUrl(url)
     }
 
-    fun reload() = webView.reload()
+    fun reload() {
+        begin(webView.url)
+        webView.reload()
+    }
 
-    /** 错误页的【重试】：还没加载过任何页面（初始地址被拦、容器不可用）时重新走一遍 [open]（重新判规则），否则刷新。 */
+    /**
+     * 错误页的【重试】：还没打开过任何页面（初始地址被拦、容器不可用、第一次就没加载出来）时重新走一遍 [open]（重新判规则）；没打开的是后来点进的
+     * 地址就再打开它；其余刷新。
+     */
     fun retry(url: String) {
         val current = webView.url
-        if (current.isNullOrEmpty() || current == ABOUT_BLANK) open(url) else reload()
+        val failed = unopened
+        when {
+            current.isNullOrEmpty() || current == ABOUT_BLANK || (failed != null && !committedOnce) -> {
+                open(url)
+            }
+
+            failed != null -> {
+                open(failed, NavFrame.MAIN)
+                reopening = pageKept && loading.pendingUrl != null
+            }
+
+            else -> {
+                reload()
+            }
+        }
+    }
+
+    /** 用户不等了：放弃正在重新打开的地址，停在原来的网页。没有这样的加载时返回 false。 */
+    fun cancelReopening(): Boolean {
+        if (!reopening || !pageKept || loading.pendingUrl == null) return false
+        reopening = false
+        loading.close()
+        webView.stopLoading()
+        return true
     }
 
     fun canGoBack(): Boolean = webView.canGoBack()
 
     fun goBack() = webView.goBack()
+
+    /** 从打不开的页面后退：错误页是单独一份文档，退回上一页一定会重新加载。 */
+    fun goBackFromFailure() {
+        begin(null)
+        webView.goBack()
+    }
+
+    /** 主文档开始加载。 */
+    private fun begin(url: String?) {
+        errorUrl = null
+        unopened = null
+        loading.begin(url)
+    }
+
+    /** 到时仍没有新文档：停止加载，原来的网页（若有）还在。 */
+    private fun onStalled() {
+        reopening = false
+        unopened = loading.stalledUrl
+        webView.stopLoading()
+        callbacks.onLoadFailed()
+    }
+
+    /** 主文档提交。WebView 错误页的那次不算网页；没有可用规则时已显示的降级页不因迟到的页面收起。 */
+    private fun onCommitted(url: String?) {
+        loading.committed(url)
+        committedOnce = true
+        reopening = false
+        if (errorUrl != null && DocumentLoading.sameDocument(url, errorUrl)) return onErrorPage(url)
+        if (policy.ruleCount(linkPatterns()) == 0) return
+        pageKept = true
+        callbacks.onLoadRecovered()
+    }
+
+    /** 错误页（或证书取消后的空白）开始了。它在历史里占了原来网页的位置时，原来的网页不在下面了：后退要真的退回去。 */
+    private fun onErrorPage(url: String?) {
+        val shown = webView.copyBackForwardList().currentItem?.url
+        if (!pageKept || !DocumentLoading.sameDocument(url, shown)) return
+        pageKept = false
+        callbacks.onLoadFailed()
+    }
+
+    private fun onVisible(url: String?) {
+        loading.finished(url)
+        if (pageKept) callbacks.onDocumentVisible()
+    }
+
+    /** 规则不可用：不留可以退回去看的网页。 */
+    private fun dropPage() {
+        loading.close()
+        pageKept = false
+        reopening = false
+    }
 
     /**
      * 【在浏览器打开】点击时（主线程）：交出的是主框架的当前地址——[doUpdateVisitedHistory] 等回调跟着 pushState、replaceState、
@@ -193,6 +316,8 @@ class ExternalWebViewController(
     fun setFontScale(fontScale: Float) = webView.applyFontScale(fontScale)
 
     fun destroy() {
+        destroyed = true
+        loading.close()
         webView.stopLoading()
         webView.destroy()
     }
@@ -298,9 +423,12 @@ class ExternalWebViewController(
         if (decision.reason == ExternalNavPolicy.RULES_UNAVAILABLE) {
             // 规则表在运行中变空或变坏（APP-04 三端共性第 27 条）：「没有匹配」不当放行——停止加载，整个容器换成降级页
             webView.stopLoading()
+            dropPage()
             callbacks.onUnavailable()
             return
         }
+        // 主框架的这次导航（含重定向的后一跳）不会有新文档
+        if (frame != NavFrame.SUBFRAME) loading.close()
         when (decision.actionRaw) {
             ExternalNavAction.CANCEL_REPORT -> {
                 reportBlockedNav(decision.reason, frame)
@@ -329,10 +457,13 @@ class ExternalWebViewController(
         products: ExternalProducts?,
     ) {
         val hit = onDocument(url, NavFrame.NEW_WINDOW) { products }
-        if (hit.loads) webView.loadUrl(url) else apply(hit, url, NavFrame.NEW_WINDOW)
+        if (!hit.loads) return apply(hit, url, NavFrame.NEW_WINDOW)
+        begin(url)
+        webView.loadUrl(url)
     }
 
     private fun onDownload() {
+        loading.close()
         reportBlockedNav(KIND_DOWNLOAD, NavFrame.MAIN)
         callbacks.onDownloadBlocked()
     }
@@ -466,7 +597,10 @@ class ExternalWebViewController(
             val frame = if (request.isForMainFrame) NavFrame.MAIN else NavFrame.SUBFRAME
             // 点击、脚本跳转、服务器重定向的每一跳都经这里：一律走统一入口（判定 + 抽样），不看手势
             val hit = onDocument(url, frame)
-            if (hit.loads) return false
+            if (hit.loads) {
+                if (request.isForMainFrame && request.isRedirect) loading.redirected(url)
+                return false
+            }
             apply(hit, url, frame)
             return true
         }
@@ -499,7 +633,10 @@ class ExternalWebViewController(
                 // 主框架 POST（表单提交）一律在第一跳取消（R3-02、共性第 57 条）：POST 不经 shouldOverrideUrlLoading，这里又只看得到
                 // 第一跳，307 / 308 保持 POST 重定向进平台域或授权页时拦不到后续各跳
                 val post = !request.method.equals(METHOD_GET, ignoreCase = true)
-                if (hit.loads && !post) return null
+                if (hit.loads && !post) {
+                    main.post { if (!destroyed) begin(url) }
+                    return null
+                }
                 if (!hit.loads) applyLater(hit, url, NavFrame.MAIN)
                 return noContentResponse()
             }
@@ -520,7 +657,19 @@ class ExternalWebViewController(
         ) {
             mainFrameAt(url)
             callbacks.onDocumentStarted()
+            onCommitted(url)
         }
+
+        override fun onPageCommitVisible(
+            view: WebView,
+            url: String?,
+        ) = onVisible(url)
+
+        /** 首屏已经显示就不再等它；没有首屏回调的（取消、空文档）在这里收尾。 */
+        override fun onPageFinished(
+            view: WebView,
+            url: String?,
+        ) = onVisible(url)
 
         /**
          * 主框架每次提交历史条目都会回调（R2-04、共性第 48 条）：跨文档导航，也包括 pushState、replaceState、片段导航与历史返回这类
@@ -541,7 +690,13 @@ class ExternalWebViewController(
         ) {
             // CSB-02：证书错误一律取消，不提供「继续访问」
             handler.cancel()
-            callbacks.onLoadFailed()
+            // 新地址的证书：原来的网页还在；已经显示的网页里有证书错误：这一页也不再给看
+            val pending = loading.pendingUrl
+            unopened = pending
+            // 当前网页里的图片等也会报到这里，那时正在等的新网页仍可能正常到
+            if (pending != null && DocumentLoading.sameDocument(error.url, pending)) errorUrl = pending
+            if (pending == null) pageKept = false
+            fail()
         }
 
         override fun onReceivedError(
@@ -549,15 +704,27 @@ class ExternalWebViewController(
             request: WebResourceRequest,
             error: WebResourceError,
         ) {
-            if (request.isForMainFrame) callbacks.onLoadFailed()
+            if (!request.isForMainFrame) return
+            errorUrl = request.url.toString()
+            unopened = null
+            pageKept = false
+            fail()
         }
 
         override fun onRenderProcessGone(
             view: WebView,
             detail: RenderProcessGoneDetail,
         ): Boolean {
-            callbacks.onLoadFailed()
+            unopened = null
+            pageKept = false
+            fail()
             return true
+        }
+
+        private fun fail() {
+            reopening = false
+            loading.close()
+            callbacks.onLoadFailed()
         }
     }
 

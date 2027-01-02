@@ -34,7 +34,7 @@ interface MeTexts {
 object MeDraftTexts : MeTexts {
     const val NETWORK_KEY = "me.network_error"
 
-    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。末尾几个是余额卡与钱包页共用的说法，直接取钱包那张表，不另写一份。 */
+    /** TODO(N-33) 待定稿，不得提审。键 → 草稿文字。末尾几个是余额卡、已签的劳务协议与钱包页共用的说法，直接取钱包那张表，不另写一份。 */
     val DRAFTS: Map<String, String> =
         mapOf(
             "me.title" to "我的",
@@ -71,6 +71,9 @@ object MeDraftTexts : MeTexts {
             "settings.agreement" to "用户协议与隐私政策",
             "settings.agreement.user" to "用户协议",
             "settings.agreement.privacy" to "隐私政策",
+            // 代拟：设置里查看已签的劳务协议（BR-WDR-31）
+            "settings.agreement.labor_signed_at" to "签署时间 {time}",
+            "settings.agreement.labor_replaced" to "协议后来更新过，当时签的全文这里看不到",
             "settings.reset_tip" to "重新显示下单须知",
             "settings.reset_tip.done" to "已重新显示下单须知",
             "settings.guest_footer" to "登录后可以管理账号、授权和通知",
@@ -176,7 +179,14 @@ object MeDraftTexts : MeTexts {
         ) +
             WalletDraftTexts.DRAFTS.filterKeys {
                 it in
-                    setOf("wallet.received", "wallet.earliest_label", "wallet.earliest", "wallet.overdue")
+                    setOf(
+                        "wallet.received",
+                        "wallet.earliest_label",
+                        "wallet.earliest",
+                        "wallet.overdue",
+                        "labor.name",
+                        "labor.version",
+                    )
             }
 
     /**

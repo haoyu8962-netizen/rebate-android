@@ -167,6 +167,7 @@ class AppMe(
     /** 当前环境，「更多服务」的本机缓存按它分开；null = 不缓存。 */
     private val envKey: () -> String? = { null },
     private val track: (ClientEvent) -> Unit = {},
+    laborText: (suspend (url: String, sha256: String) -> String?)? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -277,6 +278,7 @@ class AppMe(
             notify = notify,
             clock = clock,
             service = scope,
+            laborText = laborText,
         )
 
     /** 首页「我的返利」要跟进的那一笔订单（会话级，随身份清掉）。 */

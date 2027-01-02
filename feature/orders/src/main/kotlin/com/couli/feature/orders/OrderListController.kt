@@ -164,6 +164,15 @@ class OrderListController(
 
     /** 单独重取某一笔的请求（order_id → 归属）；与 [owners] 分开：翻页不打断它，换条件、列表换成新结果、离开时一起取消。 */
     private val rowOwners = mutableMapOf<String, CallOwnership>()
+
+    /** 进页、回前台的静默更新（[refreshQuietly]）：单独登记，翻页与它互不打断；任何新一轮第一页、离开都作废它。 */
+    private var quietOwner: CallOwnership? = null
+
+    /** 静默更新在途时详情已给出更新内容的那几笔（[patch]）：合并时保留屏幕上的这几行。 */
+    private val patchedWhileQuiet = mutableSetOf<String>()
+
+    /** 最近一次发出第一页请求的时刻（[refreshQuietly] 的最短间隔从这里算）。 */
+    private var firstPageAt: Long? = null
     private val gate = rateGate ?: OrderRateGate(scope, clock)
     private var nextCursor: String? = null
     private var toastSerial = 0L
@@ -392,6 +401,110 @@ class OrderListController(
         return true
     }
 
+    /**
+     * 进入订单 Tab、回到前台时的静默更新：按当前条件重取第一页并接到已显示的列表上（[quietMerged]），不换轮次、不显示骨架与刷新圈，滚动位置不动。
+     * 离上一次第一页请求不足 [QUIET_GAP_MS]、限流期内、已有请求在途、身份没确认时都不发；失败保留旧列表、不提示（42901、10405 的副作用照常）。
+     */
+    fun refreshQuietly(): Boolean {
+        val now = clock()
+        val tooSoon = firstPageAt?.let { now - it in 0 until QUIET_GAP_MS } == true
+        if (tooSoon || !settled() || !identitySettled()) return false
+        firstPageAt = now
+        query.apply(OrderQuery.OP_REFRESH, null)
+        seq += 1
+        sendQuietly(Request(seq, owner.epoch, owner.account, owner.loginEpoch), query.queryString(), query.isDefaultView)
+        return true
+    }
+
+    /** 页面开着、没在限流，列表已有结果（或已停在空态、错误态），也没有别的请求在途。 */
+    private fun settled(): Boolean {
+        val busy = s.refreshing || s.loadingMore || s.retryingRows.isNotEmpty() || quietOwner != null
+        return opened && !busy && s.phase in SETTLED_PHASES && !blockedOrLeft()
+    }
+
+    /** 身份已换或还没确认时不在这里决策，交给会话通知与用户入口。 */
+    private fun identitySettled(): Boolean =
+        !identityAborted && owner.account != null && env.loggedIn() && entryVerdict(env.identity()) == IdentityVerdict.SAME
+
+    private fun sendQuietly(
+        request: Request,
+        call: String,
+        cacheable: Boolean,
+    ) {
+        lateinit var ownership: CallOwnership
+        val current = { !left && quietOwner === ownership && env.sessionEpoch() == request.epoch }
+        ownership = CallOwnership(api.epochs(), sendAllowed = { !gate.active }, stillOwned = current)
+        quietOwner = ownership
+        patchedWhileQuiet.clear()
+        scope.launch {
+            val result = api.send(ApiCall(LIST_OPERATION, query = call, ownership = ownership))
+            val live = current()
+            if (quietOwner === ownership) quietOwner = null
+            if (!live) return@launch
+            val data = (result as? ApiResult.Success)?.let { OrderJson.listData(it.data) }
+            if (data != null) {
+                if (cacheable) cache?.writeList(request.account, s.scope, data, clock(), request.loginEpoch)
+                // 有一笔正在单独重取：这次不换列表，让它先完成
+                if (s.retryingRows.isEmpty()) quietLoaded(request, data)
+                return@launch
+            }
+            if (rateLimitedInFlight(result) || ignorable(result)) return@launch
+            react(errorView(OrderErrorAction.LIST_FIRST, result, hasCache = false))
+        }
+    }
+
+    /** 静默更新成功：能接上已加载的后几页就接上（游标、翻页状态不变），接不上就只留新的第一页。 */
+    private fun quietLoaded(
+        request: Request,
+        data: OrderListData,
+    ) {
+        val tail = quietTail(data)
+        if (tail == null) {
+            // 换成新的第一页：还在路上的翻页属于旧列表，一并作废
+            begin()
+            firstPageLoaded(request, data)
+            return
+        }
+        if (tail.isEmpty()) nextCursor = data.nextCursor
+        val onScreen = s.items.associateBy { it.orderId }
+        val fresh = data.items.map { row -> onScreen[row.orderId]?.takeIf { row.orderId in patchedWhileQuiet } ?: row }
+        update {
+            it.copy(
+                phase = OrderListPhase.CONTENT,
+                items = fresh + tail,
+                earliestVisibleDate = data.earliestVisibleDate ?: it.earliestVisibleDate,
+                endReached = if (tail.isEmpty()) false else it.endReached,
+                loadMoreError = it.loadMoreError.takeIf { _ -> tail.isNotEmpty() },
+                shownSeq = request.seq,
+                identity = request.identity(++resultVersion),
+                claimPinned = data.claimEntryPinned && it.scope == OrderQuery.SELF,
+            )
+        }
+    }
+
+    /**
+     * 新的第一页之后还接着哪些已加载的订单：列表按时间倒序，取旧列表里最后一笔也在新第一页的订单之后的那一段。新第一页就是全部、屏幕上是上次的
+     * 缓存、或两边没有一笔相同（中间有没取到的订单）时返回 null，由新第一页整个替换。
+     */
+    private fun quietTail(data: OrderListData): List<OrderSummary>? {
+        if (data.nextCursor == null || s.staleAt != null) return null
+        val ids = data.items.map { it.orderId }.toHashSet()
+        val joint = s.items.indexOfLast { it.orderId in ids }
+        return if (joint < 0) null else s.items.drop(joint + 1).filter { it.orderId !in ids }
+    }
+
+    /** 与翻页分开登记的请求：静默更新、单独重取的那几笔。 */
+    private fun cancelSideCalls() {
+        cancelQuiet()
+        cancelRows()
+    }
+
+    private fun cancelQuiet() {
+        val cancelled = quietOwner ?: return
+        quietOwner = null
+        api.cancelOwned(cancelled)
+    }
+
     /** 【重试】：整页失败重取第一页；翻页失败重试翻页；stale 状态下翻页的【重试】重取第一页。 */
     fun retry(): Boolean =
         when {
@@ -507,7 +620,7 @@ class OrderListController(
         val previousCursor = nextCursor
         nextCursor = null
         if (left) return
-        cancelRows()
+        cancelSideCalls()
         if (!env.loggedIn()) {
             // 订单页 auth=login：游客不发请求（Router 守卫负责去登录）；旧轮次照样作废
             begin()
@@ -527,7 +640,7 @@ class OrderListController(
             update { it.reset(conditions).copy(phase = OrderListPhase.ERROR, error = blockedError(), round = nextRound(it, newRound)) }
             return
         }
-        val request = begin()
+        val request = beginFirstPage()
         val call = query.queryString()
         val cacheable = query.isDefaultView
         val filtered = query.filtered
@@ -872,6 +985,7 @@ class OrderListController(
         if ((old.orderNo == null) != (fresh.orderNo == null)) return
         // 详情页先给了这一笔的新结果：还在路上的单独重取作废，不让更早的内容盖回来
         rowEnded(fresh.orderId)?.let(api::cancelOwned)
+        if (quietOwner != null) patchedWhileQuiet += fresh.orderId
         update {
             it.copy(
                 items =
@@ -1019,7 +1133,7 @@ class OrderListController(
         left = true
         current = -1
         cancelAll()
-        cancelRows()
+        cancelSideCalls()
         if (s.refreshing || s.loadingMore) mutableState.value = s.copy(refreshing = false, loadingMore = false)
     }
 
@@ -1051,6 +1165,8 @@ class OrderListController(
     }
 
     /** 新请求开始：旧序号立即失效，并取消旧请求的传输。请求只绑本页的固定归属（不读当前会话来绑定，R1-01）。 */
+    private fun beginFirstPage(): Request = begin().also { firstPageAt = clock() }
+
     private fun begin(): Request {
         seq += 1
         current = seq
@@ -1113,6 +1229,12 @@ class OrderListController(
         const val LIST_OPERATION = "listOrders"
         const val COPY_DONE_KEY = "order_detail.copy.done"
         const val COPY_FAILED_KEY = "order_detail.copy.failed"
+
+        /** 静默更新离上一次第一页请求的最短间隔（来回切换只请求一次）。 */
+        const val QUIET_GAP_MS = 10_000L
+
+        /** 允许静默更新的阶段：首次加载中、还没开始的都不算。 */
+        private val SETTLED_PHASES = setOf(OrderListPhase.CONTENT, OrderListPhase.EMPTY, OrderListPhase.ERROR)
         private const val GENERIC_SERVER_ERROR = 50_001
     }
 }

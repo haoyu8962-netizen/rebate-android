@@ -556,6 +556,7 @@ private val DEFAULT_BAR: List<Color>
     get() = listOf(CouliColors.backgroundCanvas)
 
 /** 第三方页容器一个路由实例保留的状态（[WebContainerHolder]）。 */
+@Suppress("TooManyFunctions") // 加载、失败、返回、识别、提示与重建各一个入口
 internal class ExternalWebHolder : WebContainerHolder() {
     var host by mutableStateOf("")
     var browserExit by mutableStateOf(false)
@@ -586,13 +587,28 @@ internal class ExternalWebHolder : WebContainerHolder() {
     /** 页面离开过前台、还没回来：这期间的命中不识别。刚打开、还在进场的不算。 */
     private var away = false
 
+    /** 主文档在加载。 */
+    var loading by mutableStateOf(false)
+
+    /** 容器里有看得见的网页：这时点开下一页只在顶上显示进度，原来的网页还在；没有就用骨架盖住空白。 */
+    var pageVisible by mutableStateOf(false)
+        private set
+
+    /** 正从错误页离开（重试、后退）：等新文档期间不再显示「打不开」。 */
+    private var leavingFailed by mutableStateOf(false)
+    val showsFailure: Boolean get() = failed && !(leavingFailed && loading)
+    val showsSkeleton: Boolean get() = loading && !pageVisible && !emptyPage && !showsFailure
+    val showsProgress: Boolean get() = loading && pageVisible && !emptyPage && !showsFailure
+
     /** 当前主文档里的内嵌框架已经提示过。 */
     private var frameAnnounced = false
     var browserAvailable: Boolean = true
 
     /** 导航被拦下（[frame] 为初始地址时没有网页可留）。 */
     fun onIntercepted(frame: NavFrame) {
-        if (frame == NavFrame.INITIAL) emptyPage = true
+        if (frame != NavFrame.INITIAL) return
+        emptyPage = true
+        reveal()
     }
 
     /** 平台页面被拦下，提示并给【去搜索】：内嵌框架在同一份主文档里只提示一次（BR-TEXT-14 表 C），其余每次都提示。 */
@@ -609,6 +625,23 @@ internal class ExternalWebHolder : WebContainerHolder() {
     fun onDocumentStarted() {
         frameAnnounced = false
         dismissBlocked()
+    }
+
+    /** 整页换成「打不开」；[pageKept] 为原来的网页还在下面。 */
+    fun onFailed(pageKept: Boolean) {
+        leavingFailed = false
+        notice = null
+        if (!pageKept) pageVisible = false
+    }
+
+    /** 收起「打不开」，露出下面的网页。 */
+    fun reveal() {
+        failed = false
+        leavingFailed = false
+    }
+
+    fun onDocumentVisible() {
+        pageVisible = true
     }
 
     /** 收起拦截提示（它没有关闭按钮）：换了网页，或用户接着操作网页。 */
@@ -665,18 +698,46 @@ internal class ExternalWebHolder : WebContainerHolder() {
         recognition = null
     }
 
-    /** 错误页的【重试】。 */
+    /** 错误页的【重试】。原来的网页还在时先露出它，顶上显示进度。 */
     fun retry(url: String) {
-        failed = false
         emptyPage = false
         notice = null
-        controller?.retry(url)
+        val current = controller ?: return
+        if (current.pageKept) reveal() else leavingFailed = failed
+        current.retry(url)
     }
 
-    /** 页内返回（标题栏左侧与系统返回共用）：网页有历史先后退，没有再关闭容器（03 §5.1、共性第 11、38 条）。 */
+    /**
+     * 页内返回（标题栏左侧与系统返回共用）：新地址没打开、原来的网页还在时回到它；否则网页有历史先后退，没有再关闭容器（03 §5.1、共性第 11、38 条）。
+     */
     fun back() {
         val current = controller
-        if (current != null && current.canGoBack()) current.goBack() else close()
+        when {
+            current == null -> {
+                close()
+            }
+
+            failed && current.pageKept -> {
+                reveal()
+            }
+
+            current.cancelReopening() -> {
+                Unit
+            }
+
+            !current.canGoBack() -> {
+                close()
+            }
+
+            failed -> {
+                leavingFailed = true
+                current.goBackFromFailure()
+            }
+
+            else -> {
+                current.goBack()
+            }
+        }
     }
 }
 
@@ -771,12 +832,16 @@ fun ExternalWebScreen(
                                     createExternalWebView(wrapped, holder, url, deps, factory)
                                 }.fillParent()
                         },
-                        update = { it.hideFromAccessibility(holder.failed || holder.emptyPage) },
+                        update = { it.hideFromAccessibility(holder.showsFailure || holder.showsSkeleton || holder.emptyPage) },
                     )
                 }
                 val notice = holder.notice
                 when {
-                    holder.failed -> {
+                    holder.showsSkeleton -> {
+                        PageSkeleton()
+                    }
+
+                    holder.showsFailure -> {
                         ExternalFailureCover(text("external_page.load_failed"), { holder.retry(url) }, holder::close)
                     }
 
@@ -809,8 +874,9 @@ fun ExternalWebScreen(
                         factory = { current.view },
                     )
                 }
+                if (holder.showsProgress) PageProgress()
                 when {
-                    holder.failed || holder.emptyPage -> Unit
+                    holder.showsFailure || holder.emptyPage -> Unit
                     notice != null -> NoticeLayer(notice, onSearch, onDismiss = { holder.notice = null })
                     holder.recognizing -> RecognizingLayer()
                 }
@@ -863,10 +929,18 @@ private fun createExternalWebView(
 
                 override fun onDocumentStarted() = holder.onDocumentStarted()
 
+                override fun onLoadingChanged(loading: Boolean) {
+                    holder.loading = loading
+                }
+
+                override fun onLoadRecovered() = holder.reveal()
+
+                override fun onDocumentVisible() = holder.onDocumentVisible()
+
                 // 换成整页错误：之前的提示收掉；在途的识别照常，成功了仍打开详情
                 override fun onLoadFailed() {
                     holder.failed = true
-                    holder.notice = null
+                    holder.onFailed(pageKept = holder.controller?.pageKept == true)
                 }
 
                 override fun onDownloadBlocked() {
@@ -875,7 +949,7 @@ private fun createExternalWebView(
 
                 override fun onUnavailable() {
                     holder.failed = true
-                    holder.notice = null
+                    holder.onFailed(pageKept = false)
                 }
 
                 override fun onEnterFullscreen(

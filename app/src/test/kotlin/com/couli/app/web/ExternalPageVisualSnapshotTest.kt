@@ -10,6 +10,7 @@ import android.webkit.FakeWebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText as textMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.core.net.toUri
@@ -56,6 +57,8 @@ class ExternalPageVisualSnapshotTest {
         LIMITED_FIRST("limited-first", PRODUCT, "error.42901"),
         RECOGNIZING("recognizing", BRAND, "state.loading"),
         ERROR("error", BRAND, "external_page.load_failed"),
+        LOADING("loading", BRAND, "state.loading"),
+        LOADING_NEXT("loading-next", BRAND, "state.loading"),
     }
 
     @Test fun blockedLight() = capture(State.BLOCKED, LIGHT)
@@ -96,6 +99,14 @@ class ExternalPageVisualSnapshotTest {
     @Config(qualifiers = NARROW, fontScale = 2f)
     fun errorNarrowFont200() = capture(State.ERROR, LARGE)
 
+    @Test fun loadingLight() = capture(State.LOADING, LIGHT)
+
+    @Test fun loadingDark() = capture(State.LOADING, DARK)
+
+    @Test fun loadingNextLight() = capture(State.LOADING_NEXT, LIGHT)
+
+    @Test fun loadingNextDark() = capture(State.LOADING_NEXT, DARK)
+
     private fun capture(
         state: State,
         name: String,
@@ -124,7 +135,8 @@ class ExternalPageVisualSnapshotTest {
         val web = webView(checkNotNull(host).rootView)
         rule.runOnUiThread { drive(state, web) }
         settle()
-        rule.onNode(textMatcher(checkNotNull(DefaultTexts.text(state.key)))).assertExists()
+        val label = checkNotNull(DefaultTexts.text(state.key))
+        rule.onNode(textMatcher(label) or hasContentDescription(label)).assertExists()
         captureScreenRoboImage("src/test/snapshots/web-v/external-${state.file}-$name.png")
     }
 
@@ -133,10 +145,14 @@ class ExternalPageVisualSnapshotTest {
         web: WebView,
     ) {
         val client = shadowOf(web).webViewClient
-        if (state.url == BRAND) client.onPageStarted(web, BRAND, null)
+        if (state.url == BRAND && state != State.LOADING) {
+            client.onPageStarted(web, BRAND, null)
+            client.onPageCommitVisible(web, BRAND)
+        }
         when (state) {
             State.BLOCKED -> client.shouldOverrideUrlLoading(web, Request(PLATFORM))
-            State.BLOCKED_FIRST, State.LIMITED_FIRST -> Unit
+            State.BLOCKED_FIRST, State.LIMITED_FIRST, State.LOADING -> Unit
+            State.LOADING_NEXT -> client.shouldInterceptRequest(web, Request(NEXT))
             State.UNRESOLVED, State.RECOGNIZING -> client.shouldOverrideUrlLoading(web, Request(PRODUCT))
             State.ERROR -> client.onReceivedError(web, Request(BRAND), FakeWebResourceError())
         }
@@ -189,6 +205,7 @@ class ExternalPageVisualSnapshotTest {
 
     private companion object {
         const val BRAND = "https://www.brand.test/about"
+        const val NEXT = "https://www.brand.test/next"
         const val PLATFORM = "https://shop-a.test/sale"
         const val PRODUCT = "https://item.shop-a.test/item.htm?id=1"
         const val LIGHT = "light"

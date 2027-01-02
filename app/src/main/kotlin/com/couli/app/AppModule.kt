@@ -33,6 +33,7 @@ import com.couli.app.home.homePrefsStore
 import com.couli.app.home.variantEnvironmentKey
 import com.couli.app.home.variantHomePort
 import com.couli.app.home.variantPreviewPort
+import com.couli.app.home.yieldToClipboard
 import com.couli.app.login.AndroidInstalledAppProbe
 import com.couli.app.login.AppLogin
 import com.couli.app.login.LastLoginMethodPreferences
@@ -1150,6 +1151,7 @@ object AppModule {
             tipsReset = { trade.tips.invalidate() },
             envKey = { variantEnvironmentKey(context) },
             track = { event -> tracker.get().track(event) },
+            laborText = LaborTextFetcher(base = { variantHttpClient(context) })::fetch,
         ).also { me ->
             me.connect { listener -> update.onRouterUpdate(listener) }
             privacy.onWithdrawConfirmed { FirstLaunchConsentStore(context).withdrawConfirmed() }
@@ -1231,7 +1233,7 @@ object AppModule {
             home.addBlocker(BLOCKER_CONSENT_RENEWAL, { consentRenewal.state.value != ConsentRenewalState.Hidden }, consentRenewal.state)
             home.addBlocker(BLOCKER_FORCE_UPDATE, { update.ui.value.status == UpdateStatus.BELOW_MIN }, update.ui)
             home.addBlocker(BLOCKER_UPDATE_PROMPT, { update.ui.value.state.showPrompt }, update.ui)
-            home.addBlocker(BLOCKER_CLIPBOARD, { clipboard.prompt.value != null }, clipboard.prompt)
+            home.yieldToClipboard(clipboard)
             home.addBlocker(
                 BLOCKER_SHEET,
                 {
@@ -1695,7 +1697,6 @@ object AppModule {
     private const val BLOCKER_CONSENT_RENEWAL = "consent_renewal"
     private const val BLOCKER_FORCE_UPDATE = "force_update"
     private const val BLOCKER_UPDATE_PROMPT = "update_prompt"
-    private const val BLOCKER_CLIPBOARD = "clipboard_prompt"
     private const val BLOCKER_SHEET = "sheet_open"
 
     /** AppRouting 的导航票据（网络层每个调用入口取一次，APP-12 G09）。 */

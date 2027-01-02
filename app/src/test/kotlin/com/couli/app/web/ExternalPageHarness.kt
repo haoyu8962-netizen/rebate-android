@@ -5,12 +5,15 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.http.SslCertificate
+import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.FakeWebResourceError
+import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText as textMatcher
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
@@ -63,6 +67,7 @@ import com.couli.core.update.UpdateGate
 import com.couli.feature.web.CLOSE_TAG
 import com.couli.feature.web.EXTERNAL_WEB_TAG
 import com.couli.generated.DefaultTexts
+import java.util.Date
 import java.util.concurrent.TimeUnit
 import javax.inject.Provider
 import kotlin.concurrent.thread
@@ -77,9 +82,11 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * 第三方页在 App 里的整条链路：[ExternalPageRoute] 与 [AppWeb] 走生产接线，登录、路由、请求客户端沿用
@@ -239,11 +246,79 @@ internal class ExternalPageHarness(
         return condition()
     }
 
-    fun pageStarted(url: String = BRAND) {
+    /** 主文档到了；[visible] 时内容也已经画出来。 */
+    fun pageStarted(
+        url: String = BRAND,
+        visible: Boolean = true,
+    ) {
         val view = webView()
-        rule.runOnUiThread { shadowOf(view).webViewClient.onPageStarted(view, url, null) }
+        rule.runOnUiThread {
+            shadowOf(view).webViewClient.onPageStarted(view, url, null)
+            if (visible) shadowOf(view).webViewClient.onPageCommitVisible(view, url)
+        }
         settle()
     }
+
+    /** 在网页里点一个能打开的链接：请求已经发出，新网页还没到。 */
+    fun follow(url: String) {
+        assertFalse("普通网页不拦", tapLink(url))
+        requestSent(url)
+    }
+
+    /** 主文档的请求发出去了（在后台线程放行）。 */
+    fun requestSent(url: String) {
+        val view = webView()
+        var cancelled = true
+        thread { cancelled = shadowOf(view).webViewClient.shouldInterceptRequest(view, PageRequest(url)) != null }.join()
+        assertFalse("普通网页照常请求", cancelled)
+        settle()
+    }
+
+    /** 加载中的地址被服务器重定向到 [url]，返回有没有被取消。 */
+    fun redirected(url: String): Boolean {
+        val view = webView()
+        var cancelled = false
+        rule.runOnUiThread {
+            cancelled = shadowOf(view).webViewClient.shouldOverrideUrlLoading(view, PageRequest(url, redirect = true))
+        }
+        settle()
+        return cancelled
+    }
+
+    /** 系统说 [url] 加载完了；被取消、停止的加载也会这样报。 */
+    fun pageFinished(url: String) {
+        val view = webView()
+        rule.runOnUiThread { shadowOf(view).webViewClient.onPageFinished(view, url) }
+        settle()
+    }
+
+    /** [url] 的证书有问题。 */
+    fun certificateRejected(url: String) {
+        val view = webView()
+        rule.runOnUiThread {
+            shadowOf(view).webViewClient.onReceivedSslError(
+                view,
+                ReflectionHelpers.callConstructor(SslErrorHandler::class.java),
+                SslError(SslError.SSL_UNTRUSTED, SslCertificate("CN=test", "CN=test", Date(), Date()), url),
+            )
+        }
+        settle()
+    }
+
+    /** 时间过去 [millis] 毫秒（加载时限按它算）。 */
+    fun timePasses(millis: Long) {
+        shadowOf(Looper.getMainLooper()).idleFor(millis, TimeUnit.MILLISECONDS)
+        settle()
+    }
+
+    /** 网页历史里依次有这些地址，现在停在最后一个。 */
+    fun history(vararg urls: String) {
+        rule.runOnUiThread { urls.forEach(shadowOf(webView())::pushEntryToHistory) }
+        settle()
+    }
+
+    /** 主文档加载中的提示（骨架或顶上的进度条）。 */
+    fun loadingHints(): Int = count(hasContentDescription(text(LOADING)))
 
     /** 主文档连不上。 */
     fun pageFailed(url: String = BRAND) {
@@ -604,12 +679,13 @@ internal class ExternalPageHarness(
     private class PageRequest(
         private val address: String,
         private val main: Boolean = true,
+        private val redirect: Boolean = false,
     ) : WebResourceRequest {
         override fun getUrl() = address.toUri()
 
         override fun isForMainFrame() = main
 
-        override fun isRedirect() = false
+        override fun isRedirect() = redirect
 
         override fun hasGesture() = true
 

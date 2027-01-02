@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -17,6 +18,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.couli.core.designsystem.CouliButton
@@ -65,6 +67,21 @@ internal fun ExternalBlockedCover(
         EmptyState(title = message, icon = CouliIcons.info)
         SearchButton(onSearch)
     }
+}
+
+/** 网页里点开下一页，还没显示出来：原来的网页照常看，只在顶上走一条进度。 */
+@Composable
+internal fun PageProgress() {
+    val label = text("state.loading")
+    LinearProgressIndicator(
+        modifier =
+            Modifier.fillMaxWidth().semantics {
+                contentDescription = label
+                liveRegion = LiveRegionMode.Polite
+            },
+        color = CouliColors.brandPrimary,
+        trackColor = CouliColors.borderSubtle,
+    )
 }
 
 /** 第一个地址就是商品，正在识别。 */

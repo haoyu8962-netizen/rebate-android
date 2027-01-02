@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -69,10 +70,14 @@ class ProductDetailNoticeTest {
         rule.waitForIdle()
     }
 
-    private fun sendFeedback() {
+    private fun sendFeedback(
+        answer: () -> Unit = {
+            host.api.answer = ApiResult.Success(buildJsonObject { put("feedback_id", "ok") }, ProductVisualApi.TRACE, null)
+        },
+    ) {
         openFeedback()
         rule.onNodeWithTag("product_feedback_rebate").performClick()
-        host.api.answer = ApiResult.Success(buildJsonObject { put("feedback_id", "ok") }, ProductVisualApi.TRACE, null)
+        answer()
         rule.onNodeWithTag("product_feedback_submit").performClick()
         rule.waitForIdle()
     }
@@ -141,6 +146,33 @@ class ProductDetailNoticeTest {
         rule.onNodeWithText("000123", substring = true).assertIsDisplayed()
     }
 
+    /** 对勾只给成功的：反馈没收下（30145）时，提示的文字从边上开始，前面没有对勾。 */
+    @Test fun aFeedbackThatWasNotTakenHasNoCheckMark() {
+        launch()
+        sendFeedback { host.api.fail(FEEDBACK_CLOSED) }
+        val plain = textIndent("反馈功能暂未开放")
+        tell(FavoriteNotice("favorite.added", success = true))
+        val afterCheck = textIndent(added)
+        assertTrue("有对勾的从 $afterCheck 开始，没有的从 $plain 开始", plain < afterCheck)
+    }
+
+    /** 提示的文字离提示左边多远。 */
+    private fun textIndent(text: String): Float {
+        val words = rule.onNodeWithText(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        return words.boundsInRoot.left - notice.fetchSemanticsNode().boundsInRoot.left
+    }
+
+    @Test fun onlyASavedFavoriteVibrates() {
+        launch()
+        sendFeedback()
+        rule.onNodeWithText("已收到，谢谢反馈").assertIsDisplayed()
+        assertEquals("反馈收下了", emptyList<HapticFeedbackType>(), host.vibrations)
+        tell(FavoriteNotice("error.50001", traceId = ProductVisualApi.TRACE))
+        assertEquals("收藏没成功", emptyList<HapticFeedbackType>(), host.vibrations)
+        tell(FavoriteNotice("favorite.added", success = true))
+        assertEquals(listOf(HapticFeedbackType.Confirm), host.vibrations)
+    }
+
     // ---------------------------------------------------------------- 系统返回
 
     @Test fun systemBackIsLeftToTheNavigator() {
@@ -206,5 +238,6 @@ class ProductDetailNoticeTest {
 
     private companion object {
         const val BANNER = "banner"
+        const val FEEDBACK_CLOSED = 30145
     }
 }

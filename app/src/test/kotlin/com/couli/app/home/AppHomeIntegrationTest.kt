@@ -26,6 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.app.clipboard.Clipboard0724Fixture
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.privacy.ConsentRenewalState
 import com.couli.app.routing.AppRouting
@@ -87,6 +88,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -185,6 +187,9 @@ class AppHomeIntegrationTest {
             .pageJson()
     }
     private var blockerOn = false
+
+    /** 首页接好之后再接的弹窗阻挡项。 */
+    private var moreBlockers: (AppHome) -> Unit = {}
     private val renewalState = MutableStateFlow<ConsentRenewalState>(ConsentRenewalState.Hidden)
 
     /** 撤回清理执行到首页 LKG 那一项时，正式首页控制器是否还有效（R1-01：必须已作废）。 */
@@ -396,6 +401,7 @@ class AppHomeIntegrationTest {
                     io = io,
                 ).also { it.connect() }
             home.addBlocker("update_prompt", { blockerOn })
+            moreBlockers(home)
             home.addBlocker("consent_renewal", { renewalState.value != ConsentRenewalState.Hidden }, renewalState)
             cleaners =
                 CredentialCleanerRegistry().apply {
@@ -779,6 +785,33 @@ class AppHomeIntegrationTest {
         advance(1_000)
         assertFalse(has(HomeTags.POPUP))
         assertEquals(1, prefs.shownToday("popup", clock))
+    }
+
+    /** 回到首页时正在识别剪贴板里的商品：先不弹、也不算弹过；识别完了再按原规则弹。 */
+    @Test
+    fun popupWaitsWhileAProductIsBeingRecognised() {
+        port.page = { ok(golden("popup")) }
+        Clipboard0724Fixture(TestScope()).use { board ->
+            moreBlockers = { it.yieldToClipboard(board.clipboard) }
+            val reply = CompletableDeferred<ApiResult>()
+            board.held += reply
+            board.foreground()
+            assertNotNull("前提：识别中", board.clipboard.recognizing.value)
+            assertNull("前提：没有提示条", board.clipboard.prompt.value)
+            launch()
+            assertFalse(has(HomeTags.POPUP))
+            assertEquals(0, prefs.shownToday("popup", clock))
+            composeRule.runOnUiThread {
+                reply.complete(Clipboard0724Fixture.success())
+                board.settle()
+                board.clipboard.result.value
+                    ?.let(board.clipboard::consumeResult)
+            }
+            assertNull(board.clipboard.recognizing.value)
+            settle()
+            assertTrue(has(HomeTags.POPUP))
+            assertEquals(1, prefs.shownToday("popup", clock))
+        }
     }
 
     @Test
