@@ -467,7 +467,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "a6156998520d5ca9c93639dbb8adcbafb968cd4539675e1f350400426825807f"
+      "h": "e82e7e406d568d4c178e5ae38a611062f9679585dde00f6f4d624b2c58f5575f"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -479,7 +479,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "12f746794465f57b7d2d67ec694d1c6e62cfb690f3b2ada545aa6850c3d52140"
+      "h": "f62de4f0fe773a0f453aba3febebc2deeb992801643466daa49a3922a33556bc"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -543,11 +543,11 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt",
-      "h": "1c4258926176d396df68a7ca800a24eb458290cf1d8c33b1c01d9536c2d398f5"
+      "h": "6830bb2ec7b41788dceb47da88683b3d59a556e1afd2264b43f5ecc11eabe205"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageFocus.kt",
-      "h": "6877145188496427f7567c21407c9a9e2ac0d72aaaf8872c464e85cbca51a07c"
+      "h": "aa8a995c42c8dd2a43d50ec2f19476185a456d3e3fa88ebcf8346a55263a76a2"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageParts.kt",
@@ -835,7 +835,7 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "a2b3f7e82cab743711d3014ab8a5f31af2e6a5afeec1c2a762e25c2b32cfc6ac",
+  "appSearchQ11Normalized": "e18321412845818e453951e084a8f2ac9b12bee48b766191734d9597b1e378ea",
   "draftKeys": [
     "basic.search.disabled",
     "btn.search_by_name",

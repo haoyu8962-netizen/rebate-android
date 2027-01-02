@@ -1,7 +1,7 @@
 {
  "base": "a9fc8ae19d32fe37643145ef2e2ac5d8bf37208f",
  "files": [
-  {"h": "dd7ba0f286cd8807347f9cbfde6420e7b603f2e7ac7b74b902656fc2adf7bb98", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
+  {"h": "fbbba22fe72c49958c0287061c968768cf3af62839cd55ffbe68755f37333af7", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
   {"h": "a0ad1f6bfcdc30c594fe3a0de17d1c196dd958718804cee28fd4b57db4864d81", "p": "app/src/main/kotlin/com/couli/app/AppStartup.kt"},
   {"h": "c742721e056764261710fcaa130aafc3bf5eb3d403792272c6558db116c00b1c", "p": "app/src/main/kotlin/com/couli/app/CouliApplication.kt"},
   {"h": "1e0710fd3dde6cc5efbaa7756c29d2065ee3f3b282c10e62d041966842c877ed", "p": "app/src/main/kotlin/com/couli/app/CredentialBarrierWiring.kt"},
@@ -39,8 +39,8 @@
   {"h": "45e36d126f8102e36b207ec5b3f3cf54e387fdb22941be1765eef8156534aa03", "p": "app/src/main/kotlin/com/couli/app/routing/AppRouting.kt"},
   {"h": "abb8c6317be825b0f135ba202a00d91f94a269f8d8dd804aa121cad499006666", "p": "app/src/main/kotlin/com/couli/app/routing/LaunchIntentSanitizer.kt"},
   {"h": "55af752a19dd3f4a0107b27472ed12ea04e6566d22a0b2cdb399dd86aa3be330", "p": "app/src/main/kotlin/com/couli/app/routing/NavTickets.kt"},
-  {"h": "eb3370dbd52cd911c223785f312ccde0fd3ba22c9a913bb5ad5503b5aa0f7bc6", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
-  {"h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
+  {"h": "e857d9f905a1e53d3dcf35bb16942dafa30b4bfb0523722396f81e639b1ba25a", "p": "app/src/main/kotlin/com/couli/app/search/AppSearch.kt"},
+  {"h": "09e4ad52dd4b36e7b13da2cdfd857963af82eccd20acafb62143200efd6552ae", "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt"},
   {"h": "197cabc71feedb4e5fd2932a6817f3717eceb2a1bf68efd4dadacd08af9e1c4b", "p": "app/src/main/kotlin/com/couli/app/shell/AppShell.kt"},
   {"h": "b9742a11cda5152dd57281ca579c11fa78735456bed4b9444d95f1a8b0499779", "p": "app/src/main/kotlin/com/couli/app/shell/AppShellUpdate.kt"},
   {"h": "661df0c79bd0165b83b486e66138a38d56182b984fbce5e82b534a367c99d3aa", "p": "app/src/main/kotlin/com/couli/app/shell/PrivacyPrompt.kt"},
@@ -2246,15 +2246,15 @@
  "mergedNormalized": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "984c87b886d3e19c005f75c61ab0745d6fef372683b4dbadc1e8ae7cd9b85702"
+   "h": "ccebfa8fe46e8a392dd2387848e50c149d664fe3fe520b9f0a0a5eeecf83f425"
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "0c8371436cf45289702aea81b698fff40dc14e0e612e7fd278dcd6a72517847b"
+   "h": "3006b49f5eb103cb472b37bb7e428a0910743b0a6d66fe01d6f225fccba76bcf"
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "44602c81454fc55ccabafcb3c2e2d65f8d60eb8909f3dcb30a4ceca6d3d096d5"
+   "h": "90ee073e6c6b01e1aa4b6a320a2350b8fc8d3cfb12fba4463932dab209b55c4b"
   }
  ],
  "hostSheetCrops": [

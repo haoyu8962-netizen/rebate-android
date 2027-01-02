@@ -1123,7 +1123,7 @@ private fun RowItem(
                 Modifier
                     .fillMaxWidth()
                     .couliFocusRing(focusRingVisible(interactions), CouliRadius.small)
-                    .then(focus.status(row.platform, interactions))
+                    .statusFocus(focus, row.platform, interactions)
                     .semantics(mergeDescendants = true) {},
             leading = {
                 AuthManagePlatformName(platformCode = row.platform, name = name)
@@ -1154,7 +1154,7 @@ private fun RowItem(
                             size = CouliButtonSize.COMPACT,
                             loading = state.busyPlatform == row.platform,
                             enabled = !state.rateLimited && state.confirming.isEmpty() && !state.launchingElsewhere,
-                            modifier = focus.button(row.platform).testTag(AuthManageTags.AUTHORIZE_PREFIX + row.platform),
+                            modifier = Modifier.authorizeFocus(focus, row.platform).testTag(AuthManageTags.AUTHORIZE_PREFIX + row.platform),
                         )
                     }
                 }

@@ -27,7 +27,7 @@ import kotlinx.coroutines.delay
  */
 @Stable
 internal class AuthManageFocus {
-    private class Target {
+    internal class Target {
         val status = FocusRequester()
         val button = FocusRequester()
         var focused = false
@@ -49,24 +49,34 @@ internal class AuthManageFocus {
         if (held == platform && target.focused) target.button.requestQuietly()
     }
 
-    fun button(platform: String): Modifier = Modifier.couliFocusTarget(targets.getValue(platform).button)
+    internal fun target(platform: String): Target = targets.getValue(platform)
 
-    fun status(
-        platform: String,
-        interactions: MutableInteractionSource,
-    ): Modifier {
-        val target = targets.getValue(platform)
-        return Modifier
-            .onFocusChanged { target.focused = it.hasFocus }
-            .focusRequester(target.status)
-            .focusProperties { canFocus = held == platform }
-            .focusable(interactionSource = interactions)
-    }
+    /** 点过【去授权】的那一行才能把焦点停在状态上。 */
+    internal fun holds(platform: String): Boolean = held == platform
 
     /** 目标此刻不在界面上时 requestFocus 会抛 IllegalStateException：什么都不做。 */
     private fun FocusRequester.requestQuietly() {
         runCatching { requestFocus() }
     }
+}
+
+/** [platform] 那一行的【去授权】。 */
+internal fun Modifier.authorizeFocus(
+    focus: AuthManageFocus,
+    platform: String,
+): Modifier = couliFocusTarget(focus.target(platform).button)
+
+/** [platform] 那一行的平台名与状态。 */
+internal fun Modifier.statusFocus(
+    focus: AuthManageFocus,
+    platform: String,
+    interactions: MutableInteractionSource,
+): Modifier {
+    val target = focus.target(platform)
+    return onFocusChanged { target.focused = it.hasFocus }
+        .focusRequester(target.status)
+        .focusProperties { canFocus = focus.holds(platform) }
+        .focusable(interactionSource = interactions)
 }
 
 /**
