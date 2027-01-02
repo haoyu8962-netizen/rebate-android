@@ -54,7 +54,7 @@ sealed interface TaobaoAuthOutcome {
  *   - reason=credential_invalid：这种方式记为失效，改用新列表里下一种本端可执行、没失效过的方式；没有就按授权失败；
  *   - reason=method_not_allowed：只按新下发的 auth_methods 执行（仍排除已失效的方式）；
  *   - 没有 reason（state 过期或已用）：按新列表重新发起；
- *   恢复最多 [MAX_RECOVERIES] 次（服务端反复返回 30104 时不无限循环），之后按授权失败；
+ *   恢复最多 [MAX_RECOVERIES] 次（服务端反复返回 30104 时不无限循环），之后按授权失败；[canRecover] 为 false 时不恢复，30104 原样交给调用方；
  * - 其它失败（bindings、auth-url 的业务码、42901、5xxxx、传输失败）原样交给调用方（[TaobaoAuthOutcome.RequestFailed]）。
  * 每次等待之后复核 [alive]（页面离开即 [TaobaoAuthOutcome.Abandoned]）。每次拉起授权（含 30104 恢复后的再次授权）之前复核 [canJump]：
  * 用户点击发出的授权许可仍有效、页面在前台（进过后台即撤销，回前台也不恢复，APP-06b 共性第 25、31 条）；不满足就不拉起——还没拉起过
@@ -87,6 +87,13 @@ class TaobaoAuthFlow(
     private val session: TaobaoAuthSession = TaobaoAuthSession(),
     /** 发起授权的会员账号：bindings、auth-url 只以它的身份发出，网络层取会话时已经换了人就不发（[ApiCall.expectedAccount]）。null 为不核。 */
     private val account: String? = null,
+    /** bindings 返回 30104 时核一次：false 就不再重新取授权上下文、不再拉起授权，这个结果按 [TaobaoAuthOutcome.RequestFailed] 交给调用方。 */
+    private val canRecover: () -> Boolean = { true },
+    /**
+     * 等到请求结果时 [alive] 已经为 false：true 仍把失败按 [TaobaoAuthOutcome.RequestFailed] 带回去，调用方好记下限流与停用；这次授权照样停在这里，
+     * 不恢复、不再发请求。成功不带回去。缺省一律 [TaobaoAuthOutcome.Abandoned]。
+     */
+    private val reportsLateFailure: Boolean = false,
 ) {
     /**
      * 最近一次拉起授权时用的授权上下文（D10-3889 F2）：没经过 30104 恢复就是 [run] 的 initial，恢复过就是最后刷新回来的那份（新 state、新
@@ -152,22 +159,27 @@ class TaobaoAuthFlow(
                 }
             onCredential()
             val result = bind(platform, state, credential)
-            if (!alive()) return TaobaoAuthOutcome.Abandoned
+            if (!alive()) return stopped(result)
             if (result is ApiResult.Success) {
                 val status = (result.data as? JsonObject)?.text("status")
                 return if (status == ACTIVE) TaobaoAuthOutcome.Bound else TaobaoAuthOutcome.Failed
             }
             if (result !is ApiResult.Failure || result.code != STATE_OR_CREDENTIAL) return TaobaoAuthOutcome.RequestFailed(result)
+            if (!canRecover()) return TaobaoAuthOutcome.RequestFailed(result)
             // 30104：重新取授权上下文，一次新的绑定尝试（BR-ID-17 细则、契约 30104 action）
             recoveries += 1
             if (recoveries > MAX_RECOVERIES) return TaobaoAuthOutcome.Failed
             if (result.data.text("reason") == CREDENTIAL_INVALID) invalid += method
             onRecovery()
             val refreshed = authUrl(platform)
-            if (!alive()) return TaobaoAuthOutcome.Abandoned
+            if (!alive()) return stopped(refreshed)
             data = (refreshed as? ApiResult.Success)?.data as? JsonObject ?: return TaobaoAuthOutcome.RequestFailed(refreshed)
         }
     }
+
+    /** [alive] 已经为 false 时才等到 [result]：见 [reportsLateFailure]。 */
+    private fun stopped(result: ApiResult): TaobaoAuthOutcome =
+        if (reportsLateFailure && result !is ApiResult.Success) TaobaoAuthOutcome.RequestFailed(result) else TaobaoAuthOutcome.Abandoned
 
     /** [appKey]：下发的 [SDK_APP_KEY] 原样（不 trim），只给 sdk_token 用；pick 已保证 sdk_token 时它不是空白。返回 null：许可已作废，没有拉起。 */
     private suspend fun authorizeWith(

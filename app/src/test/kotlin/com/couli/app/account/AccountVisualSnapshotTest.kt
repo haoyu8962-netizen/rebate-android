@@ -4,6 +4,7 @@ package com.couli.app.account
 
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
 import com.couli.feature.me.AccountTags
 import com.couli.feature.me.MeTags
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -230,7 +231,22 @@ class AccountVisualSnapshotTest : AccountVisualDeletionHarness() {
             enterVia { gate = holdAll("GET", DELETION) { envelope(deletionFixture("none")) } }
             assertTrue(gate!!.first.await(WAIT_S, TimeUnit.SECONDS))
             idleUntil { has(AccountTags.DELETE_LOADING) }
+            composeRule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
             shot("deletion-loading-light")
+        } finally {
+            gate?.second?.countDown()
+        }
+    }
+
+    @Test fun fundsLoading() {
+        serverState.deletion = deletionFixture("none")
+        var gate: Pair<java.util.concurrent.CountDownLatch, java.util.concurrent.CountDownLatch>? = null
+        try {
+            enterVia { gate = holdAll("GET", WALLET) { envelope(walletFixture("funds")) } }
+            assertTrue(gate!!.first.await(WAIT_S, TimeUnit.SECONDS))
+            idleUntil { has(AccountTags.DELETE_FUNDS) }
+            composeRule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
+            shot("deletion-funds-loading-light")
         } finally {
             gate?.second?.countDown()
         }

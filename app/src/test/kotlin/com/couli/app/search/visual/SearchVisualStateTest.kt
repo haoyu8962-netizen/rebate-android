@@ -42,7 +42,8 @@ class SearchVisualStateTest {
         host.launch("error")
         rule.mainClock.advanceTimeByFrame()
         rule.onNodeWithText("淘宝搜索暂不可用，请稍后再试（000123）").assertIsDisplayed()
-        assertEquals(listOf("淘宝搜索暂不可用，请稍后再试（000123）"), host.spoken)
+        rule.onNodeWithText("加载失败").assertIsDisplayed()
+        assertEquals(listOf("加载失败，淘宝搜索暂不可用，请稍后再试（000123）"), host.spoken)
         val retry = rule.onNodeWithTag(SearchTags.RETRY).fetchSemanticsNode()
         val pixels = rule.searchPixels(retry)
         val d = retry.layoutInfo.density.density
@@ -73,10 +74,10 @@ class SearchVisualStateTest {
     @Test fun limitedDisablesEverySearchEntryAndCannotSend() {
         host.launch("limited")
         val tags =
-            listOf(SearchTags.SUBMIT, SearchTags.COUPON, SearchTags.PRICE, SearchTags.RETRY) +
-                listOf("taobao", "jd", "pdd").map { SearchTags.TAB_PREFIX + it } +
-                listOf("relevance", "sales_desc", "final_price_asc", "rebate_desc").map { SearchTags.SORT_PREFIX + it }
+            listOf(SearchTags.SUBMIT, SearchTags.SORT, SearchTags.COUPON, SearchTags.PRICE, SearchTags.RETRY) +
+                listOf("taobao", "jd", "pdd").map { SearchTags.TAB_PREFIX + it }
         tags.forEach { rule.onNodeWithTag(it).assertIsNotEnabled().performClick() }
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").assertDoesNotExist()
         assertEquals(1, host.api.calls.size)
         rule.runOnIdle {
             host.controller.retry()

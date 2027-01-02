@@ -101,7 +101,7 @@ class SearchVisualRedLineTest {
     @Test fun redLine4TabSortCouponAndPriceEachSendOnceInOriginalOrder() {
         host.launch()
         rule.onNodeWithTag(SearchTags.TAB_PREFIX + "pdd").performClick()
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").performClick()
+        host.sortBy("sales_desc")
         rule.onNodeWithTag(SearchTags.COUPON).performClick()
         host.openPrice()
         assertEquals(4, host.api.calls.size)

@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
@@ -27,6 +32,8 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.PlatformIcon
 import com.couli.core.designsystem.PlatformIconSize
+import com.couli.core.designsystem.Skeleton
+import com.couli.core.designsystem.couliCard
 
 /*
  * 授权管理页私有视图件（APP-06w，画板 AuthManage-v2 / AuthManageBlocked-v2 / AuthManageStates / AuthManageDark）。
@@ -69,26 +76,67 @@ internal fun AuthManagePlatformName(
     }
 }
 
-/** 授权状态：已授权 = 圆勾 16（次文字色，装饰）+ 4 + 文字 14 主文字；未授权 = 文字 14 次文字。文字由页面选键后传入。 */
+/** 授权状态：已授权 = 绿色浅底胶囊，圆勾 16（装饰）+ 4 + 文字 14；未授权 = 文字 14 次文字。文字由页面选键后传入。 */
 @Composable
 internal fun AuthManageStatus(
     authorized: Boolean,
     text: String,
 ) {
     if (authorized) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+        Row(
+            modifier =
+                Modifier
+                    .background(CouliColors.statusSuccessBackground, RoundedCornerShape(CouliRadius.pill))
+                    .padding(horizontal = CouliSpacing.space2, vertical = CouliSpacing.space1),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
             Icon(
                 imageVector = CouliIcons.check,
                 contentDescription = null,
-                tint = CouliColors.textSecondary,
+                tint = CouliColors.statusSuccessText,
                 modifier = Modifier.size(CouliSizes.iconSmall),
             )
-            Text(text = text, style = CouliTypography.footnote, color = CouliColors.textPrimary)
+            Text(text = text, style = CouliTypography.footnote, color = CouliColors.statusSuccessText)
         }
     } else {
         Text(text = text, style = CouliTypography.footnote, color = CouliColors.textSecondary)
     }
 }
+
+/** 首次加载的骨架：同一张卡里两行（图标与名、右侧状态）；[description] 读屏读「加载中」。 */
+@Composable
+internal fun AuthManageSkeleton(
+    description: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = description }
+                .couliCard()
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space1),
+    ) {
+        repeat(SKELETON_ROWS) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = CouliSpacing.space3).heightIn(min = CouliSizes.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+            ) {
+                Skeleton(Modifier.size(CouliSizes.iconMedium))
+                Skeleton(Modifier.fillMaxWidth(SKELETON_NAME).height(CouliSpacing.space4))
+                Spacer(Modifier.weight(1f))
+                Skeleton(Modifier.size(width = CouliSizes.touchTarget + CouliSpacing.space4, height = CouliSpacing.space8))
+            }
+        }
+    }
+}
+
+private const val SKELETON_ROWS = 2
+
+/** 名字那一条占剩下宽度的多少。 */
+private const val SKELETON_NAME = 0.3f
 
 /**
  * 被停用提示块（AuthManageBlocked-v2）：status.error 底、圆角 12、内边距 12；警告三角 20（装饰）+ 8；右列说明 14 + 12 + [action]（页面传入的按钮，左对齐）。

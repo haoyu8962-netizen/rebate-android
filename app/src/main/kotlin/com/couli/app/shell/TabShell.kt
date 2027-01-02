@@ -70,6 +70,8 @@ import com.couli.generated.DefaultTexts
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 
 const val TAB_SHELL_TAG = "tab_shell"
 const val BASIC_MODE_PAGE_TAG = "basic_mode_page"
@@ -105,6 +107,13 @@ enum class ShellTab(
 
 /** 在底栏上又点了一次正在看的那个 Tab：这一页滚回顶部。各 Tab 的根页自己接，不接就没有动作。 */
 val LocalTabAgain = staticCompositionLocalOf<Flow<ShellTab>> { emptyFlow() }
+
+/** [LocalTabAgain] 里属于 [tab] 的那些，交给这个 Tab 的根页回顶用。 */
+@Composable
+fun rememberTabAgain(tab: ShellTab): Flow<Unit> {
+    val again = LocalTabAgain.current
+    return remember(again, tab) { again.filter { it == tab }.map { } }
+}
 
 /**
  * Tab 外壳（GUIDE §3「底部 Tab」）：上面是选中 Tab 的根页（经路由注册表渲染各 Feature 的占位页，不 import Feature 类型），

@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.trade.AuthManageVisualHost.Companion.AUTHORIZED_KEY
 import com.couli.app.trade.AuthManageVisualHost.Companion.BIND
 import com.couli.app.trade.AuthManageVisualHost.Companion.GRANT
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
 import com.couli.core.network.ResultSignals
 import com.couli.feature.trade.AuthManageTags
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -57,7 +58,7 @@ class AuthManageVisualSnapshotTest {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.grant("taobao_web_code")
         host.api.sticky[BIND] = AuthManageVisualFixtures.failure("c30151")
         host.launch("taobao_unbound")
-        host.toastAfter(host.text(AuthManageVisualFixtures.wording("c30151"))) { host.tap(host.grantTag("taobao")) }
+        host.toastAfter(host.text(AuthManageVisualFixtures.pageWording("c30151"))) { host.tap(host.grantTag("taobao")) }
         shot("AuthManageStates-03-30151-toast-light")
     }
 
@@ -83,6 +84,7 @@ class AuthManageVisualSnapshotTest {
     @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
     fun loadingDark() {
         host.launch(bindings = null, dark = true, wait = false)
+        showSkeleton()
         shot("auth-manage-loading-dark")
     }
 
@@ -94,6 +96,7 @@ class AuthManageVisualSnapshotTest {
 
     @Test fun loading() {
         host.launch(bindings = null, wait = false)
+        showSkeleton()
         shot("auth-manage-loading-light")
     }
 
@@ -195,6 +198,12 @@ class AuthManageVisualSnapshotTest {
 
     // ---------------------------------------------------------------- 入口
 
+    /** 加载超过这么久才画骨架。 */
+    private fun showSkeleton() {
+        rule.mainClock.autoAdvance = false
+        host.advance(SKELETON_DELAY_MILLIS + FRAME_SETTLE_MS)
+    }
+
     private fun page(
         bindings: String,
         name: String,
@@ -212,7 +221,7 @@ class AuthManageVisualSnapshotTest {
     ) {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.failure("c30101")
         host.launch("taobao_unbound", dark = dark, fontScale = fontScale)
-        host.toastAfter(host.text(AuthManageVisualFixtures.wording("c30101"))) { host.tap(host.grantTag("taobao")) }
+        host.toastAfter(host.text(AuthManageVisualFixtures.pageWording("c30101"))) { host.tap(host.grantTag("taobao")) }
         shot(name)
     }
 

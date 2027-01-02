@@ -181,11 +181,11 @@ class AuthManageSdkResumeWaitTest {
             c.onBackground()
             advanceTimeBy(SdkBaichuanAdapter.RESUME_WAIT_MILLIS)
             runCurrent()
-            val toast = c.state.value.toast
-            assertEquals("满 2000 ms：两轮一样按授权失败", AuthManageController.AUTH_FAILED_KEY, toast?.key)
             assertNull(c.state.value.busyPlatform)
             c.onForeground()
             runCurrent()
+            val toast = c.state.value.toast
+            assertEquals("满 2000 ms：两轮一样按授权失败，回来提示", AuthManageController.AUTH_FAILED_KEY, toast?.key)
             assertEquals("超时不是 Interrupted：不刷新", before, lists())
         }
 

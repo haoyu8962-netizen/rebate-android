@@ -175,6 +175,44 @@ class PrivacyVisualPrivacyCenterTest {
         assertDp("分节头上 8（列间 12 + 8）", 20f, title.textBox().top - switchCard.bottom, d, 1.5f)
     }
 
+    /** 每一行：左边图标、名字与下面一行用途，右边状态和箭头；整行一个按钮。 */
+    @Test fun p4EachPermissionRowHasIconNamePurposeAndStatus() {
+        host.env.entries = PrivacyVisualFixtures.behaviorPermissionEntries()
+        host.launchPrivacy()
+        listOf(
+            Triple("push", "privacy.system_permissions.push.name", "privacy.system_permissions.push.desc"),
+            Triple("photos", "privacy.system_permissions.photos.name", "perm.photos.purpose"),
+        ).forEach { (type, nameKey, descKey) ->
+            val tag = MeTags.PRIVACY_PERMISSION_PREFIX + type
+            val status = AppMeTexts.text("privacy.system_permissions.status." + host.env.permissionStatus(type))
+            val row = rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, tag)).fetchSemanticsNode()
+            assertEquals(Role.Button, row.config.getOrNull(SemanticsProperties.Role))
+            assertEquals("读名字、用途、状态", listOf(AppMeTexts.text(nameKey), AppMeTexts.text(descKey), status), row.spokenParts())
+            val d = host.node(tag).density()
+            val name = rule.textUnder(tag, AppMeTexts.text(nameKey))
+            val desc = rule.textUnder(tag, AppMeTexts.text(descKey))
+            val icons = host.node(tag).iconBoxes()
+            assertEquals("图标与箭头", 2, icons.size)
+            assertTrue("图标在名字左边", icons.minOf { it.right } <= name.textBox().left)
+            assertTrue("用途在名字下面", desc.textBox().top >= name.textBox().bottom)
+            assertTrue("状态在右边", rule.textUnder(tag, status).textBox().left >= desc.textBox().right)
+            assertTrue("至少 48 高", host.node(tag).box().height / d >= 47.5f)
+        }
+    }
+
+    /** 去系统设置改了再回来，状态跟着变。 */
+    @Test fun p4StatusIsReadAgainOnReturn() {
+        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
+        host.launchPrivacy()
+        val tag = MeTags.PRIVACY_PERMISSION_PREFIX + "push"
+        host.env.statuses = mapOf("push" to "denied")
+        host.resume()
+        rule.textUnder(tag, AppMeTexts.text("privacy.system_permissions.status.denied"))
+        host.env.statuses = mapOf("push" to "granted")
+        host.resume()
+        rule.textUnder(tag, AppMeTexts.text("privacy.system_permissions.status.granted"))
+    }
+
     // ---------------------------------------------------------------- P6 撤回同意卡
 
     @Test fun p6WithdrawCardWrapsTitleDescAndFullWidthSecondaryButton() {

@@ -115,7 +115,7 @@ class PrivacyVisualAdaptationTest {
     }
 
     private fun privacyFull() {
-        host.env.entries = listOf(PrivacyVisualFixtures.behaviorPermissionEntry())
+        host.env.entries = PrivacyVisualFixtures.behaviorPermissionEntries()
         host.launchPrivacy(fontScale = 2f)
         listOf(
             "privacy_center.collect_list" to MeTags.PRIVACY_LIST_PREFIX + "collect",
@@ -126,6 +126,14 @@ class PrivacyVisualAdaptationTest {
         full(rule.textUnder(MeTags.PRIVACY_SWITCH, t("privacy_center.personalization_desc")))
         full(rule.textUnder(MeTags.PRIVACY_PERMISSIONS, t("privacy.system_permissions.title")))
         full(rule.textUnder(MeTags.PRIVACY_PERMISSIONS, t("privacy.system_permissions.hint")))
+        listOf("push" to "privacy.system_permissions.push.desc", "photos" to "perm.photos.purpose").forEach { (type, desc) ->
+            val tag = MeTags.PRIVACY_PERMISSION_PREFIX + type
+            full(rule.textUnder(tag, t("privacy.system_permissions.$type.name")))
+            full(rule.textUnder(tag, t(desc)))
+            val status = rule.textUnder(tag, t("privacy.system_permissions.status." + host.env.permissionStatus(type)))
+            full(status)
+            assertEquals("状态不被挤成两行", 1, status.lines())
+        }
         full(host.pageHeading(t("privacy_center.withdraw_title")))
         full(host.pageText(t("privacy_center.withdraw_desc")))
         full(rule.textUnder(MeTags.PRIVACY_WITHDRAW, t("privacy_center.withdraw")))

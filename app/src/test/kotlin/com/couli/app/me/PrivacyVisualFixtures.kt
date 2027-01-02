@@ -55,6 +55,13 @@ internal object PrivacyVisualFixtures {
         type: String,
     ): String = obj("permissionStatus", session(name))[type]?.jsonPrimitive?.content ?: "not_asked"
 
+    /** 通知、相册两条都登记的样子。 */
+    fun behaviorPermissionEntries(): List<JsonObject> {
+        val push = behaviorPermissionEntry()
+        val photos = push + mapOf("type" to JsonPrimitive("photos"), "purpose_" + "key" to JsonPrimitive("perm.photos.purpose"))
+        return listOf(push, JsonObject(photos))
+    }
+
     /** 红线 ④ 只用于行为（不截图、不冒充契约，G-P15）：一条 android 条目，字段名按 system-permissions.json。 */
     fun behaviorPermissionEntry(): JsonObject {
         val raw = obj("behaviorOnlyPermissionEntry")

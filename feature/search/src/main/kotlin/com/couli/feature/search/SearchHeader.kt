@@ -2,19 +2,16 @@ package com.couli.feature.search
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +20,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -34,22 +32,27 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.couli.core.designsystem.ActionMenuItem
+import com.couli.core.designsystem.CouliAnchoredMenu
 import com.couli.core.designsystem.CouliBasicTextField
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
+import com.couli.core.designsystem.CouliFilterChip
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIconButton
 import com.couli.core.designsystem.CouliIcons
@@ -58,8 +61,10 @@ import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.FilterChipKind
 import com.couli.core.designsystem.ProductCardKeys
-import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.TopTabItem
+import com.couli.core.designsystem.TopTabs
 import com.couli.core.designsystem.couliFocusTarget
 import com.couli.generated.Sort
 
@@ -186,110 +191,114 @@ internal fun SearchBar(
     }
 }
 
-/** 有效平台平分卡片宽度。平台较多或字号放大时允许横滑，选中项自动滚入视口。 */
+/** 平台切换（android.md「分段」：M3 标签行）：放得下时平分整行；字号放大、窄屏放不下时横滑，选中项自动滚入视口。 */
 @Composable
 internal fun PlatformTabs(
     state: SearchSnapshot,
     texts: SearchTexts,
     onSelect: (String) -> Unit,
 ) {
-    val scroll = rememberScrollState()
+    val items = state.tabs.map { TopTabItem(texts.text(ProductCardKeys.platform(it)), platformCode = it) }
+    val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space1)
-            .couliCard()
-            .padding(CouliSpacing.space1),
-    ) {
-        val minimum = maxWidth / state.tabs.size.coerceAtLeast(1)
-        val viewport = with(density) { maxWidth.roundToPx() }
-        Row(Modifier.fillMaxWidth().horizontalScroll(scroll).selectableGroup()) {
-            state.tabs.forEach { platform ->
-                SearchPlatformTab(
-                    platform = platform,
-                    name = texts.text(ProductCardKeys.platform(platform)),
-                    selected = platform == state.platform,
-                    enabled = !state.blocked,
-                    onClick = { onSelect(platform) },
-                    modifier = Modifier.widthIn(min = minimum).testTag(SearchTags.TAB_PREFIX + platform),
-                    revealKey = viewport,
-                )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widest =
+            with(density) {
+                items.maxOf { measurer.measure(it.label, CouliTextStyles.bodySemibold, softWrap = false).size.width }.toDp()
             }
-        }
-    }
-}
-
-/** 四个排序（契约 SortCode；名称照 BR-PRICE-18；Search-v2 14/21、左右 16、项间 20）：窄屏横滑，选中项随选中值 / 尺寸变化滚入视口。 */
-@Composable
-internal fun SortRow(
-    state: SearchSnapshot,
-    texts: SearchTexts,
-    onSelect: (String) -> Unit,
-) {
-    var viewport by remember { mutableIntStateOf(0) }
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .onSizeChanged { viewport = it.width }
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = CouliSpacing.space4)
-                .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(SORT_GAP.dp),
-    ) {
-        Sort.known.forEach { sort ->
-            SearchSortItem(
-                label = texts.text(SearchKeys.sort(sort.raw)),
-                selected = sort.raw == state.sort,
+        val tab = widest + CouliSizes.iconMedium + CouliSpacing.space1 + CouliSpacing.space4 * 2
+        // 字号或宽度变了重新排一次，让选中项回到视口里
+        key(density.fontScale, maxWidth) {
+            TopTabs(
+                items = items,
+                selectedIndex = state.tabs.indexOf(state.platform).coerceAtLeast(0),
+                onSelect = { onSelect(state.tabs[it]) },
+                scrollable = tab * items.size > maxWidth,
                 enabled = !state.blocked,
-                onClick = { onSelect(sort.raw) },
-                modifier = Modifier.testTag(SearchTags.SORT_PREFIX + sort.raw),
-                revealKey = viewport,
+                itemModifier = { Modifier.testTag(SearchTags.TAB_PREFIX + state.tabs[it]) },
             )
         }
     }
 }
 
 /**
- * 筛选行（Search-v2：左右 16、下 8、间距 8；画板 / brief §4.5「筛选行横滑」）：【只看有券】与【价格区间】两个胶囊不换行，超宽（长价格区间、200%）时横滑；
- * 价格胶囊挂 [priceFocus]（价格半屏关闭后回到这里）。
+ * 排序、只看有券、价格（app-search §2「排序 / 筛选」）：三项一行，放不下时后面的整项换到下一行，不截断、不横滑。
+ * 价格按钮挂 [priceFocus]（价格半屏关闭后焦点回到这里）。
  */
 @Composable
-internal fun FilterRow(
+internal fun ConditionRow(
     state: SearchSnapshot,
     texts: SearchTexts,
     priceFocus: FocusRequester,
+    onSort: (String) -> Unit,
     onCoupon: () -> Unit,
     onPrice: () -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier =
-            modifier
-                .horizontalScroll(rememberScrollState())
-                .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = CouliSpacing.space1),
+    FlowRow(
+        modifier = modifier.padding(start = CouliSpacing.space4, end = CouliSpacing.space2, bottom = CouliSpacing.space1),
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchFilterCapsule(
+        SortMenu(state, texts, onSort)
+        CouliFilterChip(
             label = texts.text(SearchKeys.COUPON),
             selected = state.hasCoupon,
-            enabled = !state.blocked,
             onClick = onCoupon,
-            modifier = Modifier.testTag(SearchTags.COUPON),
-        )
-        SearchFilterCapsule(
-            label = priceChipLabel(state, texts),
-            selected = state.priceMinFen != null || state.priceMaxFen != null,
+            modifier = Modifier.conditionTarget(SearchTags.COUPON),
             enabled = !state.blocked,
+        )
+        CouliFilterChip(
+            label = priceChipLabel(state, texts),
+            selected = state.hasPrice,
             onClick = onPrice,
-            modifier = Modifier.couliFocusTarget(priceFocus).testTag(SearchTags.PRICE),
-            trailing = true,
+            modifier = Modifier.couliFocusTarget(priceFocus).conditionTarget(SearchTags.PRICE),
+            enabled = !state.blocked,
+            kind = FilterChipKind.DROPDOWN,
         )
     }
 }
 
+/** 排序菜单（契约 SortCode；名称照 BR-PRICE-18、BR-TEXT-14 表 C）：按钮上是当前排序名，菜单里当前项打勾，选了立即重新请求。 */
+@Composable
+private fun SortMenu(
+    state: SearchSnapshot,
+    texts: SearchTexts,
+    onSort: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        CouliFilterChip(
+            label = texts.text(SearchKeys.sort(state.sort)),
+            selected = false,
+            onClick = { open = true },
+            // 按钮上写的就是当前排序，读屏按下拉菜单报，不报「未选中」
+            modifier =
+                Modifier.conditionTarget(SearchTags.SORT).semantics {
+                    role = Role.DropdownList
+                    selected = true
+                },
+            enabled = !state.blocked,
+            kind = FilterChipKind.DROPDOWN,
+        )
+        CouliAnchoredMenu(
+            expanded = open && !state.blocked,
+            items = Sort.known.map { ActionMenuItem(texts.text(SearchKeys.sort(it.raw)), selected = it.raw == state.sort) },
+            onSelect = {
+                open = false
+                onSort(Sort.known[it].raw)
+            },
+            onDismissRequest = { open = false },
+            itemModifier = { Modifier.testTag(SearchTags.SORT_PREFIX + Sort.known[it].raw) },
+        )
+    }
+}
+
+/** 胶囊画 32 高，点按和读屏的范围都按 48。 */
+private fun Modifier.conditionTarget(tag: String): Modifier = semantics(mergeDescendants = true) {}.testTag(tag)
+
+internal val SearchSnapshot.hasPrice: Boolean get() = priceMinFen != null || priceMaxFen != null
+
+/** 价格按钮上的字：没设价格写「价格」，设了写取值（不带「券后」）。 */
 internal fun priceChipLabel(
     state: SearchSnapshot,
     texts: SearchTexts,
@@ -304,4 +313,8 @@ internal fun priceChipLabel(
     }
 }
 
-private const val SORT_GAP = 20
+/** 「当前筛选：…」里的价格条件：同一个写法前面加「券后」。 */
+internal fun currentPriceLabel(
+    state: SearchSnapshot,
+    texts: SearchTexts,
+): String = texts.format(SearchKeys.PRICE_CURRENT, mapOf("price" to priceChipLabel(state, texts)))

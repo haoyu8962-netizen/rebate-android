@@ -98,6 +98,8 @@ class HomeDeps(
     val purchaseStatus: (String) -> String? = { null },
     /** 此刻本端能打开的路由名（App 传 Router 的可用路由）：【更多】去不了就不显示。 */
     val routes: () -> Set<String> = { RouteAvailability.all(appVersion) },
+    /** 这件商品（平台、product_key）这次使用里已经知道买不了：首页不再出现（BR-PRICE-14）。记录由 App 持有，首页只读。 */
+    val unbuyable: (String, String) -> Boolean = { _, _ -> false },
     val dedupe: CardErrorDedupe = CardErrorDedupe(),
     val io: CoroutineDispatcher = Dispatchers.IO,
 )

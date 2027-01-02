@@ -110,11 +110,13 @@ mkdir -p "$OUT"
 # APP-03a 加入 specs/request-sign.vectors.json（BR-ID-09 服务端与三端共用的签名测试向量）。
 # APP-03b 加入 specs/device-hash.vectors.json（BR-ID-09 device_hash 服务端与三端共用的向量）；events、system-permissions、
 # client-security-baseline 已在列表里。
+# contracts/home-schema.json：首页、我的、搜索运营位等页面配置的 schema，core:home 的测试拿它核对 golden 样例与包内默认首页。
 FILES="$(git -C "$RP_DIR" ls-tree --name-only "$RP_COMMIT" contracts/enums/ | grep '\.yaml$' | sort)"
 FILES="$FILES
 contracts/error-codes.yaml
 contracts/routes.json
 contracts/bridge.schema.json
+contracts/home-schema.json
 contracts/agent-stream.schema.json
 contracts/texts.default.json
 contracts/apps.json

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -1643,12 +1644,13 @@ class AppClipboardIntegrationTest {
             synchronized(requests) { requests.any { it.first.startsWith(SEARCH_PATH) && it.first.contains("platform=jd") } },
         )
         composeRule.onNodeWithTag(SearchTags.NOTICE).assertIsDisplayed()
-        composeRule.onNodeWithTag(SearchTags.PASTE_ENTRY).assertIsDisplayed()
+        val paste = composeRule.onNode(hasText("粘贴链接查返利") and hasClickAction())
+        paste.assertIsDisplayed()
         copy(LINK)
-        composeRule.onNodeWithTag(ClipboardUi.PASTE_ENTRY).performClick()
+        paste.performClick()
         idleUntil { clipboard.blocked.value }
         assertEquals(1, parseRequests().size)
-        composeRule.onNodeWithTag(ClipboardUi.PASTE_ENTRY).assertIsNotEnabled()
+        paste.assertIsNotEnabled()
         val reads = system.reads
         composeRule.runOnUiThread { clipboard.paste(ManualPasteAction.ENTRY_SEARCH_TYPING) }
         assertEquals("禁用期内执行层不读", reads, system.reads)

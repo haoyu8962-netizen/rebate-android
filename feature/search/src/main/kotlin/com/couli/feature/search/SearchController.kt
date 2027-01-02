@@ -244,6 +244,9 @@ class SearchController(
     /** 当前这批结果里已经移走的卡（[cardKey]）：翻页后不再回来。重新搜第一页时清空，那时只看 [unbuyable]。 */
     private val removed = mutableSetOf<String>()
 
+    /** 连着几页一张能显示的新卡都没有（联盟口径的 has_more 与过滤后剩几张无关，BR-PRICE-08）。 */
+    private var emptyPages = 0
+
     /** 页面已离开。只在主线程写；请求归属在网络线程上读，volatile 发布（评审 r2 S1-2）。 */
     @Volatile private var left = false
 
@@ -450,7 +453,7 @@ class SearchController(
                 if (normalized == previous.keyword) {
                     it
                 } else {
-                    it.copy(sort = Sort.RELEVANCE.raw, hasCoupon = false, priceMinFen = null, priceMaxFen = null)
+                    it.defaultConditions()
                 }
             base.copy(keyword = normalized, keywordFromRecognition = submit != null)
         }
@@ -470,11 +473,11 @@ class SearchController(
         preferred = platform
     }
 
-    /** 换 Tab；42901 禁用中、Tab 不可用、已选中时返回 false。 */
+    /** 换 Tab：保留搜索词，排序和筛选回到默认（app-search §1）。42901 禁用中、Tab 不可用、已选中时返回 false。 */
     fun selectTab(platform: String): Boolean {
         if (gate.active || platform !in s.tabs || platform == s.platform) return false
         preferred = null
-        update { it.copy(platform = platform, notice = null) }
+        update { it.defaultConditions().copy(platform = platform, notice = null) }
         userRerun()
         return true
     }
@@ -517,6 +520,8 @@ class SearchController(
         val requested = s.platform ?: return false
         val query = SearchQuery.build(input(cursor))
         if (!query.valid) return false
+        // 用户点了【重试】：重新允许接着取空页
+        if (s.loadMoreFailed) emptyPages = 0
         val seq = beginRequest("loadMore")
         update { it.copy(loadingMore = true, loadMoreError = null) }
         scope.launch {
@@ -606,11 +611,12 @@ class SearchController(
         )
     }
 
-    /** 不出卡的商品：搜相似的原商品、这批结果里已经移走的、服务端标了下架的、这次运行里已经知道买不了的。 */
+    /** 不出卡的商品：标题和主图都缺的（残缺卡，BR-PRICE-08 细则）、搜相似的原商品、这批结果里已经移走的、服务端标了下架的、这次运行里已经知道买不了的。 */
     private fun hidden(card: JsonObject): Boolean =
         (excluded != null && card.string("product_key") == excluded.productKey) ||
             cardKey(card) in removed ||
             card.string("availability") == Availability.OFF_SHELF.raw ||
+            brokenCard(card) ||
             unbuyable(card)
 
     /**
@@ -702,11 +708,18 @@ class SearchController(
             }
 
             gate.active -> {
-                update { it.cleared().copy(platform = usable, phase = SearchPhase.ERROR, error = blockedView, blocked = true) }
+                update {
+                    it.cleared().defaultConditions().copy(
+                        platform = usable,
+                        phase = SearchPhase.ERROR,
+                        error = blockedView,
+                        blocked = true,
+                    )
+                }
             }
 
             else -> {
-                update { it.copy(platform = usable) }
+                update { (if (usable == it.platform) it else it.defaultConditions()).copy(platform = usable) }
                 run()
             }
         }
@@ -718,7 +731,9 @@ class SearchController(
         val layers = config.statusLayers()
         restoreReopened(layers)
         val tabs = SearchTabs.resolve(layers).filter { it !in disabled }
-        update { it.copy(tabs = tabs, platform = SearchTabs.select(tabs, wanted)) }
+        val next = SearchTabs.select(tabs, wanted)
+        // 平台关闭后自动换到别的平台，和用户自己切平台一样：排序和筛选回到默认
+        update { (if (next == (it.platform ?: wanted)) it else it.defaultConditions()).copy(tabs = tabs, platform = next) }
     }
 
     /**
@@ -754,7 +769,7 @@ class SearchController(
      * 50304 + search_disabled（error-codes：不显示重试，刷新配置并隐藏该平台 Tab；BR-PROD-10）：本页先移除该平台，请求配置刷新，按可用
      * 平台回落（统一入口 [fallBack]：本轮已关闭过的平台不再自动重搜，A-R2-01）；没有可用平台就进入「无可搜索平台」。提示保留到用户下一次
      * 换条件。
-     * 「粘贴商品链接查返利」入口（APP-07）：提示在时页面不论处于哪个阶段都显示 App 给的粘贴入口（SearchPageConfig.pasteEntry，A-R2-03）。
+     * 「粘贴商品链接查返利」入口（APP-07）：提示在时页面不论处于哪个阶段都带着粘贴操作（SearchPageConfig.pasteAction，A-R2-03）。
      */
     private fun searchDisabled(
         view: SearchResultView,
@@ -836,6 +851,7 @@ class SearchController(
         val seq = beginRequest("search")
         pager = SearchPager()
         removed.clear()
+        emptyPages = 0
         // TODO(N-27)：begin 时是否清除已展示的旧结果未规定；这里清掉并显示加载态，避免新条件下仍显示旧条件的结果
         update { it.cleared().copy(phase = SearchPhase.LOADING, round = if (newRound) it.round + 1 else it.round) }
         scope.launch {
@@ -893,6 +909,9 @@ class SearchController(
         }
     }
 
+    private fun SearchSnapshot.defaultConditions(): SearchSnapshot =
+        copy(sort = Sort.RELEVANCE.raw, hasCoupon = false, priceMinFen = null, priceMaxFen = null)
+
     private fun SearchSnapshot.cleared(): SearchSnapshot =
         copy(
             items = emptyList(),
@@ -904,9 +923,14 @@ class SearchController(
             stale = false,
         )
 
+    /**
+     * 显示新到的一页。没有能显示的新卡、联盟又还有下一页时，页面会接着取；连着 [MAX_EMPTY_PAGES] 页都这样就停下，列表末行给【重试】，
+     * 由用户决定要不要再取（不无限请求，也不说成「没有更多了」）。
+     */
     private fun applyPager(seq: Long) {
         // 不出卡的只影响显示：页数与游标照旧，一张不剩时是空结果、仍能继续翻页
         val items = pager.items.filterNot(::hidden)
+        emptyPages = if (items.size > s.items.size) 0 else emptyPages + 1
         val fallback = pager.fallbackItems.filterNot(::hidden)
         update {
             it.copy(
@@ -921,6 +945,7 @@ class SearchController(
                 shownSeq = seq,
             )
         }
+        if (emptyPages >= MAX_EMPTY_PAGES && !pager.endReached) update { it.copy(loadMoreError = failedView(STATE_LOAD_FAILED)) }
     }
 
     private fun input(cursor: String?): JsonObject =
@@ -966,12 +991,34 @@ class SearchController(
         const val GET_PRODUCT = "getProduct"
         const val REASON_SEARCH_DISABLED = "search_disabled"
         const val DISABLED_CODE = 50304
+
+        /** 连着这么多页没有可显示的新卡就停止自动接页。 */
+        const val MAX_EMPTY_PAGES = 5
         private const val ON = "on"
     }
 }
 
 /** 统一错误文案（非强更 10405 等，F-X-09）。 */
 internal const val GENERIC_ERROR_KEY = "error.50001"
+
+/** 没有错误码的失败怎么说（BR-TEXT-14 表 C「通用断网」「通用状态」）。 */
+private const val STATE_LOAD_FAILED = "state.load_failed.desc"
+private const val STATE_TIMEOUT = "state.timeout"
+private const val NET_UNAVAILABLE = "net.unavailable"
+private const val NET_UNAVAILABLE_NOTE = "net.unavailable.desc"
+
+/** [ApiResult.TransportFailure.kind] 的取值。 */
+private const val TRANSPORT_DISCONNECT = "disconnect"
+private const val TRANSPORT_TIMEOUT = "timeout"
+
+private fun failedView(
+    textKey: String,
+    titleKey: String? = null,
+) = SearchResultView(SearchStateRaw.ERROR, textKey, -1, null, null, titleKey = titleKey)
+
+/** 标题和主图都没有的残缺卡；只缺一个的照常出。主图只认 https（与商品卡取图同一条件）。 */
+private fun brokenCard(card: JsonObject): Boolean =
+    card.string("title").isNullOrBlank() && card.string("image")?.startsWith("https://") != true
 
 /** 成功结果 → 完整 envelope（[SearchPager.append] / [SearchResultState.map] 的输入）。 */
 internal fun envelopeOf(result: ApiResult.Success): JsonObject =
@@ -984,8 +1031,8 @@ internal fun envelopeOf(result: ApiResult.Success): JsonObject =
     )
 
 /**
- * 任一结果 → 结果判定：成功、业务错误按外壳映射（[SearchResultState.map]）；没有外壳的失败（断网、超时、本地拒绝）为错误态，文案键为 null
- * （页面用通用失败键 error.50001，没有 trace_id 时按无编号的 fallback）。
+ * 任一结果 → 结果判定：成功、业务错误按外壳映射（[SearchResultState.map]）；没有外壳的失败为错误态，没有错误码：断网说网络不可用，
+ * 超时说网络不稳定，其余（响应解不开、本地拒绝）说内容没有加载出来，不借用 error.50001（BR-TEXT-14 表 C）。
  *
  * 10405 按网络层 Effect 判（F-X-09，FU-AND-0715 第 1 轮评审 R1-03）：重新包装成外壳会丢掉 Effect，所以在这里先消费——不是强更（REFRESH_ONLY、
  * 刷新失败清会话）→ 统一错误文案 error.50001（附 trace 末 6 位）+【重试】，不显示「版本过低」；强更照旧按 error.10405（强更页由网络层打开）。
@@ -1012,7 +1059,15 @@ internal fun viewOf(result: ApiResult): SearchResultView =
             }
         }
 
+        is ApiResult.TransportFailure -> {
+            when (result.kind) {
+                TRANSPORT_DISCONNECT -> failedView(NET_UNAVAILABLE_NOTE, titleKey = NET_UNAVAILABLE)
+                TRANSPORT_TIMEOUT -> failedView(STATE_TIMEOUT)
+                else -> failedView(STATE_LOAD_FAILED)
+            }
+        }
+
         else -> {
-            SearchResultView(SearchStateRaw.ERROR, null, -1, null, null)
+            failedView(STATE_LOAD_FAILED)
         }
     }

@@ -29,6 +29,8 @@ import org.junit.Test
  *   前 18 个参数仍然原样原顺序，仍只许一个定义。
  * - v6（2026-12-31，登录页改用组件库输入框）：末尾再多 `inputModifier: Modifier = Modifier`，挂到真正的输入框上（焦点请求、测试标记）；
  *   默认值不改外观和行为，前 21 个参数仍然原样原顺序。
+ * - v7（2026-12-31，搜索价格半屏改用组件库输入框）：末尾再多 `filter: (previous: String, next: String) -> String = { _, next -> next }`，输入当场过滤（只收数字和小数点）；
+ *   默认原样放行，前 22 个参数仍然原样原顺序。
  * - v4（只为 gitleaks generic-api-key 误报）：基线 `files` 由「路径为键、sha256 为值」改为数组，每项一行 `{"h": sha256, "p": 路径}`
  *   （路径里的 oauth / token / key / auth 等词后面不再紧跟哈希）。1155 项、行段基线与 v3 逐项等价，由 [protectedFiles] 还原成映射，
  *   并要求每项恰有 h / p 两个字段、哈希为 64 位小写十六进制、路径不重复。
@@ -172,14 +174,14 @@ class SettingsVisualGuardTest {
         }
     }
 
-    /** v3 / v5 / v6：CouliTextField 原参数逐个原样（含默认值）、原顺序在前，末尾只新增点名的带默认值参数；不许另起重载绕开。 */
+    /** v3 / v5 / v6 / v7：CouliTextField 原参数逐个原样（含默认值）、原顺序在前，末尾只新增点名的带默认值参数；不许另起重载绕开。 */
     @Test fun couliTextFieldOnlyAppendsDefaultedParameters() {
         val source = File(root, COULI_INPUTS).readText()
         assertEquals("CouliTextField 只能有一个定义", 1, Regex("""\bfun CouliTextField\(""").findAll(source).count())
         val now = params(source, "CouliTextField")
         assertEquals("CouliTextField 原参数须原样、原顺序在前；现为 $now", COULI_TEXT_FIELD_BASE, now.take(COULI_TEXT_FIELD_BASE.size))
         assertEquals(
-            "CouliTextField 新增参数只许点名的六个，且默认值行为不变",
+            "CouliTextField 新增参数只许点名的七个，且默认值行为不变",
             listOf(
                 "showErrorText:Boolean=true",
                 "clearButtonModifier:Modifier=Modifier",
@@ -187,6 +189,7 @@ class SettingsVisualGuardTest {
                 "mutedSurface:Boolean=false",
                 "trailing:(@Composable()->Unit)?=null",
                 "inputModifier:Modifier=Modifier",
+                "filter:(previous:String,next:String)->String={_,next->next}",
             ),
             now.drop(COULI_TEXT_FIELD_BASE.size),
         )
@@ -238,10 +241,10 @@ class SettingsVisualGuardTest {
         while (true) {
             val ch = source[i]
             when {
-                ch == '(' || ch == '<' -> depth++
+                ch in "(<{" -> depth++
                 ch == '>' && source[i - 1] != '-' -> depth--
                 ch == ')' && depth == 0 -> break
-                ch == ')' -> depth--
+                ch in ")}" -> depth--
             }
             if (ch == ',' && depth == 0) {
                 out += current.toString()

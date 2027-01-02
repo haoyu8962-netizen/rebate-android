@@ -30,7 +30,7 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 
-/** 筛选胶囊、历史胶囊、Tab、排序项、提示条外观在 SearchVisualParts.kt（只收显示值与 lambda）；其他阶段的页面主体在 SearchStates.kt。 */
+/** 历史胶囊、提示条外观在 SearchVisualParts.kt（只收显示值与 lambda）；其他阶段的页面主体在 SearchStates.kt。 */
 @Composable
 internal fun SearchInputPage(
     model: SearchViewModel,
@@ -41,48 +41,31 @@ internal fun SearchInputPage(
 ) {
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
         val showNotice = !editor.active && state.notice != null
-        if (showNotice) Column(Modifier.padding(CouliSpacing.space4)) { Notices(state, texts) }
+        if (showNotice) Column(Modifier.padding(CouliSpacing.space4)) { Notices(model, state, texts, pasteButton = false) }
         PasteSlot(model, top = !showNotice)
         SearchInputOptions(model, history, texts, editor, blocked = state.blocked)
     }
 }
 
-/**
- * App 给的「粘贴查返利」入口（APP-07）；[top] 时上边距 16（输入态的第一块），否则与上一块之间只留下边距；[inset] 为 false 时不加左右边距
- * （所在容器已有）；[centered] 时入口水平居中（三家都关，SearchDisabled）。
- */
+/** App 给的「粘贴查返利」入口（APP-07）；[top] 时上边距 16（输入态的第一块），否则与上一块之间只留下边距。 */
 @Composable
-internal fun PasteSlot(
+private fun PasteSlot(
     model: SearchViewModel,
     top: Boolean,
-    inset: Boolean = true,
-    centered: Boolean = false,
 ) {
     val entry = model.config.pasteEntry ?: return
-    val side = if (inset) CouliSpacing.space4 else CouliSpacing.space0
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(start = side, end = side, top = if (top) CouliSpacing.space4 else CouliSpacing.space0)
-                .testTag(SearchTags.PASTE_ENTRY),
-        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+                .padding(
+                    start = CouliSpacing.space4,
+                    end = CouliSpacing.space4,
+                    top = if (top) CouliSpacing.space4 else CouliSpacing.space0,
+                ).testTag(SearchTags.PASTE_ENTRY),
     ) {
         entry()
     }
-}
-
-/**
- * search_disabled 回落到其他平台后（加载、结果、空结果、出错各阶段）独立显示的粘贴入口（A-R2-03，error-codes 50304.search_disabled）；
- * 输入态与无可搜索平台已各自显示，不在这里重复。限流置灰与执行层拦截沿用剪贴板的共享禁用期。
- */
-@Composable
-internal fun DisabledPasteSlot(
-    model: SearchViewModel,
-    state: SearchSnapshot,
-) {
-    if (state.notice == null) return
-    Column(modifier = Modifier.padding(bottom = CouliSpacing.space2)) { PasteSlot(model, top = false, inset = false) }
 }
 
 @Composable

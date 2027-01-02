@@ -58,6 +58,25 @@ class TabShellMotionTest {
     }
 
     @Test
+    fun eachTabOnlyHearsItsOwnRepeatedTap() {
+        var selected by mutableStateOf(ShellTab.ORDERS)
+        val heard = mutableListOf<ShellTab>()
+        rule.setContent {
+            CouliTheme(darkTheme = false) {
+                TabShell(selected = selected, onSelect = { selected = it }, tabRoot = { tab ->
+                    val requests = rememberTabAgain(tab)
+                    LaunchedEffect(requests) { requests.collect { heard += tab } }
+                })
+            }
+        }
+        listOf(ShellDraftTexts.TAB_ORDERS, ShellDraftTexts.TAB_ME, ShellDraftTexts.TAB_ME).forEach {
+            rule.onNodeWithText(it).performClick()
+            rule.waitForIdle()
+        }
+        assertEquals(listOf(ShellTab.ORDERS, ShellTab.ME), heard)
+    }
+
+    @Test
     fun switchingTabsNeverKeepsTheOldPageAround() {
         assertTrue("这条用例要在动画开着时跑", ValueAnimator.areAnimatorsEnabled())
         var selected by mutableStateOf(ShellTab.HOME)

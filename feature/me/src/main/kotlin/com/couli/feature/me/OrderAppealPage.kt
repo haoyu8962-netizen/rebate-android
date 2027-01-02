@@ -29,9 +29,8 @@ import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EmptyState
-import com.couli.core.designsystem.ErrorState
-import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.me.AppealOutcome
 import com.couli.core.me.AppealView
 import com.couli.core.me.MeJson
@@ -86,7 +85,7 @@ data class OrderAppealState(
     val submitting: Boolean = false,
     val fieldError: Boolean = false,
     val error: MeNotice? = null,
-    val loadError: MeNotice? = null,
+    val loadError: MeLoadFailure? = null,
     /** 读取时订单就不存在或不是本人的（30701）：不给【重试】。 */
     val notFound: Boolean = false,
     val version: Long = 0,
@@ -132,7 +131,7 @@ class OrderAppealController(
     fun load() {
         if (!alive() || !identity.member) return
         if (deps.gates.read.active) {
-            loadFailed(MeNotice(AppealController.RATE_KEY, ++ids))
+            loadFailed(MeErrors.loadFailure(MeNotice(AppealController.RATE_KEY, ++ids)))
             return
         }
         invalidateReads()
@@ -189,14 +188,18 @@ class OrderAppealController(
         val value = (result as? ApiResult.Success)?.let { parse(it.data) }
         if (value == null) {
             val notFound = MeErrors.of(result).kind == WalletError.NOT_FOUND
-            MeReadFailure.handle(result, probe, gate, deps.env) { ++ids }?.let { loadFailed(it, notFound) }
+            // 页面还在、请求却被静默作废：按没读完处理，能重试
+            val failure =
+                MeReadFailure.load(result, probe, gate, deps.env) { ++ids }
+                    ?: MeErrors.loadFailure(MeNotice(MeNotice.UNFINISHED_KEY, ++ids))
+            loadFailed(failure, notFound)
         }
         return value
     }
 
     /** 读取失败：上一轮的结论不留着当最新的；写了一半的说明保留，重试成功后接着写。 */
     private fun loadFailed(
-        notice: MeNotice,
+        failure: MeLoadFailure,
         notFound: Boolean = false,
     ) = update {
         it.copy(
@@ -204,7 +207,7 @@ class OrderAppealController(
             target = null,
             appeal = null,
             pending = false,
-            loadError = notice,
+            loadError = failure,
             notFound = notFound,
             version = it.version + 1,
         )
@@ -377,6 +380,7 @@ internal fun OrderAppealScreen(
         .collectAsStateWithLifecycle()
     val texts = deps.texts
     val content = state.phase == AppealState.CONTENT
+    val skeleton = rememberSkeletonVisible(state.phase == AppealState.LOADING)
     val labels = state.target?.let { config.orderLabels(it.raw) } ?: OrderAppealLabels()
     MeSubPage(
         tag = MeTags.APPEAL_PAGE,
@@ -385,10 +389,11 @@ internal fun OrderAppealScreen(
         onBack = config.onBack,
         contentPadding = SETTINGS_CONTENT_PADDING,
         bottomSurface = true,
-        bottom = bottomBar(texts, controller, state, submitBlocked),
+        bottom = if (skeleton) null else bottomBar(texts, controller, state, submitBlocked),
     ) {
         when {
-            !content -> LoadingOrError(deps, controller, state)
+            skeleton -> NoticeCardSkeleton(texts.text(LOADING_KEY), MeTags.APPEAL_LOADING)
+            !content -> WaitingOrError(deps, controller, state)
             state.layout == AppealView.SUBMIT -> SubmitBody(texts, controller, state, labels)
             state.layout == AppealView.PROGRESS -> ProgressBody(texts, controller, state, labels)
             else -> ResultBody(texts, controller, state, labels)
@@ -435,8 +440,9 @@ private fun bottomBar(
     }
 }
 
+/** 刚开始等先留空（够久了才出骨架）；没读到按原因说（BR-TEXT-14 表 C）。 */
 @Composable
-private fun LoadingOrError(
+private fun WaitingOrError(
     deps: MeDeps,
     controller: OrderAppealController,
     state: OrderAppealState,
@@ -444,20 +450,20 @@ private fun LoadingOrError(
     val texts = deps.texts
     val readBlocked by deps.gates.read.blocked
         .collectAsStateWithLifecycle()
-    if (state.phase != AppealState.ERROR) {
-        Text(text = texts.text("me.loading"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
-        return
-    }
-    val message = state.loadError?.message(texts)
-    Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_LOAD_ERROR)) {
-        if (state.notFound) {
-            EmptyState(title = message.orEmpty(), icon = CouliIcons.orders)
-        } else {
-            ErrorState(
-                title = texts.text("me.load_failed"),
-                message = message,
-                retry = StateAction(texts.text("me.retry"), enabled = !readBlocked) { controller.load() },
-            )
+    when {
+        state.phase != AppealState.ERROR -> {
+            Box(Modifier.testTag(MeTags.APPEAL_LOADING))
+        }
+
+        state.notFound -> {
+            Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_LOAD_ERROR)) {
+                val message = state.loadError?.notice?.message(texts)
+                EmptyState(title = message.orEmpty(), icon = CouliIcons.orders)
+            }
+        }
+
+        else -> {
+            MeLoadError(state.loadError, texts, MeTags.APPEAL_LOAD_ERROR, enabled = !readBlocked) { controller.load() }
         }
     }
 }

@@ -31,15 +31,15 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "88f958a366bb84d5f3f0825d7c2e5f5b9a97f445d2a966a4901cb7b6cd2cf14f"
+      "h": "09e4ad52dd4b36e7b13da2cdfd857963af82eccd20acafb62143200efd6552ae"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "257e56033184ea175e373feb287b1e4a8b2aea8179e3d74a1aff65af51ac9f7a"
+      "h": "6543758b2f7a4d319e1df575f4772f7192e54bacf58f7206da88fd3de08fefa7"
     },
     {
       "p": "contract.lock",
-      "h": "8ade2aac6d601f0a8c6f81aaca89c6ac7d095cdac29907b4dec4804cff351401"
+      "h": "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6"
     },
     {
       "p": "contracts/snapshot/contracts/agent-stream.schema.json",
@@ -148,6 +148,10 @@
     {
       "p": "contracts/snapshot/contracts/fixtures/agent-streams/unknown-card.ndjson",
       "h": "5ec8039c7a83687bc226b15cd57129aacc677f0ebc2ffccf900d07a6f0a6749c"
+    },
+    {
+      "p": "contracts/snapshot/contracts/home-schema.json",
+      "h": "dcabddf53a5e6d7d02da9feb2c88f998e2a0812b45feea1d9d896c925145a0b1"
     },
     {
       "p": "contracts/snapshot/contracts/openapi.json",
@@ -275,7 +279,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliInputs.kt",
-      "h": "7340d1c9f00298d1ccd7859ab0bcc4f980360541d414214d3e375629c575949f"
+      "h": "b303a8a6060075ed7cbaab3d8ea26e4cfadabaf51e9dbdea2e516856524efc99"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliLists.kt",
@@ -291,7 +295,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliOverlays.kt",
-      "h": "be335d068f75d371c40a105318a9c8976ecee817d440293d1ad86bb074bfbae2"
+      "h": "78c9eb47a0ed99fc97a7e881befef7516d2a5cf2f004d3f90c0a6cedb0610343"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/CouliSelection.kt",
@@ -327,7 +331,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt",
-      "h": "938dd0656a34de0bfb6d232dc5055397e099e2e2be3e3a59a59e877a033e35a6"
+      "h": "dbbe154866ba6e79e4958f7c6365bed832ebfc42e4f0251f810b1b85a5ed264c"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/OAuthAssets.kt",
@@ -463,7 +467,7 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchController.kt",
-      "h": "a6156998520d5ca9c93639dbb8adcbafb968cd4539675e1f350400426825807f"
+      "h": "e82e7e406d568d4c178e5ae38a611062f9679585dde00f6f4d624b2c58f5575f"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchFeature.kt",
@@ -471,11 +475,11 @@
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchProductFlow.kt",
-      "h": "3e9703ea2cfd88c5ba70574570341ede54e78098aa3d8d522b1213719bd5867a"
+      "h": "1850dc85af122d98703dc5f407ed26a89677e6f37b3ed1c9902410cf050c6ca8"
     },
     {
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchViewModel.kt",
-      "h": "12f746794465f57b7d2d67ec694d1c6e62cfb690f3b2ada545aa6850c3d52140"
+      "h": "f62de4f0fe773a0f453aba3febebc2deeb992801643466daa49a3922a33556bc"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/LateEchoTypingTest.kt",
@@ -523,23 +527,31 @@
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchScreenReviewR1Test.kt",
-      "h": "5877e69e09f1bdf3a44d725ef33b74f0e8067906c6f4604305b73d4c73e45918"
+      "h": "5c1c4e00061ab4708b884525aa935b4ae8d8a416a6d818160331a2ffd7a473de"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchScreenReviewR2Test.kt",
-      "h": "55433823c9022ca629d5180113e112eb9a48ad47a30d4cf3a1ed94a8306b5393"
+      "h": "54ee94af70e6758538e44352fd4c2ea6838086ff0f3a16f888baeda78f1b6ddc"
     },
     {
       "p": "feature/search/src/test/kotlin/com/couli/feature/search/SearchSuggestionsTest.kt",
       "h": "3b1f525c033415b85c7180d3f491d35b9308b8704ece91c54aa468eea0c2b42c"
     },
     {
+      "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthConfirmations.kt",
+      "h": "dae8a9c88c8d369fdadf3d8ab95c2d0db45db04103568b7de86416f8a75ca0f6"
+    },
+    {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt",
-      "h": "bc6b720f0344215344593651260f51e23dcb2dfe6ae32b4940587ce52409caba"
+      "h": "6830bb2ec7b41788dceb47da88683b3d59a556e1afd2264b43f5ecc11eabe205"
+    },
+    {
+      "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageFocus.kt",
+      "h": "aa8a995c42c8dd2a43d50ec2f19476185a456d3e3fa88ebcf8346a55263a76a2"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageParts.kt",
-      "h": "fb1193ac7e62a0ee00f6daff5ec4bf94824d8e1e0db1f13265d5432a6ac2675f"
+      "h": "3df7c983c5113818d5ee9114bd39cc207fc3511cf204582e4351fc8ad5efe37a"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
@@ -555,7 +567,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt",
-      "h": "7e3cb498d034e3afa02fe6a127b0d33cf1df768736ad30b70aeb6de143b806ca"
+      "h": "90477c9a7ed448a281d61af5808c94553823b5ce9d4ca9a8a11b2e32ed4338d5"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt",
@@ -605,34 +617,34 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchScreen.kt",
       "start": "object SearchTags {",
       "end": "/** 文案键",
-      "h": "3cf031d24b18d9b30488b593eae10883ad719003d22c550af4efa200c9096cff"
+      "h": "3161ea65595323d98df8f65ac6cede54223ad88a813f8fa7b6e0004fd4e2dba7"
     },
     {
       "n": "restore",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "internal fun ResultList(",
       "end": "@Suppress(\"LongParameterList\") // 列表需要",
-      "h": "044fc31e4ec9593b46fe3f8eb567806c860f321a7c30ff6b29666f781fc00ae0"
+      "h": "b94070f76b8fb2fd46a28216b3aaeae318cc745d49ba1d58b07fa3d2ccc7025d"
     },
     {
       "n": "list-keys-and-leading-items",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
-      "start": "private fun ColumnScope.ResultItems(",
-      "end": "/**\n * 结果区底部常驻",
-      "h": "651b0a51c3d58226ff8b386469a11e6540063feeaf7dd325a8c886f0a23a7835"
+      "start": "private fun ResultItems(",
+      "end": "/**\n * 列表末尾的口径说明",
+      "h": "becd048c759ebf107042155ea1d750197b68c62cd94035955007d4f1e780b62e"
     },
     {
       "n": "footer-reservation",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
-      "start": "private fun ScreenDisclaimer(",
+      "start": "private fun ListDisclaimer(",
       "end": "@Composable\nprivate fun FallbackHeader(",
-      "h": "5c3da7ed6c04720964b81c63d59e0bc0ac29c9b1c607506ace58bcdd1343db5a"
+      "h": "3ce076dcc5b0f77f07878109b5cb0ade0d9a72cad3afee0c8c214b56b9580727"
     },
     {
       "n": "purchase-and-attribution",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "private fun ResultCard(",
-      "end": "/** 列表底部：加载更多",
+      "end": "/** 列表末行只有三种",
       "h": "396af26feba53cce6e104bcd97b9a1877b0af1da4374a13450201c735b74ea45"
     },
     {
@@ -640,7 +652,7 @@
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchResultList.kt",
       "start": "internal fun pageDisclaimerLines(",
       "end": "/** 卡片的稳定键",
-      "h": "20017a82bfbffcf61892e4e64f605f6d840799c8f17a98bcde9b2ac08d0163fc"
+      "h": "4a0a393e6007ff260a834b1588eebad6a337b3488c18e6509bdac3088f06dbef"
     },
     {
       "n": "trace6",
@@ -653,7 +665,7 @@
       "n": "price-chip-values",
       "p": "feature/search/src/main/kotlin/com/couli/feature/search/SearchHeader.kt",
       "start": "internal fun priceChipLabel(",
-      "end": "private const val SORT_GAP",
+      "end": "/** 「当前筛选：…」里的价格条件",
       "h": "4bfa7b417bc14e2442866399071362f5365456f4583361e61304eda011974e8a"
     },
     {
@@ -774,6 +786,7 @@
     "model.config.clock",
     "model.config.config",
     "model.config.config.subscribe",
+    "model.config.pasteAction",
     "model.config.pasteEntry",
     "model.config.purchase",
     "model.config.showSuggestions",
@@ -792,6 +805,7 @@
     "model.onInput",
     "model.onPageStarted",
     "model.onPageStopped",
+    "model.onPricePreset",
     "model.onSubmit",
     "model.overlay.collectAsStateWithLifecycle",
     "model.pendingScroll",
@@ -821,8 +835,9 @@
     "model::openPriceFilter",
     "model::resetPriceDraft"
   ],
-  "appSearchQ11Normalized": "a2b3f7e82cab743711d3014ab8a5f31af2e6a5afeec1c2a762e25c2b32cfc6ac",
+  "appSearchQ11Normalized": "e18321412845818e453951e084a8f2ac9b12bee48b766191734d9597b1e378ea",
   "draftKeys": [
+    "basic.search.disabled",
     "btn.search_by_name",
     "card.disclaimer_button",
     "card.disclaimer_close",
@@ -880,22 +895,18 @@
     "search.back",
     "search.clear",
     "search.empty.desc",
+    "search.empty.desc_one",
     "search.empty.title",
     "search.empty_filtered.title",
     "search.end",
-    "search.fallback.note",
-    "search.fallback.title",
     "search.filter.coupon",
     "search.filter.price",
-    "search.filter.price_max_only",
-    "search.filter.price_min_only",
+    "search.filter.price_current",
     "search.filter.price_range",
+    "search.filter.sheet.any",
     "search.filter.sheet.confirm",
-    "search.filter.sheet.invalid",
-    "search.filter.sheet.max",
-    "search.filter.sheet.min",
-    "search.filter.sheet.note",
     "search.filter.sheet.reset",
+    "search.filter.sheet.title",
     "search.history.clear",
     "search.history.clear_confirm.desc",
     "search.history.clear_confirm.title",
@@ -905,11 +916,25 @@
     "search.layout.grid.short",
     "search.layout.list",
     "search.layout.list.short",
-    "search.load_more",
     "search.loading",
+    "search.paste_link",
+    "search.price.at_least",
+    "search.price.at_most",
+    "search.price.error.min_gt_max",
+    "search.price.error.out_of_range",
+    "search.price.field_spoken",
+    "search.price.max_label",
+    "search.price.min_label",
+    "search.price.note",
+    "search.price.preset.20_50",
+    "search.price.preset.50_100",
+    "search.price.preset.over_100",
+    "search.price.preset.under_20",
+    "search.recommend.note",
+    "search.recommend.title",
+    "search.sort.default",
     "search.sort.final_price_asc",
     "search.sort.rebate_desc",
-    "search.sort.relevance",
     "search.sort.sales_desc",
     "search.stale_notice",
     "search.submit",

@@ -37,6 +37,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -53,6 +54,9 @@ internal class MeVisualTestHost(
     val announcements = MeVisualAnnouncementProbe(rule)
     val spoken get() = announcements.messages
     val visible = mutableStateOf(true)
+
+    /** 停在「我的」又点了一次「我的」。 */
+    val again = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** 页面与限流用的钟；缺省不走。 */
     var now = MeVisualFixtures.now
@@ -126,7 +130,7 @@ internal class MeVisualTestHost(
                     error = CouliColors.statusErrorText
                     Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                         if (statusBar) Spacer(Modifier.height(54.dp))
-                        if (visible.value) MeTabScreen(deps, mask)
+                        if (visible.value) MeTabScreen(deps, mask, again)
                     }
                 }
             }

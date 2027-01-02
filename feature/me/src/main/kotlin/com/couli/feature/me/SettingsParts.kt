@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -16,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import com.couli.core.designsystem.CouliButton
@@ -28,6 +32,7 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.couliCard
 
 /*
@@ -108,6 +113,31 @@ internal fun SettingsNavRow(
         minHeight = minHeight,
     )
 }
+
+/** 值还没读到的一行：行名照常，值的位置是骨架，[loading]（「加载中」）只给读屏；这时还不能点。 */
+@Composable
+internal fun SettingsLoadingRow(
+    title: String,
+    tag: String,
+    loading: String,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = SETTINGS_ROW_MIN_HEIGHT)
+                .semantics(mergeDescendants = true) {}
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space1)
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        Text(text = title, style = CouliTypography.body, color = CouliColors.textPrimary, modifier = Modifier.weight(1f))
+        Skeleton(Modifier.size(SKELETON_VALUE_WIDTH, CouliSpacing.space4).semantics { contentDescription = loading })
+    }
+}
+
+private val SKELETON_VALUE_WIDTH = CouliSpacing.space16
 
 /** 游客底部（SettingsGuest-v2，G-S08 ①）：居中 14 次文字说明 → 文字链接「去登录」（600、链接色、命中 48 不撑高），间距 8。 */
 @Composable

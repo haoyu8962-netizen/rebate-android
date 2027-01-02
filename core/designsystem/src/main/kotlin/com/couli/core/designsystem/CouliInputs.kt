@@ -79,6 +79,7 @@ private fun fieldBorder(
  * [placeholder] 是占位；[error] 不为空时红框 + 图标 + 文字（读屏报错误）；[clearLabel] 给了且有内容时右侧带清除（命中区 48）；
  * [maxLength] 给了时下方右侧显示字数。多行用 [singleLine] = false（申诉说明等）。[interactionSource] 供目录页展示输入中态。
  * [showErrorText] 为 false 时 [error] 仍写进错误语义并画红框，但不画下方错误提示行（调用方自己画错误句，如昵称页的可聚焦错误行，APP-12w-a）；
+ * [filter] 是输入当场的过滤（框里原来的文字, 改成的文字）→ 该显示的文字：不合格的字不上屏，也可以整段不接受、保持原样。
  * [clearButtonModifier] 挂到右侧清除按钮上（如测试标记），[inputModifier] 挂到真正的输入框上（焦点请求、测试标记）。默认值下外观与行为不变。
  */
 @Composable
@@ -105,13 +106,17 @@ fun CouliTextField(
     mutedSurface: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     inputModifier: Modifier = Modifier,
+    filter: (previous: String, next: String) -> String = { _, next -> next },
 ) {
     val interaction = interactionSource ?: remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val border = fieldBorder(focused, error != null, enabled, readOnly)
     val editable = enabled && !readOnly
     val textColor = if (enabled) CouliColors.textPrimary else CouliColors.textSecondary
-    val editing = rememberTextEditing(value, onValueChange, filter = { next -> if (maxLength != null) next.take(maxLength) else next })
+    val editing =
+        rememberTextEditing(value, onValueChange, filter = { previous, next ->
+            filter(previous, next).take(maxLength ?: Int.MAX_VALUE)
+        })
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
         BasicTextField(
             value = editing.text,
@@ -306,7 +311,7 @@ fun CodeInput(
     val active = enabled && !submitting
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
         if (cells) {
-            val editing = rememberTextEditing(value, onValueChange, filter = { next -> next.filter(Char::isDigit).take(length) })
+            val editing = rememberTextEditing(value, onValueChange, filter = { _, next -> next.filter(Char::isDigit).take(length) })
             BasicTextField(
                 value = editing.text,
                 onValueChange = editing.onEdit,
@@ -676,7 +681,8 @@ private class TextEditingHolder(
 }
 
 /**
- * 记住正在编辑的文字，并在每次组合时与外部的 [value] 对账。[filter] 是组件自己的过滤（只留数字、截断），当场生效。
+ * 记住正在编辑的文字，并在每次组合时与外部的 [value] 对账。[filter] 是组件自己的过滤（只留数字、截断；参数是屏幕上原来的文字和
+ * 改成的文字），当场生效。
  *
  * 配字符串版 `BasicTextField` 用，不用 `TextFieldValue` 版：后者把新内容与上次组合时的内容比较，相同就不回调，
  * 卡顿时「输错一个字马上退格」落在同一帧里，退格会丢。
@@ -685,7 +691,7 @@ private class TextEditingHolder(
 internal fun rememberTextEditing(
     value: String,
     onValueChange: (String) -> Unit,
-    filter: (String) -> String = { it },
+    filter: (previous: String, next: String) -> String = { _, next -> next },
 ): TextEditing {
     val holder = remember { TextEditingHolder(value) }
     val base = holder.state
@@ -697,7 +703,7 @@ internal fun rememberTextEditing(
     LaunchedEffect(holder, oldest, newest) { if (newest != null) holder.settleLater(newest) }
     // 回调只用这次组合拿到的 onValueChange（页面靠它区分输入来自哪一份渲染）；被过滤掉的输入也通知业务（撤掉旧错误等）
     return TextEditing(current.text) { next ->
-        val text = filter(next)
+        val text = filter(holder.state.text, next)
         holder.state = holder.state.edited(text)
         onValueChange(text)
     }

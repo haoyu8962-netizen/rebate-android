@@ -21,7 +21,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -78,6 +81,7 @@ import com.couli.core.network.NetworkContext
 import com.couli.core.network.PageApi
 import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PrivacyRaw
+import com.couli.core.network.SessionIdentity
 import com.couli.core.network.UnregisteredDevice
 import com.couli.core.network.UpdateRaw
 import com.couli.core.router.PrivacyState
@@ -121,12 +125,16 @@ internal class AuthManageVisualHost(
     val entry: AuthManageVisualEntry get() = entryState.value
     private var contentSet = false
     val spoken = mutableListOf<String>()
+    private var inputMode: InputModeManager? = null
     var backs = 0
     var linkJumps = 0
     val contacts = mutableListOf<String>()
     private val shown = mutableStateOf(true)
     private val gate = EnvironmentGate { EnvironmentStartupReconciler.Outcome.CLEANED_AND_RECORDED }.also { it.settleAtStartup() }
-    private val routing =
+
+    /** 此刻的会话身份（ApiClient.sessionIdentity 的替身）：缺省同旧口径（已知、没有账号），换账号与重新登录的用例自己改。 */
+    var identity = SessionIdentity(known = true, account = null, loginEpoch = 0, partition = null)
+    val routing =
         AppRouting(context, gate).also {
             it.privacy.value = PrivacyState.CONSENTED
             it.session.value = SessionState.PHONE_BOUND
@@ -175,6 +183,7 @@ internal class AuthManageVisualHost(
             ports,
             ports,
             ports,
+            sessionIdentity = { identity },
         ).also { it.customerService = { from -> contacts += from } }
     private val search = AppSearch(client, store, routing, { PrivacyState.CONSENTED }, api = api, trade = trade)
     private val announcer = CouliAnnouncer { spoken += it }
@@ -210,6 +219,7 @@ internal class AuthManageVisualHost(
                 ) {
                     CouliTheme(darkTheme = dark) {
                         palette.Capture()
+                        inputMode = LocalInputModeManager.current
                         Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                             Spacer(Modifier.fillMaxWidth().height(STATUS_BAR.dp))
                             if (shown.value) {
@@ -258,6 +268,9 @@ internal class AuthManageVisualHost(
     fun text(key: String): String = trade.texts.text(key)
 
     fun name(platform: String): String = text(TradeKeys.platform(platform))
+
+    /** 未授权行平台名下的用途说明。 */
+    fun purpose(platform: String): String = trade.texts.format("auth_manage.purpose", mapOf("platform_name" to name(platform)))
 
     fun row(platform: String): String = AuthManageTags.ROW_PREFIX + platform
 
@@ -380,6 +393,12 @@ internal class AuthManageVisualHost(
         idle()
     }
 
+    /** 切到键盘输入模式（外接键盘按键时 Compose 做的同一件事）：返回键这类控件在触摸模式下拿不到焦点。 */
+    fun useKeyboard() {
+        rule.runOnUiThread { inputMode?.requestInputMode(InputMode.Keyboard) }
+        idle()
+    }
+
     fun stop() {
         rule.runOnUiThread { entry.stop() }
         idle()
@@ -499,8 +518,8 @@ internal class AuthManageVisualHost(
         const val BLOCKED_KEY = "error.30153"
         const val CONTACT_KEY = "trade.contact"
         const val TITLE_KEY = "auth_manage.title"
-        const val RETRY_KEY = "external_page.retry"
-        const val LOADING_KEY = "search.loading"
+        const val RETRY_KEY = "state.retry"
+        const val LOADING_KEY = "state.loading"
         private const val IDLE_ROUNDS = 4
         private const val SETTLE_ROUNDS = 200
         private const val SETTLE_SLEEP_MS = 10L
@@ -666,6 +685,7 @@ internal class AuthManageVisualPalette {
     var errorBackground = Color.Unspecified
     var warningText = Color.Unspecified
     var successText = Color.Unspecified
+    var successBackground = Color.Unspecified
     var buttonPrimary = Color.Unspecified
     var buttonPrimaryText = Color.Unspecified
     var buttonDisabled = Color.Unspecified
@@ -683,6 +703,7 @@ internal class AuthManageVisualPalette {
         errorBackground = CouliColors.statusErrorBackground
         warningText = CouliColors.statusWarningText
         successText = CouliColors.statusSuccessText
+        successBackground = CouliColors.statusSuccessBackground
         buttonPrimary = CouliColors.buttonPrimaryDefaultBackground
         buttonPrimaryText = CouliColors.buttonPrimaryDefaultText
         buttonDisabled = CouliColors.buttonPrimaryDisabledBackground

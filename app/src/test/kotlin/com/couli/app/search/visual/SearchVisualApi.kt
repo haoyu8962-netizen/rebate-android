@@ -35,6 +35,9 @@ internal class SearchVisualApi : PageApi {
     companion object {
         fun success(page: JsonObject): ApiResult = ApiResult.Success(page, "sample-search-000123", null)
 
+        /** 没有收到可用的响应：断网、超时、响应解不开。 */
+        fun noReply(kind: String): ApiResult = ApiResult.TransportFailure(kind, null, null, false)
+
         fun failure(name: String): ApiResult {
             val row = SearchVisualFixtures.error(name)
             val code = row.getValue("code").jsonPrimitive.int

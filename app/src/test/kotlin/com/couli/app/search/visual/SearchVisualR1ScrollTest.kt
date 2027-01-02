@@ -1,17 +1,14 @@
 package com.couli.app.search.visual
 
 import android.app.Application
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText as textMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.textLayout
@@ -19,6 +16,7 @@ import com.couli.core.network.percentEncode
 import com.couli.feature.search.SearchTags
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -35,74 +33,48 @@ class SearchVisualR1ScrollTest {
 
     @After fun close() = host.close()
 
-    @Test fun longPriceFiltersStayOnOneLineAt320And200Percent() {
+    /** 放不下时整项换到下一行：不横滑、不截断，取值完整。 */
+    @Test fun longPriceFiltersWrapWholeAt320And200Percent() {
         launchLongPrice()
-        val nodes = listOf(SearchTags.COUPON, SearchTags.PRICE).map { rule.onNodeWithTag(it).fetchSemanticsNode() }
-        val ordered =
-            nodes.sortedBy {
-                it.layoutInfo.coordinates
-                    .positionInRoot()
-                    .x
-            }
-        assertEquals(nodes.map { it.id }, ordered.map { it.id })
-        val coupon = nodes[0].layoutInfo.coordinates.searchR1Rect()
-        val price = nodes[1].layoutInfo.coordinates.searchR1Rect()
-        val d = nodes[0].layoutInfo.density.density
-        assertEquals("两胶囊同一行，中心差不超过1dp", coupon.center.y, price.center.y, d)
-        assertTrue("相邻布局不重叠", coupon.right <= price.left)
-        listOf("只看有券", "券后 ¥12345.67–¥99999.99").forEach {
-            val text = rule.onNode(textMatcher(it), useUnmergedTree = true)
-            val layout = text.textLayout()
-            val node = text.fetchSemanticsNode()
-            // 直接断言排版行数；不用 lineHeight.toPx() 当高度上限（非线性字号缩放下单行实高约 72px > 60px，见 T6）。
-            assertEquals("胶囊文字只排一行：$it", 1, layout.lineCount)
-            assertTrue("完整文字未被压窄或省略", node.size.width + 1f >= layout.multiParagraph.maxIntrinsicWidth)
-        }
-        assertTrue(
+        val nodes = listOf(SearchTags.SORT, SearchTags.COUPON, SearchTags.PRICE).map { rule.onNodeWithTag(it).fetchSemanticsNode() }
+        val page =
             rule
-                .searchR1ScrollRow(SearchTags.PRICE)
+                .onNodeWithTag(SearchTags.PAGE)
                 .fetchSemanticsNode()
-                .config[SemanticsProperties.HorizontalScrollAxisRange]
-                .maxValue() >
-                0,
-        )
+                .layoutInfo.coordinates
+                .searchR1Rect()
+        val rects = nodes.map { it.layoutInfo.coordinates.searchR1Rect() }
+        rects.forEach { assertTrue("整项都在页面里：$it", it.left >= page.left && it.right <= page.right) }
+        rects.forEachIndexed { i, a -> rects.drop(i + 1).forEach { b -> assertFalse("互不重叠", a.overlaps(b)) } }
+        assertTrue("价格换到后面一行", rects[2].top >= rects[1].bottom - 1f)
+        listOf("综合排序" to SearchTags.SORT, "只看有券" to SearchTags.COUPON, "¥12345.67–¥99999.99" to SearchTags.PRICE).forEach { (label, tag) ->
+            val text = rule.onNode(textMatcher(label), useUnmergedTree = true)
+            val layout = text.textLayout()
+            val chip = rects[listOf(SearchTags.SORT, SearchTags.COUPON, SearchTags.PRICE).indexOf(tag)]
+            val drawn =
+                text
+                    .fetchSemanticsNode()
+                    .layoutInfo.coordinates
+                    .searchR1Rect()
+            // 两边各八位的价格在 320 宽、200% 字号下整行也放不下一行，在按钮里折成两行，仍要完整
+            assertTrue("行数：$label", layout.lineCount <= if (tag == SearchTags.PRICE) 2 else 1)
+            assertFalse(
+                "没有截断：$label",
+                (0 until layout.lineCount).any {
+                    layout.isLineEllipsized(it) ||
+                        layout.getLineRight(it) > layout.size.width + 1f
+                },
+            )
+            assertTrue("整句画在按钮里：$label", drawn.top >= chip.top && drawn.bottom <= chip.bottom && drawn.right <= chip.right)
+        }
         assertEquals(1, host.api.calls.size)
     }
 
-    @Test fun longPriceHorizontalScrollKeeps48TargetsAndOriginalCallbacks() {
+    @Test fun longPriceKeeps48TargetsAndOriginalCallbacks() {
         launchLongPrice()
-        val row = rule.searchR1ScrollRow(SearchTags.PRICE)
-        // 先回到起点，再真实执行 ScrollBy；不能只检查存在滚动语义。
-        row.performSemanticsAction(SemanticsActions.ScrollBy) { it(-10000f, 0f) }
-        rule.waitForIdle()
-        val before =
-            rule
-                .onNodeWithTag(SearchTags.PRICE)
-                .fetchSemanticsNode()
-                .layoutInfo.coordinates
-                .positionInRoot()
-        row.performSemanticsAction(SemanticsActions.ScrollBy) { it(160f, 0f) }
-        rule.waitForIdle()
-        val after =
-            rule
-                .onNodeWithTag(SearchTags.PRICE)
-                .fetchSemanticsNode()
-                .layoutInfo.coordinates
-                .positionInRoot()
-        assertTrue("横滑确实移动了价格胶囊", after.x < before.x)
-        assertEquals("横滑不改行高", before.y, after.y, 1f)
-        assertEquals("纯滚动不请求", 1, host.api.calls.size)
-        rule
-            .onNodeWithTag(SearchTags.COUPON)
-            .performScrollTo()
-            .fetchSemanticsNode()
-            .assertSearchR1Touch48()
+        rule.onNodeWithTag(SearchTags.COUPON).fetchSemanticsNode().assertSearchR1Touch48()
         rule.onNodeWithTag(SearchTags.COUPON).performClick()
-        rule
-            .onNodeWithTag(SearchTags.PRICE)
-            .performScrollTo()
-            .fetchSemanticsNode()
-            .assertSearchR1Touch48()
+        rule.onNodeWithTag(SearchTags.PRICE).fetchSemanticsNode().assertSearchR1Touch48()
         rule.onNodeWithTag(SearchTags.PRICE).performClick()
         rule.onNodeWithTag(SearchTags.PRICE_MIN).performTextReplacement("23456.78")
         rule.onNodeWithTag(SearchTags.PRICE_MAX).performTextReplacement("88888.88")
@@ -139,7 +111,7 @@ class SearchVisualR1ScrollTest {
         host.launch()
         assertTrue("走真实 SavedStateHandle 恢复分支", host.model.restored)
         assertEquals("rebate_desc", host.model.state.value.sort)
-        assertSelectedVisibleWithoutRequest(SearchTags.SORT_PREFIX + "rebate_desc")
+        assertSortVisibleWithoutRequest("返利从高到低")
         assertTrue(
             host.api.calls
                 .single()
@@ -161,11 +133,9 @@ class SearchVisualR1ScrollTest {
     @Test fun fontGrowthKeepsRestoredLastSortVisibleWithoutRequest() {
         host.restore("rebate_desc")
         host.launch(scale = 1f)
-        // 100% 的长排序名已超出320宽：只在改变字号之前模拟用户把末项滚入视口。
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "rebate_desc").performScrollTo()
-        assertSelectedVisibleWithoutRequest(SearchTags.SORT_PREFIX + "rebate_desc")
+        assertSortVisibleWithoutRequest("返利从高到低")
         rule.runOnIdle { host.fontScale.floatValue = 2f }
-        assertSelectedVisibleWithoutRequest(SearchTags.SORT_PREFIX + "rebate_desc")
+        assertSortVisibleWithoutRequest("返利从高到低")
         assertEquals("rebate_desc", host.model.state.value.sort)
     }
 
@@ -177,6 +147,25 @@ class SearchVisualR1ScrollTest {
         assertEquals(1234567L, host.model.state.value.priceMinFen)
         assertEquals(9999999L, host.model.state.value.priceMaxFen)
         assertEquals(1, host.api.calls.size)
+    }
+
+    /** 排序是按钮，上面就是当前排序名：完整、在页面里。 */
+    private fun assertSortVisibleWithoutRequest(name: String) {
+        rule.waitForIdle()
+        assertEquals("不能追加请求", listOf("searchProducts"), host.api.calls.map { it.operationId })
+        val button = rule.onNodeWithTag(SearchTags.SORT).assertTextEquals(name).assertIsDisplayed()
+        val item =
+            button
+                .fetchSemanticsNode()
+                .layoutInfo.coordinates
+                .searchR1Rect()
+        val page =
+            rule
+                .onNodeWithTag(SearchTags.PAGE)
+                .fetchSemanticsNode()
+                .layoutInfo.coordinates
+                .searchR1Rect()
+        assertTrue("排序名完整落在页面里：item=$item page=$page", item.left >= page.left && item.right <= page.right)
     }
 
     private fun assertSelectedVisibleWithoutRequest(tag: String) {

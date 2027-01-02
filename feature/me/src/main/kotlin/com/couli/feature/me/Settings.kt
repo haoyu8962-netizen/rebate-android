@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -18,7 +17,7 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialog
 import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeLevel
 import com.couli.core.me.MePlatform
@@ -558,6 +557,8 @@ fun SettingsScreen(config: SettingsConfig) {
     }
     val version = state.version
     val model = remember(controller, snapshot, version) { controller.model() }
+    val profileLoading =
+        rememberSkeletonVisible(snapshot.identity == controller.identity && snapshot.phase == MeSnapshot.LOADING && snapshot.me == null)
     MeSubPage(
         tag = MeTags.SETTINGS_PAGE,
         title = texts.text("settings.title"),
@@ -590,6 +591,10 @@ fun SettingsScreen(config: SettingsConfig) {
                     group.rows.mapNotNull { row ->
                         if (row.id == SettingsItems.ID_CLIPBOARD) {
                             config.clipboardRow
+                        } else if (profileLoading && row.id in PROFILE_ROWS) {
+                            MeDraftTexts.settingsKey(row.id)?.let { key ->
+                                { SettingsLoadingRow(texts.text(key), MeTags.SETTINGS_ROW_PREFIX + key, texts.text(LOADING_KEY)) }
+                            }
                         } else {
                             { SettingsRowView(deps, controller, row, version, state) }
                         }
@@ -666,8 +671,8 @@ fun SettingsScreen(config: SettingsConfig) {
 }
 
 /**
- * 账号资料区的加载状态（R1-06）：已登录且还没有本身份的 Me 快照时，加载中显示「加载中」，失败显示统一错误文案（5xxxx 带 trace6）与受读取闸门控制的【重试】；
- * 公共设置入口照常显示在下面。
+ * 账号资料区的加载失败（R1-06）：已登录且没读到本身份的资料时，显示统一错误文案（5xxxx 带 trace6）与受读取闸门控制的【重试】；公共设置入口照常显示在下面。
+ * 还在读的时候这里不出字，下面昵称、手机号两行的值先空着，等得久了画骨架。
  */
 @Composable
 private fun AccountStatus(
@@ -677,29 +682,14 @@ private fun AccountStatus(
     blocked: Boolean,
 ) {
     if (snapshot.identity != controller.identity || snapshot.me != null) return
-    val texts = deps.texts
-    when (snapshot.phase) {
-        MeSnapshot.ERROR -> {
-            androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.SETTINGS_ME_ERROR)) {
-                com.couli.core.designsystem.ErrorState(
-                    title = texts.text("me.load_failed"),
-                    message = snapshot.error?.message(texts),
-                    retry =
-                        com.couli.core.designsystem
-                            .StateAction(texts.text("me.retry"), enabled = !blocked) { controller.retryMe() },
-                    actionModifier = Modifier.testTag(MeTags.SETTINGS_ME_RETRY),
-                )
-            }
-        }
-
-        MeSnapshot.LOADING -> {
-            Text(
-                text = texts.text("me.loading"),
-                style = CouliTypography.footnote,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.testTag(MeTags.SETTINGS_ME_LOADING),
-            )
-        }
+    if (snapshot.phase == MeSnapshot.ERROR) {
+        MeLoadError(
+            snapshot.loadFailure,
+            deps.texts,
+            MeTags.SETTINGS_ME_ERROR,
+            enabled = !blocked,
+            actionModifier = Modifier.testTag(MeTags.SETTINGS_ME_RETRY),
+        ) { controller.retryMe() }
     }
 }
 
@@ -753,6 +743,9 @@ private fun SettingsRowView(
         minHeight = SETTINGS_ROW_MIN_HEIGHT,
     )
 }
+
+/** 值来自本人资料的两行。 */
+private val PROFILE_ROWS = setOf(SettingsItems.ID_NICKNAME, SettingsItems.ID_PHONE)
 
 /** 缓存大小按 KB / MB 取整（AC-S1-137）。 */
 fun cacheSize(bytes: Long): String {

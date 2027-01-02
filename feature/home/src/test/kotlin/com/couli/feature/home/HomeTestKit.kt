@@ -314,6 +314,7 @@ internal fun testDeps(
     bundled: () -> String? = { HomeTestKit.golden("default_home").toString() },
     images: ProductImageLoader? = HomeTestKit.images,
     io: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main.immediate,
+    unbuyable: (String, String) -> Boolean = { _, _ -> false },
 ): HomeDeps =
     HomeDeps(
         host = host,
@@ -330,6 +331,7 @@ internal fun testDeps(
         platform = "android",
         appVersion = appVersion,
         cardTexts = HomeTestKit.cardTexts,
+        unbuyable = unbuyable,
         dedupe = CardErrorDedupe(),
         io = io,
     )

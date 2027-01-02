@@ -1183,6 +1183,7 @@ object AppModule {
             serverForced = { update.onServerForced() },
             cardTexts = SearchDraftTexts,
             purchaseStatus = trade::platformStatus,
+            unbuyable = { platform, key -> trade.unbuyable.code(platform, key) != null },
             appVersion = BuildConfig.VERSION_NAME.substringBefore('-'),
         ).also { home ->
             home.connect()

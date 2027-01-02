@@ -44,6 +44,7 @@ internal class SearchVisualR1Host(
     lateinit var model: SearchViewModel
     var secondary = 0
     var muted = 0
+    var emphasis = 0
 
     fun launch(
         platform: String = "taobao",
@@ -78,6 +79,7 @@ internal class SearchVisualR1Host(
                 CouliTheme(darkTheme = false) {
                     secondary = CouliColors.textSecondary.toArgb()
                     muted = CouliColors.backgroundMuted.toArgb()
+                    emphasis = CouliColors.brandEmphasis.toArgb()
                     Box(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) { SearchScreen(config) }
                 }
             }

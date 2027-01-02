@@ -44,6 +44,9 @@ internal object AuthManageVisualFixtures {
 
     fun wording(name: String): String = code(name).getValue("wording").jsonPrimitive.content
 
+    /** 授权管理页上这个结果的文案键：表 B 给本页登记了场景子键（.auth_manage）的取场景子键，其余同 [wording]（BR-TEXT-14）。 */
+    fun pageWording(name: String): String = wording(name) + if (name in PAGE_SCENES) ".auth_manage" else ""
+
     fun bindings(name: String): JsonArray =
         data
             .getValue("bindings")
@@ -127,6 +130,9 @@ internal object AuthManageVisualFixtures {
 
     /** 断网 / 超时（传输失败，不带统一外壳）。 */
     fun offline(): ApiResult = ApiResult.TransportFailure(code("offline").getValue("transport").jsonPrimitive.content, null, null, false)
+
+    /** 08 BR-TEXT-14 表 B 登记了授权管理页场景子键的三个结果。 */
+    private val PAGE_SCENES = setOf("c30101", "c30102", "c30151")
 
     private fun ok(data: JsonObject): ApiResult = ApiResult.Success(data, "amv-trace-ok", null)
 }

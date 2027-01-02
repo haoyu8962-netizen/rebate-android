@@ -8,6 +8,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import com.couli.app.routing.PlaceholderRoutePage
 import com.couli.app.routing.RouteDestination
+import com.couli.app.shell.ShellTab
+import com.couli.app.shell.rememberTabAgain
 import com.couli.core.designsystem.CouliDialog
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.core.orders.OrderJson
@@ -128,7 +130,7 @@ private fun statusIcon(mark: OrderStatusMark): OrderAppealStatusIcon =
 /** 「我的」Tab 根。 */
 @Composable
 fun MeTabRoute(me: AppMe) {
-    MeTabScreen(me.deps, me.mask)
+    MeTabScreen(me.deps, me.mask, rememberTabAgain(ShellTab.ME))
 }
 
 /** 外壳上的全局界面：统一客服出口的半屏、撤回同意落盘失败的提示（鸿蒙 R2-04：在当前可见界面明确提示并可重试）。 */

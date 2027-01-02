@@ -193,7 +193,7 @@ class SearchInputExperienceTest {
     @Test fun backCancelsEditingAndPreservesTheCurrentResultsAndFilters() {
         host.launch()
         rule.onNodeWithTag(SearchTags.TAB_PREFIX + "pdd").performClick()
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").performClick()
+        host.sortBy("sales_desc")
         rule.onNodeWithTag(SearchTags.COUPON).performClick()
         val before = host.controller.state.value
         val input = rule.onNodeWithTag(SearchTags.INPUT)
@@ -235,7 +235,7 @@ class SearchInputExperienceTest {
     @Test fun newWordKeepsThePlatformAndResetsSortingAndFiltersInOneRequest() {
         host.launch()
         rule.onNodeWithTag(SearchTags.TAB_PREFIX + "jd").performClick()
-        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "sales_desc").performClick()
+        host.sortBy("sales_desc")
         rule.onNodeWithTag(SearchTags.COUPON).performClick()
         host.openPrice("10", "20")
         rule.onNodeWithTag(SearchTags.PRICE_CONFIRM).performClick()

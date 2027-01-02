@@ -308,10 +308,12 @@ fun PrivacyCenterScreen(config: PrivacyCenterConfig) {
             RowCard(
                 model.permissionRows.map { row ->
                     {
-                        NavRow(
-                            title = row.purposeKey?.let(texts::text) ?: row.type,
+                        PermissionNavRow(
+                            icon = permissionIcon(row.type),
+                            name = texts.text(row.nameKey),
+                            desc = row.descKey?.let(texts::text).orEmpty(),
+                            status = texts.text(row.statusKey),
                             tag = MeTags.PRIVACY_PERMISSION_PREFIX + row.type,
-                            value = texts.text(row.statusKey),
                             onClick = controller::openPermission,
                         )
                     }

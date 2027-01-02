@@ -36,6 +36,7 @@
     "contracts/fixtures/agent-streams/tool-failed.ndjson": "dd813827b3f2ae00273a28522268fb85ab39d77424e36049b9769b2bfa8f3643",
     "contracts/fixtures/agent-streams/unknown-card-page-guide.ndjson": "5cbff17f14822116e9c09fc3ed06d10e1635f617db15c57ce5a21cbf520e06cc",
     "contracts/fixtures/agent-streams/unknown-card.ndjson": "5ec8039c7a83687bc226b15cd57129aacc677f0ebc2ffccf900d07a6f0a6749c",
+    "contracts/home-schema.json": "dcabddf53a5e6d7d02da9feb2c88f998e2a0812b45feea1d9d896c925145a0b1",
     "contracts/openapi.json": "5059b144af8521887f8c7e6ef5c6666ccb2d1d3f84b45814c955938c918cbed3",
     "contracts/routes.json": "4e578baef05df6ae9da7eb4576a2c00ef5b9b7e34f802f33ec6eabfbd5c7e2d8",
     "contracts/texts.default.json": "fee1a0a8a88f58af1e45eb98644bac04a4e8e430eb8e2e8f5d1bec8bc2a510fd",

@@ -910,7 +910,7 @@ class DeleteAccountController(
         const val BIND_PHONE = "BindPhone"
         const val RATE_KEY = "error.42901"
         const val NETWORK_KEY = com.couli.core.me.MeDraftTexts.NETWORK_KEY
-        const val BAD_DATA_KEY = "error.50001"
+        const val BAD_DATA_KEY = MeErrors.LOAD_FAILED_DESC_KEY
         const val UNFINISHED_KEY = MeNotice.UNFINISHED_KEY
         const val ALREADY_DONE_KEY = "pending_confirm.already_done"
         const val CANCELLED_TOAST = "deletion.cancelled_toast"

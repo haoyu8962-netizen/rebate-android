@@ -13,7 +13,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 /**
- * 首页页面配置的解码（03 §6.1、§6.2 第 2 步，G01、G05、G07、G08、G12–G14、G21）。TODO(N-35)：首页 schema 不在锁定契约里，字段按 03 摘要与 rule-gaps 代拟。
+ * 首页页面配置的解码（03 §6.1、§6.2 第 2 步，G01、G05、G07、G08、G12–G14、G21）。字段的形状以锁定契约里的 `contracts/home-schema.json` 为准（HomeSchemaTest 拿它核对包内首页与共享用例）。
  *
  * 两段解码：页面级先把 `sections` 解成通用 JSON 数组（不是数组或 `version` 不是正整数 → 整页无效），再逐项按 `type` 解成强类型卡片。每项结果三选一：
  * - 保留（[HomePage.cards] / [HomePage.popup]）；

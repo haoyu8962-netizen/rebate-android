@@ -151,7 +151,7 @@ class Fu0730FundsGuardTest {
         // 「我的」余额卡重钉（BR-TEXT-10 细则「金额缺失」、BR-TEXT-01，规格 app-me §1）：只改 WalletComponents.kt——余额主卡加可选的不能提现原因
         // （withdrawReason）和失败时保留下半块（bottomOnFailure），默认都不变；钱包页预估几行提成共用的 WalletEstimateLines，画面不变；加 WalletBlockFailure。
         // 提现页都不用，金额规则没有改。文件数不变。旧值 e01e704c…321e
-        const val DESIGN_SYSTEM_DIGEST = "e7be1de19a94d2dc0d4e9f9ef87691114d5915739046b6a8e1c3faafbc62c59d"
+        const val DESIGN_SYSTEM_DIGEST = "51ac5930b1249dd0bfd8a5ba58339e2e4154cd2ea20b70869cea0e52459f9f7e"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

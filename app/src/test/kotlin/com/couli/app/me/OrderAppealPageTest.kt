@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -35,12 +36,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.routing.RouteDestination
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
+import com.couli.core.designsystem.SKELETON_MIN_STAY_MILLIS
 import com.couli.core.me.MeLocalStore
 import com.couli.core.me.OrderAppeal
 import com.couli.core.network.ApiCall
 import com.couli.core.network.ApiResult
 import com.couli.core.network.ErrorEffect
 import com.couli.core.network.ErrorEffectKind
+import com.couli.core.network.LocalRejectReason
 import com.couli.core.network.ReplayMode
 import com.couli.core.orders.OrderDraftTexts
 import com.couli.feature.me.AppealConfig
@@ -282,6 +286,93 @@ class OrderAppealPageTest {
         assertNoForm("第 2 页失败")
     }
 
+    private fun failsToLoad(
+        answer: ApiResult,
+        title: String,
+        message: String,
+    ) {
+        answer()
+        api.answers[GET_ORDER] = answer
+        launch()
+        assertTrue(has(MeTags.APPEAL_LOAD_ERROR))
+        rule.onNodeWithText(title).assertExists()
+        rule.onNodeWithText(message).assertExists()
+        rule.onNodeWithText(text("state.retry")).assertIsEnabled()
+        assertNoForm(title)
+    }
+
+    private fun transport(kind: String) = ApiResult.TransportFailure(kind, null, null, pendingKeyUnknown = false)
+
+    @Test fun offlineSaysThereIsNoNetwork() = failsToLoad(transport("disconnect"), text("net.unavailable"), text("net.unavailable.desc"))
+
+    @Test fun timeoutIsNotCalledOffline() = failsToLoad(transport("timeout"), text("state.load_failed.title"), text("state.timeout"))
+
+    @Test fun anUnreadableAnswerSaysItDidNotLoad() = failsToLoad(ok("{}"), text("state.load_failed.title"), text("state.load_failed.desc"))
+
+    @Test fun anErrorCodeUsesItsOwnSentence() {
+        answer()
+        api.answers[GET_ORDER] = failure(50401)
+        launch()
+        rule.onNodeWithText(text("state.load_failed.title")).assertExists()
+        val sentence = text("error.50401").replace("{trace6}", "050401")
+        assertTrue(sentence, shows(sentence))
+    }
+
+    @Test fun retryAfterAFailureOpensTheForm() {
+        failsToLoad(transport("timeout"), text("state.load_failed.title"), text("state.timeout"))
+        answer()
+        rule.onNodeWithText(text("state.retry")).performClick()
+        settle()
+        assertForm("重试读到了")
+    }
+
+    /** 页面还在、请求却被静默作废：不停在骨架，给提示和【重试】。 */
+    @Test fun aSilentlyDroppedOrderCanBeRetried() {
+        failsToLoad(DROPPED, text("state.load_failed.title"), text("me.unfinished"))
+        answer()
+        rule.onNodeWithText(text("state.retry")).performClick()
+        settle()
+        assertForm("重试读到了")
+    }
+
+    @Test fun aSilentlyDroppedListCanBeRetried() {
+        answer()
+        api.once(RiskVisualApi.LIST_APPEALS, DROPPED)
+        launch()
+        assertTrue(has(MeTags.APPEAL_LOAD_ERROR) && shows(text("me.unfinished")))
+        assertNoForm("申诉记录没读到")
+        rule.onNodeWithText(text("state.retry")).performClick()
+        settle()
+        assertForm("重试读到了")
+    }
+
+    private fun loadingSpoken() = rule.onAllNodes(spokenContains(text("state.loading"))).fetchSemanticsNodes().size
+
+    @Test fun aSlowOrderShowsASkeletonThatOnlyReadsLoading() {
+        rule.mainClock.autoAdvance = false
+        answer()
+        api.hold = CompletableDeferred()
+        api.holdOp = GET_ORDER
+        launch()
+        rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS / 2)
+        assertEquals("刚开始等先留空", 0, loadingSpoken())
+        rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS)
+        assertEquals("骨架只读一次", 1, loadingSpoken())
+        assertFalse("画面上没有这几个字", shows(text("state.loading")))
+        assertNoForm("还没读到")
+        rule.onRoot().captureRoboImage("src/test/snapshots/order-appeal-v/loading-light.png")
+        rule.runOnUiThread { api.hold?.complete(Unit) }
+        settle()
+        rule.mainClock.advanceTimeBy(SKELETON_MIN_STAY_MILLIS * 3)
+        assertEquals(0, loadingSpoken())
+        assertForm("读到后")
+    }
+
+    @Test fun timeoutSnapshot() {
+        failsToLoad(transport("timeout"), text("state.load_failed.title"), text("state.timeout"))
+        rule.onRoot().captureRoboImage("src/test/snapshots/order-appeal-v/load-timeout-light.png")
+    }
+
     @Test fun searchStopsAtTheLimitAndFallsBackToTheOrder() {
         api.answers[GET_ORDER] = ok(order(pending = true))
         api.answers[RiskVisualApi.LIST_APPEALS] = ok(list(next = "more"))
@@ -373,7 +464,7 @@ class OrderAppealPageTest {
         launch()
         assertTrue(shows(text("error.30701")))
         assertNoForm("30701")
-        assertFalse(shows(text("me.retry")))
+        assertFalse(shows(text("state.retry")))
         assertEquals("订单取不到就不再取列表", 0, api.count(RiskVisualApi.LIST_APPEALS))
     }
 
@@ -545,6 +636,7 @@ class OrderAppealPageTest {
 
     private companion object {
         const val ROUNDS = 4
+        val DROPPED: ApiResult = ApiResult.LocalReject(LocalRejectReason.CALL_CANCELLED)
         const val MIN_TOUCH = 48
         const val NOW = 1_760_000_000_000L
         const val ORDER = "ord-a"

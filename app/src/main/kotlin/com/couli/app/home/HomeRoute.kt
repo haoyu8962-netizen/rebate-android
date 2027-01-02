@@ -5,13 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.couli.app.shell.LocalTabAgain
 import com.couli.app.shell.ShellTab
+import com.couli.app.shell.rememberTabAgain
 import com.couli.feature.home.HomeSduiScreen
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 
 /**
  * 首页 Tab 的原生头部项（APP-11v G-V02）：由首页 Tab 的外壳（AppShell 的 TabRoot）按此刻的身份与剪贴板状态提供，[HomeRoute] 把它交给
@@ -39,8 +36,7 @@ fun HomeRoute(
     val header = LocalHomeNativeHeader.current
     // 这个身份的 LKG 作用域还在清理（R2-02）时暂时没有控制器：留空，清理完成后按新控制器重组
     val controller = observed ?: home.ensure() ?: return
-    val again = LocalTabAgain.current
-    val scrollToTop = remember(again) { again.filter { it == ShellTab.HOME }.map { } }
+    val scrollToTop = rememberTabAgain(ShellTab.HOME)
     key(controller.id) {
         HomeSduiScreen(
             controller = controller,

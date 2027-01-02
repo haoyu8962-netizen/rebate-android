@@ -6,6 +6,7 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
 import com.couli.feature.me.MeTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -329,6 +330,7 @@ class SettingsVisualSnapshotTest {
     ) {
         host.launch(session = session, public = public, dark = dark, fontScale = fontScale, profile = profile)
         assertTrue("设置页已显示", host.has(MeTags.SETTINGS_PAGE))
+        if (host.api.hold != null) rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
         shot(name)
     }
 

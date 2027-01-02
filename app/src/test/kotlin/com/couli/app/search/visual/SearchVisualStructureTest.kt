@@ -7,21 +7,20 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.product.readableText
-import com.couli.app.product.textLayout
 import com.couli.feature.search.SearchTags
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,20 +72,34 @@ class SearchVisualStructureTest {
         }
     }
 
-    @Test fun sortingIs14Over21RadioAndHas48Hit() {
+    @Test fun sortButtonShowsTheCurrentNameAndOpensFourCheckedRadioItems() {
         host.launch()
-        val sort = rule.onNodeWithTag(SearchTags.SORT_PREFIX + "relevance")
-        sort.assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
-        sort.fetchSemanticsNode().assertSearchTouch48()
-        val text = rule.onNodeWithText("综合", useUnmergedTree = true)
-        text.assertSearchFont(14f)
-        assertEquals(
-            21f,
-            text
-                .textLayout()
-                .layoutInput.style.lineHeight.value,
-            .1f,
-        )
+        val button = rule.onNodeWithTag(SearchTags.SORT)
+        button.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList)).assertTextEquals("综合排序")
+        button.fetchSemanticsNode().assertSearchTouch48()
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "relevance").assertDoesNotExist()
+        button.performClick()
+        val items =
+            listOf(
+                "relevance" to "综合排序",
+                "sales_desc" to "销量",
+                "final_price_asc" to "券后价从低到高",
+                "rebate_desc" to "返利从高到低",
+            )
+        items.forEach { (code, name) ->
+            val item = rule.onNodeWithTag(SearchTags.SORT_PREFIX + code)
+            item.assertTextEquals(name).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            item.fetchSemanticsNode().assertSearchTouch48()
+            if (code == "relevance") item.assertIsSelected() else item.assertIsNotSelected()
+        }
+        assertEquals("打开菜单不请求", 1, host.api.calls.size)
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "final_price_asc").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(SearchTags.SORT_PREFIX + "final_price_asc").assertDoesNotExist()
+        button.assertTextEquals("券后价从低到高")
+        assertEquals(2, host.api.calls.size)
+        host.sortBy("final_price_asc")
+        assertEquals("选同一项不重查", 2, host.api.calls.size)
     }
 
     @Test fun filterCapsulesAre32With48HitAndCheckboxRole() {
@@ -117,7 +130,8 @@ class SearchVisualStructureTest {
     @Test fun unavailableOnlyHasBackExplanationAndPaste() {
         host.launch("disabled")
         rule.onNodeWithTag(SearchTags.UNAVAILABLE).assertIsDisplayed()
-        rule.onNodeWithText("该平台暂不提供搜索，可以粘贴商品链接查返利").assertIsDisplayed()
+        rule.onNodeWithText("暂不提供搜索").assertIsDisplayed()
+        rule.onNodeWithText("可以粘贴商品链接查返利").assertIsDisplayed()
         listOf(SearchTags.INPUT, SearchTags.SUBMIT, SearchTags.CLEAR, SearchTags.RETRY, SearchTags.HISTORY_CLEAR).forEach {
             rule.onNodeWithTag(it).assertDoesNotExist()
         }
@@ -138,9 +152,7 @@ class SearchVisualStructureTest {
 
     private fun assertNoResultControls() {
         listOf("taobao", "jd", "pdd").forEach { rule.onNodeWithTag(SearchTags.TAB_PREFIX + it).assertDoesNotExist() }
-        listOf("relevance", "sales_desc", "final_price_asc", "rebate_desc").forEach {
-            assertTrue(rule.onAllNodesWithTag(SearchTags.SORT_PREFIX + it).fetchSemanticsNodes().isEmpty())
-        }
+        rule.onNodeWithTag(SearchTags.SORT).assertDoesNotExist()
         rule.onNodeWithTag(SearchTags.COUPON).assertDoesNotExist()
         rule.onNodeWithTag(SearchTags.PRICE).assertDoesNotExist()
     }

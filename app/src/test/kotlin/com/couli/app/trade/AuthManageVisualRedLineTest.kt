@@ -271,7 +271,7 @@ class AuthManageVisualRedLineTest {
             host.spoken.clear()
             host.api.sticky[GRANT] = AuthManageVisualFixtures.failure(code)
             host.launch("taobao_unbound")
-            val message = host.text(AuthManageVisualFixtures.wording(code))
+            val message = host.text(AuthManageVisualFixtures.pageWording(code))
             host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
             host.advance(500)
             assertEquals("$code：轻提示播报 1 次", 1, host.spoken.count { it == message })
@@ -287,7 +287,7 @@ class AuthManageVisualRedLineTest {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.grant("taobao_web_code")
         host.api.sticky[BIND] = AuthManageVisualFixtures.failure("c30151")
         host.launch("taobao_unbound")
-        val message = host.text(AuthManageVisualFixtures.wording("c30151"))
+        val message = host.text(AuthManageVisualFixtures.pageWording("c30151"))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         host.advance(500)
         assertEquals("30151：轻提示 1 次", 1, host.spoken.count { it == message })
@@ -470,6 +470,8 @@ class AuthManageVisualRedLineTest {
                     host.text(BLOCKED_KEY),
                     host.text(CONTACT_KEY),
                     host.text(REBIND_KEY),
+                    host.purpose("taobao"),
+                    host.purpose("pdd"),
                 )
             assertEquals("$name：页面文字只来自字典白名单（无账号名 / 昵称 / 头像 / 授权时间 / 京东）", emptySet<String>(), shown - allowed)
             val forbidden =
@@ -506,7 +508,7 @@ class AuthManageVisualRedLineTest {
         )
     }
 
-    /** G-A08（底版红）：读屏节点集合 = 返回、标题、「淘宝，已授权」一项、「拼多多，未授权」一项、【去授权】、底部说明；按钮不并进状态节点。 */
+    /** G-A08（底版红）：读屏节点集合 = 返回、标题、「淘宝，已授权」一项、「拼多多，未授权」一项、【去授权】、用途说明、底部说明；按钮不并进状态节点。 */
     @Test fun redLine9_readableNodeSetMergesNameAndStatus() {
         host.launch("normal")
         // 合并写法两种都认：mergeDescendants（Text = [名, 状态]）或整组 contentDescription「淘宝，已授权」——去标点后连读相同
@@ -518,6 +520,7 @@ class AuthManageVisualRedLineTest {
                 spoken(listOf(host.name("taobao"), host.text(AUTHORIZED_KEY))),
                 spoken(listOf(host.name("pdd"), host.text(UNAUTHORIZED_KEY))),
                 spoken(listOf(host.text(GRANT_KEY))),
+                spoken(listOf(host.purpose("pdd"))),
                 spoken(listOf(host.text(REBIND_KEY))),
             )
         assertEquals("读屏节点（合并树，含顺序；底版名与状态各一项，红）", want, nodes)

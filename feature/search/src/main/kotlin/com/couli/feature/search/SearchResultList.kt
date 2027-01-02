@@ -1,62 +1,50 @@
 package com.couli.feature.search
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.couli.core.designsystem.BuyButtonModel
 import com.couli.core.designsystem.BuyButtonState
-import com.couli.core.designsystem.CouliButton
-import com.couli.core.designsystem.CouliButtonSize
-import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
@@ -123,12 +111,9 @@ internal fun ResultList(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    AutoLoadMore(listState, state) { model.controller.loadMore() }
+    AutoLoadMore(listState, state, rows) { model.controller.loadMore() }
     RestoreScroll(model, listState, rows)
-    Column(modifier = Modifier.fillMaxSize()) {
-        ResultItems(model, state, texts, infoFocus, listState, results)
-        ScreenDisclaimer(listState, keyedCards, rows.columns)
-    }
+    ResultItems(model, state, texts, infoFocus, listState, results)
 }
 
 /** [ResultItems] 里的项数：提示 +（空态 + 推荐标题）+ 卡片 + 底部。 */
@@ -268,7 +253,7 @@ private fun listPosition(
     listState: LazyListState,
     state: SearchSnapshot,
 ): ListPosition {
-    // 提示行此刻没有内容（与 Notices、DisabledPasteSlot 一致）即零高度；空态与推荐标题总有内容
+    // 提示行此刻没有内容（与 Notices 一致）即零高度；空态与推荐标题总有内容
     val staleShown = state.stale && (state.phase == SearchPhase.CONTENT || state.phase == SearchPhase.EMPTY)
     val noticesEmpty = state.notice == null && !staleShown
     return ListPosition(
@@ -401,7 +386,7 @@ private fun RestoreScroll(
 
 @Suppress("LongParameterList") // 列表需要页面状态、文案、焦点表、滚动状态与卡片
 @Composable
-private fun ColumnScope.ResultItems(
+private fun ResultItems(
     model: SearchViewModel,
     state: SearchSnapshot,
     texts: SearchTexts,
@@ -417,8 +402,7 @@ private fun ColumnScope.ResultItems(
         state = listState,
         modifier =
             Modifier
-                .fillMaxWidth()
-                .weight(1f)
+                .fillMaxSize()
                 .testTag(SearchTags.RESULTS)
                 // 第 1 轮修复 R1-06：恢复期间手指按下即算用户接管（未移动也取消），按此刻视口记位置；不消费事件
                 .pointerInput(model) {
@@ -432,8 +416,7 @@ private fun ColumnScope.ResultItems(
     ) {
         item(key = "notices") {
             Column {
-                Notices(state, texts)
-                DisabledPasteSlot(model, state)
+                Notices(model, state, texts)
                 if (state.phase != SearchPhase.EMPTY) model.header?.Content()
             }
         }
@@ -468,59 +451,27 @@ private fun ColumnScope.ResultItems(
                 if (slots.count() < rows.columns) Spacer(Modifier.weight(1f))
             }
         }
-        item(key = "footer") { ListFooter(model, state, texts) }
+        item(key = "footer") {
+            Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
+                ListFooter(model, state, texts)
+                ListDisclaimer(cards)
+            }
+        }
     }
 }
 
 /**
- * 结果区底部常驻的口径说明（BR-PRICE-03 细则「列表每屏底部一次 + 单卡 i 图标」，A-R1-05）：不放在无限列表的最后一项里，固定在列表
- * 下方，每一屏都能看到；句子按这一屏可见的卡选（[pageDisclaimerLines]），还没有可见卡时按全部卡。内容太长（200% 字号）时自身可滚动。
- *
- * 占用高度不随可见卡片集合变化（A-R2-04，共性第 21 条）：按当前已加载结果可能用到的全部句子（[reservedDisclaimerLines]）预留高度
- * （不可见、不进读屏），可见的句子叠在上面。否则混排边界上「露出一张普通返利卡 → 说明区变高 → 列表变矮把它挤出去 → 说明区变矮 → 它
- * 又露出来」会反复重排。预留只在结果变化（翻页、换条件）时变。
+ * 列表末尾的口径说明（BR-PRICE-03 细则、app-search §2「搜索结果」）：跟在末行下面随列表滚动，出现一次，大字号下也能读全；还没到底、
+ * 正在加载、翻页失败时同样在。句子按已加载的卡选（[pageDisclaimerLines]），没有卡时不出。
  */
 @Composable
-private fun ScreenDisclaimer(
-    listState: LazyListState,
-    cards: List<Pair<String, MappedProductCard>>,
-    columns: Int,
-) {
-    val byKey = remember(cards) { cards.toMap() }
-    // 行的 key 是首张卡，两张卡都参与本屏口径说明。
-    val byRow = remember(cards, columns) { cards.chunked(columns).associate { row -> row.first().first to row.map { it.second } } }
-    val visible by remember(listState, byRow) {
-        derivedStateOf {
-            listState.layoutInfo.visibleItemsInfo
-                .flatMap { byRow[it.key].orEmpty() }
-                .ifEmpty { byKey.values.toList() }
-        }
-    }
-    val reserved = remember(byKey) { reservedDisclaimerLines(byKey.values.map { it.data.disclaimerKeys }) }
-    val lines = pageDisclaimerLines(visible.map { it.data.disclaimerKeys })
-    if (reserved.isEmpty()) return
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(CouliColors.backgroundCanvas)
-                .heightIn(max = DISCLAIMER_MAX_HEIGHT.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space2)
-                .testTag(SearchTags.DISCLAIMER),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // 预留高度：不画、不进读屏
-            DisclaimerFooter(
-                lines = reserved.mapIndexed { i, text -> DisclaimerLine(text, icon = if (i == 0) CouliIcons.info else null) },
-                modifier = Modifier.fillMaxWidth().alpha(0f).clearAndSetSemantics {},
-            )
-            DisclaimerFooter(
-                lines = lines.mapIndexed { i, text -> DisclaimerLine(text, icon = if (i == 0) CouliIcons.info else null) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
+private fun ListDisclaimer(cards: List<Pair<JsonObject, MappedProductCard>>) {
+    val lines = remember(cards) { pageDisclaimerLines(cards.map { it.second.data.disclaimerKeys }) }
+    if (lines.isEmpty()) return
+    DisclaimerFooter(
+        lines = lines.mapIndexed { i, text -> DisclaimerLine(text, icon = if (i == 0) CouliIcons.info else null) },
+        modifier = Modifier.fillMaxWidth().testTag(SearchTags.DISCLAIMER),
+    )
 }
 
 @Composable
@@ -596,7 +547,7 @@ private fun ResultCard(
     }
 }
 
-/** 列表底部：加载更多 / 翻页失败（错误文案 + trace6，再【重试】，H-R2-03）/ 到底；最后是页底口径说明（BR-PRICE-03）。 */
+/** 列表末行只有三种：翻页中的骨架、翻页失败（再【重试】，H-R2-03）、到底；滑到底自动加载，没有按钮。 */
 @Composable
 private fun ListFooter(
     model: SearchViewModel,
@@ -606,13 +557,7 @@ private fun ListFooter(
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         when {
             state.loadMoreError != null -> {
-                ErrorBlock(
-                    message = errorText(state.loadMoreError, state.platform, texts),
-                    retryLabel = texts.text(SearchKeys.RETRY),
-                    enabled = !state.blocked,
-                    onRetry = { model.controller.retry() },
-                    tag = SearchTags.LOAD_MORE_ERROR,
-                )
+                LoadMoreFailed(texts, enabled = !state.blocked, onRetry = { model.controller.retry() })
             }
 
             state.loadingMore -> {
@@ -620,18 +565,7 @@ private fun ListFooter(
                 SkeletonProductCard(description = texts.text(SearchKeys.LOADING), modifier = Modifier.testTag(SearchTags.LOAD_MORE))
             }
 
-            !state.endReached -> {
-                CouliButton(
-                    text = texts.text(SearchKeys.LOAD_MORE),
-                    onClick = { model.controller.loadMore() },
-                    variant = CouliButtonVariant.TEXT,
-                    size = CouliButtonSize.COMPACT,
-                    enabled = !state.blocked,
-                    modifier = Modifier.testTag(SearchTags.LOAD_MORE),
-                )
-            }
-
-            state.phase == SearchPhase.CONTENT -> {
+            state.endReached && state.phase == SearchPhase.CONTENT -> {
                 Text(
                     text = texts.text(SearchKeys.END),
                     style = CouliTypography.caption,
@@ -654,43 +588,35 @@ internal fun pageDisclaimerLines(cardKeys: List<List<String>>): List<String> {
     return (listOfNotNull(DisclaimerKeys.listFooterPriceKey(cardKeys)) + rebateKeys).mapNotNull(DisclaimerKeys::text)
 }
 
-/**
- * 说明区预留高度用的句子（A-R2-04）：已加载结果里任意一组可见卡可能用到的句子的并集——全部卡一起时的句子，加上每张卡单独可见时的句子
- * （混排时合并的价格句与单一价格句都算）。可见句子总是它的子集，所以叠在上面不会超出预留高度。
- */
-internal fun reservedDisclaimerLines(cardKeys: List<List<String>>): List<String> =
-    (pageDisclaimerLines(cardKeys) + cardKeys.flatMap { pageDisclaimerLines(listOf(it)) }).distinct()
-
 /** 滚到接近底部时自动加载下一页（还有更多、没在加载、没有翻页错误时）。 */
 @Composable
 private fun AutoLoadMore(
     listState: LazyListState,
     state: SearchSnapshot,
-    load: () -> Unit,
+    rows: SearchResultRows,
+    load: () -> Boolean,
 ) {
     val canLoad = !state.endReached && !state.loadingMore && state.loadMoreError == null && !state.blocked
-    // 用商品数去重；只切换列数会改变布局行数，不代表又加载了一页。
-    val cardCount by rememberUpdatedState(state.items.size)
-    var lastTotal by remember(state.round) { mutableIntStateOf(-1) }
+    // 每到一页只自动接一次，按这一页的请求序号去重：切换列数、移走一张卡都不算新的一页。
+    // 序号也要监听：到了一页但没有能显示的新卡时，列表不变、仍在底部，靠它接着取
+    val page by rememberUpdatedState(state.shownSeq)
+    val footer by rememberUpdatedState(rows.footer)
+    var loadedAfter by remember(state.round) { mutableStateOf<Long?>(null) }
     LaunchedEffect(listState, canLoad) {
         if (!canLoad) return@LaunchedEffect
         snapshotFlow {
             val info = listState.layoutInfo
             val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-            last >= info.totalItemsCount - 2 && info.totalItemsCount > 0
-        }.distinctUntilChanged().collect { nearEnd ->
-            if (nearEnd && lastTotal != cardCount) {
-                lastTotal = cardCount
-                load()
-            }
+            // 这一页的卡排好之后再看离底部多远
+            page.takeIf { info.totalItemsCount == footer + 1 && last >= footer - 1 }
+        }.distinctUntilChanged().filterNotNull().collect { shown ->
+            if (loadedAfter != shown && load()) loadedAfter = shown
         }
     }
 }
 
 /** 卡片的稳定键：product_key，金额未知卡用 link_id。 */
 internal fun cardKey(raw: JsonObject): String = raw.string("product_key") ?: raw.string("link_id") ?: raw.hashCode().toString()
-
-private const val DISCLAIMER_MAX_HEIGHT = 160
 
 /** 搜索结果卡购买按钮的 spm（页面.模块.坑位，03 §4.7）。 */
 private const val SPM_PREFIX = "search.result_list."

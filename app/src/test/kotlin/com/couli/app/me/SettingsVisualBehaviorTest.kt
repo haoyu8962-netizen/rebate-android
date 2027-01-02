@@ -2,10 +2,15 @@ package com.couli.app.me
 
 import android.app.Application
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
 import com.couli.core.me.account.AccountRaw
+import com.couli.core.network.ApiResult
 import com.couli.feature.me.MeTags
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.JsonObject
@@ -158,12 +163,33 @@ class SettingsVisualBehaviorTest {
         assertEquals(1, host.api.count(SettingsVisualApi.GET_ME))
     }
 
-    @Test fun meLoadingShowsLoadingTextAndPublicRows() {
+    /** 资料迟迟没读到：昵称、手机号两行的值是骨架，「加载中」只给读屏，画面上没有这几个字；公共入口照常。 */
+    @Test fun meLoadingShowsSkeletonValuesAndPublicRows() {
         host.api.hold = CompletableDeferred()
         host.launch()
-        host.settle("加载中") { host.has(MeTags.SETTINGS_ME_LOADING) }
+        host.settle("读取已发出") { host.api.count(SettingsVisualApi.GET_ME) == 1 }
+        rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
+        rule.waitForIdle()
+        rule.onAllNodesWithText(AppMeTexts.text("state.loading"), substring = true).assertCountEquals(0)
+        listOf(SettingsRows.NICKNAME, SettingsRows.PHONE).forEach { key ->
+            val row = rule.onNodeWithTag(MeTags.SETTINGS_ROW_PREFIX + key).fetchSemanticsNode()
+            assertEquals("行名，值还在读", setOf(AppMeTexts.text(key), AppMeTexts.text("state.loading")), row.spokenParts().toSet())
+        }
         assertTrue(host.has(MeTags.SETTINGS_ROW_PREFIX + SettingsRows.PRIVACY))
         assertEquals(1, host.api.count(SettingsVisualApi.GET_ME))
         host.api.hold?.complete(Unit)
+    }
+
+    /** 没有网络、读超时、答复解不开各有各的说法，不都说成没网。 */
+    @Test fun meFailureSaysWhatWentWrong() {
+        host.api.answers[SettingsVisualApi.GET_ME] = ApiResult.TransportFailure("timeout", null, null, false)
+        host.launch()
+        host.settle("超时") { host.has(MeTags.SETTINGS_ME_ERROR) }
+        assertEquals(1, host.count(AppMeTexts.text("state.load_failed.title")))
+        assertEquals(1, host.count(AppMeTexts.text("state.timeout")))
+        host.api.answers[SettingsVisualApi.GET_ME] = ApiResult.TransportFailure("disconnect", null, null, false)
+        host.tap(MeTags.SETTINGS_ME_RETRY)
+        host.settle("断网") { host.count(AppMeTexts.text("net.unavailable")) == 1 }
+        assertEquals(1, host.count(AppMeTexts.text("net.unavailable.desc")))
     }
 }

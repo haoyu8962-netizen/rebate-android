@@ -38,9 +38,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -292,6 +295,8 @@ private fun AlertButton(
 data class ActionMenuItem(
     val label: String,
     val destructive: Boolean = false,
+    /** 几选一的菜单（排序等）给当前项 true、其余 false：当前项打勾，读屏报单选与选中；普通操作菜单不给。 */
+    val selected: Boolean? = null,
 )
 
 /**
@@ -349,6 +354,8 @@ fun CouliAnchoredMenu(
     items: List<ActionMenuItem>,
     onSelect: (Int) -> Unit,
     onDismissRequest: () -> Unit,
+    /** 挂到第几项上（测试标记等）。 */
+    itemModifier: (Int) -> Modifier = { Modifier },
 ) {
     val fontScale = callerFontScale()
     DropdownMenu(
@@ -358,7 +365,7 @@ fun CouliAnchoredMenu(
         shape = RoundedCornerShape(CouliRadius.button),
     ) {
         WindowFontScale(fontScale) {
-            items.forEachIndexed { index, item -> ActionMenuRow(item) { onSelect(index) } }
+            items.forEachIndexed { index, item -> ActionMenuRow(item, itemModifier(index)) { onSelect(index) } }
         }
     }
 }
@@ -385,16 +392,40 @@ fun AnchoredMenuContent(
 @Composable
 private fun ActionMenuRow(
     item: ActionMenuItem,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val choice = item.selected
     DropdownMenuItem(
         text = { Text(text = item.label, style = CouliTypography.body) },
         onClick = onClick,
+        trailingIcon =
+            if (choice == true) {
+                { Icon(CouliIcons.check, contentDescription = null, modifier = Modifier.size(CouliSizes.iconMedium)) }
+            } else {
+                null
+            },
         colors =
             MenuDefaults.itemColors(
-                textColor = if (item.destructive) CouliColors.statusErrorText else CouliColors.brandEmphasis,
+                textColor =
+                    when {
+                        item.destructive -> CouliColors.statusErrorText
+                        choice == false -> CouliColors.textPrimary
+                        else -> CouliColors.brandEmphasis
+                    },
+                trailingIconColor = CouliColors.brandEmphasis,
             ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            modifier.fillMaxWidth().then(
+                if (choice == null) {
+                    Modifier
+                } else {
+                    Modifier.semantics {
+                        role = Role.RadioButton
+                        selected = choice
+                    }
+                },
+            ),
     )
 }
 

@@ -33,9 +33,8 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ErrorState
-import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.me.AppealCopy
 import com.couli.core.me.AppealForm
 import com.couli.core.me.AppealOutcome
@@ -76,7 +75,7 @@ data class AppealState(
     val checking: Boolean = false,
     val fieldError: Boolean = false,
     val error: MeNotice? = null,
-    val loadError: MeNotice? = null,
+    val loadError: MeLoadFailure? = null,
     /** 退出确认框的一次性编号（R1-02）；null = 没有显示。 */
     val logoutDialog: Long? = null,
     val version: Long = 0,
@@ -151,7 +150,7 @@ class AppealController(
             update {
                 it.copy(
                     phase = AppealState.ERROR,
-                    loadError = MeNotice(RATE_KEY, ++ids),
+                    loadError = MeErrors.loadFailure(MeNotice(RATE_KEY, ++ids)),
                     appeals = emptyList(),
                     checking = false,
                     version =
@@ -176,7 +175,8 @@ class AppealController(
             if (!current(request)) return@launch
             val me = (meResult as? ApiResult.Success)?.let { MeJson.me(it.data) }
             if (me == null) {
-                failed(MeReadFailure.handle(meResult, meProbe, gate, deps.env) { ++ids } ?: MeNotice(MeNotice.UNFINISHED_KEY, ++ids))
+                val failure = MeReadFailure.load(meResult, meProbe, gate, deps.env) { ++ids }
+                failed(failure ?: MeErrors.loadFailure(MeNotice(MeNotice.UNFINISHED_KEY, ++ids)))
                 return@launch
             }
             closeIfIneligible(me)
@@ -222,14 +222,14 @@ class AppealController(
     private fun AppealState.withoutDraft() = copy(input = "", fieldError = false, error = null)
 
     /** 读取失败：申诉摘要清空并重新发布（鸿蒙 R1-12），不把上一轮结论继续当最近一次结果；写好的说明留着，重试读完仍够格就回到表单。 */
-    private fun failed(notice: MeNotice) =
+    private fun failed(failure: MeLoadFailure) =
         update {
             it.copy(
                 phase = AppealState.ERROR,
                 appeals = emptyList(),
                 risk = null,
                 checking = false,
-                loadError = notice,
+                loadError = failure,
                 version = it.version + 1,
             )
         }
@@ -447,7 +447,7 @@ class AppealController(
 /** 找最近一条账户申诉的结果：都为空 = 读完了、确实没有；[capped] = 翻到页数上限仍没找到（同时给 [failure]）。 */
 internal class AccountAppealLookup(
     val latest: JsonObject? = null,
-    val failure: MeNotice? = null,
+    val failure: MeLoadFailure? = null,
     val capped: Boolean = false,
 )
 
@@ -478,12 +478,13 @@ internal suspend fun findAccountAppeal(
             (result as? ApiResult.Success)?.let { OrderAppeal.page(it.data) }
                 ?: return AccountAppealLookup(
                     failure =
-                        MeReadFailure.handle(result, probe, gate, deps.env, nextId) ?: MeNotice(MeNotice.UNFINISHED_KEY, nextId()),
+                        MeReadFailure.load(result, probe, gate, deps.env, nextId)
+                            ?: MeErrors.loadFailure(MeNotice(MeNotice.UNFINISHED_KEY, nextId())),
                 )
         AppealView.latestAccount(page.items)?.let { return AccountAppealLookup(latest = it) }
         cursor = page.nextCursor ?: return AccountAppealLookup()
     }
-    return AccountAppealLookup(failure = MeNotice(MeNotice.UNFINISHED_KEY, nextId()), capped = true)
+    return AccountAppealLookup(failure = MeErrors.loadFailure(MeNotice(MeNotice.UNFINISHED_KEY, nextId())), capped = true)
 }
 
 class AppealConfig(
@@ -529,6 +530,7 @@ fun AppealScreen(config: AppealConfig) {
     val canSubmit = controller.canSubmit()
     val layout = controller.layout()
     val content = state.phase == AppealState.CONTENT
+    val skeleton = rememberSkeletonVisible(state.phase == AppealState.LOADING)
     MeSubPage(
         tag = MeTags.APPEAL_PAGE,
         // G-R12：提交版式「申诉」，处理中 / 结果版式都是「申诉进度」（键已有）；返回在所有版式保留
@@ -540,7 +542,9 @@ fun AppealScreen(config: AppealConfig) {
         // R15 / R27：【提交申诉】与维持结果的【再次申诉】+ 出口行在白底固定栏（键盘弹起贴在键盘上，G-R22）
         bottomSurface = true,
         bottom =
-            if (layout == AppealView.SUBMIT && canSubmit) {
+            if (skeleton) {
+                null
+            } else if (layout == AppealView.SUBMIT && canSubmit) {
                 {
                     val version = state.version
                     CouliButton(
@@ -561,6 +565,10 @@ fun AppealScreen(config: AppealConfig) {
             },
     ) {
         when {
+            skeleton -> {
+                NoticeCardSkeleton(texts.text(LOADING_KEY), MeTags.APPEAL_LOADING)
+            }
+
             content && layout == AppealView.SUBMIT -> {
                 AppealSubmitBody(deps, controller, state, canSubmit, closed)
             }
@@ -574,17 +582,11 @@ fun AppealScreen(config: AppealConfig) {
             }
 
             state.phase == AppealState.ERROR -> {
-                androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.APPEAL_LOAD_ERROR)) {
-                    ErrorState(
-                        title = texts.text("me.load_failed"),
-                        message = state.loadError?.message(texts),
-                        retry = StateAction(texts.text("me.retry"), enabled = !readBlocked) { controller.load() },
-                    )
-                }
+                MeLoadError(state.loadError, texts, MeTags.APPEAL_LOAD_ERROR, enabled = !readBlocked) { controller.load() }
             }
 
             else -> {
-                Text(text = texts.text("me.loading"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+                Box(Modifier.testTag(MeTags.APPEAL_LOADING))
             }
         }
     }

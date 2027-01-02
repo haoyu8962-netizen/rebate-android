@@ -189,6 +189,8 @@ fun TopTabs(
     scrollable: Boolean = false,
     /** false：整排暂时不能切换（读屏报不可用），已选中的一项照常显示。 */
     enabled: Boolean = true,
+    /** 挂到第几项上（测试标记等）。 */
+    itemModifier: (Int) -> Modifier = { Modifier },
 ) {
     val indicator: @Composable TabIndicatorScope.() -> Unit = {
         TabRowDefaults.PrimaryIndicator(
@@ -204,6 +206,7 @@ fun TopTabs(
             Tab(
                 selected = selected,
                 onClick = { onSelect(index) },
+                modifier = itemModifier(index),
                 enabled = enabled,
                 selectedContentColor = CouliColors.brandEmphasis,
                 unselectedContentColor = CouliColors.textSecondary,

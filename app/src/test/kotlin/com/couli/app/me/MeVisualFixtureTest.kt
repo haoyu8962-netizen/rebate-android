@@ -47,7 +47,7 @@ class MeVisualFixtureTest {
     @Test fun gm18ExecutorFirst342LinesAreExactlyFrozen() {
         val source = File(MeVisualFixtures.root, "feature/me/src/main/kotlin/com/couli/feature/me/MeTabController.kt").readText()
         val prefix = source.lineSequence().take(342).joinToString("\n") + "\n"
-        assertEquals("70f382da3a9559944197ed61dfe23f3062ef6dc9121ff24f801c2b12b81b4f81", sha(prefix.toByteArray()))
+        assertEquals("a5751f6beb4f1646000e7d9d7adf291644ad754c20e880fe9c3bbb416f520341", sha(prefix.toByteArray()))
     }
 
     @Test fun protectedRuntimeAndSharedWalletDefaultHaveZeroChanges() {
@@ -60,15 +60,17 @@ class MeVisualFixtureTest {
                 // 换代时一并丢掉旧账号的服务类推送开关（BR-ID-13）。旧值 93cb7d78…6eb8
                 // 资料里的余额字段允许缺失（MeJson.page），任何页面读到资料都让旧摘要作废、再通知本页取新的，整页失败的标题与说明按原因分；
                 // 换代时摘要一起清空。限流、身份隔离没有变。旧值 9f2b714d…410f
+                // 限流时的加载失败改由共用的说法给出，显示不变。旧值 adb80535…2367
                 "feature/me/src/main/kotlin/com/couli/feature/me/MeRepository.kt" to
-                    "adb80535ce3f081c7607e91e73774658635c42cc0de5b46f09a2ed4852ad2367",
+                    "cf19c956454d83860f18b0fb99b334df66e5d61e0353d6577b85ddf210e40f07",
                 // 第 5 批删去 FindOrder 宫格，其他入口不变。
                 // 通知引导条加一个条件：服务类推送开着（BR-ID-13）。旧值 14eba263…dc6e
                 // 「更多服务」的本机缓存加进会话级数据名单 SESSION_ITEMS；别的没有变。旧值 e6b2fe52…20fb
                 // 隐私中心：撤回确认框与卡片说明按情形取句（BR-TEXT-14 表 D），「系统权限」没有条目时整节不显示（BR-ID-13 细则）；「我的」与设置没有变。旧值 28b8a4ed…a971
                 // 余额取不到时为空，由页面按「取不到」显示；多给一个「余额卡可以画」；宫格和入口规则没有变。旧值 28b8a4ed…a971
+                // 隐私中心权限一行多给名字键与用途键；「我的」与设置没有变。旧值 2da3f1bb…7d57
                 "core/me/src/main/kotlin/com/couli/core/me/MePresentation.kt" to
-                    "2da3f1bb903288fe9cd39ae21f51d7211670c63929b34cafcb2486c359e17d57",
+                    "b441c70eb209ff25195d25ce6d0c60f0f4730d8836576b3e392bdfde78b2ce68",
                 // modify_existing（#24）re-pin ruling D10-1670：FU-AND-STEPUP-SUMMARY Me 加 masked_phone（B1-02zzza）
                 // 第 4 批（B4 第四部分）：Me 多读一个字段 hidePromotion（getMe 的 invite_blocked_reason 是 self_minor 时为真，BR-INV-19），
                 // 默认 false；其余字段的解析没有变。 旧值 af5f873d…009f
@@ -81,7 +83,8 @@ class MeVisualFixtureTest {
                 // re-pin：令牌锁 07d8543（v0.5.4，加首页叠卡底色 color.deck.*，负责人 2026-12-18 同意加进令牌；旧 2d3f8c2c…64b2）
                 // re-pin：契约锁 f0fd67dd6（第七批升锁；旧 42cc5f80…99cf）
                 // re-pin：契约锁 6cfc8055f（第 4 批界面开工前升锁；旧 ee21f191…6a70）
-                "contract.lock" to "8ade2aac6d601f0a8c6f81aaca89c6ac7d095cdac29907b4dec4804cff351401",
+                // 首页契约 contracts/home-schema.json 加进快照，锁定的提交没有变。旧值 8ade2aac…1401
+                "contract.lock" to "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6",
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b
@@ -113,7 +116,8 @@ class MeVisualFixtureTest {
                 // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433
                 // 【撤回 AI 服务同意】该不该出由 agentRow 现给，不出时整组不画（BR-AI-13 细则），结果提示由 settingsNotice 交给设置页的页面级提示；其他页面没有变。
                 // 旧值 cb129171…50e1
-                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "d7d0533dc564d5c7acef7e2b71fd168a89b27bb63080936b4f66a0032bf47e4b",
+                // 停在「我的」再点一次「我的」的信号交给页面回到顶部；路由、参数和其他页面没有变。旧值 d7d0533d…7e4b
+                "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt" to "a9b77e47cf64f7a35c2400b1679ab4a86ea16ec206279a7c3dfb6d3871dc22b5",
                 // 第 6 批商品图存本机：清除缓存时图片目录交给图片缓存自己清，清完还能继续写。
                 // 「更多服务」：多一个取图端口，转给商品图加载器并核对摘要；清除缓存没有变。旧值 784c786d…352c
                 "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt" to

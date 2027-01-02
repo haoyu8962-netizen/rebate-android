@@ -10,7 +10,7 @@ import org.junit.Test
  * - AuthManageParts.kt（新视图件文件）连注释也不得出现执行器 / 配置 / 网络 / 授权流程 / 生命周期 / 弹层禁词；只管外观；恰一个 PlatformIcon(…SELECT)；
  *   键表纯函数 authManageToastIcon、自定义行布局 AuthRowLayout 在这里；
  * - AuthManage.kt 视图段（第 491 行之后，按内容锚点取）：执行器只经原样回调表达式；收 controller / config 的可组合函数仍只有 AuthManageScreen / RowItem /
- *   ErrorBlock；不新增 LaunchedEffect / SideEffect / 自动焦点 / live region；卡片走 couliCard、【去授权】PRIMARY、【联系客服】SECONDARY、轻提示带图标与警告色；
+ *   ErrorBlock；不新增 LaunchedEffect / SideEffect / 自动焦点 / live region；卡片走 couliCard、【去授权】与【联系客服】SECONDARY、轻提示带图标与警告色；
  * - 视图段与 Parts 不写中文字面量、不写文案键字面量（键一律经 AuthManageKeys / TradeKeys，不新增文案键）。
  * 底版：Parts 不存在 → 本组大多红；视图段的「不新增」类断言底版绿。
  */
@@ -98,7 +98,11 @@ class AuthManageVisualSourceContractTest {
             "LiveRegionMode",
         ).forEach { w -> assertEquals("视图段不得出现「$w」", 0, count(v, w)) }
         val refs = Regex("""\bcontroller(?:\.|::)([A-Za-z]+)""").findAll(v).map { it.groupValues[1] }.toSet()
-        assertEquals("视图段执行器成员只有 authorize / load / consumeToast（errorMessage 经伴生对象）", setOf("authorize", "load", "consumeToast"), refs)
+        assertEquals(
+            "视图段执行器成员只有 authorize / load / consumeToast / consumeReturn（errorMessage 经伴生对象）",
+            setOf("authorize", "load", "consumeToast", "consumeReturn"),
+            refs,
+        )
     }
 
     @Test fun onlyTheThreeOldComposablesTakeTheControllerOrConfig() {
@@ -113,19 +117,20 @@ class AuthManageVisualSourceContractTest {
         assertTrue("RowItem / ErrorBlock 仍在 AuthManage.kt", v.contains("private fun RowItem(") && v.contains("private fun ErrorBlock("))
     }
 
-    @Test fun viewUsesCouliCardPrimaryGrantSecondaryContactAndWarningToast() {
+    @Test fun viewUsesCouliCardSecondaryButtonsAndWarningToast() {
         val s = squeezed(view())
         assertTrue("A3：卡片 couliCard()（圆角 16 + 卡片阴影）", s.contains("couliCard("))
         assertEquals("A3：不再是 panel 24 无阴影底", 0, count(s, "RoundedCornerShape(CouliRadius.panel)"))
-        assertEquals("A9 / G-A05：【去授权】PRIMARY 恰一处", 1, count(s, "CouliButtonVariant.PRIMARY"))
+        assertEquals("A9：【去授权】是次按钮，本页没有实心主按钮", 0, count(s, "CouliButtonVariant.PRIMARY"))
         assertEquals("A10 / G-A06：【联系客服】不再是 TEXT", 0, count(s, "CouliButtonVariant.TEXT"))
-        assertEquals("SECONDARY：【联系客服】+【重试】", 2, count(s, "CouliButtonVariant.SECONDARY"))
-        assertEquals("COMPACT 三处不变", 3, count(s, "CouliButtonSize.COMPACT"))
+        assertEquals("SECONDARY：【联系客服】+【去授权】（【重试】由 ErrorState 给）", 2, count(s, "CouliButtonVariant.SECONDARY"))
+        assertEquals("COMPACT：【联系客服】+【去授权】", 2, count(s, "CouliButtonSize.COMPACT"))
         assertEquals("A12：轻提示不再 icon = null", 0, count(s, "icon=null"))
         assertEquals("A12：键表选图标", 1, count(s, "authManageToastIcon(toast.key)"))
         assertEquals("A12：警告色", 1, count(s, "iconTint=CouliColors.statusWarningText"))
         assertTrue("G-A11：行布局件", s.contains("AuthRowLayout("))
-        assertEquals("A14 / G-A09：错误态焦点只有现状一处", 1, count(s, "couliFocusTarget("))
+        assertEquals("A14：错误态焦点由 ErrorState 给，本页不另写", 0, count(s, "couliFocusTarget("))
+        assertEquals("A14：错误态用组件库 ErrorState", 1, count(s, "ErrorState("))
     }
 
     @Test fun g08MergesNameAndStatusInOneNode() {

@@ -27,6 +27,7 @@ import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +54,6 @@ import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.EntryGrid
 import com.couli.core.designsystem.EntryItem
 import com.couli.core.designsystem.ErrorAnnouncement
-import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.ErrorStateFocus
 import com.couli.core.designsystem.PageTitleBar
 import com.couli.core.designsystem.Skeleton
@@ -84,9 +84,12 @@ import com.couli.core.wallet.SendProbe
 import com.couli.core.wallet.WalletError
 import com.couli.core.wallet.WalletRoutes
 import com.couli.core.wallet.WithdrawTap
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -372,12 +375,14 @@ class MeTabController(
  *   → 宫格三组；资料加载失败显示错误态与【重试】（不回落游客）；下拉刷新；
  * - 游客：还没有登录 +【登录 / 注册】→ 宫格只有「帮助中心」「设置」（没有铃铛、余额卡与其他宫格）。
  * 返回本页、切 Tab 往返都保持滚动位置（滚动状态放在会话级的 [MeDeps.tabScroll]，按身份分开，R1-11）。大屏限宽 600 居中。
+ * [scrollToTop] 每发一次，页面平滑回到顶部（停在「我的」时再点「我的」）；不重新请求。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MeTabScreen(
     deps: MeDeps,
     mask: com.couli.core.clientcore.AmountMaskStore? = null,
+    scrollToTop: Flow<Unit> = emptyFlow(),
 ) {
     val identity by deps.env.identityFlow.collectAsStateWithLifecycle()
     // 每一次进入一个执行器（R1-03）：身份变了、或外壳在同步出口已让上一次进入离开（R2-01，[MeTabEntry.entry]）都重建
@@ -405,6 +410,7 @@ fun MeTabScreen(
     val texts = deps.texts
     val view = controller.view(snapshot, masked)
     val scroll = remember(identity) { deps.tabScroll.of(identity) }
+    LaunchedEffect(scroll, scrollToTop) { scrollToTop.collectLatest { if (scroll.value > 0) scroll.animateScrollTo(0) } }
     val eye = rememberMeEyeSpeaker(controller)
     val pullState = rememberPullToRefreshState()
     Box(
@@ -577,15 +583,13 @@ private fun MemberBody(
         }
 
         snapshot.phase == MeSnapshot.ERROR && snapshot.identity == controller.identity -> {
-            val failure = snapshot.loadFailure
-            Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.ME_ERROR)) {
-                ErrorState(
-                    title = texts.text(failure?.titleKey ?: MeErrors.LOAD_FAILED_KEY),
-                    message = failure?.notice?.message(texts),
-                    retry = StateAction(texts.text(RETRY_KEY), enabled = !blocked) { controller.refresh() },
-                    actionModifier = Modifier.testTag(MeTags.ME_RETRY),
-                )
-            }
+            MeLoadError(
+                snapshot.loadFailure,
+                texts,
+                MeTags.ME_ERROR,
+                enabled = !blocked,
+                actionModifier = Modifier.testTag(MeTags.ME_RETRY),
+            ) { controller.refresh() }
         }
 
         else -> {
@@ -949,5 +953,3 @@ private val SKELETON_GRID_HEIGHT = CouliSpacing.space16 + CouliSpacing.space12 +
 private const val AMOUNT_SHOWN = "me.amount_shown"
 private const val AMOUNT_HIDDEN = "me.amount_hidden"
 private const val VALUE_MISSING_KEY = "state.value_missing.a11y"
-private const val LOADING_KEY = "state.loading"
-private const val RETRY_KEY = "state.retry"

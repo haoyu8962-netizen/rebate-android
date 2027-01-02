@@ -96,6 +96,8 @@ class AppHome(
     private val serverForced: () -> Unit,
     private val cardTexts: ProductCardTexts,
     private val purchaseStatus: (String) -> String? = { null },
+    /** 这件商品（平台、product_key）这次使用里已经知道买不了（App 共用的记录，首页只读）。 */
+    private val unbuyable: (String, String) -> Boolean = { _, _ -> false },
     private val appVersion: String,
     private val clock: () -> Long = System::currentTimeMillis,
     private val timers: HomeTimers = MainHandlerTimers(),
@@ -420,6 +422,7 @@ class AppHome(
             appVersion = appVersion,
             cardTexts = cardTexts,
             purchaseStatus = purchaseStatus,
+            unbuyable = unbuyable,
             routes = routing::availableRoutes,
             dedupe = dedupe,
             io = io,
