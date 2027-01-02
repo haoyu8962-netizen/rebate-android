@@ -23,6 +23,7 @@ import com.couli.core.router.RouteRequest
 import com.couli.core.router.RouteSource
 import com.couli.core.router.SessionState
 import com.couli.core.tradejump.BaichuanAdapter
+import com.couli.feature.trade.AuthConfirmations
 import com.couli.feature.trade.AuthManageController
 import com.couli.feature.trade.AuthSheetCounter
 import com.couli.feature.trade.BindingChanges
@@ -131,6 +132,9 @@ class AppTrade(
     /** 「绑定变化」信号（FU-AND-TB-WEBCODE-B）：冷启动 / 晚到回跳绑定成功后发出；授权管理页订阅（[authManageController]）。 */
     val bindingChanges = BindingChanges()
 
+    /** 授权管理页的「正在确认授权结果」：按平台记，进程里一份；已提交的绑定在这里等结果，不随页面离开（[authManageController]）。 */
+    private val authConfirmations = AuthConfirmations(scope, ::identity)
+
     /** 冷启动恢复槽（FU-AND-TB-WEBCODE-B，设计稿 §6.4 第 6 步）：进程里一份，交给每个发起页的执行器（[purchaseController]）。 */
     val coldResume = ColdAuthResume()
 
@@ -194,6 +198,7 @@ class AppTrade(
         webCodeAttempts?.clear()
         webCodeInbox?.clear()
         coldResume.clear()
+        authConfirmations.clear()
         unbuyable.clear()
         baichuan.onSessionReset()
     }
@@ -205,6 +210,7 @@ class AppTrade(
     fun clearForEnvironmentSwitch() {
         webCodeInbox?.clear()
         coldResume.clear()
+        authConfirmations.clear()
         unbuyable.clear()
     }
 
@@ -323,7 +329,17 @@ class AppTrade(
     }
 
     fun authManageController(scope: CoroutineScope): AuthManageController =
-        AuthManageController(api, executor, ports, webCode, baichuan, scope, bindingChanges = bindingChanges, identity = ::identity)
+        AuthManageController(
+            api,
+            executor,
+            ports,
+            webCode,
+            baichuan,
+            scope,
+            bindingChanges = bindingChanges,
+            identity = ::identity,
+            confirmations = authConfirmations,
+        )
 
     /** App 回到前台 / 进入后台（AuthSheet 计数：后台 ≥ 1800 秒清零，BR-ID-18）。 */
     fun onAppForeground() = counter.onForeground()

@@ -42,6 +42,8 @@ internal object TradeDraftTexts : TradeTexts {
             "trade.buy_no_rebate" to "仍去购买（无返利）",
             // ---- AuthSheet / 关闭 / 失败 / 不可用（BR-ID-17 / 18 / 24）
             "trade.close" to "关闭",
+            // 授权管理页未授权行的用途说明（08 BR-TEXT-14 表 C）
+            "auth_manage.purpose" to "授权后，才能识别你在{platform_name}下的订单并计算返利",
             "trade.auth.reason" to "授权后，才能识别你在{platform_name}下的订单并计算返利",
             "trade.auth.privacy" to "只用于识别订单，不获取你的淘宝昵称、头像和账号名",
             "trade.auth_declined.title" to "未授权将无法获得返利",

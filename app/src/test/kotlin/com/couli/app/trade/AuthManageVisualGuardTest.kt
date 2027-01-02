@@ -81,7 +81,7 @@ class AuthManageVisualGuardTest {
         val m = lines.indexOfFirst { it.trim() == "val message = AuthManageController.errorMessage(state, texts)" }
         assertTrue("ErrorBlock 的 message 行仍在", m >= 0)
         assertEquals(
-            "message / focus / ErrorAnnouncement 三行逐字（去首尾空白）",
+            "message / ErrorState / title 三行逐字（去首尾空白）",
             base.text("errorHead"),
             joined(lines.subList(m, m + 3).map { it.trim() }),
         )

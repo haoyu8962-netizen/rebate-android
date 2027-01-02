@@ -361,17 +361,32 @@ class OpenPurchaseReviewR3Test {
         }
 
     @Test
-    fun r3_04_aTransportFailureShowsTheNetworkText() =
+    fun r3_04_aTransportFailureShowsTheLoadFailedText() =
         runTest {
-            val c = manage()
-            c.load()
-            runCurrent()
-            queries().single().result.complete(ApiResult.TransportFailure("io", null, null, false))
-            runCurrent()
-            val state = c.state.value
+            val (state, message) = listFails("io")
+            assertEquals("state.load_failed.desc", state.errorKey)
+            assertNull(state.errorTraceId)
+            assertEquals("内容没有加载出来，请重试", message)
+            assertFalse("不冒充服务端错误", message.contains("出了点问题"))
+        }
+
+    @Test
+    fun r3_04_aTimeoutShowsTheNetworkText() =
+        runTest {
+            val (state, message) = listFails("timeout")
             assertEquals(AuthManageController.NETWORK_KEY, state.errorKey)
             assertNull(state.errorTraceId)
-            assertEquals(DefaultTexts.text("buy.timeout"), AuthManageController.errorMessage(state, ContractTexts))
-            assertFalse("不冒充服务端错误", AuthManageController.errorMessage(state, ContractTexts).contains("出了点问题"))
+            assertEquals(DefaultTexts.text("buy.timeout"), message)
+            assertFalse("不冒充服务端错误", message.contains("出了点问题"))
         }
+
+    /** 列表没拿到响应（[kind]）：此刻的状态与错误态正文。 */
+    private fun TestScope.listFails(kind: String): Pair<AuthManageState, String> {
+        val c = manage()
+        c.load()
+        runCurrent()
+        queries().single().result.complete(ApiResult.TransportFailure(kind, null, null, false))
+        runCurrent()
+        return c.state.value to AuthManageController.errorMessage(c.state.value, ContractTexts)
+    }
 }

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,7 @@ import com.couli.app.trade.AuthManageVisualHost.Companion.GRANT_KEY
 import com.couli.app.trade.AuthManageVisualHost.Companion.LOADING_KEY
 import com.couli.app.trade.AuthManageVisualHost.Companion.REBIND_KEY
 import com.couli.app.trade.AuthManageVisualHost.Companion.UNAUTHORIZED_KEY
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
 import com.couli.feature.trade.AuthManageTags
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -71,11 +73,12 @@ class AuthManageVisualStructureTest {
 
     @Test fun a01LoadingFollowsTheSamePadding() {
         host.launch(bindings = null, wait = false)
-        val loading = host.textNode(host.text(LOADING_KEY))
-        assertNear("加载中仍贴左 16（G-A10 不改，只随边距）", 16f, loading.textBox().left, d)
-        assertNear("A1：加载中上沿距顶栏 8", 8f, loading.textBox().top - host.back().box().bottom, d, 1.5f)
-        assertEquals("加载中 14 次文字（不改）", 14f, loading.textStyle().fontSize.value, 0.01f)
-        assertTrue(sameColor(loading.textStyle().color.toArgb(), host.palette.secondary))
+        host.advance(SKELETON_DELAY_MILLIS + 100)
+        val loading = rule.onNode(hasContentDescription(host.text(LOADING_KEY)), useUnmergedTree = true).box()
+        assertNear("骨架卡左缘距页左 16（与列表卡同位）", 16f, loading.left, d)
+        assertNear("骨架卡右缘距页右 16", 16f, host.rootWidth() - loading.right, d)
+        assertNear("A1：骨架卡上沿距顶栏 8", 8f, loading.top - host.back().box().bottom, d, 1.5f)
+        assertEquals("不再写一句「加载中」的字，只给读屏", 0, host.countText(host.text(LOADING_KEY)))
     }
 
     @Test fun a02BarKeepsBackAndCentredHeading() {
@@ -117,7 +120,8 @@ class AuthManageVisualStructureTest {
     }
 
     @Test fun a03CardHasFourVerticalPaddingAndRowsTwelve() {
-        host.launch("normal")
+        // 未授权行名下还有一句用途说明：量行高用两行都已授权的
+        host.launch("all_active")
         val tb = host.inRow("taobao", host.name("taobao"))
         val pdd = host.inRow("pdd", host.name("pdd"))
         val card = host.cardOf(tb)
@@ -171,21 +175,25 @@ class AuthManageVisualStructureTest {
         assertNear("图标贴卡内左 16", 16f, icon.left - card.left, d, 1f)
     }
 
-    @Test fun a07AuthorizedHasSixteenCheckCirclePrimaryText() {
+    @Test fun a07AuthorizedIsAGreenChipWithASixteenCheckCircle() {
         host.launch("normal")
         val px = host.pixels()
         val status = host.inRow("taobao", host.text(AUTHORIZED_KEY))
         assertEquals("状态 14", 14f, status.textStyle().fontSize.value, 0.01f)
         assertTrue(
-            "A7：「已授权」主文字色（底版次文字，红）",
-            sameColor(status.textStyle().color.toArgb(), host.palette.primary),
+            "A7：「已授权」绿色字（规格 §2「勾 + 绿色浅底」）",
+            sameColor(status.textStyle().color.toArgb(), host.palette.successText),
         )
+        val text = status.textBox()
+        assertTrue("A7：字在绿色浅底上", sameColor(px.at(text.right + 4 * d, text.center.y), host.palette.successBackground, 3))
+        val card = host.cardOf(host.inRow("taobao", host.name("taobao")), px)
+        assertNear("浅底右缘贴卡内右 16", 16f, card.right - px.firstFromRight(text.center.y, host.palette.successBackground, card.right), d, 1f)
         val checks = host.node(host.row("taobao")).squareLeaves(14f, 18f).filter { it.right <= status.textBox().left + d }
         assertEquals("A7：「已授权」左侧恰一个 16 圆勾（底版无，红）：$checks", 1, checks.size)
         val check = checks.single()
         assertNear("圆勾与字间距 4", 4f, status.textBox().left - check.right, d, 1f)
-        assertTrue("圆勾是次文字色（深色 #B5ACA2 同令牌）", px.inkOf(check, host.palette.secondary) > 0)
-        assertEquals("圆勾不是成功绿（反）", 0, px.inkOf(check, host.palette.successText, 6))
+        assertTrue("圆勾与字同一绿色", px.inkOf(check, host.palette.successText) > 0)
+        assertEquals("圆勾不是次文字色（反）", 0, px.inkOf(check, host.palette.secondary, 6))
         val unauthorized = host.inRow("pdd", host.text(UNAUTHORIZED_KEY))
         assertTrue("「未授权」次文字色", sameColor(unauthorized.textStyle().color.toArgb(), host.palette.secondary))
         val pddName = host.inRow("pdd", host.name("pdd")).textBox()
@@ -199,14 +207,18 @@ class AuthManageVisualStructureTest {
 
     // ---------------------------------------------------------------- A9 【去授权】（G-A05）
 
-    @Test fun a09GrantIsSolidPrimaryTwelveAfterTheStatus() {
+    @Test fun a09GrantIsOutlinedTwelveAfterTheStatus() {
         host.launch("normal")
         val px = host.pixels()
         val button = host.node(host.grantTag("pdd"))
         val box = button.box()
         val sample = px.at(box.left + 6 * d, box.top + 4 * d)
-        assertTrue("A9 / G-A05：【去授权】实心主按钮底色（底版次按钮白底，红）", sameColor(sample, host.palette.buttonPrimary, 4))
-        assertFalse("不是白底描边次按钮（反）", sameColor(sample, host.palette.surface, 2))
+        assertTrue("A9：【去授权】白底（规格 §2「次按钮、描边」）", sameColor(sample, host.palette.surface, 3))
+        assertFalse("不是实心主按钮（反）", sameColor(sample, host.palette.buttonPrimary, 4))
+        assertTrue(
+            "A9：1px border.control 描边",
+            px.inkOf(Rect(box.left, box.center.y - 2 * d, box.left + 1.5f * d, box.center.y + 2 * d), host.palette.control, 8) > 0,
+        )
         val label = host.grantText("pdd")
         assertEquals("按钮字 14", 14f, label.textStyle().fontSize.value, 0.01f)
         assertEquals("按钮字 600", FontWeight.SemiBold, label.textStyle().fontWeight)
@@ -245,12 +257,12 @@ class AuthManageVisualStructureTest {
                         .map { it.text }
                 }.toSet()
         assertEquals(
-            "G-A14：行内只有平台名 / 未授权 / 去授权，不新增「授权中…」文字",
-            setOf(host.name("taobao"), host.text(UNAUTHORIZED_KEY), host.text(GRANT_KEY)),
+            "G-A14：行内只有平台名 / 未授权 / 去授权 / 用途说明，不新增「授权中…」文字",
+            setOf(host.name("taobao"), host.text(UNAUTHORIZED_KEY), host.text(GRANT_KEY), host.purpose("taobao")),
             texts,
         )
         val sample = host.pixels().at(button.box().left + 6 * d, button.box().top + 4 * d)
-        assertTrue("授权中仍是主按钮底色（loading 不是 disabled 外观）", sameColor(sample, host.palette.buttonPrimary, 4))
+        assertTrue("授权中仍是描边白底（loading 不是 disabled 外观）", sameColor(sample, host.palette.surface, 3))
     }
 
     @Test fun a16RateLimitedGrantsUseTheDisabledToken() {

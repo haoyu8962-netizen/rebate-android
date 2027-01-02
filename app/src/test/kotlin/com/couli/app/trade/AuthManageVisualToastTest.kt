@@ -64,7 +64,7 @@ class AuthManageVisualToastTest {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.grant("taobao_web_code")
         host.api.sticky[BIND] = AuthManageVisualFixtures.failure("c30151")
         host.launch("taobao_unbound")
-        val message = host.text(AuthManageVisualFixtures.wording("c30151"))
+        val message = host.text(AuthManageVisualFixtures.pageWording("c30151"))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         assertWarningToast(message)
     }
@@ -90,7 +90,7 @@ class AuthManageVisualToastTest {
     @Test fun g07ToastSitsAtTheBottomTwoAndAHalfSecondsAndSpeaksOnce() {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.failure("c30101")
         host.launch("taobao_unbound")
-        val message = host.text(AuthManageVisualFixtures.wording("c30101"))
+        val message = host.text(AuthManageVisualFixtures.pageWording("c30101"))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         val toast = host.textNode(message).textBox()
         val grant = host.node(host.grantTag("taobao")).touch()
@@ -130,7 +130,7 @@ class AuthManageVisualToastTest {
     private fun grantFailure(name: String) {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.failure(name)
         host.launch("taobao_unbound")
-        val message = host.text(AuthManageVisualFixtures.wording(name))
+        val message = host.text(AuthManageVisualFixtures.pageWording(name))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         assertWarningToast(message)
         assertEquals("$name：不拉起授权、不外跳", 0, host.ports.launches)

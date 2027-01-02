@@ -87,7 +87,7 @@ class AuthManageVisualAdaptationTest {
         listOf("taobao" to AUTHORIZED_KEY, "pdd" to UNAUTHORIZED_KEY).forEach { (p, key) ->
             val merged =
                 rule
-                    .onAllNodes(naming(p) and within(host.row(p)), useUnmergedTree = false)
+                    .onAllNodes(naming(p) and within(host.row(p)) and !textMatcher(host.purpose(p)), useUnmergedTree = false)
                     .fetchSemanticsNodes()
             assertEquals("$p 名在行块的合并树里恰一项", 1, merged.size)
             val leading = host.readOrder().count { n -> host.spokenOf(n).firstOrNull()?.startsWith(host.name(p)) == true }
@@ -99,6 +99,7 @@ class AuthManageVisualAdaptationTest {
         }
         val grant = rule.onNode(hasTestTag(host.grantTag("pdd")), useUnmergedTree = false).fetchSemanticsNode()
         assertEquals("【去授权】单独一项、只读自己的字", listOf(host.text("auth_manage.action.authorize")), host.spokenOf(grant))
+        assertEquals("用途说明单独一项", 1, host.readOrder().count { host.spokenOf(it) == listOf(host.purpose("pdd")) })
     }
 
     @Test fun g08BlockedOrderIsRowThenNoticeThenContact() {
@@ -245,7 +246,7 @@ class AuthManageVisualAdaptationTest {
     fun font200W320ToastKeepsSixteenOnBothSides() {
         host.api.sticky[GRANT] = AuthManageVisualFixtures.failure("c30101")
         host.launch("taobao_unbound", fontScale = 2f)
-        val message = host.text(AuthManageVisualFixtures.wording("c30101"))
+        val message = host.text(AuthManageVisualFixtures.pageWording("c30101"))
         host.toastAfter(message) { host.tap(host.grantTag("taobao")) }
         val text = host.textNode(message)
         text.assertTextFully()
@@ -285,12 +286,14 @@ class AuthManageVisualAdaptationTest {
         assertTrue("页底 canvas（深 #171513）", sameColor(px.at(4 * d, card.center.y), host.palette.canvas, 3))
         assertTrue("卡片 surface（深 #24211E）", sameColor(px.at(card.left + 8 * d, card.center.y), host.palette.surface, 3))
         val status = host.inRow("taobao", host.text(AUTHORIZED_KEY))
-        assertTrue("「已授权」主文字（深 #F2EEE6）", sameColor(status.textStyle().color.toArgb(), host.palette.primary))
+        assertTrue("「已授权」绿色字（深）", sameColor(status.textStyle().color.toArgb(), host.palette.successText))
+        val chip = px.at(status.textBox().right + 4 * d, status.textBox().center.y)
+        assertTrue("「已授权」绿色浅底（深）", sameColor(chip, host.palette.successBackground, 3))
         val checks = host.node(host.row("taobao")).squareLeaves(14f, 18f).filter { it.right <= status.textBox().left + d }
         assertEquals("深色仍有 16 圆勾", 1, checks.size)
-        assertTrue("圆勾次文字色（深 #B5ACA2）", px.inkOf(checks.single(), host.palette.secondary) > 0)
+        assertTrue("圆勾与字同一绿色（深）", px.inkOf(checks.single(), host.palette.successText) > 0)
         val grant = host.node(host.grantTag("pdd")).box()
-        assertTrue("主按钮 #C44820（深同）", sameColor(px.at(grant.left + 6 * d, grant.top + 4 * d), host.palette.buttonPrimary, 4))
+        assertTrue("【去授权】描边次按钮底色（深）", sameColor(px.at(grant.left + 6 * d, grant.top + 4 * d), host.palette.surface, 3))
     }
 
     @Test
@@ -328,11 +331,12 @@ class AuthManageVisualAdaptationTest {
     private fun assertRowRule(p: String) {
         val name = host.inRow(p, host.name(p))
         assertEquals("$p 平台名一行", 1, name.lines())
+        // 「已授权」是一块左右各留 8 的浅底：外缘在字右 8
         val trailing =
             if (host.has(host.grantTag(p))) {
                 host.node(host.grantTag(p)).box()
             } else {
-                host.inRow(p, host.text(AUTHORIZED_KEY)).textBox()
+                host.inRow(p, host.text(AUTHORIZED_KEY)).textBox().let { it.copy(right = it.right + 8 * d) }
             }
         val card = host.cardOf(name)
         assertNear("$p 尾组贴卡内右 16", 16f, card.right - trailing.right, d, 1.5f)
