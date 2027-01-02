@@ -11,7 +11,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardDraftTexts.kt",
-      "h": "778e1e37c9289b0bd19fbe8e9b93d453e5418277631a2d995eeee4843775b1e3"
+      "h": "f1915c71160032575c131f7c06661815200a97b3234799a62469b222e931c608"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ClipboardScreens.kt",
@@ -31,11 +31,11 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/search/SearchDraftTexts.kt",
-      "h": "09e4ad52dd4b36e7b13da2cdfd857963af82eccd20acafb62143200efd6552ae"
+      "h": "fc4f74ef4bff33f4f508dbe8b07e3abd3a7bbed8cf57215a85b8aba5168a791d"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "26bbb1bb85de567a327e2d4de134969ca91149e1425c3fd56cf0ea0f89afc8b7"
+      "h": "6d87a7bfd9319f0342d126b3da4df4ca4ad06d795d4e824cff87a939b6c218f1"
     },
     {
       "p": "contract.lock",
@@ -343,7 +343,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceComponents.kt",
-      "h": "1b0e92c0540833ec43a242eee4e2a1c61913cc87c8823b2eb05833d565d56010"
+      "h": "994c7d1bfe6c455581fd8f41c515601e85ba5ead389185be59d6720b5f16a920"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/PriceModels.kt",
@@ -359,7 +359,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductCardMapper.kt",
-      "h": "428005b632cbbe13ba565f3f9e230a4d3a63f2811786af115c12b18ad4d7eb23"
+      "h": "712bfc6102c7c8c7f5c7b0c0d49e587f66af11a55b19f2bb7d51b7127a65040b"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ProductDetailState.kt",
@@ -547,7 +547,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManage.kt",
-      "h": "6830bb2ec7b41788dceb47da88683b3d59a556e1afd2264b43f5ecc11eabe205"
+      "h": "7f4410f0e88196550f3fafaf7d338a588cfbf0cee2bcfc1fa171790c67679d96"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/AuthManageFocus.kt",
@@ -559,7 +559,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenPurchaseController.kt",
-      "h": "2ecdf2f728850da32a138af1bdc236a078c7710c8d2a149a6464352923cb390f"
+      "h": "8806ba224eab8f11e33cbfbe30653e16e40d6829c3384759048f97aa2ff400fc"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/OpenTradeLogic.kt",
@@ -567,7 +567,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt",
-      "h": "083aee81aa08c4f7b9f64ad4dc9034e33b76f36ea14cdb31d9263fac113ea34e"
+      "h": "e06d87995c0615f00e8f88996b0536128936d2c59423284f4200ee5b1b52a121"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt",
@@ -583,7 +583,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt",
-      "h": "b154f4aec0e12d3f0a8c825f8cc8eb23596b6b273c991f6f0204f32af13f592e"
+      "h": "37925d1d7bb18f40d514b941aff0811c5fe80c4b8894289526f7b5ef0f7eff3d"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeAttempts.kt",

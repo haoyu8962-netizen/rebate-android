@@ -27,6 +27,8 @@ class AppStartup(
         if (state is EnvironmentGate.State.Blocked) {
             Log.e(TAG, "environment cleanup failed; app is blocked until retry succeeds", state.cause)
         }
+        // 同意隐私政策之前不请求文字字典，同意后补取
+        privacy.onConclusionChanged { config.syncDictionary() }
         // 先只读 LKG：隐私闸门要拿线上版本比对（BR-ID-12）
         config.loadLocalIfReady()
         // 隐私闸门（03 §4.4：环境 → 隐私 → Tab）：读本机隐私决定、比对当前版本；已同意当前版本且环境已就绪才初始化 SDK。

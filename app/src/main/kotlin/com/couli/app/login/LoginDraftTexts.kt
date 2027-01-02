@@ -1,8 +1,8 @@
 package com.couli.app.login
 
 import com.couli.app.clipboard.ClipboardDraftTexts
+import com.couli.core.clientcore.TextTable
 import com.couli.feature.login.LoginTexts
-import com.couli.generated.DefaultTexts
 
 /**
  * 登录页与退出登录里契约 texts.default.json 还没有的文案键（APP-05a rule-gaps TEXT-01，对应 N-26）。照设计稿 Login、LoginAgreeConfirm、
@@ -75,24 +75,17 @@ internal object LoginDraftTexts : LoginTexts {
             "login.deletion.ok" to "知道了",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable({ DRAFTS[it] ?: ClipboardDraftTexts.DRAFTS[it] })
 
-    /** 先取契约字典，再取草稿；带 {变量} 的契约文案（没有给值）用它的 fallback。缺键返回空串。 */
-    override fun text(key: String): String {
-        // 剪贴板的集中草稿表（TODO(N-30)）兜底：设置页里挂的剪贴板开关等外壳页面经这里取字
-        val raw = DefaultTexts.text(key) ?: DRAFTS[key] ?: ClipboardDraftTexts.DRAFTS[key] ?: DefaultTexts.fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
+    /**
+     * 契约字典在前，本表与剪贴板草稿表（设置页里挂的剪贴板开关等经这里取字，TODO(N-30)）在后；下发的文字先于它们（[TextTable]，BR-TEXT-12）。
+     * 缺键返回空串。
+     */
+    override fun text(key: String): String = TABLE.text(key)
 
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback（BR-TEXT-14：缺变量回退）。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = DefaultTexts.text(key) ?: DRAFTS[key] ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }

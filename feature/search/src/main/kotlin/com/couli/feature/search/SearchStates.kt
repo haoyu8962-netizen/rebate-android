@@ -85,7 +85,7 @@ internal fun SearchBody(
             val paste = model.config.pasteAction?.invoke()
             Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(CouliSpacing.space4)) {
                 EmptyState(
-                    title = texts.format(SearchKeys.SEARCH_DISABLED_ONLY, emptyMap()),
+                    title = texts.text(SearchKeys.SEARCH_DISABLED_ONLY),
                     message = paste?.let { texts.text(SearchKeys.PASTE_NOTE) },
                     action = paste?.let { StateAction(texts.text(SearchKeys.PASTE_LINK), enabled = it.enabled, onClick = it.onClick) },
                     modifier = Modifier.padding(top = PAGE_STATE_TOP.dp).testTag(SearchTags.UNAVAILABLE),

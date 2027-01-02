@@ -1,14 +1,14 @@
 package com.couli.core.wallet
 
+import com.couli.core.clientcore.TextTable
 import com.couli.core.designsystem.CouliFormat
-import com.couli.generated.DefaultTexts
 
 /** 钱包类页面取文案的接口（BR-TEXT-12：页面不写中文，只取键）。生产为 [WalletDraftTexts]（契约字典优先，草稿兜底）。 */
 interface WalletTexts {
     /** 不带变量的文案；带 {变量} 的文案按 fallback（BR-TEXT-14）；缺键为空串。 */
     fun text(key: String): String
 
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback；没有 fallback 时去掉未填的占位。 */
+    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback；没有 fallback 时为空串，不显示。 */
     fun format(
         key: String,
         vars: Map<String, String>,
@@ -266,29 +266,18 @@ object WalletDraftTexts : WalletTexts {
             "withdraw.sla_text" to "人工审核，工作日 24 小时内处理，节假日顺延",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable(DRAFTS::get, DRAFT_FALLBACKS::get)
 
-    private fun raw(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key]
+    override fun has(key: String): Boolean = TABLE.raw(key) != null
 
-    private fun fallback(key: String): String? = DefaultTexts.fallback(key) ?: DRAFT_FALLBACKS[key]
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    override fun has(key: String): Boolean = raw(key) != null
-
-    override fun text(key: String): String {
-        val raw = raw(key) ?: fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
-
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = raw(key) ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }
 
 /** 一行带变量的文案（键 + 变量；金额变量是整数分，渲染时才交给 [CouliFormat]）。 */

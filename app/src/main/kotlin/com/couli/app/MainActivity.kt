@@ -235,6 +235,8 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) authReturns.stopped()
         // 导航票据（APP-12 G09）：真正进入后台算一次（回前台后，进后台之前发起的请求得到 10006 不再导航）
         if (!isChangingConfigurations) appRouting.navTickets.onBackground()
+        // 配置的自动重拉进后台就停，回前台重新拉（旋转等重建不算）
+        if (!isChangingConfigurations) config.onBackground()
         // 旋转等配置变更的重建不算回前台
         skipNextForeground = isChangingConfigurations
     }

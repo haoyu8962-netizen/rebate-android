@@ -150,7 +150,7 @@ private fun TimelineAmount(
     key: String,
     mask: AmountMask,
 ) {
-    val label = texts.format(key, emptyMap()).trim()
+    val label = texts.text(key).trim()
     val spoken = label + PriceTerms.SPOKEN_PAUSE + if (mask.hidden) mask.spoken else texts.text(OrderUi.MISSING_SPOKEN_KEY)
     WholeNumberText(
         text = texts.format(key, mapOf("amount" to if (mask.hidden) mask.mask else OrderUi.MISSING)),
@@ -278,5 +278,5 @@ private fun timelineLabel(
     if (row.node == OrderTimelineNode.CREDIT_EXPECTED && row.monthText != null) {
         texts.format("order_timeline.credit_expected_month", mapOf("credit_period" to row.monthText!!))
     } else {
-        texts.format(row.labelKey, emptyMap()).trim()
+        texts.text(row.labelKey).trim()
     }

@@ -153,7 +153,8 @@ object RequestHeaderPolicy {
     /**
      * 基本模式匿名白名单（BR-ID-11）：配置、搜索、商品详情、帮助与规则文章列表、首页（getPage、listPageSectionItems，D10-607；
      * 不带 X-Device-Id 时服务端给全量发布版本）、协议版本（getAgreementVersion：公开文本、不带设备号，两份清单只能靠它发现线上新版）。
-     * TODO(N-19): GET /v1/dict 在锁定 openapi 里没有 operationId；基本模式文章详情（getArticle，需区分协议 / 帮助类别）未定，暂不放行（rule-gaps 第 2 条）。
+     * 不含 getDict：基本模式与同意前不取文字字典，用包内文字（BR-TEXT-12）。
+     * TODO(N-19): 基本模式文章详情（getArticle，需区分协议 / 帮助类别）未定，暂不放行（rule-gaps 第 2 条）。
      */
     val BASIC_MODE_ALLOWED: Set<String> =
         setOf("getConfig", "searchProducts", "getProduct", "listArticles", "getPage", "listPageSectionItems", "getAgreementVersion")

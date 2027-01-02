@@ -53,8 +53,10 @@ class Fu0730FundsGuardTest {
                 // 重钉：说明句改用契约字典，去掉不再用的草稿句，加到账时间与三步进度的说法。旧值 acba4a6c…7cba
                 // 重钉：钱包首页的草稿键增删（暂停原因与到期时间、新用户说明），提现页的键没有变。旧值 acba4a6c…7cba
                 // 重钉：实名单独同意、收款账号风控说明、二次验证号码句改读契约字典的键，对应草稿与不再显示的几句草稿一并删除；提现文案没有改
+                // 重钉（BR-TEXT-12 后台改的文字下发到 App）：取字和填变量改走统一入口 TextTable，缺变量又没有备用句时整句不显示；
+                // 草稿的键和句子一个没动，金额格式化也没有改。旧值 bbc6fb95…8db0
                 "core/wallet/src/main/kotlin/com/couli/core/wallet/WalletTexts.kt" to
-                    "bbc6fb95f370b67c3d472ab4461af6553dfd294e48e190ed2d3766e1a9ed8db0",
+                    "ee97588a74d552deb5b58334db881a1d76c8ea02ff5ee24c7ad2e968da6c7e8a",
             )
         expected.forEach { (path, sha) -> assertEquals("零改动：$path", sha, sha256(File(root, path).readBytes())) }
     }
@@ -157,7 +159,11 @@ class Fu0730FundsGuardTest {
         // 和次按钮可点开关（dismissEnabled，默认可点），新增半屏暂时不收返回的 HoldSheetBack；钱包和提现不用，画面不变。文件数不变。旧值 c1dfbf75…c7e0
         // 同一次还改了 CouliButtons.kt：购买流程对按钮的覆盖 BuyButtonOverride 加可选的自有点击动作（onClick，默认无，仍是购买），给商品卡的
         // 【复制淘口令】用；浅橙小胶囊按钮折成几行时圆角停在 24，一行时不变。钱包和提现没有购买按钮，也不用浅橙小胶囊，画面与点击不变。
-        const val DESIGN_SYSTEM_DIGEST = "b10e1426a77fad8bf1f54eb7f21f3fe73ec025af3c27fc74f654bdd24b6afc6f"
+        // 后台改的文字下发到 App（BR-TEXT-12）重钉：只改 PriceComponents.kt 一行——给「天猫」标签选颜色时，后台改过的字和包内那一句都认；
+        // 没有下发时颜色不变，钱包和提现不用这个标签。文件数不变。旧值 51ac5930…9f7e
+        // 取价提示（BR-PRICE-11）重钉：只改 ProductCardMapper.kt 取「价格可能已变化」那一行字的办法——没有取价时间时直接用不带时间的那一句；
+        // 价格、券、返利怎么取、怎么格式化都没有动。文件数不变。旧值 65231ec5…064d
+        const val DESIGN_SYSTEM_DIGEST = "5ef229de2cb1b44a8fe5db5c23ad325a6edab4580ea005d095669129101c7b4e"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

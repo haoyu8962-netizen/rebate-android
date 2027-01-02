@@ -55,7 +55,11 @@ data class BridgeOriginsLastGood(
  * 配置与 LKG（03 §4.3）：
  * - 冷启动（[onColdStart]）：同步读 LKG 文件（最近一次成功的 /v1/config data），再后台拉取；没有 LKG 用包内配置 [bundled]。
  * - 回前台（[onForeground]）：带 If-None-Match（本进程最近一次成功响应的 ETag）拉取；304 时内容不变。
- * - 拉取成功：先写 LKG 文件，再换当前配置与 ETag；拉取失败、304 都不动当前配置与 LKG。
+ * - 拉取成功：先写 LKG 文件，再换当前配置与 ETag；拉取失败不动当前配置与 LKG；304 只刷新取回时刻（saved_at）。
+ * - 过期（[enforceMaxAge]，02 §10）：取回时刻距今超过 lkg_max_age_sec、取回时刻在未来（设备时间往回拨）或没有，以及只有包内默认时，生效配置换成
+ *   保守值（[ConfigResolver.conservative]：购买按维护中、AI 入口关），直到一次拉取成功（200 或有效的 304）。判出来就一直算过期：拉取失败、
+ *   设备时间改回来都不解除。只在读本机、发起拉取、拉取没成功时判一次（[expired]），不随每次取值变，已经点下的购买不会中途被它打断。
+ *   保守值只在取生效配置与 [purchaseStatus] 时叠上去，存着的各层（包括包内）都是原始值：没过期的配置缺某一项时照常回落到包内原始值。
  * - 同一时刻最多一个在途拉取（在途时再回前台不另发）；作废后（[clearForEnvironmentSwitch]）晚到的结果丢弃。
  * - 可观察流 [snapshots]；按层取值见 [searchStatus]、[linkPatterns]（[ConfigResolver]）。
  *
@@ -77,7 +81,7 @@ data class BridgeOriginsLastGood(
  *
  * 「清除缓存」不清这里（03 §4.3）；切换环境时由清理入口调 [clearForEnvironmentSwitch]（03 §3.6）。线程安全。
  */
-@Suppress("TooManyFunctions") // 冷启动、回前台、结果处理、按层取值与环境清理逐项一个入口
+@Suppress("LongParameterList", "TooManyFunctions") // 读写、拉取、时钟、验签逐项注入；冷启动、回前台、结果处理、按层取值与环境清理逐项一个入口
 class ConfigStore(
     private val readFile: () -> String?,
     private val writeFile: (String?) -> Unit,
@@ -89,11 +93,24 @@ class ConfigStore(
      * 不通过返回 null。缺省一律拒（白名单恒空）。
      */
     private val verifyBridgeOrigins: (config: JsonObject, lastGoodVersion: Long?) -> BridgeOriginsLastGood? = { _, _ -> null },
+    /**
+     * 过期与「只有包内默认」按保守值（02 §10）。App 一律打开（AppModule.appConfig）；缺省关是给测试的：那里常把 [bundled] 直接当作
+     * 已经下发的配置。
+     */
+    private val enforceMaxAge: Boolean = false,
 ) {
     private val lock = Any()
+
+    /** 包内原始值。它是从接口示例生成的，购买写着 on；没有拉到过配置时不能照用，由 [effective] 叠保守值。 */
     private val bundledObject: JsonObject = ConfigResolver.parseObject(bundled) ?: JsonObject(emptyMap())
 
     private var current: JsonObject? = null
+
+    /** 生效的那一份配置最近一次被服务端确认（200 或有效的 304）的时刻，随 LKG 保存；没有、或判过过期为 null。 */
+    private var confirmedAt: Long? = null
+
+    /** 拉到过的那份配置判过过期（随 LKG 去掉取回时刻，重开 App 也算）；只有一次成功的拉取（200、有效的 304）或切换环境清掉它。 */
+    private var lapsed = false
     private var etag: String? = null
     private var lkg: JsonObject? = null
     private var lastPatterns: JsonObject? = null
@@ -132,7 +149,7 @@ class ConfigStore(
     /** 逐个快照的同步监听（[onEachSnapshot]，FU-AND-0714 第 2 轮评审 R2-05）。 */
     private val snapshotListeners = CopyOnWriteArrayList<(ConfigSnapshot) -> Unit>()
 
-    private val mutableSnapshots = MutableStateFlow(ConfigSnapshot(bundledObject, ConfigSourceRaw.BUNDLED))
+    private val mutableSnapshots = MutableStateFlow(ConfigSnapshot(effective(), ConfigSourceRaw.BUNDLED))
 
     /** 当前生效的配置（每次换层或换内容时发出）。 */
     val snapshots: StateFlow<ConfigSnapshot> = mutableSnapshots.asStateFlow()
@@ -142,6 +159,17 @@ class ConfigStore(
 
     /** 当前生效的配置来自哪一层：current / lkg / bundled。 */
     val sourceRaw: String get() = synchronized(lock) { sourceLocked() }
+
+    /** 生效配置已过期、或只有包内默认：此刻用的是保守值。 */
+    val expired: Boolean get() = synchronized(lock) { expiredLocked() }
+
+    /** 后台下发的自定义文字（texts）；没有成功拉到过配置时为空，包内默认里的示例不算。 */
+    val deliveredTexts: Map<String, String> get() = texts
+
+    @Volatile private var texts: Map<String, String> = emptyMap()
+
+    /** 服务端给过的 dict_version；只有包内默认时为 null。 */
+    val dictVersion: String? get() = synchronized(lock) { (current ?: lkg)?.let(ConfigResolver::dictVersionIn) }
 
     /** 可信 H5 源（N-22）：上次可用白名单的 origins；没有为空（WebPage 不打开）。 */
     val trustedOrigins: List<String> get() = synchronized(lock) { lastGoodOrigins?.origins.orEmpty() }
@@ -160,10 +188,12 @@ class ConfigStore(
         synchronized(lock) {
             val stored = runCatching { readFile() }.getOrNull()?.let(::decode)
             lkg = stored?.data
+            if (current == null) confirmedAt = stored?.savedAt
             lastPatterns = stored?.patterns ?: stored?.data?.let(ConfigResolver::linkPatternsIn)
             lastSearch = stored?.let { it.search ?: searchIn(it.data) }.orEmpty()
             // 带字段的 LKG 是本 App 验过后才写的，直接用；升级前的旧 LKG（没有该字段）用它的 data 现验一次
             lastGoodOrigins = stored?.let { it.bridgeOrigins ?: verifyLocked(it.data, null) }
+            checkAgeLocked()
             publishLocked()
         }
         notifyListeners()
@@ -259,6 +289,16 @@ class ConfigStore(
         }
 
     /**
+     * 平台的购买状态 features.platform_status：生效配置 → 包内；都没有为 null。过期时除了还没开放的平台，一律是维护中
+     * （包括配置里没列出的平台）。
+     */
+    fun purchaseStatus(platformKey: String): String? =
+        synchronized(lock) {
+            val listed = listOf(effective(), bundledObject).firstNotNullOfOrNull { ConfigResolver.purchaseStatusIn(it, platformKey) }
+            if (expiredLocked() && listed != ConfigResolver.PURCHASE_NOT_LAUNCHED) ConfigResolver.PURCHASE_MAINTENANCE else listed
+        }
+
+    /**
      * 各层的链接形态表，按优先级排列：当前 → 上一次成功 → 包内（JSON 文本，缺层不列）。调用方按自己的口径整表校验，取第一张有效的
      * （APP-04 三端共性第 18 条：坏表整表回落，不逐条合并）。
      */
@@ -298,6 +338,8 @@ class ConfigStore(
                     lastPatterns = null
                     lastSearch = emptyMap()
                     lastGoodOrigins = null
+                    confirmedAt = null
+                    lapsed = false
                     publishLocked()
                 }
             }
@@ -323,6 +365,7 @@ class ConfigStore(
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // 拉取器同步抛错按拉取失败结算，不让在途标记卡住
     private fun startFetch() {
+        if (synchronized(lock) { lapseLocked() }) notifyListeners()
         val id: Long
         val gen: Long
         val ifNoneMatch: String?
@@ -353,7 +396,7 @@ class ConfigStore(
             if (inFlight != id || generation != gen) return
             inFlight = null
             waiting = takeWaitersLocked()
-            changed = applyLocked(id, reply)
+            changed = applyLocked(id, reply) || lapseLocked()
             again = pendingFresh
             pendingFresh = false
         }
@@ -364,8 +407,9 @@ class ConfigStore(
 
     /**
      * 结算一次拉取（在锁内）：200 换内容并推进确认编号；有效的 304（本进程已有当前配置时才会带 If-None-Match，同一时刻只有一个在途
-     * 拉取、环境切换会作废在途结果，所以结算时 current 仍是发出时那一份）只推进确认编号，内容、LKG、ETag 都不变（APP-06a H-R3-01：
-     * search_disabled 分界之后的确认据此恢复明确为 on 的平台）；没有当前配置时的 304 与失败不改任何内容。返回是否要通知监听方。
+     * 拉取、环境切换会作废在途结果，所以结算时 current 仍是发出时那一份）推进确认编号、刷新取回时刻，内容与 ETag 不变（APP-06a H-R3-01：
+     * search_disabled 分界之后的确认据此恢复明确为 on 的平台），过期过的解除并发布快照；没有当前配置时的 304 与失败不改任何内容。返回是否
+     * 要通知监听方。
      */
     @Suppress("ReturnCount") // 304、非成功、内容不是对象逐项提前结束
     private fun applyLocked(
@@ -373,8 +417,14 @@ class ConfigStore(
         reply: ConfigReply,
     ): Boolean {
         if (reply.kindRaw == ConfigReply.NOT_MODIFIED) {
-            if (current == null) return false
+            val confirmed = current ?: return false
             appliedId = id
+            confirmedAt = clock()
+            runCatching { writeFile(encode(confirmed, lastPatterns, lastSearch, lastGoodOrigins)) }
+            if (lapsed) {
+                lapsed = false
+                publishLocked()
+            }
             return true
         }
         if (reply.kindRaw != ConfigReply.OK) return false
@@ -385,6 +435,7 @@ class ConfigStore(
         // 上次可用白名单（N-22）：每次 200 都用当前上次可用的 version 验新文档（缺字段、旧数组形状也交给验签方判拒）；
         // 通过才替换，不通过保留原值——LKG 里照旧写原值，失败值不写成上次可用（AC-S1-180 ②）
         val bridgeOrigins = verifyLocked(body, lastGoodOrigins?.version) ?: lastGoodOrigins
+        confirmedAt = clock()
         // 先写 LKG 再换内存。写盘失败时文件仍是上一份成功配置；本次响应本身有效，照样作为当前配置与最近一次成功配置使用
         runCatching { writeFile(encode(body, patterns, search, bridgeOrigins)) }
         current = body
@@ -394,11 +445,46 @@ class ConfigStore(
         lastSearch = search
         lastGoodOrigins = bridgeOrigins
         appliedId = id
+        lapsed = false
         publishLocked()
         return true
     }
 
-    private fun effective(): JsonObject = current ?: lkg ?: bundledObject
+    /** 生效配置。保守值只在这里叠到整份配置上。 */
+    private fun effective(): JsonObject {
+        val stored = current ?: lkg ?: bundledObject
+        return if (expiredLocked()) ConfigResolver.conservative(stored) else stored
+    }
+
+    /** 从没拉到过，或拉到的那份判过过期。 */
+    private fun expiredLocked(): Boolean = enforceMaxAge && (lapsed || (current == null && lkg == null))
+
+    /**
+     * 看一次时间：没有取回时刻、取回时刻在未来、超过时限就记下过期（[lapsed]）。这里只会记下，不会解除。记下时把存着的取回时刻一并去掉：
+     * 重开 App 读到的就是没有取回时刻，仍算过期，不会因为设备时间改回来又放开。写盘失败不影响本进程的结论。
+     */
+    private fun checkAgeLocked() {
+        val fetched = current ?: lkg
+        if (!enforceMaxAge || lapsed || fetched == null) return
+        val confirmed = confirmedAt
+        val age = confirmed?.let { clock() - it }
+        lapsed = age == null || age < 0 || age > ConfigResolver.maxAgeMillisIn(fetched)
+        if (!lapsed || confirmed == null) return
+        confirmedAt = null
+        // 文件里只去掉取回时刻，别的原样：这里没有拉取成功，不借机补写、换写任何一项
+        runCatching {
+            readFile()?.let(ConfigResolver::parseObject)?.let { stored -> writeFile(JsonObject(stored - KEY_SAVED_AT).toString()) }
+        }
+    }
+
+    /** 看一次时间；刚好在这次变成过期就换生效配置并返回 true（调用方在锁外通知）。 */
+    private fun lapseLocked(): Boolean {
+        val before = lapsed
+        checkAgeLocked()
+        if (lapsed == before) return false
+        publishLocked()
+        return true
+    }
 
     private fun sourceLocked(): String =
         when {
@@ -410,6 +496,7 @@ class ConfigStore(
     @Suppress("TooGenericExceptionCaught", "SwallowedException") // 监听方出错不影响配置本身与其他监听方
     private fun publishLocked() {
         val snapshot = ConfigSnapshot(effective(), sourceLocked())
+        texts = (current ?: lkg)?.let(ConfigResolver::textsIn).orEmpty()
         mutableSnapshots.value = snapshot
         snapshotListeners.forEach { listener ->
             try {
@@ -434,6 +521,7 @@ class ConfigStore(
 
     private class Stored(
         val data: JsonObject,
+        val savedAt: Long?,
         val patterns: JsonObject?,
         val search: Map<String, String>?,
         val bridgeOrigins: BridgeOriginsLastGood?,
@@ -454,7 +542,7 @@ class ConfigStore(
         val fields =
             linkedMapOf(
                 KEY_FORMAT to JsonPrimitive(FORMAT),
-                KEY_SAVED_AT to JsonPrimitive(clock()),
+                KEY_SAVED_AT to JsonPrimitive(confirmedAt),
                 KEY_DATA to data,
             )
         patterns?.let { fields[KEY_PATTERNS] = it }
@@ -476,7 +564,8 @@ class ConfigStore(
             (root[KEY_SEARCH] as? JsonObject)?.let { stored ->
                 searchIn(JsonObject(mapOf("features" to JsonObject(mapOf("search_status" to stored)))))
             }
-        return Stored(data, patterns, search, (root[KEY_BRIDGE_ORIGINS] as? JsonObject)?.let(::decodeLastGood))
+        val savedAt = (root[KEY_SAVED_AT] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toLongOrNull()
+        return Stored(data, savedAt, patterns, search, (root[KEY_BRIDGE_ORIGINS] as? JsonObject)?.let(::decodeLastGood))
     }
 
     /** LKG 里的上次可用白名单：version 为非负整数、origins 为非空字符串数组才算形状完整，否则按没有（冷启动改用 data 现验）。 */

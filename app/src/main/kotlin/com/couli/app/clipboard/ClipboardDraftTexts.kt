@@ -1,6 +1,6 @@
 package com.couli.app.clipboard
 
-import com.couli.generated.DefaultTexts
+import com.couli.core.clientcore.TextTable
 
 /**
  * 剪贴板识别（APP-07）里契约 texts.default.json 还没有的文案键（规则空白 G11，needs.md N-30）：照规划原文（BR-TEXT-14、BR-INV-04）或设计稿
@@ -42,23 +42,14 @@ internal object ClipboardDraftTexts {
             "clipboard.prompt.detail.more" to "等 {count} 个",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable(DRAFTS::get)
 
-    /** 先取契约字典，再取草稿；带 {变量} 的文案（没有给值）用 fallback。缺键返回空串。 */
-    fun text(key: String): String {
-        val raw = DefaultTexts.text(key) ?: DRAFTS[key] ?: DefaultTexts.fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    fun text(key: String): String = TABLE.text(key)
 
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback（BR-TEXT-14：缺变量回退）。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = DefaultTexts.text(key) ?: DRAFTS[key] ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }

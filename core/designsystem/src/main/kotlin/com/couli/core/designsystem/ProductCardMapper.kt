@@ -108,6 +108,7 @@ object ProductCardMapper {
     private const val SHOP_TMALL = "tmall"
     private const val AMOUNT_NAME = "amount"
     private const val AMOUNT_VAR = "{$AMOUNT_NAME}"
+    private const val TIME_NAME = "time"
     private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
 
     /** 包内契约字典（锁内 texts.default.json）：调用方 texts 给不出 btn.buy 时用。 */
@@ -229,13 +230,15 @@ object ProductCardMapper {
         return quoted.format(if (quoted.toLocalDate() == today) QUOTE_HOUR_MINUTE else QUOTE_MONTH_DAY_MINUTE)
     }
 
+    /** 降级时的取价提示（BR-PRICE-11）：有取价时间用带时间的整句；没有就用不带时间的那一句，不从带时间的句子里截。 */
     private fun staleQuoteNotice(
         texts: ProductCardTexts,
         time: String?,
-    ): String {
-        // 页面取字可能已去掉占位符，这时从包内字典取完整模板。
-        val template = texts.text(ProductCardKeys.QUOTE_TIME).takeIf { "{time}" in it } ?: BUNDLED.text(ProductCardKeys.QUOTE_TIME)
-        return if (time == null) template.substringAfter(" · ") else template.replace("{time}", time)
+    ): String? {
+        if (time == null) return texts.text(ProductCardKeys.PRICE_STALE).takeIf(String::isNotEmpty)
+        val vars = mapOf(TIME_NAME to time)
+        // 调用方没有这一句时取契约字典的
+        return texts.format(ProductCardKeys.QUOTE_TIME, vars).takeIf { time in it } ?: BUNDLED.format(ProductCardKeys.QUOTE_TIME, vars)
     }
 
     /**

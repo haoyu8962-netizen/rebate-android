@@ -496,18 +496,16 @@ class AppTrade(
         private const val PAGE = "ProductDetail"
         private const val HELP_ROUTE = "Help"
 
-        /** 生效配置（ConfigStore 的快照：冷启动是 LKG 或包内，拉取成功后是当前）里的平台购买状态；快照缺这一项时取包内。 */
+        /** 生效配置（冷启动是 LKG 或包内，拉取成功后是当前；过期按维护中，[ConfigStore.purchaseStatus]）里的平台购买状态；缺这一项时取包内。 */
         fun platformStatusIn(
             store: ConfigStore?,
             platform: String,
         ): String? {
-            val current = store?.snapshots?.value?.data
+            store?.purchaseStatus(platform)?.let { return it }
             val bundled = runCatching { Json.parseToJsonElement(BundledConfig.dataJson) as? JsonObject }.getOrNull()
-            return listOfNotNull(current, bundled).firstNotNullOfOrNull { layer ->
-                (((layer["features"] as? JsonObject)?.get("platform_status") as? JsonObject)?.get(platform) as? JsonPrimitive)
-                    ?.takeIf { it.isString }
-                    ?.content
-            }
+            return (((bundled?.get("features") as? JsonObject)?.get("platform_status") as? JsonObject)?.get(platform) as? JsonPrimitive)
+                ?.takeIf { it.isString }
+                ?.content
         }
     }
 }

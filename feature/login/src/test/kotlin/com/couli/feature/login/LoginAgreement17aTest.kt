@@ -42,16 +42,16 @@ class LoginAgreement17aTest {
     }
 
     @Test
-    fun missingAndOverlappingLinksAreDroppedAndFirstOccurrenceWins() {
+    fun missingAndOverlappingLinksAreDroppedAndEveryOccurrenceIsLinked() {
         val text = "《用户协议》《隐私政策》《用户协议》"
         val sentence =
             AgreementSentence.of(
                 text,
                 linkedMapOf("first" to "《用户协议》", "overlap" to "用户协议", "missing" to "《不存在》", "privacy" to "《隐私政策》"),
             )
-        assertEquals(listOf("first", "privacy"), sentence.spans.map { it.type })
-        assertEquals(0, sentence.spans.first().start)
-        assertEquals(text.indexOf("《隐私政策》"), sentence.spans.last().start)
+        assertEquals(listOf("first", "privacy", "first"), sentence.spans.map { it.type })
+        assertEquals(listOf("《用户协议》", "《隐私政策》", "《用户协议》"), sentence.spans.map { text.substring(it.start, it.end) })
+        assertEquals(listOf(0, text.indexOf("《隐私政策》"), text.lastIndexOf("《用户协议》")), sentence.spans.map { it.start })
     }
 
     @Test

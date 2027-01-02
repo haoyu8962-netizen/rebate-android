@@ -499,7 +499,8 @@ private fun platformTagColor(
     name: String,
     platformCode: String?,
 ): Color? {
-    val tmall = name == DefaultTexts.text(ProductCardKeys.TAG_TMALL)
+    // 这里只能凭标签上的字认天猫，字可以由后台改（BR-TEXT-12），所以包内那一句也认
+    val tmall = name == DefaultTexts.text(ProductCardKeys.TAG_TMALL) || name == DefaultTexts.bundled(ProductCardKeys.TAG_TMALL)
     return when (if (tmall && platformCode == null) Platform.TAOBAO.raw else badgeIconCode(name, platformCode)) {
         Platform.TAOBAO.raw -> if (tmall) CouliColors.platformTagTmall else CouliColors.platformTagTaobao
         Platform.JD.raw -> CouliColors.platformTagJd

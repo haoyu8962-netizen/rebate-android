@@ -1,14 +1,14 @@
 package com.couli.core.me
 
+import com.couli.core.clientcore.TextTable
 import com.couli.core.wallet.WalletDraftTexts
-import com.couli.generated.DefaultTexts
 
 /** 「我的」类页面取文案的接口（BR-TEXT-12：页面不写中文，只取键）。生产由 App 组合（契约字典 → 本表 → 已有草稿表）。 */
 interface MeTexts {
     /** 缺键为空串。 */
     fun text(key: String): String
 
-    /** 填 {变量}；仍有没填上的变量时用契约 fallback，没有 fallback 时去掉未填的占位。 */
+    /** 填 {变量}；仍有没填上的变量时用契约 fallback，没有 fallback 时为空串，不显示。 */
     fun format(
         key: String,
         vars: Map<String, String>,
@@ -297,30 +297,16 @@ object MeDraftTexts : MeTexts {
     /** 设置行 / 分组名 → 文案键；不认识的为 null。 */
     fun settingsKey(id: String): String? = SETTINGS_KEYS[id]
 
-    private fun contractKey(key: String): String = CONTRACT_KEYS[key] ?: key
+    private val TABLE = TextTable(DRAFTS::get, contractKey = { CONTRACT_KEYS[it] ?: it })
 
-    /** 契约字典（先按 [CONTRACT_KEYS] 换成正式键）→ 本表；都没有为 null（App 再查已有草稿表）。 */
-    fun textOrNull(key: String): String? = DefaultTexts.text(contractKey(key)) ?: DRAFTS[key]
+    /** 下发的文字 → 契约字典（先按 [CONTRACT_KEYS] 换成正式键）→ 本表（[TextTable]，BR-TEXT-12）；都没有为 null（App 再查已有草稿表）。 */
+    fun textOrNull(key: String): String? = TABLE.raw(key)
 
-    override fun text(key: String): String = textOrNull(key) ?: DefaultTexts.fallback(contractKey(key)).orEmpty()
+    override fun text(key: String): String = textOrNull(key) ?: TABLE.text(key)
 
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String = fill(textOrNull(key).orEmpty(), key, vars)
-
-    /** 填变量；仍有未填占位时用契约 fallback，没有 fallback 时去掉占位并收掉多余空白与括号。 */
-    fun fill(
-        template: String,
-        key: String,
-        vars: Map<String, String>,
-    ): String {
-        var text = template
-        vars.forEach { (name, value) -> text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(contractKey(key)) ?: text.replace(DANGLING, "").trim()
-    }
-
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
-    private val DANGLING = Regex("\\s*[（(]?\\{[a-z0-9_]+\\}[）)]?\\s*")
+    ): String = TABLE.format(key, vars)
 }

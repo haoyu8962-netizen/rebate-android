@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.app.clientcore.AppConfig
 import com.couli.app.home.variantEnvironmentKey
+import com.couli.app.privacy.AppPrivacy
 import com.couli.core.config.EnvironmentGate
 import com.couli.core.config.EnvironmentStartupReconciler
 import com.couli.core.config.SharedPreferencesNamespaceCleaner
@@ -57,7 +58,13 @@ class N22R1RuntimeEnvironmentWiringTest {
         val gate = EnvironmentGate { EnvironmentStartupReconciler.Outcome.UNCHANGED }.apply { settleAtStartup() }
 
         select("staging")
-        val appConfig: AppConfig = AppModule.appConfig(context, gate, Provider<ApiClient> { error("本用例不联网：拉取按失败结算") })
+        val appConfig: AppConfig =
+            AppModule.appConfig(
+                context,
+                gate,
+                Provider<ApiClient> { error("本用例不联网：拉取按失败结算") },
+                Provider<AppPrivacy> { error("dict_version 是 0，不取字典") },
+            )
         appConfig.startIfReady()
         assertEquals("staging：生产闭包用 staging 钥收下实测文档", listOf(STG_ORIGIN), appConfig.store.trustedOrigins)
         assertEquals(0L, appConfig.store.trustedOriginsVersion)

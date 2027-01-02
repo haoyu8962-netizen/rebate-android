@@ -321,6 +321,17 @@ class EventsSchemaTest(SnapshotCase):
         self.assertIn("非生产地址", str(caught.exception))
 
 
+class DefaultTextsTest(SnapshotCase):
+    """取字的统一入口（BR-TEXT-12）：下发的文字先于包内，有没有某个键只看包内。"""
+
+    def test_delivered_text_comes_before_the_bundled_one(self):
+        self.generate()
+        source = self.read(f"{gen.MAIN_KOTLIN}/DefaultTexts.kt")
+        self.assertIn("fun text(key: kotlin.String): kotlin.String? = loaded.texts[key]?.let { resolve(key, it) }", source)
+        self.assertIn("): kotlin.String = delivered?.text(key, bundled) ?: bundled", source)
+        self.assertIn("fun bundled(key: kotlin.String): kotlin.String? = loaded.texts[key]", source)
+
+
 class LegalVersionsTest(SnapshotCase):
     """协议版本只登记在 tools/codegen/legal-versions.json：包内配置取它，不取接口示例；登记写坏了不生成。"""
 

@@ -17,6 +17,7 @@ import com.couli.app.clientcore.AppTracker
 import com.couli.app.clientcore.NetworkRecoveryMonitor
 import com.couli.app.clientcore.PlatformIconImages
 import com.couli.app.clientcore.clientPrivacyRaw
+import com.couli.app.clientcore.logMissingTextVariable
 import com.couli.app.clientcore.trackerCanUpload
 import com.couli.app.clipboard.AppClipboard
 import com.couli.app.clipboard.ClipboardPreferences
@@ -97,6 +98,8 @@ import com.couli.core.clientcore.ClientPlatformRaw
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.ExecutorPeriodicScheduler
 import com.couli.core.clientcore.PrivacyStateRaw
+import com.couli.core.clientcore.TextDictionary
+import com.couli.core.clientcore.TextTemplate
 import com.couli.core.clientcore.TrackerQueue
 import com.couli.core.clipboard.AndroidSystemClipboard
 import com.couli.core.clipboard.ClipboardSensitive
@@ -112,6 +115,7 @@ import com.couli.core.network.AndroidKeystoreCipher
 import com.couli.core.network.ApiClient
 import com.couli.core.network.ApiClientPageApi
 import com.couli.core.network.ApiConfigFetcher
+import com.couli.core.network.ApiDictionaryFetcher
 import com.couli.core.network.ApiUpdateChecker
 import com.couli.core.network.ClientIdentity
 import com.couli.core.network.CredentialReadBarrier
@@ -165,6 +169,7 @@ import com.couli.feature.web.AndroidTrustedWebStore
 import com.couli.feature.web.TrustedWebViewFactory
 import com.couli.feature.web.WebViewCaches
 import com.couli.generated.ClientPlatform
+import com.couli.generated.DefaultTexts
 import com.couli.generated.InstallChannel
 import dagger.Module
 import dagger.Provides
@@ -248,6 +253,8 @@ object AppModule {
             // 冷启动环境对账也走这里），再清内存里的队列
             register { _, _ -> trackerQueueFile(context).write(null) }
             register { _, _ -> tracker.get().clear() }
+            // 旧环境发布的文字字典不留到新环境
+            register { _, _ -> config.get().clearDictionary() }
             // 商品图内存缓存（F-X-02，FU-AND-0714 R1-05）：旧环境（含假服务现画的假图）的位图不留到新环境；在途结果另按来源核对后丢弃
             register { _, _ -> productImagesInstance?.clearMemory() }
             // 订单缓存（APP-08，G10）：属于连接的那套服务器与账号，切换环境时删除（删不掉保留待清理、不读回）
@@ -671,6 +678,8 @@ object AppModule {
      * 配置与 LKG（APP-03b，03 §4.3）：LKG 存 filesDir（不在 cacheDir：「清除缓存」不清）；拉取经网络核心（getConfig，基本模式白名单内）；
      * 没有 LKG 用包内 default_config.json。切换环境由清理入口删 LKG。
      * bridge_origins 验签（N-22）：公钥表取构建配置 [AppConfig.bundledSignKeys]，运行环境 id 每次现取 [variantEnvironmentKey]。
+     * 配置过期或还没拉到过时按保守值（enforceMaxAge，02 §10）。文字字典（BR-TEXT-12）同样存 filesDir，已同意隐私政策才请求；下发的文字从这里
+     * 接进 [DefaultTexts]。
      */
     @Provides
     @Singleton
@@ -678,6 +687,7 @@ object AppModule {
         @ApplicationContext context: Context,
         environmentGate: EnvironmentGate,
         client: Provider<ApiClient>,
+        privacy: Provider<AppPrivacy>,
     ): AppConfig {
         val file = AtomicTextFile(File(context.filesDir, LKG_CONFIG_FILE))
         val fetcher = ApiConfigFetcher({ client.get() })
@@ -689,8 +699,26 @@ object AppModule {
                 clock = System::currentTimeMillis,
                 bundled = BundledConfig.dataJson,
                 verifyBridgeOrigins = AppConfig.bridgeOriginsVerifier(environmentId = { variantEnvironmentKey(context) }),
+                enforceMaxAge = true,
             )
-        return AppConfig(store, environmentSettled = { environmentGate.isSettled })
+        val dictionaryFile = AtomicTextFile(File(context.filesDir, DICTIONARY_FILE))
+        val dictionary =
+            TextDictionary(
+                readFile = dictionaryFile::read,
+                writeFile = dictionaryFile::write,
+                fetcher = ApiDictionaryFetcher({ client.get() })::fetch,
+                allowed = {
+                    privacy.get().let { clientPrivacyRaw(it.conclusion, it.credentialAccess.cleanupPending) } == PrivacyStateRaw.CONSENTED
+                },
+            )
+        TextTemplate.onMissing = ::logMissingTextVariable
+        val main = Handler(Looper.getMainLooper())
+        return AppConfig(
+            store,
+            dictionary,
+            environmentSettled = { environmentGate.isSettled },
+            retryLater = { delayMillis, task -> main.postDelayed(task, delayMillis) },
+        ).also { DefaultTexts.deliver(it.deliveredTexts) }
     }
 
     /**
@@ -1675,6 +1703,7 @@ object AppModule {
     private const val DEVICE_REGISTRY_CLEANER = "device_registry"
     private const val TRACKER_QUEUE_CLEANER = "tracker_queue"
     private const val LKG_CONFIG_FILE = "couli_config/lkg.json"
+    private const val DICTIONARY_FILE = "couli_config/dict.json"
 
     /** 埋点的 session_id：本进程一次（03 §4.7 公共字段）。 */
     private val PROCESS_SESSION_ID: String = UUID.randomUUID().toString()

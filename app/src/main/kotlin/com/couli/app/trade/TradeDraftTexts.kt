@@ -1,8 +1,8 @@
 package com.couli.app.trade
 
 import com.couli.app.search.SearchDraftTexts
+import com.couli.core.clientcore.TextTable
 import com.couli.feature.trade.TradeTexts
-import com.couli.generated.DefaultTexts
 
 /**
  * 购买流程、AuthSheet、JumpTip、AuthManage 里契约 texts.default.json 还没有的文案键（APP-06b rule-gaps【Android 实现发现】，TODO(N-28)）。
@@ -83,25 +83,14 @@ internal object TradeDraftTexts : TradeTexts {
             "trade.contact" to "联系客服",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
+    private val TABLE = TextTable({ DRAFTS[it] ?: SearchDraftTexts.DRAFTS[it] })
 
-    private fun raw(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key] ?: SearchDraftTexts.DRAFTS[key]
+    /** 契约字典在前，草稿在后；下发的文字先于两者（[TextTable]，BR-TEXT-12）。缺键返回空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    /** 先取契约字典，再取草稿；带 {变量} 的文案（没有给值）用 fallback。缺键返回空串。 */
-    override fun text(key: String): String {
-        val raw = raw(key) ?: DefaultTexts.fallback(key) ?: return ""
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(PLACEHOLDER, "") else raw
-    }
-
-    /** 填 {变量}；值为空或仍有没填上的变量时用 fallback（BR-TEXT-14：缺变量回退）。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = raw(key) ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(PLACEHOLDER, "")
-    }
+    ): String = TABLE.format(key, vars)
 }

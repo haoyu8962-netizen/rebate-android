@@ -1,10 +1,10 @@
 package com.couli.core.me.account
 
+import com.couli.core.clientcore.TextTable
 import com.couli.core.me.MeDraftTexts
 import com.couli.core.me.MeTexts
 import com.couli.core.wallet.WalletDraftTexts
 import com.couli.core.wallet.WalletTexts
-import com.couli.generated.DefaultTexts
 
 /**
  * 注销账号、换手机号、BindPhone 待确认与二次验证面板 action 变体里契约 texts.default.json 还没有的文案键（APP-13a G29；照 N-11、N-26、N-30、
@@ -125,29 +125,24 @@ object AccountDraftTexts : WalletTexts, MeTexts {
             "appeal.next.delete_logout" to "不再使用，可以注销账号；也可以退出登录。",
         )
 
-    private val PLACEHOLDER = Regex("\\{[a-z0-9_]+\\}")
-    private val DANGLING = Regex("\\s*[（(]?\\{[a-z0-9_]+\\}[）)]?\\s*")
+    private val TABLE =
+        TextTable(
+            drafts = { DRAFTS[it] ?: WalletDraftTexts.DRAFTS[it] ?: MeDraftTexts.DRAFTS[it] },
+            leftover = Regex("\\s*[（(]?\\{[a-z0-9_]+\\}[）)]?\\s*"),
+            trim = true,
+        )
 
-    /** 契约字典 → 本表 → WalletDraftTexts → MeDraftTexts；都没有为 null。 */
-    fun textOrNull(key: String): String? = DefaultTexts.text(key) ?: DRAFTS[key] ?: WalletDraftTexts.DRAFTS[key] ?: MeDraftTexts.DRAFTS[key]
+    /** 下发的文字 → 契约字典 → 本表 → WalletDraftTexts → MeDraftTexts（[TextTable]，BR-TEXT-12）；都没有为 null。 */
+    fun textOrNull(key: String): String? = TABLE.raw(key)
 
     override fun has(key: String): Boolean = textOrNull(key) != null
 
-    /** 不带变量的文案；正文带占位时用契约 fallback（缺变量回退）；都没有为空串。 */
-    override fun text(key: String): String {
-        val raw = textOrNull(key) ?: return DefaultTexts.fallback(key).orEmpty()
-        return if (PLACEHOLDER.containsMatchIn(raw)) DefaultTexts.fallback(key) ?: raw.replace(DANGLING, "").trim() else raw
-    }
+    /** 不带变量的文案；正文带占位时用契约 fallback，没有就去掉占位并收掉多余空白与括号；都没有为空串。 */
+    override fun text(key: String): String = TABLE.text(key)
 
-    /** 填 {变量}（空值不填）；仍有没填上的占位时用契约 fallback，没有 fallback 时去掉占位并收掉多余空白与括号。 */
-    @Suppress("ReturnCount") // 缺键、填完、回落三个出口
+    /** 填 {变量}；缺变量时用不带变量的那一句，没有那一句就不显示。 */
     override fun format(
         key: String,
         vars: Map<String, String>,
-    ): String {
-        var text = textOrNull(key) ?: return text(key)
-        vars.forEach { (name, value) -> if (value.isNotEmpty()) text = text.replace("{$name}", value) }
-        if (!PLACEHOLDER.containsMatchIn(text)) return text
-        return DefaultTexts.fallback(key) ?: text.replace(DANGLING, "").trim()
-    }
+    ): String = TABLE.format(key, vars)
 }
