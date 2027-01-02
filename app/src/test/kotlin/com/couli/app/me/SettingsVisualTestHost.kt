@@ -91,6 +91,9 @@ internal class SettingsVisualTestHost(
     val accountEnv = SettingsVisualAccountEnv(env)
     val announcements = MeVisualAnnouncementProbe(rule)
     val spoken get() = announcements.messages
+
+    /** 劳务协议全文的取回（App 给页面的那个入口）；null 为没接。 */
+    var laborText: (suspend (url: String, sha256: String) -> String?)? = null
     lateinit var deps: MeDeps
     lateinit var account: AccountDeps
     lateinit var clipboard: AppClipboard
@@ -138,6 +141,7 @@ internal class SettingsVisualTestHost(
                 notify = if (debugNotify) notify else null,
                 clock = clock,
                 service = service,
+                laborText = laborText,
             )
         val stepUp =
             StepUpDeps(

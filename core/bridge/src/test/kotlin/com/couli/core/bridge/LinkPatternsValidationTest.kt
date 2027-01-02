@@ -45,6 +45,15 @@ class LinkPatternsValidationTest {
             "-taobao.example.test",
             "taobao example.test",
             " ",
+            // 平台 specs/link-patterns.yaml 文件头：只收带「.」的域名，不收单段主机名和任何写法的 IP
+            "jd",
+            "jd.",
+            "127.0.0.1",
+            "0x7f.1",
+            "0x7f.0x1",
+            "jd.0X1",
+            "2130706433",
+            "jd.test.1.",
         ).forEach { assertNull("bad host $it", LinkPatterns.parse(table(it))) }
     }
 

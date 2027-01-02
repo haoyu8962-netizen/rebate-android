@@ -77,6 +77,46 @@ class ProductEntryNoRebateTest {
         assertEquals(setOf("platform"), OpenPurchaseController.similarParams(host.similar.single()).keys)
     }
 
+    /** 进页时服务端答不可推广（30148）：同一屏，没有标题就用商品名搜索；没有【重试】与购买按钮。 */
+    @Test fun aRefusalOnEntryIsTheSameScreenWithoutRetry() {
+        host.api.fail(30148)
+        host.launch()
+        rule.onNodeWithTag(ProductTags.NO_REBATE).assertExists()
+        rule.onNodeWithText(notice).assertExists()
+        assertEquals("不带追踪编号", listOf(notice), host.spoken)
+        listOf(ProductTags.ERROR, ProductTags.RETRY, ProductTags.BUY).forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+        rule.onNodeWithText("用商品名搜索").assertIsEnabled().performClick()
+        val origin = host.similar.single()
+        assertEquals(setOf("platform"), OpenPurchaseController.similarParams(origin).keys)
+        assertEquals("搜索结果里要去掉它自己", ProductVisualFixtures.card().text("product_key"), origin.text("product_key"))
+        assertEquals(1, host.api.calls.size)
+    }
+
+    /** 本页取到过标题（剪贴板的卡、重新加载）：还是【搜相似商品】。 */
+    @Test fun aRefusalAfterTheTitleWasKnownStillSearchesSimilar() {
+        host.launch()
+        val title = ProductVisualFixtures.card().text("title")
+        host.api.fail(30148)
+        rule.runOnIdle { host.controller.reload() }
+        rule.waitForIdle()
+        rule.onNodeWithText(title, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText(similar).assertIsEnabled().performClick()
+        assertEquals(title, OpenPurchaseController.similarParams(host.similar.single()).text("q"))
+    }
+
+    @Test fun otherRefusalsStayOnTheirOwnErrorPages() {
+        host.api.fail(50303)
+        host.launch()
+        rule.onNodeWithTag(ProductTags.RETRY).assertIsEnabled()
+        listOf(30143 to ProductTags.RESEARCH, 30141 to ProductTags.ERROR, 30121 to ProductTags.RETRY).forEach { (code, tag) ->
+            host.api.fail(code)
+            rule.runOnIdle { host.controller.reload() }
+            rule.waitForIdle()
+            rule.onNodeWithTag(tag).assertExists()
+            rule.onNodeWithTag(ProductTags.NO_REBATE).assertDoesNotExist()
+        }
+    }
+
     @Test fun rebateLostWhileBuyingKeepsTheCardAndItsBuyButton() {
         host.launch()
         host.updateTo("tb_rebate_gone")

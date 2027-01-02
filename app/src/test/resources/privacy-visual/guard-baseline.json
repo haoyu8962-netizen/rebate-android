@@ -2,7 +2,7 @@
  "base": "fe60a02a829c3cc302e17486611f690d96775cff",
  "files": [
   {"h": "d08aa22664ea1f3afc6d9e77b6d12c2173e2aae7075bd0d02ada06e58ef7b4fa", "p": "app/src/main/kotlin/com/couli/app/me/AndroidMeSystem.kt"},
-  {"h": "7dd247e1f9387e5e0115156553e5ae2505a75898c026072d4e5f0cb2a8849f25", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
+  {"h": "51ada6c53be397f259bf54e86338cdd7f92d5f688825535b5719a09d994c6633", "p": "app/src/main/kotlin/com/couli/app/me/AppMe.kt"},
   {"h": "b49f72964fd4e27a8a6ff3fab7dc578b65ecd0a9909cb2bbde88db25e6b0029b", "p": "app/src/main/kotlin/com/couli/app/me/AppMeTexts.kt"},
   {"h": "a9b77e47cf64f7a35c2400b1679ab4a86ea16ec206279a7c3dfb6d3871dc22b5", "p": "app/src/main/kotlin/com/couli/app/me/MeRoutes.kt"},
   {"h": "86119d11981712ddd67eec93c0ab7aff1fa668e98b2b2b826bcbe6f6ac8563b8", "p": "app/src/main/kotlin/com/couli/app/privacy/AppPrivacy.kt"},
@@ -19,7 +19,7 @@
   {"h": "20195c263ccba70588ddcfff97943e22a45ba597eeb765c73974ea2c86fb7472", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualAssertions.kt"},
   {"h": "0fc5c86f292e3050ece3c443151957a7cbdacf0c647e503f620d1f1c036634bf", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualBehaviorTest.kt"},
   {"h": "a792cb273175cc65a418906427d3a1f34aa448ece68ee7429d97143e215da98b", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualEnv.kt"},
-  {"h": "e892fd6a27fadde56b1e8d053537848c06a2b5cddb4f9a15a14040cf762582af", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtureTest.kt"},
+  {"h": "c56fe7eddfa6f1574746b951ff449236aec8564176a63975a101688576dcc9fe", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtureTest.kt"},
   {"h": "0d12f7479f1be2037aaa2255f6984077d11f4c7703516194d265330af13a0eb2", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualFixtures.kt"},
   {"h": "68537431cc9da67fa0766f070db261ac2cf56d69fc87528e6478ec48d41e5e95", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualGuideTest.kt"},
   {"h": "c78293219b6bd3a7696bcfc121eefae50ac926a57cc69e35cdf8987ba9320fa5", "p": "app/src/test/kotlin/com/couli/app/me/MeVisualHitTest.kt"},
@@ -49,7 +49,7 @@
   {"h": "18f9a488b2384bdb3077f1b4139ed9ff9e650eb16d082f2e521d466170355f21", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualSnapshotTest.kt"},
   {"h": "8f0d9e32f29bf1a4ae8494ad1c91ead20e8d4316fc6feba4077b9f4ae8f31d19", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualSourceContractTest.kt"},
   {"h": "6dec09c31db2740aa41022ba000f842938dc13430d13641d903b7df8c018c6c1", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualStructureTest.kt"},
-  {"h": "1aa189de43edb0ad0b257b473fa2bf2a9292694a9d9171a51b841fa117ded5d3", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualTestHost.kt"},
+  {"h": "b663bd70bff0040050c064c24de057fe599bd5fd26b3ea777aa6432eacfd23fd", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualTestHost.kt"},
   {"h": "a6cff96723a113f30a86ba9b1e0350c01cb1fc1a44a1de8cfd75a1d590873e1b", "p": "app/src/test/kotlin/com/couli/app/me/SettingsVisualToastTest.kt"},
   {"h": "77c45946ed8fcf09c24654acc8a39e7839aff8afb5643678546cf714a596d188", "p": "app/src/test/kotlin/com/couli/app/shell/AppShellUpdateTest.kt"},
   {"h": "17d19f626cbb2f8de0ea660b55832534f7a0299c665e15d039f9ec2e800b7876", "p": "app/src/test/snapshots/ds02/ActionMenu/anchor-default-dark.png"},
@@ -932,7 +932,7 @@
   {"h": "78b36d08ebb5ee4c1acf9106b895a08018eee285d069c8ff1cbb4e2931f00424", "p": "app/src/test/snapshots/stepup-v/WithdrawStepUp-v2-verifying-light.png"},
   {"h": "8f5f15babeec0f23c364562f8b3af184da20cd680fb33f18f84a8881c089c1da", "p": "app/src/test/snapshots/stepup-v/WithdrawStepUp-v2-w840-light.png"},
   {"h": "23e3a2bc4296649221d1e4d869ac042ced3e1ab67fc6963c5b5ada45ed1417f0", "p": "app/src/test/snapshots/stepup-v/WithdrawStepUpDark-dark.png"},
-  {"h": "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6", "p": "contract.lock"},
+  {"h": "81c1fad916c6e5aacf97a762e45c6ce81980e568ab788606d2470e56e03b6e0b", "p": "contract.lock"},
   {"h": "c7c6960cd0d606ef3b07757f44aad653681788d5ed1338d9ec4ea4d728c7a38d", "p": "contracts/snapshot/contracts/agent-stream.schema.json"},
   {"h": "921470f2784b2eb41496e3ee890a51a454ddc27ae7e869587062a9e063a0e167", "p": "contracts/snapshot/contracts/apps.json"},
   {"h": "ed2d736b1e8c967ed0427b03b262ab411d8faf8607f94e65ad8af52375bd06d5", "p": "contracts/snapshot/contracts/bridge.schema.json"},
@@ -1151,7 +1151,7 @@
   {"h": "5e2f2e1fc50c361f322036db8dcace0de5f30cba1e127b8bcffff39ffc15ebbf", "p": "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangeController.kt"},
   {"h": "747e5543fd533b5b53fed132d288b8adb3113790f3b4bd7c8d23db62e220bdf0", "p": "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangePage.kt"},
   {"h": "11986090014a2b65655a3a85ed9803f6524bf105763d2c62b5d3e693d7714b5f", "p": "feature/me/src/main/kotlin/com/couli/feature/me/RiskNotice.kt"},
-  {"h": "3fe6fa715c30fdb45838d7c4b2e20be470c304927db97afea419de55b5f26de1", "p": "feature/me/src/main/kotlin/com/couli/feature/me/Settings.kt"},
+  {"h": "ecfa990579f4bb7d5cbd39ff801db74f320b652e3b3965a154c9105cafeeaf79", "p": "feature/me/src/main/kotlin/com/couli/feature/me/Settings.kt"},
   {"h": "113ae30a784d5c12c30647afc0d2d08ff675b0d7c085231f6e6b2893e53dfb06", "p": "feature/me/src/main/kotlin/com/couli/feature/me/SettingsParts.kt"},
   {"h": "7c4b55fd1891efd69f65502df58cbc7fe4242b413c6644130c1731bc473e4659", "p": "feature/me/src/main/kotlin/com/couli/feature/me/SettingsSubPages.kt"},
   {"h": "c99c86383cb0ced2c09eef6aed5ccc2a1b81ae2f7219f86cec746b253d8e0481", "p": "feature/trade/build.gradle.kts"},
@@ -1183,7 +1183,7 @@
  "privacyScreenHead": "59f05ab70f82d0c3a8162d361ebf202224513a23860bab4b3ace4ce5a4029215",
  "privacyDialog": "378038a8cf33b70e88f5279ca43485dc44a3a8bba44d3bf12cf6e12bad5b6729",
  "aboutHead": "48b0d9c04cdf7c8ddb00b22e52395356ebc9127e9034997ae1587afbbed12afd",
- "mePortsPrefix": "7b3b1ccf014cc98c700e170bd2d60d38a5b8efdb651cb6dd3d8d07ea20d51389",
+ "mePortsPrefix": "943ae9b3c74a4eb3dcd6802464e3992cde4ac2654c760dde384e8bea2abc1a41",
  "meTags": [
   "object MeTags {",
   "    const val ME_PAGE = \"me_page\"",
@@ -1300,7 +1300,7 @@
   "    const val CS_CLOSE = \"cs_close\"",
   "}"
  ],
- "draftWithoutSafety": "644f6bae39df0c3d2f50ca5723442e6f9858dac5f4d30be6a4ecf43c549d6b71",
+ "draftWithoutSafety": "4a4c0352ccb9fde4a72caf031c88809dbd504812a7db22aab8e9a4361557c438",
  "feedbackOutsideSheet": "ee4c99dd6ff2368dd573eda93049961079e2fe5871f260549d2d245dd6f48773",
  "meUi": {
   "MeSubPage": [

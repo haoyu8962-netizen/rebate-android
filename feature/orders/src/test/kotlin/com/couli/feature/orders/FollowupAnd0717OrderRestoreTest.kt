@@ -143,6 +143,8 @@ class FollowupAnd0717OrderRestoreTest {
 
         fun count(): Int = synchronized(queries) { queries.size }
 
+        fun firstPages(): Int = count() - secondPages()
+
         fun secondPages(): Int = synchronized(queries) { queries.count { it.orEmpty().contains("cursor=c2") } }
     }
 
@@ -176,6 +178,7 @@ class FollowupAnd0717OrderRestoreTest {
     private fun launch(
         args: Bundle,
         restoreGate: (suspend () -> Unit)? = null,
+        clock: () -> Long = System::currentTimeMillis,
     ) {
         owner = Owner(args)
         val config =
@@ -186,6 +189,7 @@ class FollowupAnd0717OrderRestoreTest {
                 cache = null,
                 mask = null,
                 pending = null,
+                clock = clock,
                 bindController = { handle = it },
                 restoreGate = restoreGate,
                 restoreStore = store,
@@ -278,6 +282,43 @@ class FollowupAnd0717OrderRestoreTest {
         }
         assertAtTheTop()
     }
+
+    /** 第一页刚到、还没定位就切去别的 App，过一会儿回来：先把上次的位置恢复完，不在半路更新列表；恢复好之后再回来照常更新。 */
+    @Test
+    fun comingBackInTheMiddleOfARestoreDoesNotUpdateTheListUntilItHasLanded() {
+        var now = System.currentTimeMillis()
+        val comeBack = {
+            now += AWAY_MS
+            composeRule.runOnUiThread { owner.leaveAndReturn() }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val (_, args) = seed("ord-12")
+        launch(args, restoreGate = { gate.await() }, clock = { now })
+        idleUntil("页面已建好、还没取第一页") { model()?.restored == true }
+        // 界面停住不画：第一页到了也还来不及定位
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnUiThread { gate.complete(Unit) }
+        idleUntil("第一页已到") { items() == 20 }
+        assertNotNull("前提：还在恢复", model()!!.pendingRestore)
+        comeBack()
+        assertNotNull("前提：回来时还在恢复", model()!!.pendingRestore)
+        assertEquals("恢复中不更新列表", 1, pages.firstPages())
+        composeRule.mainClock.autoAdvance = true
+        idleUntil("恢复结束") { restoreFinished() }
+        assertEquals(OrderListViewModel.RESTORE_LANDED, model()?.restoreEnd)
+        assertTopAligned("ord-12")
+        comeBack()
+        idleUntil("恢复之后再回来照常更新") { pages.firstPages() == 2 }
+    }
+
+    private fun items(): Int? =
+        model()
+            ?.controller
+            ?.state
+            ?.value
+            ?.items
+            ?.size
 
     @Test
     fun fuand0717_x20_anAnchorAtTheEndOfPageOnePagesFirstThenTopAligns() {
@@ -540,11 +581,18 @@ class FollowupAnd0717OrderRestoreTest {
             enableSavedStateHandles()
             registry.currentState = Lifecycle.State.RESUMED
         }
+
+        /** 切去别的 App 再回来。 */
+        fun leaveAndReturn() {
+            registry.currentState = Lifecycle.State.CREATED
+            registry.currentState = Lifecycle.State.RESUMED
+        }
     }
 
     private companion object {
         const val USER = "user-a"
         const val PAGE_TOTAL = 40
+        const val AWAY_MS = 60_000L
         const val CEILING_NANOS = 30_000_000_000L
     }
 }

@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 金刚区徽标的显示与到期（FU-AND-HOME-ENTRY-OBJECT-FIELDS，D10-2998）：控制器把徽标算成格子上的显示文字，视图只做纯展示。
- * - kind = text 显示 text；none / dot / 不合法 / 旧的字符串 badge 都不显示，格子照常保留；
+ * - kind = text 显示 text，dot 显示红点；none / 不合法 / 旧的字符串 badge 都不显示，格子照常保留；
  * - expire_at 到点（本机时钟）隐藏徽标、保留格子：照公告条的做法在 expire_at 排一次重算（只靠计时，不重拉页面）。
  *
  * 格子上的徽标经反射读 `badge`（字符串即显示文字；对象只有 kind = text 时取 text），不引用新符号，保证在 3fd6a5c 上能编译、靠断言变红。
@@ -55,7 +55,33 @@ class HomeEntryBadgeControllerTest {
                 entry("长", """{"kind":"text","text":"三个字"}"""),
             )
         assertEquals(listOf("点", "无", "坏", "长"), titles(controller))
-        listOf("点", "无", "坏", "长").forEach { assertNull("$it：不显示徽标", badge(controller, it)) }
+        listOf("点", "无", "坏", "长").forEach { assertNull("$it：没有徽标文字", badge(controller, it)) }
+        assertEquals("只有 dot 显示红点", listOf("点"), dots(controller))
+    }
+
+    /** 红点到点当场消失；同一排的文字徽标不受影响，格子都在，也不重拉页面。 */
+    @Test
+    fun aDotHidesAtExpireAtWhileTextBadgesStay() {
+        val expire = "2026-10-10T12:01:00+08:00"
+        val at = OffsetDateTime.parse(expire).toInstant().toEpochMilli()
+        val entries =
+            arrayOf(
+                entry("甲", """{"kind":"dot","expire_at":"$expire"}"""),
+                entry("乙", """{"kind":"text","text":"新"}"""),
+                entry("丙", """{"kind":"dot","expire_at":"2026-10-10T12:00:00+08:00"}"""),
+                entry("丁", """{"kind":"dot"}"""),
+            )
+        val port = FakePort(page = { HomeTestKit.ok(page(*entries)) })
+        val controller = start(port)
+        assertEquals("已过期的一开始就不显示", listOf("甲", "丁"), dots(controller))
+        val fetches = port.pageCalls.size
+        now = at
+        timers.fire(now)
+        idle()
+        assertEquals(listOf("丁"), dots(controller))
+        assertEquals("新", badge(controller, "乙"))
+        assertEquals(listOf("甲", "乙", "丙", "丁"), titles(controller))
+        assertEquals(fetches, port.pageCalls.size)
     }
 
     @Test
@@ -127,6 +153,9 @@ class HomeEntryBadgeControllerTest {
             .orEmpty()
 
     private fun titles(controller: HomeController): List<String> = cells(controller).map { it.title }
+
+    /** 有红点的格子。 */
+    private fun dots(controller: HomeController): List<String> = cells(controller).filter { it.dot }.map { it.title }
 
     /** 格子上显示的徽标文字。 */
     private fun badge(

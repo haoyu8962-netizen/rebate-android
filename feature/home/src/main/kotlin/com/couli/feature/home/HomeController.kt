@@ -775,6 +775,7 @@ class HomeController(
                                 badgeText(item.badge, now),
                                 tap,
                                 HomeAdLabel.of(card.adLabel, item.adLabel),
+                                dot = (item.badge as? HomeBadge.Dot)?.liveAt(now) == true,
                             )
                         },
                     )
@@ -1278,8 +1279,8 @@ class HomeController(
     }
 
     /**
-     * 金刚区徽标的 expire_at（契约 `$defs/badge`，D10-2998）：照公告条做法，页面停留时在最近一个仍显示的文字徽标到期时重算一次（本机时钟，不轮询网络）；
-     * 到点只隐藏徽标、保留条目。dot / none 不显示，不排重算。
+     * 金刚区徽标的 expire_at（契约 `$defs/badge`，D10-2998）：照公告条做法，页面停留时在最近一个仍显示的徽标（文字或红点）到期时重算一次（本机时钟，
+     * 不轮询网络）；到点只隐藏徽标、保留条目。none 不显示，不排重算。
      */
     private fun scheduleBadgeExpiry() {
         badgeTimer?.invoke()
@@ -1289,7 +1290,7 @@ class HomeController(
         val next =
             current.cards
                 .filterIsInstance<HomeCard.IconGrid>()
-                .flatMap { card -> card.items.mapNotNull { (it.badge as? HomeBadge.Text)?.expireMs } }
+                .flatMap { card -> card.items.mapNotNull { it.badge.takeUnless { badge -> badge is HomeBadge.None }?.expireMs } }
                 .filter { it > now }
                 .minOrNull() ?: return
         val gen = renderGen
@@ -1637,7 +1638,7 @@ class HomeController(
         private const val SERVER_CLASS = 5
         private const val TIMEOUT = "timeout"
 
-        /** 金刚区格上显示的徽标文字：只有 kind = text 且本机时刻未到 expire_at 才显示；dot 暂不显示（D10-2998 (b)，FU-AND-HOME-BADGE-DOT）。 */
+        /** 金刚区格上显示的徽标文字：只有 kind = text 且本机时刻未到 expire_at 才显示。 */
         private fun badgeText(
             badge: HomeBadge?,
             nowMs: Long,

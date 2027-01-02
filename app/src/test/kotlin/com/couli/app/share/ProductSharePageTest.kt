@@ -221,6 +221,26 @@ class ProductSharePageTest {
         rule.onAllNodes(textMatcher("起", substring = true), useUnmergedTree = true).assertCountEquals(0)
     }
 
+    /** 标题前的标签和详情一样：天猫店铺写「天猫」，其余写平台名（BR-TEXT-14 表 C `platform.tag.*`、BR-PROD-10）。 */
+    @Test
+    fun aTmallProductIsLabelledTmall() = tagged("\"tmall\"", shown = "天猫", absent = "淘宝")
+
+    @Test
+    fun aTaobaoShopIsLabelledTaobao() = tagged("\"taobao\"", shown = "淘宝", absent = "天猫")
+
+    @Test
+    fun anUnknownShopIsLabelledWithThePlatform() = tagged("null", shown = "淘宝", absent = "天猫")
+
+    private fun tagged(
+        shop: String,
+        shown: String,
+        absent: String,
+    ) {
+        open(product = card().replaceFirst("{", """{"shop_type":$shop,"""))
+        rule.onNodeWithText(shown, useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(absent, useUnmergedTree = true).assertDoesNotExist()
+    }
+
     private fun hinted(
         hint: String,
         final: String = "4678",

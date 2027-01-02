@@ -19,6 +19,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -107,6 +108,63 @@ class ProductDetailEntryNoRebateTest {
         }
 
     @Test
+    fun aRefusalOnEntryIsTheNoRebatePhaseAndCannotBeRetried() =
+        runTest {
+            api.answers += failure(30148)
+            val c = controller()
+            c.load("taobao", "tb:1", null)
+            runCurrent()
+            assertEquals(ProductPhase.NO_REBATE, c.state.value.phase)
+            assertEquals(
+                mapOf("platform" to JsonPrimitive("taobao"), "product_key" to JsonPrimitive("tb:1")),
+                c.state.value.product
+                    ?.toMap(),
+            )
+            assertFalse(c.retry())
+            assertEquals(1, api.sent)
+        }
+
+    @Test
+    fun aRefusalOnReloadKeepsOnlyTheKnownTitle() =
+        runTest {
+            val c = entered(NORMAL)
+            api.answers += failure(30148)
+            c.reload()
+            runCurrent()
+            assertEquals(ProductPhase.NO_REBATE, c.state.value.phase)
+            assertEquals(
+                setOf("platform", "product_key", "title"),
+                c.state.value.product
+                    ?.keys,
+            )
+        }
+
+    @Test
+    fun otherCodesAreStillErrors() =
+        runTest {
+            listOf(30121, 30141, 30143, 42901, 50303).forEach { code ->
+                api.answers += failure(code)
+                val c = controller()
+                c.load("taobao", "tb:1", null)
+                runCurrent()
+                assertEquals("$code", ProductPhase.ERROR, c.state.value.phase)
+                assertEquals(code, c.state.value.errorCode)
+            }
+        }
+
+    /** 已经在看的商品静默重取：不换成这一屏。 */
+    @Test
+    fun aRefusalOnASilentRefreshKeepsTheCard() =
+        runTest {
+            val c = entered(NORMAL)
+            api.answers += failure(30148)
+            c.refreshCard()
+            runCurrent()
+            assertEquals(ProductPhase.CONTENT, c.state.value.phase)
+            assertEquals(NORMAL, c.state.value.product)
+        }
+
+    @Test
     fun rebateLostAfterEntryKeepsTheCard() =
         runTest {
             val c = entered(NORMAL)
@@ -159,9 +217,9 @@ class ProductDetailEntryNoRebateTest {
 
         fun success(card: JsonObject): ApiResult = ApiResult.Success(card, "trace-000456", null)
 
-        fun failure(): ApiResult {
-            val effect = ErrorEffect(50401, ErrorEffectKind.GENERIC_ERROR, ReplayMode.NONE, registerPending = false, disableMillis = null)
-            return ApiResult.Failure(50401, "", JsonObject(emptyMap()), "trace-000456", effect, null)
+        fun failure(code: Int = 50401): ApiResult {
+            val effect = ErrorEffect(code, ErrorEffectKind.GENERIC_ERROR, ReplayMode.NONE, registerPending = false, disableMillis = null)
+            return ApiResult.Failure(code, "", JsonObject(emptyMap()), "trace-000456", effect, null)
         }
     }
 }

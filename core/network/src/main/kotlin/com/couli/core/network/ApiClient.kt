@@ -300,8 +300,10 @@ class ApiClient(
         val owner: CallOwner,
         val holder: String,
         var pendingKey: String? = null,
-        /** [pendingKey] 所属的账号（登记时取自可信会话，R3-04：查询状态按它，不用 Store 里可能过期的当前账号）。 */
-        var pendingAccount: String? = null,
+        /** [pendingKey] 结算后的状态（[PendingKeyStore.onResponse] 的返回值）；还没结算为 null。 */
+        var settledState: String? = null,
+        /** 已交给传输层、还没有按答复处理完：此时中断的，服务端可能已经受理。 */
+        var unanswered: Boolean = false,
         /** 这次调用开始的时刻（[ConsentDemand.startedAtMillis]）。 */
         val startedAtMillis: Long = 0L,
     )
@@ -898,7 +900,8 @@ class ApiClient(
 
     /**
      * 一次逻辑调用：绑定归属（屏障等待之前）→ 屏障 → 账号核对 → 逐次发送（含内部续发）。未决键由本次调用占用，整次调用结束时
-     * 统一结算（含抛错）：已由响应结算的不动，没拿到结果的在途占用退回 unknown（lessons 18、A-R2-05）。
+     * 统一结算（含抛错）：已由响应结算的不动，没拿到结果的在途占用退回 unknown（lessons 18、A-R2-05）。发出之后以异常、取消或 Error
+     * 中断的，结果没有交到页面，按结果未知结算（BR-ID-10），再原样抛出。
      */
     private fun runLogical(
         call: ApiCall,
@@ -910,8 +913,9 @@ class ApiClient(
         val owner = options.consent?.owner ?: owner(context(), call.ownership, ticket).also { options.consent?.owner = it }
         val logical = Logical(owner, holder, startedAtMillis = clock())
         try {
-            return attempts(call, operation, options, logical)
+            return attempts(call, operation, options, logical).also { logical.unanswered = false }
         } finally {
+            if (logical.unanswered) settle(logical, PendingKeyStore.NO_ENVELOPE)
             logical.pendingKey?.let { pendingKeys.release(it, holder) }
         }
     }
@@ -963,6 +967,8 @@ class ApiClient(
                 Step.Replay -> budget.replayed = true
                 Step.Resign -> budget.resigned = true
             }
+            // 服务端已明确没有受理这一次（要先刷新、重新注册或校时），下一次发出之前中断的按没有发出处理
+            logical.unanswered = false
         }
     }
 
@@ -990,18 +996,18 @@ class ApiClient(
 
             true -> {
                 logical.pendingKey = key
-                logical.pendingAccount = account
                 null
             }
         }
     }
 
-    /** 整次逻辑调用的未决键结算（只结算本调用占用的键）。 */
+    /** 整次逻辑调用的未决键结算（只结算本调用占用的键）；结论记在 [logical] 上，交回页面时按它判断，不再读存储。 */
     private fun settle(
         logical: Logical,
         kind: String,
     ) {
-        logical.pendingKey?.let { pendingKeys.onResponse(it, kind, logical.holder) }
+        val key = logical.pendingKey ?: return
+        pendingKeys.onResponse(key, kind, logical.holder)?.let { logical.settledState = it }
     }
 
     /** 一次逻辑调用的续发预算（R3-06）：业务重放（10002、10402 之后）与 10401 校时重签各至多 1 次，互不占用。 */
@@ -1234,8 +1240,7 @@ class ApiClient(
             val guide = if (effect.registerPending) ErrorEffectKind.GUIDE_ONLY else effect.kind
             effect = effect.copy(kind = guide, replay = ReplayMode.NONE, registerPending = false, pendingKeyUnknown = true)
         }
-        val pendingKey = logical.pendingKey
-        if (pendingKey != null && pendingUnknown(pendingKey, logical.pendingAccount)) {
+        if (pendingUnknown(logical)) {
             val replay = if (effect.kind == ErrorEffectKind.STEP_UP) effect.replay else ReplayMode.NONE
             effect = effect.copy(replay = replay, registerPending = false, pendingKeyUnknown = true)
             if (effect.code in CLIENT_ERROR_MIN..CLIENT_ERROR_MAX && effect.code != ABANDONED_CODE) {
@@ -1337,7 +1342,7 @@ class ApiClient(
         kind,
         httpStatus,
         key,
-        pendingKeyUnknown = logical.pendingKey?.let { pendingUnknown(it, logical.pendingAccount) } == true,
+        pendingKeyUnknown = pendingUnknown(logical),
     )
 
     /** 撤回同意或切换环境后（世代已变）：内部续发作废，不再输出会话类 Effect。 */
@@ -1443,7 +1448,7 @@ class ApiClient(
      * 发送；读接口超时 / 断连按退避自动重试。每次重试前核对调用归属（A-R2-04：退避期间换了账号或重新登录，结束旧调用），
      * 再重新取状态、重新判定放行、重新组头与签名（R1-01）。每次写出前网络拦截器再核对一次（[guardFor]，A-R2-01）。
      */
-    @Suppress("TooGenericExceptionCaught", "CyclomaticComplexMethod", "LongParameterList") // 发送中途的意外异常：键按结果未知处理后原样抛出
+    @Suppress("CyclomaticComplexMethod", "LongParameterList")
     private fun exchange(
         call: ApiCall,
         operation: ApiOperation,
@@ -1458,13 +1463,10 @@ class ApiClient(
         var request = first
         var attempt = 0
         while (true) {
-            val result =
-                try {
-                    transport.send(request.request, retry.timeoutMillis, guardFor(logical.owner, operation, call, pinned, request), tap)
-                } catch (error: Exception) {
-                    settle(logical, PendingKeyStore.NO_ENVELOPE)
-                    throw error
-                }
+            val guard = guardFor(logical.owner, operation, call, pinned, request)
+            // 从这里起中断的（含 Error）由 [runLogical] 按结果未知结算
+            logical.unanswered = true
+            val result = transport.send(request.request, retry.timeoutMillis, guard, tap)
             if (result is Exchange.NotSent) {
                 // 这次没有写出；之前的一次已发出、没有统一外壳：未决键结果未知
                 if (attempt > 0) settle(logical, PendingKeyStore.NO_ENVELOPE)
@@ -2757,11 +2759,8 @@ class ApiClient(
 
     private fun httpDate() = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
 
-    /** 键在 [account]（登记时的可信会话账号）名下是否结果未知（R3-04：不按 Store 里可能过期的当前账号读）。 */
-    private fun pendingUnknown(
-        key: String,
-        account: String?,
-    ): Boolean = account != null && pendingKeys.state(key, account).stateRaw == PendingKeyStore.UNKNOWN
+    /** 这次调用占用的未决键结算后是否结果未知（按登记时的账号结算，R3-04）。 */
+    private fun pendingUnknown(logical: Logical): Boolean = logical.settledState == PendingKeyStore.UNKNOWN
 
     /** 作废接口的结果 → 未决键的 kind。 */
     private fun abandonOutcome(result: ApiResult): String {

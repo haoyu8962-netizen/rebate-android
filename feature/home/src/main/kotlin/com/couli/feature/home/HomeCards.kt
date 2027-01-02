@@ -329,7 +329,7 @@ private fun IconCell(
     modifier: Modifier,
 ) {
     val tap = cell.tap
-    // 只有图标的格整格一个读屏节点，读格名（与角标）（adaptation-a11y-spec §9）
+    // 只有图标的格整格一个读屏节点，读格名（与角标）（adaptation-a11y-spec §9）；红点没有登记读屏说法，同「更多服务」不读
     val spoken = listOfNotNull(cell.adLabel, cell.title, cell.badge).joinToString(HomeDraftTexts.SEPARATOR)
     Column(
         modifier =
@@ -355,6 +355,11 @@ private fun IconCell(
                             .clip(RoundedCornerShape(CouliRadius.pill))
                             .background(CouliColors.brandPrimary)
                             .padding(horizontal = CouliSpacing.space1),
+                )
+            }
+            if (cell.dot) {
+                Box(
+                    Modifier.size(CouliSpacing.space2).background(CouliColors.statusErrorText, CircleShape).testTag(HomeTags.BADGE_DOT),
                 )
             }
         }

@@ -469,6 +469,8 @@ class MeDeps(
     },
     /** 会话级的执行作用域（主线程）：已发出的写请求在这里执行，离开页面不取消（brief §0「出栈清理」）；页面只按自己是否仍有效更新界面。 */
     val service: CoroutineScope,
+    /** 按地址与摘要取回劳务协议全文（App 给，与签署页同一实现；取不到、摘要不符为 null）；没接时设置里没有「劳务协议」。 */
+    val laborText: (suspend (url: String, sha256: String) -> String?)? = null,
 ) {
     /** 「我的」与设置共用的 Me 快照（会话级，[MeRepository]）。 */
     val repo: MeRepository = MeRepository(this)
@@ -645,6 +647,10 @@ object MeTags {
     const val AGREEMENT_SHEET = "settings_agreement_sheet"
     const val AGREEMENT_USER = "settings_agreement_user"
     const val AGREEMENT_PRIVACY = "settings_agreement_privacy"
+    const val AGREEMENT_LABOR = "settings_agreement_labor"
+    const val LABOR_PAGE = "settings_labor_page"
+    const val LABOR_TEXT = "settings_labor_text"
+    const val LABOR_ERROR = "settings_labor_error"
     const val SETTINGS_ME_ERROR = "settings_me_error"
     const val SETTINGS_ME_RETRY = "settings_me_retry"
 

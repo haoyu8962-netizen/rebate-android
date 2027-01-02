@@ -338,14 +338,15 @@ class RebateHomeTest {
         rule.onNodeWithTag("rebate.shop.taobao").assertDoesNotExist()
         listOf("淘宝", "京东", "拼多多").forEach { assertEquals(it, 1, shortcuts(it)) }
         rule.runOnUiThread {
-            host.clipboard.purchaseStatus = { if (it == "taobao") "on" else "maintenance" }
+            host.clipboard.purchaseStatus = { mapOf("taobao" to "on", "jd" to "maintenance", "pdd" to "not_launched")[it] }
             host.clipboard.onPurchaseStatusChanged()
         }
         rule.waitForIdle()
         rule.onNodeWithTag("rebate.shop.taobao").assertIsDisplayed()
-        rule.onNodeWithTag("rebate.shop.jd").assertDoesNotExist()
-        assertEquals("平台栏里已经有的，运营入口不再重复", 0, shortcuts("淘宝"))
-        listOf("京东", "拼多多", "超市百货").forEach { assertEquals(it, 1, shortcuts(it)) }
+        rule.onNodeWithTag("rebate.shop.jd").assertIsDisplayed()
+        rule.onNodeWithTag("rebate.shop.pdd").assertDoesNotExist()
+        listOf("淘宝", "京东").forEach { assertEquals("平台栏里已经有的，运营入口不再重复", 0, shortcuts(it)) }
+        listOf("拼多多", "超市百货").forEach { assertEquals(it, 1, shortcuts(it)) }
         rule.onNodeWithTag("rebate.shop.taobao").performClick()
         assertEquals(RebatePage.LESSON, host.clipboard.rebateLookup.page)
         rule.onNodeWithText(checkNotNull(RebateLessons.platform("taobao")).steps.first().body).assertIsDisplayed()

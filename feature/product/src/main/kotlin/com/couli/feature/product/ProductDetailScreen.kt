@@ -1,6 +1,5 @@
 package com.couli.feature.product
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,8 +65,10 @@ import com.couli.core.designsystem.ProductCardKeys
 import com.couli.core.designsystem.ProductCardMapper
 import com.couli.core.designsystem.ProductCardTexts
 import com.couli.core.designsystem.ProductDetailView
+import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.couliFocusTarget
+import com.couli.core.designsystem.snackbarAnchor
 import com.couli.core.network.PageApi
 import com.couli.core.network.ResultSignals
 import kotlinx.coroutines.delay
@@ -315,7 +316,6 @@ fun ProductDetailScreen(
     model.update(config)
     val state by model.controller.state.collectAsStateWithLifecycle()
     val texts = config.texts
-    BackHandler { config.actions.onBack() }
     // 配置变化（platform_status）时重新判定按钮（APP-06a 共性第 27 条）
     DisposableEffect(model) {
         model.syncAccess()
@@ -327,11 +327,14 @@ fun ProductDetailScreen(
         onDispose(unsubscribe)
     }
     val buyFocus = remember { FocusRequester() }
+    val noticeAnchor = remember { SnackbarAnchor() }
+    // 系统返回 / 预测性返回交给导航（出栈即离开本页，与【返回】同一结果），本页不常开 BackHandler（android.md §1「返回」）；
+    // 反馈半屏、优惠说明半屏、看大图是系统窗口，返回先关它们
     Box(Modifier.fillMaxSize()) {
-        DetailPage(state, model, config, buyFocus, canShare)
+        DetailPage(state, model, config, buyFocus, noticeAnchor, canShare)
         if (state.phase == ProductPhase.CONTENT) {
-            model.favorite?.let { FavoriteToast(it, texts, Modifier.align(Alignment.Center)) }
             ProductFeedbackOverlay(model.feedback, texts)
+            DetailNotices(model.favorite, model.feedback, texts, noticeAnchor)
         }
     }
     if (state.phase == ProductPhase.CONTENT) config.purchase.overlay(buyFocus)
@@ -343,6 +346,7 @@ private fun DetailPage(
     model: ProductDetailViewModel,
     config: ProductPageConfig,
     buyFocus: FocusRequester,
+    noticeAnchor: SnackbarAnchor,
     canShare: () -> Boolean,
 ) {
     val texts = config.texts
@@ -356,7 +360,7 @@ private fun DetailPage(
                 .testTag(ProductTags.PAGE),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // 系统导航栏（D1）；页面已有 BackHandler，NavBar 只管图标
+        // 系统导航栏（D1）；系统返回归导航，NavBar 只管图标
         NavBar(
             title = texts.text(ProductKeys.TITLE),
             backLabel = texts.text(ProductKeys.BACK),
@@ -368,7 +372,7 @@ private fun DetailPage(
             ProductPhase.LOADING -> LoadingSkeleton(texts.text(ProductKeys.LOADING), Modifier.weight(1f))
             ProductPhase.ERROR -> ErrorContent(state, model, texts)
             ProductPhase.NO_REBATE -> NoRebateContent(state, model, texts)
-            else -> Content(state, model, texts, buyFocus, canShare)
+            else -> Content(state, model, texts, buyFocus, noticeAnchor, canShare)
         }
     }
 }
@@ -456,7 +460,7 @@ private fun ColumnScope.ErrorContent(
     }
 }
 
-/** 进页就没有返利（BR-PRICE-08）：只显示提示和搜索按钮。提示出现时读屏念一次。 */
+/** 进页就没有返利或不可推广（BR-PRICE-08）：只显示提示和搜索按钮。提示出现时读屏念一次。 */
 @Composable
 private fun ColumnScope.NoRebateContent(
     state: ProductSnapshot,
@@ -510,6 +514,7 @@ private fun ColumnScope.Content(
     model: ProductDetailViewModel,
     texts: ProductTexts,
     buyFocus: FocusRequester,
+    noticeAnchor: SnackbarAnchor,
     canShare: () -> Boolean,
 ) {
     val product = state.product ?: return
@@ -592,7 +597,15 @@ private fun ColumnScope.Content(
             }
         }
     }
-    Box(modifier = Modifier.widthIn(max = CONTENT_MAX_WIDTH.dp).fillMaxWidth().windowInsetsPadding(horizontalSafeArea)) {
+    // 内容与底栏之间这一条的上沿（没有提示条时就是底栏的上沿）：轻提示放在它上方，不遮购买按钮
+    Box(
+        modifier =
+            Modifier
+                .snackbarAnchor(noticeAnchor)
+                .widthIn(max = CONTENT_MAX_WIDTH.dp)
+                .fillMaxWidth()
+                .windowInsetsPadding(horizontalSafeArea),
+    ) {
         model.config.purchase.banner()
     }
     // 与底栏一样铺满整宽，文字的限宽与安全区由说明自己处理

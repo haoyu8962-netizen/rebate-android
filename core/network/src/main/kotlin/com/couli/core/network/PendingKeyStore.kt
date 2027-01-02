@@ -1,6 +1,7 @@
 package com.couli.core.network
 
 import com.couli.core.generated.ApiOperations
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * 一条未决记录（BR-ID-10 细则「敏感操作的幂等键」）：四个敏感操作（x-sensitive-operation）首次发送前写入，按账号隔离。
@@ -87,6 +88,11 @@ data class PendingKeyState(
  *   只在 42901、明确的 40901、20001 / 20002 / 20003、44001 与前置补办（10001、10004、10005）后不再使用；其余非终结响应（10007、5xxxx、10405、
  *   10003 用尽、表外 1xxxx / 2xxxx / 4xxxx）保留原记录为 [HELD]：不进待确认，下一次用户提交只放行同一个键（原键原体，[beforeSend] 拒绝别的键）；
  *   这次没有发出或没有结果（[release]）时回到 held，不删除。held 不能确认、不能作废（只对 unknown）。
+ * - 结算时存储出错（读不出、写不进、删不掉）：[onResponse]、[release] 不抛错，占用照常放开。已有终结结果的键就此结束，留下的记录不再当作
+ *   未决，下次提交前或 [coldStart] 时补删；没有终结结果的按结果未知（[unsettled]），仍可确认或放弃。两者都只记在本进程，按账号与键区分：
+ *   进程重启后留下的在途记录一律恢复为 unknown。
+ * - 只有存储的普通异常算存储出错。结算中抛出的取消（CancellationException）与 Error 照常抛给调用方：占用放开，结果没有交回页面，键不论响应
+ *   是哪一类都按结果未知（[unsettled]）留着，用原键确认得到同一个结果。
  *
  * 线程安全（方法加锁）。
  */
@@ -97,8 +103,14 @@ class PendingKeyStore(
 ) {
     private var account: String? = null
 
+    /** 某个账号名下的一个键：记录按账号隔离，本进程的标记也一样。 */
+    private data class AccountKey(
+        val account: String,
+        val key: String,
+    )
+
     /** 本进程里已结束的键（done 只是观察值，持久记录已删除）。 */
-    private val finished = mutableSetOf<String>()
+    private val finished = mutableSetOf<AccountKey>()
 
     /**
      * 本进程（本个 Store）里正在执行的键 → 占用（发起时的账号 + 占用它的逻辑调用 [Hold.holder]）：首次发送、确认重发、作废，
@@ -111,6 +123,9 @@ class PendingKeyStore(
     /** 本进程里由 held 转为在途的键（APP-13a 共性第 7 条）：这次没有业务结果（[release]）时回到 held，不删除。 */
     private val heldKeys = mutableSetOf<String>()
 
+    /** 没有结算成的键（见类说明）：记录还停在 in_flight，在本进程里按结果未知处理，直到被重新占用或由 [coldStart] 写成 unknown。 */
+    private val unsettled = mutableSetOf<AccountKey>()
+
     private data class Hold(
         val account: String,
         val holder: String,
@@ -122,7 +137,14 @@ class PendingKeyStore(
     @Synchronized
     fun coldStart(account: String) {
         backend.list(account).filter { it.stateRaw == IN_FLIGHT && it.key !in active.keys }.forEach {
-            backend.write(it.copy(stateRaw = UNKNOWN, everUnknown = true))
+            val slot = AccountKey(account, it.key)
+            if (slot in finished) {
+                // 已结束、只是记录没删掉的：补删；还删不掉也不恢复成待确认
+                removeEnded(slot)
+            } else {
+                backend.write(it.copy(stateRaw = UNKNOWN, everUnknown = true))
+                unsettled.remove(slot)
+            }
         }
         this.account = account
     }
@@ -146,8 +168,14 @@ class PendingKeyStore(
     ): Boolean {
         if (!isSensitive(operationId)) return true
         if (this.account != account) coldStart(account)
-        val blocking = backend.list(account).any { it.operationId == operationId }
-        if (blocking) return false
+        val (ended, blocking) =
+            backend
+                .list(account)
+                .filter { it.operationId == operationId }
+                .partition { AccountKey(account, it.key) in finished }
+        if (blocking.isNotEmpty()) return false
+        // 上一笔已结束而记录还在：先补删，删不掉时抛出（同写失败，不发）
+        ended.forEach { backend.delete(account, it.key) }
         // 先持久化，写成功后再改内存（lessons 32）：写失败时抛出，调用方按 pending_store_failed 不发
         backend.write(
             PendingKeyRecord(
@@ -161,8 +189,8 @@ class PendingKeyStore(
                 createdAtMillis = clock(),
             ),
         )
-        finished.remove(key)
-        active[key] = Hold(account, holder)
+        finished.remove(AccountKey(account, key))
+        occupy(key, account, holder)
         return true
     }
 
@@ -182,62 +210,96 @@ class PendingKeyStore(
     ): Boolean {
         if (!isSensitive(operationId)) return true
         if (this.account != account) coldStart(account)
-        val existing = backend.read(account, key) ?: return beforeSend(operationId, key, body, account, summary, holder)
+        val existing = readPending(account, key) ?: return beforeSend(operationId, key, body, account, summary, holder)
         val held = active[key]
         if (held != null && held.holder != holder) return false
         if (held == null && existing.stateRaw != UNKNOWN && existing.stateRaw != HELD) return false
         if (existing.stateRaw == UNKNOWN || existing.stateRaw == HELD) backend.write(existing.copy(stateRaw = IN_FLIGHT))
         if (existing.stateRaw == HELD) heldKeys += key
-        active[key] = Hold(account, holder)
+        occupy(key, account, holder)
         return true
     }
 
     /**
      * 整次逻辑调用的结算（三端接线的 raw）：no_envelope、envelope_success、abandoned、envelope_3xxxx、envelope_<code>。
      * 不认识的 kind 按非终结处理（保守）。给了 [holder] 时只结算该调用占用的键（A-R2-05）：键已被别的调用占用或已释放则不动。
+     * 返回这个键结算后的状态（unknown / held / done / none），没有动为 null；存储出错不抛，按类说明「结算时存储出错」交回；取消与 Error 照常抛出。
      */
     @Synchronized
-    @Suppress("ReturnCount") // 占用不符、没有账号、没有记录都不动
+    @Suppress("ReturnCount", "TooGenericExceptionCaught", "SwallowedException") // 占用不符、没有账号都不动；存储的任何异常都要有结论
     fun onResponse(
         key: String,
         kind: String,
         holder: String? = null,
-    ) {
+    ): String? {
         val held = active[key]
-        if (holder != null && held?.holder != holder) return
-        // 先持久化结论，再改内存（lessons 32）；写失败也不留下本进程的占用（记录保持上次写入的状态，冷启动恢复为 unknown）
+        if (holder != null && held?.holder != holder) return null
+        val slot = AccountKey(held?.account ?: account ?: return null, key)
+        var settled: String? = null
         try {
-            val current = held?.account ?: account ?: return
-            val record = backend.read(current, key) ?: return
-            when (classify(kind)) {
-                Outcome.NO_ENVELOPE -> {
-                    backend.write(record.copy(stateRaw = UNKNOWN, everUnknown = true))
-                }
-
-                Outcome.TERMINAL -> {
-                    backend.delete(current, key)
-                    finished += key
-                }
-
-                Outcome.NON_TERMINAL -> {
-                    when {
-                        record.everUnknown -> backend.write(record.copy(stateRaw = UNKNOWN))
-
-                        // 提现 40901：原键仍在处理，结果未知，进待确认（不删除、不换键）
-                        busyKeepsPending(record.operationId, kind) -> backend.write(record.copy(stateRaw = UNKNOWN, everUnknown = true))
-
-                        // APP-13a 两个操作的非终结响应保留原记录（共性第 7 条）：下一次用户提交沿用原键原体
-                        holdsKey(record.operationId, kind) -> backend.write(record.copy(stateRaw = HELD))
-
-                        else -> backend.delete(current, key)
-                    }
-                }
+            settled = settleRecord(slot, kind)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            if (classify(kind) == Outcome.TERMINAL) {
+                // 删除不需要先读出；还删不掉的留到下次提交前或恢复时补删
+                removeEnded(slot)
+                finished += slot
+                settled = DONE
             }
         } finally {
+            if (settled == null) unsettled += slot
             active.remove(key)
             heldKeys.remove(key)
         }
+        return settled ?: UNKNOWN
     }
+
+    /** 按结果改持久记录（先持久化结论，再改内存，lessons 32），返回结算后的状态；存储出错时抛出。 */
+    private fun settleRecord(
+        slot: AccountKey,
+        kind: String,
+    ): String {
+        val record = backend.read(slot.account, slot.key) ?: return NONE
+        val terminal = classify(kind) == Outcome.TERMINAL
+        val kept = if (terminal) null else recordAfter(record, kind)
+        if (kept != null) backend.write(kept) else backend.delete(slot.account, slot.key)
+        if (terminal) finished += slot
+        return kept?.stateRaw ?: if (terminal) DONE else NONE
+    }
+
+    /** 补删已结束的键留下的记录：删不掉先留着（下次提交前或 [coldStart] 再删）；取消与 Error 照常抛出。 */
+    @Suppress("TooGenericExceptionCaught", "SwallowedException") // 存储删除失败不改变「已结束」的结论
+    private fun removeEnded(slot: AccountKey) {
+        try {
+            backend.delete(slot.account, slot.key)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // 记录留到下次
+        }
+    }
+
+    /** 没有终结结果时记录要改成的样子；null = 从未结果未知、也不保留，删除（下次提交用新键）。 */
+    private fun recordAfter(
+        record: PendingKeyRecord,
+        kind: String,
+    ): PendingKeyRecord? =
+        when {
+            // 出现过结果未知、这次没有外壳、或提现 40901（原键仍在处理）：结果未知，进待确认（不删除、不换键）
+            record.everUnknown || classify(kind) == Outcome.NO_ENVELOPE || busyKeepsPending(record.operationId, kind) -> {
+                record.copy(stateRaw = UNKNOWN, everUnknown = true)
+            }
+
+            // APP-13a 两个操作的非终结响应保留原记录（共性第 7 条）：下一次用户提交沿用原键原体
+            holdsKey(record.operationId, kind) -> {
+                record.copy(stateRaw = HELD)
+            }
+
+            else -> {
+                null
+            }
+        }
 
     /** 用户点【确认】：用原键、原请求体重发。只在 unknown 时接受；由 [holder]（这次确认的逻辑调用）占用到结算。 */
     @Synchronized
@@ -281,30 +343,42 @@ class PendingKeyStore(
     /**
      * 本次操作没有拿到结果就结束了（本地拒绝、发送前异常、不再重放；R1-13、lessons 18）：本进程占用的在途键退回 unknown
      * （出现过结果未知的）或删除（首次发送还没发出）。只动本进程正在执行的键：已由 [onResponse] 结算的、别的进程遗留的不动。
+     * 存储出错不抛（不掩盖这次操作自己的结果），键按结果未知处理；取消与 Error 照常抛出，键同样按结果未知处理。
      */
     @Synchronized
-    @Suppress("ReturnCount") // 不在本进程执行、占用不符、没有记录、不在途都不动
+    @Suppress("ReturnCount", "TooGenericExceptionCaught", "SwallowedException") // 不在本进程执行、占用不符、没有记录、不在途都不动
     fun release(
         key: String,
         holder: String? = null,
     ) {
         val held = active[key] ?: return
         if (holder != null && held.holder != holder) return
+        val slot = AccountKey(held.account, key)
+        var released = false
         try {
-            val current = held.account
-            val record = backend.read(current, key) ?: return
-            if (record.stateRaw != IN_FLIGHT) return
-            when {
-                record.everUnknown -> backend.write(record.copy(stateRaw = UNKNOWN))
-
-                // held 键这次没有发出或没有业务结果：回到 held，不删除（共性第 7 条）
-                key in heldKeys -> backend.write(record.copy(stateRaw = HELD))
-
-                else -> backend.delete(current, key)
-            }
+            releaseRecord(slot)
+            released = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // 不掩盖这次操作自己的结果；键在下面按结果未知留着
         } finally {
+            if (!released) unsettled += slot
             active.remove(key)
             heldKeys.remove(key)
+        }
+    }
+
+    /** 没有结果就结束的键把持久记录退回发起之前；存储出错时抛出。 */
+    private fun releaseRecord(slot: AccountKey) {
+        val record = backend.read(slot.account, slot.key)?.takeIf { it.stateRaw == IN_FLIGHT } ?: return
+        when {
+            record.everUnknown -> backend.write(record.copy(stateRaw = UNKNOWN))
+
+            // held 键这次没有发出或没有业务结果：回到 held，不删除（共性第 7 条）
+            slot.key in heldKeys -> backend.write(record.copy(stateRaw = HELD))
+
+            else -> backend.delete(slot.account, slot.key)
         }
     }
 
@@ -322,23 +396,17 @@ class PendingKeyStore(
         current: String?,
         key: String,
     ): PendingKeyState {
-        val record = current?.let { backend.read(it, key) }
+        val record = current?.let { readPending(it, key) }
         return when {
             record != null -> PendingKeyState(record.stateRaw, record)
-            key in finished -> PendingKeyState(DONE)
+            current != null && AccountKey(current, key) in finished -> PendingKeyState(DONE)
             else -> PendingKeyState(NONE)
         }
     }
 
     /** 当前账号某个操作的未决记录（发起页按它进入待确认状态）。 */
     @Synchronized
-    fun pendingFor(operationId: String): PendingKeyRecord? =
-        account?.let { current ->
-            backend.list(current).firstOrNull {
-                it.operationId ==
-                    operationId
-            }
-        }
+    fun pendingFor(operationId: String): PendingKeyRecord? = account?.let { findPending(it, operationId) }
 
     /**
      * [account] 名下某个操作的未决记录（R3-04）：账号由调用方从可信会话取来，存储层只按它读（[PendingKeyBackend.list] 按账号
@@ -351,7 +419,35 @@ class PendingKeyStore(
         account: String,
     ): PendingKeyRecord? {
         useAccount(account)
-        return backend.list(account).firstOrNull { it.operationId == operationId }
+        return findPending(account, operationId)
+    }
+
+    private fun findPending(
+        account: String,
+        operationId: String,
+    ): PendingKeyRecord? = backend.list(account).mapNotNull(::effective).firstOrNull { it.operationId == operationId }
+
+    private fun readPending(
+        account: String,
+        key: String,
+    ): PendingKeyRecord? = backend.read(account, key)?.let(::effective)
+
+    /** 持久记录在本进程里的实际含义：已结束、只是没删掉的不算未决；没有结算成的是结果未知；其余就是记录本身。 */
+    private fun effective(record: PendingKeyRecord): PendingKeyRecord? =
+        when (AccountKey(record.account, record.key)) {
+            in finished -> null
+            in unsettled -> record.copy(stateRaw = UNKNOWN, everUnknown = true)
+            else -> record
+        }
+
+    /** 由 [holder] 占用：键重新在途，之前没结算成的标记不再适用。 */
+    private fun occupy(
+        key: String,
+        account: String,
+        holder: String,
+    ) {
+        unsettled.remove(AccountKey(account, key))
+        active[key] = Hold(account, holder)
     }
 
     private fun useAccount(account: String) {
@@ -368,7 +464,7 @@ class PendingKeyStore(
         account: String,
     ): Boolean {
         useAccount(account)
-        val record = backend.read(account, key) ?: return false
+        val record = readPending(account, key) ?: return false
         return record.stateRaw == UNKNOWN && key !in active
     }
 
@@ -378,10 +474,10 @@ class PendingKeyStore(
         key: String,
         holder: String,
     ): Boolean {
-        val record = backend.read(current, key) ?: return false
+        val record = readPending(current, key) ?: return false
         if (record.stateRaw != UNKNOWN || key in active) return false
         backend.write(record.copy(stateRaw = IN_FLIGHT))
-        active[key] = Hold(current, holder)
+        occupy(key, current, holder)
         return true
     }
 

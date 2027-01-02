@@ -143,6 +143,21 @@ class BuyRulesMemoryTest {
         assertTrue("换账号后重新按服务端返回显示", host.hasCard("jd:1"))
     }
 
+    /** 进页时服务端答不可推广：列表也拿掉它，之后取到能买的样子也不恢复。 */
+    @Test fun aDetailRefusedOnEntryIsRememberedToo() {
+        list()
+        host.api.holdProduct = CompletableDeferred(fail(30148))
+        host.openDetail(first)
+        onlyTheNoRebateNotice()
+        host.api.holdProduct = null
+        host.back()
+        rule.settle()
+        assertFalse("回到列表它已经不在", host.hasCard("jd:1"))
+        assertTrue(host.hasCard("jd:2"))
+        host.openDetail(first)
+        onlyTheNoRebateNotice()
+    }
+
     /** 同一件商品的另一张详情还留在后面：退回来也是那一屏。 */
     @Test fun aDetailLeftBehindShowsTheSameScreen() {
         list()

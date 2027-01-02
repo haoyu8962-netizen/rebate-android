@@ -21,6 +21,7 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -45,21 +46,37 @@ internal object HomeVisualFixtures {
             .jsonObject
     }
 
+    /** 前几格带运营徽标：红点、文字、红点。 */
+    fun badgePage(): JsonObject {
+        val badges = listOf("""{"kind":"dot"}""", """{"kind":"text","text":"新"}""", null, """{"kind":"dot"}""")
+        return withEntries { items ->
+            badges.forEachIndexed { index, badge ->
+                if (badge != null) items[index] = JsonObject(items[index].jsonObject + ("badge" to Json.parseToJsonElement(badge)))
+            }
+        }
+    }
+
     /** MainRankEntry-v3 只换服务端第九格；不增加第三张 golden，也不添加 HotRankList 客户端分支。 */
-    fun rankPage(): JsonObject {
+    fun rankPage(): JsonObject =
+        withEntries { items ->
+            items[8] =
+                JsonObject(
+                    mapOf(
+                        "title" to JsonPrimitive("热销榜"),
+                        "icon" to JsonPrimitive("https://img.example.test/home-v3/rank.png"),
+                        "action" to JsonObject(mapOf("route" to JsonPrimitive("HotRankList"))),
+                    ),
+                )
+        }
+
+    /** main_v3 换掉金刚区的格子。 */
+    private fun withEntries(change: (MutableList<JsonElement>) -> Unit): JsonObject {
         val main = page("main_v3")
         val sections = main.getValue("sections").jsonArray.toMutableList()
         val icons = sections.first().jsonObject
         val source = icons.getValue("data_source").jsonObject
         val items = source.getValue("items").jsonArray.toMutableList()
-        items[8] =
-            JsonObject(
-                mapOf(
-                    "title" to JsonPrimitive("热销榜"),
-                    "icon" to JsonPrimitive("https://img.example.test/home-v3/rank.png"),
-                    "action" to JsonObject(mapOf("route" to JsonPrimitive("HotRankList"))),
-                ),
-            )
+        change(items)
         sections[0] = JsonObject(icons + ("data_source" to JsonObject(source + ("items" to JsonArray(items)))))
         return JsonObject(main + ("sections" to JsonArray(sections)))
     }

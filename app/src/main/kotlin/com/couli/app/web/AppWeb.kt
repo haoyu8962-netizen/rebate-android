@@ -133,7 +133,7 @@ class AppWeb(
     private fun trustedOrigins(): Set<String> = config.store.trustedOrigins.toSet()
 
     /**
-     * 当前链接形态表：current → 上一次成功 → 包内，取第一张完整有效的（坏表整表跳过，APP-04 三端共性第 18 条）；都不可用为 null
+     * 当前链接形态表：current → 上一次成功 → 包内，取第一张能用的（坏表、空表整表跳过，APP-04 三端共性第 18 条）；都不可用为 null
      * （ExternalNavPolicy 再回落到包内快照，仍不可用时拒绝加载）。
      */
     fun linkPatterns(): JsonObject? =
@@ -141,7 +141,7 @@ class AppWeb(
             .linkPatternLayers()
             .asSequence()
             .mapNotNull { runCatching { Json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
-            .firstOrNull { LinkPatterns.isValid(it) }
+            .firstOrNull { LinkPatterns.isUsable(it) }
 
     /**
      * 可信容器的来源配置；[loopbackOrigins] 只有 Debug 构建的一致性页入口传入（src/debug 的 CONFORMANCE_SOURCE）。
@@ -213,7 +213,7 @@ class AppWeb(
             ?.takeIf { it > 0 }
     }
 
-    /** 第三方页容器的判定（包内快照来自 BundledConfig；TODO(N-21) 包内规则目前为空）。 */
+    /** 第三方页容器的判定（包内快照来自 BundledConfig）。 */
     val externalPolicy: ExternalNavPolicy by lazy {
         val bundled = ConfigResolver.parseObject(BundledConfig.dataJson)?.let(ConfigResolver::linkPatternsIn)
         ExternalNavPolicy(bundled ?: JsonObject(emptyMap()))
@@ -238,8 +238,8 @@ class AppWeb(
     }
 
     /**
-     * 新建一个 BridgeHost（每个可信容器一个）。[patternsOverride]、[shareDomainsOverride]：Debug 一致性页入口用契约示例的规则
-     * （包内规则为空，TODO(N-21)），生产不传。[callerOverride] 同样只给 Debug 一致性页：本机没有登录能力（APP-05），用它以
+     * 新建一个 BridgeHost（每个可信容器一个）。[patternsOverride]、[shareDomainsOverride]：Debug 一致性页入口用契约示例的规则与
+     * 分享域，生产不传。[callerOverride] 同样只给 Debug 一致性页：本机没有登录能力（APP-05），用它以
      * 「已登录」身份验证 L1 / L2 的手势与白名单判定（业务能力仍走真实 ApiClient，没有会话时照常失败）。
      */
     fun newHost(

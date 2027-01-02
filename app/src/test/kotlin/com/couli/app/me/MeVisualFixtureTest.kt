@@ -89,7 +89,8 @@ class MeVisualFixtureTest {
                 // re-pin：契约锁 f0fd67dd6（第七批升锁；旧 42cc5f80…99cf）
                 // re-pin：契约锁 6cfc8055f（第 4 批界面开工前升锁；旧 ee21f191…6a70）
                 // 首页契约 contracts/home-schema.json 加进快照，锁定的提交没有变。旧值 8ade2aac…1401
-                "contract.lock" to "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6",
+                // 平台链接形态表与三端共用样例加进快照（BR-ATTR-29；规划/05 DSX-141），锁定的提交和原有文件的摘要没有变。旧值 672f7559…bdb6
+                "contract.lock" to "81c1fad916c6e5aacf97a762e45c6ce81980e568ab788606d2470e56e03b6e0b",
                 // 钉值随主干合法变更更新：APP-08v-b AmountGrid valueSizes（7db97ce）
                 // 第 4 批（B4 第三部分）：余额主卡加可选的弧线、分隔线和胶囊形【提现】（decorated，默认关）、宫格图标可选着色（iconTint，默认不着色）；
                 // 钱包页等其他用处不传这两个参数，画面不变。旧值 c05adc8a…532b
@@ -115,7 +116,8 @@ class MeVisualFixtureTest {
                 // 客服出口多一个「帮助中心现在打不开」的判断（封禁、强更）；10006 的落点条件和顺序没有变，只多记封禁结论（不管哪里读到的），身份、封禁、强更变了客服半屏跟着收起或换按钮。旧值 4db93bd6…0eee
                 // 【提现】交给钱包打开时带上余额卡此刻让不让提现（openWhile），等实名查询的那次据此作废；会话受限、强更、收到 10006 时
                 // 丢掉余额卡的钱包摘要（BR-ID-01、BR-ID-31）。落到 RiskNotice 的条件和其他入口没有变。旧值 4db93bd6…0eee
-                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "7dd247e1f9387e5e0115156553e5ae2505a75898c026072d4e5f0cb2a8849f25",
+                // 设置里看已签的劳务协议（BR-WDR-31）：构造参数多一个带默认值的取协议全文的端口 laborText，原样交给 MeDeps；其余没有变。旧值 7dd247e1…9f25
+                "app/src/main/kotlin/com/couli/app/me/AppMe.kt" to "51ada6c53be397f259bf54e86338cdd7f92d5f688825535b5719a09d994c6633",
                 // 第 6 批订单申诉：Appeal 路由读可选的 order_id，没有时仍是账户申诉（BR-ID-36）。
                 // 设置页的剪贴板一行不显示时整行不进分组（BR-ID-16「设置项」）：meRoutePages 多一个带默认值的参数 clipboardRowShown；其他页面没有变。旧值 feb28489…f672
                 // 申诉页「当前状态」胶囊多给一个图标种类，跟订单状态走（OrderStatusMark）；路由、参数和其他页面没有变。旧值 080cb0a7…1433

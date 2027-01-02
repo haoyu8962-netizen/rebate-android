@@ -2,7 +2,6 @@ package com.couli.feature.product
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.selection.toggleable
@@ -30,14 +29,18 @@ import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliRadius
 import com.couli.core.designsystem.CouliSizes
-import com.couli.core.designsystem.CouliSpacing
-import com.couli.core.designsystem.CouliToast
+import com.couli.core.designsystem.CouliSnackbar
+import com.couli.core.designsystem.CouliSnackbarHost
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.SnackbarAnchor
 import com.couli.core.network.ResultSignals
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 
 data class ProductFavoriteState(
     val saved: Boolean = false,
@@ -103,32 +106,54 @@ internal fun FavoriteEntry(
     }
 }
 
+/** 一条轻提示；同一句再来一次也是新的一条，会再播报。 */
+private class DetailNotice(
+    val message: String,
+    val success: Boolean,
+    val fromFavorite: Boolean,
+)
+
+/** 详情页自己的轻提示（收藏、反馈）：两种共用 [anchor] 上方的一个位置，后来的换掉前面的；约 2 秒后收起。 */
 @Composable
-internal fun FavoriteToast(
-    control: ProductFavoriteControl,
+internal fun DetailNotices(
+    favorite: ProductFavoriteControl?,
+    feedback: ProductFeedbackController,
     texts: ProductTexts,
-    modifier: Modifier = Modifier,
+    anchor: SnackbarAnchor,
 ) {
     val haptics = LocalHapticFeedback.current
     val manager = LocalAccessibilityManager.current
-    var shown by remember(control) { mutableStateOf<FavoriteNotice?>(null) }
-    LaunchedEffect(control) {
-        control.notices.collectLatest { notice ->
+    var shown by remember(favorite, feedback) { mutableStateOf<DetailNotice?>(null) }
+    LaunchedEffect(favorite, feedback) {
+        val saved = favorite?.notices?.map { favoriteNotice(it, texts) } ?: emptyFlow()
+        val sent = feedback.notices.map { DetailNotice(texts.text(it), success = it == FEEDBACK_SENT, fromFavorite = false) }
+        merge(saved, sent).collectLatest { notice ->
             shown = notice
-            if (notice.success) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            if (notice.success && notice.fromFavorite) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
             delay(manager?.calculateRecommendedTimeoutMillis(NOTICE_MILLIS, containsText = true) ?: NOTICE_MILLIS)
             shown = null
         }
     }
     shown?.let { notice ->
-        val vars = mapOf("trace6" to ResultSignals.trace6(notice.traceId))
-        val message = texts.format(notice.key, vars).ifBlank { texts.format(ProductDetailController.GENERIC_ERROR_KEY, vars) }
-        CouliToast(
-            message = ResultSignals.withTrace6(message, notice.traceId),
-            icon = CouliIcons.check.takeIf { notice.success },
-            modifier = modifier.padding(CouliSpacing.space4).testTag("product_favorite_notice"),
-        )
+        CouliSnackbarHost(anchor = anchor) {
+            CouliSnackbar(
+                message = notice.message,
+                icon = CouliIcons.check.takeIf { notice.success },
+                announcementId = notice,
+                modifier = Modifier.testTag("product_notice"),
+            )
+        }
     }
 }
 
+private fun favoriteNotice(
+    notice: FavoriteNotice,
+    texts: ProductTexts,
+): DetailNotice {
+    val vars = mapOf("trace6" to ResultSignals.trace6(notice.traceId))
+    val message = texts.format(notice.key, vars).ifBlank { texts.format(ProductDetailController.GENERIC_ERROR_KEY, vars) }
+    return DetailNotice(ResultSignals.withTrace6(message, notice.traceId), notice.success, fromFavorite = true)
+}
+
+private const val FEEDBACK_SENT = "feedback.sent"
 private const val NOTICE_MILLIS = 2_000L

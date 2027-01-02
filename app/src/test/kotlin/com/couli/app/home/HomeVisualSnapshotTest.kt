@@ -1,10 +1,13 @@
 package com.couli.app.home
 
 import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.core.home.HomeLevel
+import com.couli.feature.home.HomeTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,6 +60,24 @@ class HomeVisualSnapshotTest {
     @Test
     @Config(qualifiers = "w840dp-h1400dp-xhdpi")
     fun mainLarge() = capture("Main-v3-w840-light")
+
+    /** 运营给入口配的红点与短文字徽标；红点不读屏。 */
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun entryBadges() {
+        host.port.page = HomeVisualFixtures.badgePage()
+        host.launch(statusBar = true)
+        rule.onAllNodesWithTag(HomeTags.BADGE_DOT, useUnmergedTree = true).assertCountEquals(2)
+        rule.onRoot().captureRoboImage("src/test/snapshots/home-v/Main-entry-badges-light.png")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun entryBadgesDark() {
+        host.port.page = HomeVisualFixtures.badgePage()
+        host.launch(dark = true, statusBar = true)
+        rule.onRoot().captureRoboImage("src/test/snapshots/home-v/Main-entry-badges-dark.png")
+    }
 
     private fun capture(
         name: String,
