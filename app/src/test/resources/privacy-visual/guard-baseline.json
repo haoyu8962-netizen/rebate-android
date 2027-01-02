@@ -1162,7 +1162,7 @@
   {"h": "90477c9a7ed448a281d61af5808c94553823b5ce9d4ca9a8a11b2e32ed4338d5", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt"},
   {"h": "ac4e0f3187fdb20c7ced2d1f7748fe2de0d7fd4b4702cf520de94382f4cd07fb", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt"},
   {"h": "39310f204257784aa44ddafd50ba0102ad36964da4015a8b5860bc57c37f689a", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeServices.kt"},
-  {"h": "37925d1d7bb18f40d514b941aff0811c5fe80c4b8894289526f7b5ef0f7eff3d", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt"},
+  {"h": "b9cb62af13e927850973f14a6a0abb2773c60b28e5c90727ad56004084f2333d", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt"},
   {"h": "01053d4703a6642dacdbe27b7e26ed62b6f133ff7f10f6229e9bf37bff10bf8f", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageControllerTest.kt"},
   {"h": "f949d429778534128ba186f12d1798b2379272e02d9ce499c1086b608bd18d0e", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageReviewR2Test.kt"},
   {"h": "49d4bd21be4d7b9033bce97f6687a633a334071cc67bdca341642d940dbc6a40", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/CtLock01JumpStepSdkTest.kt"},

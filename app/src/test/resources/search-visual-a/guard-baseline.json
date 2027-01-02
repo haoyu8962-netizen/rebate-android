@@ -35,7 +35,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt",
-      "h": "6d87a7bfd9319f0342d126b3da4df4ca4ad06d795d4e824cff87a939b6c218f1"
+      "h": "081b720bddf9c249f62c8427337712017ebee7a8960c89f134d3db20e68db070"
     },
     {
       "p": "contract.lock",
@@ -327,7 +327,7 @@
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/ImageViewer.kt",
-      "h": "06b91a61fe711a6e934489fa978ae431b7b70b315dd5c35d91da9f159f30f6cd"
+      "h": "23f9056b1a18ef09958bf41d054da18fdc25c34c564fdc50ebd6dc1a87358ca2"
     },
     {
       "p": "core/designsystem/src/main/kotlin/com/couli/core/designsystem/NavigationComponents.kt",
@@ -566,6 +566,10 @@
       "h": "6153f75cd81f15d8ae66001bdb22ad8b199c4f2c1527d4d47c895a7b1631d95b"
     },
     {
+      "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PlatformAuth.kt",
+      "h": "6a97c1e713255938af896e76b7ad82bdebd4ed5e71385ee1c9ffae91cce35af7"
+    },
+    {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/PurchaseVisualParts.kt",
       "h": "e06d87995c0615f00e8f88996b0536128936d2c59423284f4200ee5b1b52a121"
     },
@@ -583,7 +587,7 @@
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt",
-      "h": "37925d1d7bb18f40d514b941aff0811c5fe80c4b8894289526f7b5ef0f7eff3d"
+      "h": "b9cb62af13e927850973f14a6a0abb2773c60b28e5c90727ad56004084f2333d"
     },
     {
       "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/WebCodeAttempts.kt",

@@ -57,11 +57,15 @@ class ShareSaveRunner(
     private val mutableSaving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = mutableSaving.asStateFlow()
 
-    fun save(urls: List<String>) {
+    /** [one]：大图里的【保存这张】，存过时说的是这一张。 */
+    fun save(
+        urls: List<String>,
+        one: Boolean = false,
+    ) {
         val target = saver()
         if (mutableSaving.value || target == null || urls.isEmpty()) return
         val fresh = urls.distinct().filter { it !in saved }
-        if (fresh.isEmpty()) return notify(ShareKeys.SAVE_DEDUP_ALL, emptyMap())
+        if (fresh.isEmpty()) return notify(if (one) ShareKeys.SAVE_DEDUP_ONE else ShareKeys.SAVE_DEDUP_ALL, emptyMap())
         mutableSaving.value = true
         job = scope.launch { run(target, fresh) }
     }

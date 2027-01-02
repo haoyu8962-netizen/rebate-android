@@ -52,6 +52,8 @@ class ShareImageStore<T>(
         if (mutableEntries.value[url] is ShareImageEntry.Failed) load(url)
     }
 
+    fun isReady(url: String): Boolean = mutableEntries.value[url] is ShareImageEntry.Ready<*>
+
     /** 已就绪的原始字节；没有就绪为 null。 */
     fun bytes(url: String): ByteArray? = (mutableEntries.value[url] as? ShareImageEntry.Ready<*>)?.bytes
 

@@ -46,6 +46,7 @@ import com.couli.core.designsystem.CouliTag
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.DETAIL_TITLE_TAG
+import com.couli.core.designsystem.PriceTagContent
 import com.couli.core.designsystem.PriceTagMain
 import com.couli.core.designsystem.PriceTagSize
 import com.couli.core.designsystem.PriceTerms
@@ -115,17 +116,7 @@ internal fun ProductPriceCard(
             Text(text = it, style = CouliTextStyles.bodySemibold, color = CouliColors.textSecondary)
         }
         if (price != null) {
-            val from = product.textOf("price_spec_hint") == PRICE_FROM
-            val shown =
-                if (from) {
-                    price.copy(
-                        mainAmount = texts.format(FROM_KEY, mapOf("amount" to price.mainAmount)),
-                        mainSpoken = texts.format(FROM_KEY, mapOf("amount" to price.mainSpoken)),
-                    )
-                } else {
-                    price
-                }
-            PriceTagMain(content = shown, size = PriceTagSize.LARGE)
+            PriceTagMain(content = price.withStartingPrice(product, texts), size = PriceTagSize.LARGE)
             PriceLabels(data, product, texts, extras)
             data.staleQuoteNotice?.let {
                 WholeNumberText(text = it, style = CouliTypography.caption, color = CouliColors.statusWarningText)
@@ -151,6 +142,20 @@ internal fun ProductPriceCard(
         extras.onCustomerService?.let { ServiceRow(texts.text("product.customer_service"), it) }
     }
 }
+
+/** 起价商品（契约 price_spec_hint = price_from）的价格写成「¥x 起」，读屏同样（BR-PROD-04）；其余原样。 */
+internal fun PriceTagContent.withStartingPrice(
+    product: JsonObject,
+    texts: ProductTexts,
+): PriceTagContent =
+    if (product.textOf("price_spec_hint") == PRICE_FROM) {
+        copy(
+            mainAmount = texts.format(FROM_KEY, mapOf("amount" to mainAmount)),
+            mainSpoken = texts.format(FROM_KEY, mapOf("amount" to mainSpoken)),
+        )
+    } else {
+        this
+    }
 
 @Composable
 private fun ServiceRow(

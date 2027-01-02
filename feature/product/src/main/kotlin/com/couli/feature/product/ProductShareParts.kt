@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -29,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -44,17 +44,19 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.couli.core.designsystem.BadgedTitle
 import com.couli.core.designsystem.CouliButton
+import com.couli.core.designsystem.CouliButtonPair
 import com.couli.core.designsystem.CouliButtonSize
 import com.couli.core.designsystem.CouliButtonVariant
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliFilterChip
 import com.couli.core.designsystem.CouliFormat
 import com.couli.core.designsystem.CouliIcons
-import com.couli.core.designsystem.CouliLoading
 import com.couli.core.designsystem.CouliRadius
+import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTag
@@ -62,8 +64,7 @@ import com.couli.core.designsystem.CouliTagTone
 import com.couli.core.designsystem.CouliTextField
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.NoticeBar
-import com.couli.core.designsystem.NoticeTone
+import com.couli.core.designsystem.PriceSubLines
 import com.couli.core.designsystem.PriceTagMain
 import com.couli.core.designsystem.PriceTagSize
 import com.couli.core.designsystem.PriceTerms
@@ -74,38 +75,17 @@ import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusRing
 import com.couli.core.designsystem.focusRingVisible
+import com.couli.core.designsystem.subLines
 
-/** 生成中的居中加载卡（ProductShareConverting-v2）：转圈 + 一句说明 +【取消】。 */
-@Composable
-internal fun ShareGeneratingCard(
-    message: String,
-    cancel: String,
-    onCancel: () -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .widthIn(max = GENERATING_CARD_MAX_WIDTH.dp)
-                .couliCard()
-                .padding(horizontal = CouliSpacing.space6, vertical = CouliSpacing.space5),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        CouliLoading(description = message)
-        Text(text = message, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
-        CouliButton(text = cancel, onClick = onCancel, variant = CouliButtonVariant.TEXT, modifier = Modifier.testTag(ShareTags.CANCEL))
-    }
-}
-
-/** 收益只给本人看。只有规则链接时仍保留规则入口，没有收益时不渲染金额与结算提示。 */
+/** 收益只给本人看：没有收益、取不到或为 0 时不写金额与结算提示，只留规则入口。 */
 @Composable
 internal fun EstPromoBanner(
     promo: ShareEstPromo?,
     texts: ProductTexts,
-    onRules: (() -> Unit)? = null,
+    rulesModifier: Modifier = Modifier,
+    onRules: () -> Unit,
 ) {
     val amount = promo?.takeIf { it.basis in PROMO_BASES }?.let { CouliFormat.rebateRange(it.minFen, it.maxFen) }
-    if (amount == null && onRules == null) return
     FlowRow(
         modifier =
             Modifier
@@ -129,46 +109,48 @@ internal fun EstPromoBanner(
                 Text(text = texts.text(ShareKeys.EST_PROMO_NOTE), style = CouliTypography.caption, color = CouliColors.textSecondary)
             }
         }
-        if (onRules != null) {
-            CouliButton(
-                texts.text("hub.rules"),
-                onRules,
-                variant = CouliButtonVariant.TEXT,
-                size = CouliButtonSize.COMPACT,
-                leadingIcon = CouliIcons.info,
-                leadingIconSize = CouliSizes.iconSmall,
-                textStyle = CouliTextStyles.captionSemibold,
-            )
-        }
+        CouliButton(
+            texts.text(ShareKeys.RULES),
+            onRules,
+            variant = CouliButtonVariant.TEXT,
+            size = CouliButtonSize.COMPACT,
+            leadingIcon = CouliIcons.info,
+            leadingIconSize = CouliSizes.iconSmall,
+            textStyle = CouliTextStyles.captionSemibold,
+            modifier = rulesModifier.testTag(ShareTags.RULES),
+        )
     }
 }
 
 /**
  * 商品摘要（ProductShare-v2：商品图 + 平台标识 + 标题 + 价格）：有详情带来的卡时复用商品卡映射（图、标题、价格标签）；进程被回收后没有卡，
- * 改用本次文案段里的标题与价格行（同一份物料）。
+ * 改用本次文案段里的标题与价格行（同一份物料）。起价和商品详情一样带「起」（BR-PROD-04）；预售、规格不确定的说明行和商品卡
+ * 同一处（BR-PRICE-22、BR-PROD-04），只在这里写，不进文案。
+ * [materials] 为 null：还没有物料（生成失败），只用详情带来的卡。
  */
 @Composable
 internal fun ShareSummary(
-    materials: ShareMaterialsModel,
+    materials: ShareMaterialsModel?,
     config: ProductShareConfig,
     texts: ProductTexts,
 ) {
     val card = config.product?.let { ProductCardMapper.map(it, texts, config.clock()).data }
     val platform = config.request.platform
+    val placeholder = card?.imageLabel ?: texts.text(ShareKeys.IMAGE_PLACEHOLDER)
     Row(
         modifier = Modifier.fillMaxWidth().padding(CouliSpacing.space4),
         horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ProductThumbnail(
-            label = card?.imageLabel ?: texts.text(ShareKeys.IMAGE_PLACEHOLDER),
-            size = CouliSpacing.space16 + CouliSpacing.space1,
-            imageUrl = card?.imageUrl ?: materials.images.firstOrNull(),
+            label = placeholder,
+            size = thumbnailSize(placeholder),
+            imageUrl = card?.imageUrl ?: materials?.images?.firstOrNull(),
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
             BadgedTitle(
                 platformName = texts.text(ProductCardKeys.platform(platform)),
-                title = card?.title ?: materials.parts[SharePart.TITLE].orEmpty(),
+                title = card?.title ?: materials?.parts?.get(SharePart.TITLE).orEmpty(),
                 platformCode = platform,
                 style = CouliTextStyles.footnoteSemibold,
             )
@@ -179,11 +161,13 @@ internal fun ShareSummary(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     price.presaleLabel?.let { CouliTag(text = it) }
-                    PriceTagMain(content = price, size = PriceTagSize.AI)
+                    PriceTagMain(content = price.withStartingPrice(config.product, texts), size = PriceTagSize.AI)
                     price.couponAmount?.let { CouliTag("$it ${PriceTerms.COUPON}", tone = CouliTagTone.SELECTED) }
                 }
+                val spec = texts.text(ShareKeys.SPEC_NOTE).takeIf { config.product.textOf(SPEC_HINT) == SPEC_UNCERTAIN && it.isNotEmpty() }
+                PriceSubLines(price.copy(subLine = null).subLines(specNote = spec, includeNoCoupon = false))
             } else {
-                materials.parts[SharePart.PRICE_LINE]?.let {
+                materials?.parts?.get(SharePart.PRICE_LINE)?.let {
                     Text(text = it, style = CouliTypography.footnote, color = CouliColors.textSecondary)
                 }
             }
@@ -191,7 +175,21 @@ internal fun ShareSummary(
     }
 }
 
-/** 商品图（ShareMaterialPicker 实图版）：标题 +「已选 n / N」+【全选】、网格、说明。点格子看大图，点圈勾选。 */
+/** 摘要图的边长；大字号时放得下占位的图名。 */
+@Composable
+private fun thumbnailSize(label: String): Dp {
+    val width = rememberTextMeasurer().measure(label, CouliTypography.caption, maxLines = 1).size.width
+    return maxOf(SUMMARY_THUMBNAIL, with(LocalDensity.current) { width.toDp() } + CouliSpacing.space2)
+}
+
+/** 价格对不对得上规格（契约 price_spec_hint）：不确定的写「规格以下单页为准」。 */
+private const val SPEC_HINT = "price_spec_hint"
+private const val SPEC_UNCERTAIN = "spec_uncertain"
+
+internal val SUMMARY_THUMBNAIL = CouliSpacing.space16 + CouliSpacing.space1
+
+/** 商品图（ShareMaterialPicker 实图版）：标题 +「已选 n / N」+【全选】、网格、说明。点格子看大图，点圈勾选；没加载好的不能勾，失败的点一下重试。 */
+@Suppress("LongParameterList") // 格子、选择、文案与三个出口
 @Composable
 internal fun ShareImagesCard(
     tiles: List<ShareTile>,
@@ -199,13 +197,16 @@ internal fun ShareImagesCard(
     controller: ProductShareController,
     texts: ProductTexts,
     canSave: Boolean,
+    onRetry: (Int) -> Unit,
+    tileModifier: (Int) -> Modifier,
 ) {
+    val ready = { index: Int -> tiles[index].state == ShareTileState.READY }
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .couliCard()
-                .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = CouliSpacing.space3),
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
@@ -222,12 +223,13 @@ internal fun ShareImagesCard(
                 modifier = Modifier.weight(1f).testTag(ShareTags.SELECTED_COUNT),
             )
             if (tiles.isNotEmpty()) {
-                val all = ShareSelection.allSelected(selection, tiles.size)
+                val all = ShareSelection.allSelected(selection, tiles.size, ready)
                 CouliButton(
                     text = texts.text(if (all) ShareKeys.SELECT_NONE else ShareKeys.SELECT_ALL),
                     onClick = controller::selectAll,
                     variant = CouliButtonVariant.TEXT,
                     size = CouliButtonSize.COMPACT,
+                    enabled = tiles.indices.any(ready),
                     modifier = Modifier.testTag(ShareTags.SELECT_ALL),
                 )
             }
@@ -239,26 +241,23 @@ internal fun ShareImagesCard(
                 onToggle = controller::toggleImage,
                 onOpen = controller::openPreview,
                 texts = tileTexts(texts),
+                onRetry = onRetry,
+                tileModifier = tileModifier,
             )
+            ImagesNote(texts.text(if (tiles.indices.all(ready)) ShareKeys.IMAGES_HINT else ShareKeys.IMAGES_HINT_NOT_READY))
         }
-        Text(
-            text =
-                texts.text(
-                    when {
-                        selection.isNotEmpty() -> ShareKeys.IMAGES_NOTE
-                        canSave && tiles.isNotEmpty() -> ShareKeys.IMAGES_NONE_NOTE
-                        else -> ShareKeys.IMAGES_NONE_TEXT_ONLY
-                    },
-                ),
-            style = CouliTypography.caption,
-            color = CouliColors.textSecondary,
-        )
+        if (selection.isEmpty()) {
+            ImagesNote(texts.text(if (canSave && tiles.isNotEmpty()) ShareKeys.IMAGES_NONE_NOTE else ShareKeys.IMAGES_NONE_TEXT_ONLY))
+        }
     }
 }
 
+@Composable
+private fun ImagesNote(text: String) = Text(text = text, style = CouliTypography.caption, color = CouliColors.textSecondary)
+
 /**
- * 分享文案（ShareCopyEditor；ProductShare-v2 / Edit / Edited）：查看态是拼好的整段文案；编辑态只编辑正文，口令 / 链接行与价格口径句固定在下方、
- * 锁定不能改；勾选项按返回的段出现，口令 / 链接里最后一个勾着的置灰为「必选」；编辑中勾选项不可改。
+ * 分享文案（ShareCopyEditor；ProductShare-v2 / Edited）：拼好的整段文案，【编辑文案】在单独的窗口里改（[ShareCopyEditor]）；勾选项按返回的段出现，
+ * 必选的那一段置灰；有没完成的草稿时勾选项不可改。
  */
 @Composable
 internal fun ShareCopyCard(
@@ -267,25 +266,85 @@ internal fun ShareCopyCard(
     controller: ProductShareController,
     texts: ProductTexts,
     basis: String,
+    editModifier: Modifier = Modifier,
 ) {
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .couliCard()
-                .padding(start = CouliSpacing.space4, end = CouliSpacing.space4, bottom = CouliSpacing.space3),
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3),
         verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
     ) {
-        CopyHeader(copy, controller, texts)
+        CopyHeader(copy, controller, texts, editModifier)
         ShareCopyParts(materials, copy, controller, texts)
-        val boxModifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(CouliRadius.button))
-                .background(CouliColors.backgroundMuted)
-                .padding(CouliSpacing.space3)
-        val draft = copy.draft
-        if (draft != null) {
+        // 与复制和系统分享保持同一文本，仅在展示时将固定尾注与可编辑正文区分开。
+        val full = ShareCopy.fullText(materials, copy, basis)
+        val body = ShareCopy.body(materials, copy)
+        val secondary = CouliTypography.caption.copy(color = CouliColors.textSecondary).toSpanStyle()
+        Text(
+            text =
+                buildAnnotatedString {
+                    append(full)
+                    if (body.length < full.length) addStyle(secondary, body.length, full.length)
+                },
+            style = CouliTypography.footnote,
+            color = CouliColors.textPrimary,
+            modifier = Modifier.copyBox().testTag(ShareTags.COPY_BOX),
+        )
+        if (copy.editing) {
+            Text(text = texts.text(ShareKeys.LOCKED_NOTE), style = CouliTypography.caption, color = CouliColors.textSecondary)
+        }
+    }
+}
+
+@Composable
+private fun Modifier.copyBox(): Modifier =
+    fillMaxWidth()
+        .clip(RoundedCornerShape(CouliRadius.button))
+        .background(CouliColors.backgroundMuted)
+        .padding(CouliSpacing.space3)
+
+/**
+ * 【编辑文案】的窗口：只编辑正文，口令 / 链接行与价格口径句固定在下方、锁定不能改。点遮罩、【收起】、返回键都只收起，草稿还在；
+ * 【完成】应用，【放弃修改】回到上一次完成的文案。关闭后焦点回到 [restoreFocusTo]。
+ */
+@Composable
+internal fun ShareCopyEditor(
+    materials: ShareMaterialsModel,
+    copy: ShareCopyState,
+    controller: ProductShareController,
+    texts: ProductTexts,
+    basis: String,
+    restoreFocusTo: FocusRequester,
+) {
+    val draft = copy.draft ?: return
+    CouliSheet(
+        title = texts.text(ShareKeys.EDIT),
+        onDismissRequest = controller::collapseEditor,
+        restoreFocusTo = restoreFocusTo,
+        closeLabel = texts.text(ShareKeys.EDIT_CLOSE),
+        actions = {
+            CouliButtonPair(
+                primary = {
+                    CouliButton(
+                        text = texts.text(ShareKeys.EDIT_DONE),
+                        onClick = controller::commitEdit,
+                        modifier = Modifier.testTag(ShareTags.EDIT_DONE),
+                    )
+                },
+                secondary = {
+                    CouliButton(
+                        text = texts.text(ShareKeys.EDIT_DISCARD),
+                        onClick = controller::cancelEdit,
+                        variant = CouliButtonVariant.SECONDARY,
+                        modifier = Modifier.testTag(ShareTags.EDIT_CANCEL),
+                    )
+                },
+            )
+        },
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
             CouliTextField(
                 value = draft,
                 onValueChange = controller::updateDraft,
@@ -293,7 +352,7 @@ internal fun ShareCopyCard(
                 accessibilityLabel = texts.text(ShareKeys.COPY_TITLE),
                 modifier = Modifier.fillMaxWidth().testTag(ShareTags.EDIT_FIELD),
             )
-            Row(modifier = boxModifier, horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            Row(modifier = Modifier.copyBox(), horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
                 Icon(
                     CouliIcons.lock,
                     contentDescription = null,
@@ -306,25 +365,12 @@ internal fun ShareCopyCard(
                     color = CouliColors.textSecondary,
                 )
             }
-            Text(text = texts.text(ShareKeys.FIXED_NOTE), style = CouliTypography.caption, color = CouliColors.textSecondary)
-        } else {
-            // 与复制和系统分享保持同一文本，仅在展示时将固定尾注与可编辑正文区分开。
-            val full = ShareCopy.fullText(materials, copy, basis)
-            val body = ShareCopy.body(materials, copy)
-            val secondary = CouliTypography.caption.copy(color = CouliColors.textSecondary).toSpanStyle()
+            val code = texts.text(ShareKeys.codeName(materials.platform))
             Text(
-                text =
-                    buildAnnotatedString {
-                        append(full)
-                        if (body.length < full.length) addStyle(secondary, body.length, full.length)
-                    },
-                style = CouliTypography.footnote,
-                color = CouliColors.textPrimary,
-                modifier = boxModifier.testTag(ShareTags.COPY_BOX),
+                text = texts.format(ShareKeys.FIXED_NOTE, mapOf("code_name" to code)),
+                style = CouliTypography.caption,
+                color = CouliColors.textSecondary,
             )
-        }
-        if (copy.editing) {
-            Text(text = texts.text(ShareKeys.LOCKED_NOTE), style = CouliTypography.caption, color = CouliColors.textSecondary)
         }
     }
 }
@@ -334,6 +380,7 @@ private fun CopyHeader(
     copy: ShareCopyState,
     controller: ProductShareController,
     texts: ProductTexts,
+    editModifier: Modifier,
 ) {
     FlowRow(
         Modifier.fillMaxWidth(),
@@ -351,32 +398,16 @@ private fun CopyHeader(
             copy.edited != null -> CouliTag(text = texts.text(ShareKeys.EDITED), tone = CouliTagTone.NEUTRAL)
         }
         Box(Modifier.weight(1f))
-        if (copy.editing) {
-            CouliButton(
-                text = texts.text(ShareKeys.EDIT_CANCEL),
-                onClick = controller::cancelEdit,
-                variant = CouliButtonVariant.TEXT,
-                size = CouliButtonSize.COMPACT,
-                modifier = Modifier.testTag(ShareTags.EDIT_CANCEL),
-            )
-            CouliButton(
-                text = texts.text(ShareKeys.EDIT_DONE),
-                onClick = controller::commitEdit,
-                size = CouliButtonSize.COMPACT,
-                modifier = Modifier.testTag(ShareTags.EDIT_DONE),
-            )
-        } else {
-            CouliButton(
-                text = texts.text(ShareKeys.EDIT),
-                onClick = controller::startEdit,
-                leadingIcon = CouliIcons.document,
-                leadingIconSize = CouliSizes.iconSmall,
-                textStyle = CouliTextStyles.captionSemibold,
-                variant = CouliButtonVariant.TEXT,
-                size = CouliButtonSize.COMPACT,
-                modifier = Modifier.testTag(ShareTags.EDIT),
-            )
-        }
+        CouliButton(
+            text = texts.text(ShareKeys.EDIT),
+            onClick = controller::startEdit,
+            leadingIcon = EDIT_ICON,
+            leadingIconSize = CouliSizes.iconSmall,
+            textStyle = CouliTextStyles.captionSemibold,
+            variant = CouliButtonVariant.TEXT,
+            size = CouliButtonSize.COMPACT,
+            modifier = editModifier.testTag(ShareTags.EDIT),
+        )
     }
 }
 
@@ -408,48 +439,36 @@ private fun ShareCopyParts(
     }
 }
 
-/** 口令 / 链接卡：淘宝显示淘口令，其余显示短链接，右侧【复制】只复制它。 */
+/** 分享规则半屏：好友下单收益归谁；帮助中心配了「分享规则」才有最后一句（点了去看）。 */
 @Composable
-internal fun ShareTokenCard(
-    materials: ShareMaterialsModel,
+internal fun ShareRulesSheet(
     texts: ProductTexts,
-    onCopy: () -> Unit,
+    onMore: (() -> Unit)?,
+    onClose: () -> Unit,
+    restoreFocusTo: FocusRequester,
 ) {
-    val token = materials.tpwd ?: materials.shareUrl
-    Row(
-        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    CouliSheet(
+        title = texts.text(ShareKeys.RULES),
+        onDismissRequest = onClose,
+        restoreFocusTo = restoreFocusTo,
+        closeLabel = texts.text(ShareKeys.RULES_CLOSE),
     ) {
-        Icon(
-            CouliIcons.document,
-            contentDescription = null,
-            tint = CouliColors.textSecondary,
-            modifier = Modifier.size(CouliSizes.iconMedium),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
-            Text(
-                text = texts.text(if (materials.tpwd != null) ShareKeys.TPWD_LABEL else ShareKeys.LINK_LABEL),
-                style = CouliTypography.caption,
-                color = CouliColors.textSecondary,
-            )
-            Text(text = token, style = CouliTextStyles.bodySemibold, color = CouliColors.textPrimary)
+        Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            Text(texts.text(ShareKeys.RULE_NOTE), style = CouliTypography.body, color = CouliColors.textPrimary)
+            if (onMore != null) {
+                CouliButton(
+                    text = texts.text(ShareKeys.RULE_MORE),
+                    onClick = {
+                        onClose()
+                        onMore()
+                    },
+                    variant = CouliButtonVariant.TEXT,
+                    size = CouliButtonSize.COMPACT,
+                    modifier = Modifier.testTag(ShareTags.RULE_MORE),
+                )
+            }
         }
-        CouliButton(
-            text = texts.text(ShareKeys.COPY_SHORT),
-            onClick = onCopy,
-            variant = CouliButtonVariant.SECONDARY,
-            size = CouliButtonSize.COMPACT,
-            modifier = Modifier.testTag(ShareTags.TOKEN_COPY),
-        )
     }
-}
-
-/** 分享规则提示（share_hub.rule_note：好友通过你的链接下单你得推广收益，好友本人不获得返利）。 */
-@Composable
-internal fun ShareRuleNote(texts: ProductTexts) {
-    val note = texts.text(ShareKeys.RULE_NOTE)
-    if (note.isNotEmpty()) NoticeBar(text = note, tone = NoticeTone.INFO)
 }
 
 /** 底栏的【保存图片】：[enabled] 为有勾选的图；[saving] 时显示「保存中」并置灰。 */
@@ -460,8 +479,8 @@ internal class ShareSaveAction(
 )
 
 /**
- * 底栏（ProductShare-v2）：【只复制淘口令 / 只复制链接】【复制文案】【保存图片】+ 主按钮【分享】。编辑中都暂停，并提示先点「完成」或「取消」；
- * 口令与链接都没勾时不能复制文案与分享；一张图都没选时【保存图片】置灰；保存中四个按钮都不能点。[save] 为 null（本机存不了）时没有【保存图片】。
+ * 底栏（ProductShare-v2）：【只复制淘口令 / 只复制链接】【复制文案】【保存图片】+ 主按钮【分享】。有没完成的草稿时都暂停，
+ * 主按钮换成【继续编辑文案】；口令与链接都没勾时不能复制文案与分享；一张图都没选时【保存图片】置灰；保存中四个按钮都不能点。[save] 为 null（本机存不了）时没有【保存图片】。
  */
 @Composable
 @Suppress("LongParameterList") // 一个按钮一个动作
@@ -473,6 +492,7 @@ internal fun ShareBottomBar(
     onCopyOnly: () -> Unit,
     onCopyText: () -> Unit,
     onShare: () -> Unit,
+    onContinueEdit: () -> Unit,
 ) {
     val idle = save?.saving != true
     val usable = ShareCopy.canUse(materials, copy) && idle
@@ -503,13 +523,22 @@ internal fun ShareBottomBar(
                 Text(text = texts.text(ShareKeys.EDITING_BLOCKED), style = CouliTypography.caption, color = CouliColors.textSecondary)
             }
             if (saveImages == null) QuickActionPair(copyOnly, copyText) else QuickActions(copyOnly, copyText, saveImages)
-            CouliButton(
-                text = texts.text(ShareKeys.SYSTEM_SHARE),
-                onClick = onShare,
-                enabled = usable,
-                leadingIcon = CouliIcons.share,
-                modifier = Modifier.fillMaxWidth().testTag(ShareTags.SHARE),
-            )
+            if (copy.editing) {
+                CouliButton(
+                    text = texts.text(ShareKeys.EDIT_CONTINUE),
+                    onClick = onContinueEdit,
+                    leadingIcon = EDIT_ICON,
+                    modifier = Modifier.fillMaxWidth().testTag(ShareTags.EDIT_CONTINUE),
+                )
+            } else {
+                CouliButton(
+                    text = texts.text(ShareKeys.SYSTEM_SHARE),
+                    onClick = onShare,
+                    enabled = usable,
+                    leadingIcon = CouliIcons.share,
+                    modifier = Modifier.fillMaxWidth().testTag(ShareTags.SHARE),
+                )
+            }
         }
     }
 }
@@ -525,34 +554,15 @@ private class QuickAction(
     val sizing: List<String> = listOf(text),
 )
 
-@Composable
-private fun QuickActionButton(
-    action: QuickAction,
-    modifier: Modifier,
-) {
-    CouliButton(
-        text = action.text,
-        onClick = action.onClick,
-        variant = CouliButtonVariant.SECONDARY,
-        size = CouliButtonSize.COMPACT,
-        enabled = action.enabled,
-        leadingIcon = action.icon,
-        leadingIconSize = CouliSizes.iconSmall,
-        textStyle = CouliTextStyles.footnoteMedium,
-        modifier = modifier.testTag(action.tag),
-    )
-}
-
+/** 放得下并排，[first] 在左；放不下各占一行，[second]（【复制文案】）在上。 */
 @Composable
 private fun QuickActionPair(
     first: QuickAction,
     second: QuickAction,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
-        QuickActionButton(first, Modifier.weight(1f))
-        QuickActionButton(second, Modifier.weight(1f))
-    }
-}
+) = CouliButtonPair(
+    primary = { TightActionButton(second) },
+    secondary = { TightActionButton(first) },
+)
 
 /**
  * 三个描边按钮排一行（都带 16 号图标，字不折行）；放不下（大字号、窄屏）时【保存图片】另起一行。
@@ -578,22 +588,23 @@ private fun QuickActions(
                 actions.forEachIndexed { index, action -> TightActionButton(action, Modifier.weight(widths[index].value)) }
             }
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3)) {
                 QuickActionPair(first, second)
-                QuickActionButton(third, Modifier.fillMaxWidth())
+                TightActionButton(third, Modifier.fillMaxWidth())
             }
         }
     }
 }
 
 /**
- * 三个一排时的描边按钮：配色、圆角、高度与 [CouliButton] 的次要样式相同，左右内边距收到 8、图标间距 4（ProductShare-v2），标准宽度下才放得下图标。
+ * 底栏上排的描边按钮：配色、圆角、高度与 [CouliButton] 的次要样式相同，左右内边距收到 8、图标间距 4（ProductShare-v2）：标准宽度放得下三个，
+ * 320 宽放得下两个，字不折行。
  * 组件库的紧凑按钮左右各 16，又由资金守卫冻结，所以写在本页。
  */
 @Composable
 private fun TightActionButton(
     action: QuickAction,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -630,22 +641,29 @@ private fun TightActionButton(
 }
 
 /** 【保存图片】的下载图标（路径照抄 ProductShare-v2）。组件库由资金守卫冻结，和分享组件一起迁（见 ShareComponents.kt 页首）。 */
-private val SAVE_ICON: ImageVector by lazy {
+private val SAVE_ICON: ImageVector by lazy { lineIcon("SaveImage", "M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14") }
+
+/** 【编辑文案】的铅笔图标（同一组线性图标的画法）。 */
+private val EDIT_ICON: ImageVector by lazy { lineIcon("EditCopy", "M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5ZM13.5 7l3.5 3.5") }
+
+private fun lineIcon(
+    name: String,
+    path: String,
+): ImageVector =
     ImageVector
-        .Builder(name = "SaveImage", defaultWidth = ICON_VIEWPORT.dp, defaultHeight = ICON_VIEWPORT.dp, ICON_VIEWPORT, ICON_VIEWPORT)
+        .Builder(name = name, defaultWidth = ICON_VIEWPORT.dp, defaultHeight = ICON_VIEWPORT.dp, ICON_VIEWPORT, ICON_VIEWPORT)
         .addPath(
-            pathData = PathParser().parsePathString("M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14").toNodes(),
+            pathData = PathParser().parsePathString(path).toNodes(),
             stroke = SolidColor(Color.Black),
             strokeLineWidth = ICON_STROKE,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         ).build()
-}
 
 private const val ICON_VIEWPORT = 24f
 private const val ICON_STROKE = 1.75f
 
-/** 网格与预览的格子（同序同一份）：海报在前带「含二维码」角标；状态取本页素材缓存。 */
+/** 网格与预览的格子（同序同一份）：海报在前；状态取本页素材缓存。图名只用接口分得出的叫法：海报、主图、其余商品图。 */
 internal fun shareTiles(
     materials: ShareMaterialsModel,
     entries: Map<String, ShareImageEntry<ImageBitmap>>,
@@ -653,12 +671,18 @@ internal fun shareTiles(
 ): List<ShareTile> {
     var imageNo = 0
     return materials.tiles.map { source ->
+        if (!source.poster) imageNo += 1
         val label =
             if (source.poster) {
                 texts.text(ShareKeys.POSTER_LABEL)
             } else {
-                imageNo += 1
                 texts.format(ShareKeys.IMAGE_LABEL, mapOf("index" to imageNo.toString()))
+            }
+        val name =
+            when {
+                source.poster -> ShareKeys.NAME_POSTER
+                imageNo == 1 -> ShareKeys.NAME_MAIN
+                else -> ShareKeys.NAME_OTHER
             }
         val entry = entries[source.url]
         val (state, image) =
@@ -667,25 +691,31 @@ internal fun shareTiles(
                 ShareImageEntry.Failed -> ShareTileState.FAILED to null
                 else -> ShareTileState.LOADING to null
             }
-        ShareTile(
-            label = label,
-            state = state,
-            image = image,
-            badge = if (source.poster) texts.text(ShareKeys.POSTER_BADGE) else null,
-        )
+        ShareTile(label = label, state = state, image = image, name = texts.text(name))
     }
 }
 
 internal fun tileTexts(texts: ProductTexts): ShareTileTexts =
     ShareTileTexts(
         checkLabel = { tile, ordinal ->
-            if (ordinal != null) {
-                texts.format(ShareKeys.CHECK_SELECTED, mapOf("label" to tile.label, "n" to ordinal.toString()))
-            } else {
-                texts.format(ShareKeys.CHECK_UNSELECTED, mapOf("label" to tile.label))
+            when {
+                ordinal != null -> {
+                    texts.format(ShareKeys.CHECK_SELECTED, mapOf("label" to tile.label, "n" to ordinal.toString()))
+                }
+
+                tile.state == ShareTileState.READY -> {
+                    texts.format(ShareKeys.CHECK_UNSELECTED, mapOf("label" to tile.label))
+                }
+
+                else -> {
+                    val reason = if (tile.state == ShareTileState.FAILED) ShareKeys.PREVIEW_NOT_LOADED else ShareKeys.LOADING
+                    texts.format(ShareKeys.CHECK_NOT_READY, mapOf("label" to tile.label, "state" to texts.text(reason)))
+                }
             }
         },
         openLabel = texts.text(ShareKeys.OPEN_IMAGE),
+        failed = texts.text(ShareKeys.LOAD_FAILED),
+        retry = texts.text(ShareKeys.TAP_RETRY),
     )
 
 internal fun viewerTexts(texts: ProductTexts): ShareViewerTexts =
@@ -698,13 +728,26 @@ internal fun viewerTexts(texts: ProductTexts): ShareViewerTexts =
         retry = texts.text(ShareKeys.STATE_RETRY),
         loading = texts.text(ShareKeys.LOADING),
         tiles = tileTexts(texts),
+        caption = { index, tile, ordinal ->
+            val state =
+                when {
+                    tile.state == ShareTileState.LOADING -> texts.text(ShareKeys.LOADING)
+                    tile.state == ShareTileState.FAILED -> texts.text(ShareKeys.PREVIEW_NOT_LOADED)
+                    ordinal != null -> texts.format(ShareKeys.PREVIEW_ORDER, mapOf("n" to ordinal.toString()))
+                    else -> texts.text(ShareKeys.PREVIEW_UNSELECTED)
+                }
+            texts.format(ShareKeys.PREVIEW_CAPTION, mapOf("index" to (index + 1).toString(), "name" to tile.name, "state" to state))
+        },
+        selected = texts.text(ShareKeys.PREVIEW_SELECTED),
+        select = texts.text(ShareKeys.PREVIEW_SELECT),
+        save = texts.text(ShareKeys.PREVIEW_SAVE),
+        saving = texts.text(ShareKeys.SAVING),
+        done = texts.text(ShareKeys.PREVIEW_DONE),
+        zoom = zoomTexts(texts),
     )
 
 /** 有金额可提示的口径（normal、price_compare_risk）；无返利、金额未知、需登录都不出提示条。 */
 private val PROMO_BASES = setOf("normal", "price_compare_risk")
-
-/** 生成中加载卡的最大宽（画板 232，大字号时随内容变高）。 */
-private const val GENERATING_CARD_MAX_WIDTH = 280
 
 /** 预览只读取真实交接计划，不拼接收益、用户资料或说明卡。 */
 @Composable

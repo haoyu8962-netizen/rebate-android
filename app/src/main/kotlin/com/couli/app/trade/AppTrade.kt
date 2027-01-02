@@ -33,6 +33,7 @@ import com.couli.feature.trade.JumpTipService
 import com.couli.feature.trade.JumpTypes
 import com.couli.feature.trade.LinkJumpSink
 import com.couli.feature.trade.OpenPurchaseController
+import com.couli.feature.trade.PlatformAuthController
 import com.couli.feature.trade.PlatformStatusOverrides
 import com.couli.feature.trade.PurchaseEnv
 import com.couli.feature.trade.PurchasePending
@@ -114,6 +115,12 @@ class AppTrade(
     val executor = TradeJumpExecutor(ports, baichuan, sink)
     val tips = JumpTipService(api) { sessionKey() }
     val pending: PurchasePending = RouterPurchasePending()
+
+    /** 后台配置的授权说明与下单须知开关。 */
+    private val guide = ConfigPurchaseGuide { store?.snapshots?.value?.data }
+
+    /** 不经购买、用户自己点的平台授权（分享商品页）：和购买同一张授权说明，不计自动弹出次数。 */
+    val platformAuth = PlatformAuthController(api, executor, ports, webCode, baichuan, ::identity, ::overlayShown, guide)
 
     /** 这次运行里已经知道买不了的商品（搜索、详情共用一份）。 */
     val unbuyable: UnbuyableProducts = SessionUnbuyableProducts(::identity)
@@ -281,9 +288,6 @@ class AppTrade(
         main.post { executor.reportStartupInitFailed() }
     }
 
-    /** 后台配置的授权说明与下单须知开关。 */
-    private val guide = ConfigPurchaseGuide { store?.snapshots?.value?.data }
-
     /** 本机装没装平台 App（"true" / "false" / "unknown"，[JumpPorts.installed]）。 */
     fun installed(platform: String): String = ports.installed(platform)
 
@@ -328,8 +332,10 @@ class AppTrade(
     /** 敏感浮层（AuthSheet）出现的同步出口（APP-07：AppModule 接剪贴板的作废，A-R1-04）。 */
     var onSensitiveOverlay: () -> Unit = {}
 
-    /** 授权进行中的敏感浮层（APP-07 剪贴板：AuthSheet、auth_jump 执行中时回前台不读）；没有为 null。遍历的是不可变快照 [live]。 */
-    fun sensitiveOverlay(): String? = live.firstNotNullOfOrNull { it.authOverlay }
+    /** 授权进行中的敏感浮层（APP-07 剪贴板：AuthSheet、auth_jump 执行中时回前台不读）；没有为 null。只在主线程调（[platformAuth] 只在主线程读写）。 */
+    fun sensitiveOverlay(): String? = live.firstNotNullOfOrNull { it.authOverlay } ?: platformAuth.overlay
+
+    private fun overlayShown() = onSensitiveOverlay()
 
     /**
      * 此刻是不是正在购买或授权（任一活着的发起页）：正在打开的加载层、各确认框与半屏、授权进行中、外跳进行中，以及这几步之间的间隙。

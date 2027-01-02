@@ -429,7 +429,7 @@ private fun PurchaseDialogs(
         }
 
         is PurchaseDialog.AuthSheet -> {
-            AuthSheet(dialog, controller, texts, vars, buyFocus)
+            AuthSheet(dialog, AuthSheetActions(controller::dismissDialog, controller::authorize, controller.guide), texts, vars, buyFocus)
         }
 
         is PurchaseDialog.AuthDeclined -> {
@@ -570,15 +570,26 @@ private fun NoticeDialog(
     )
 }
 
+/** 授权说明半屏的两个出口：关闭（按钮、遮罩、返回）与【去授权】；[guide] 给后台配置的说明。 */
+internal class AuthSheetActions(
+    private val dismiss: () -> Unit,
+    private val agree: () -> Unit,
+    val guide: PurchaseGuide,
+) {
+    fun dismissDialog() = dismiss()
+
+    fun authorize() = agree()
+}
+
 /**
  * 平台授权说明半屏（ProductAuthSheet、AdaptShortAuthSheet、A11yFocusAuthSheet）：标题 → 关闭 → 正文（说明框，内部滚动）→【去授权】
  * （固定在底部）。读屏焦点打开时进标题、只在半屏内循环；关闭（按钮、遮罩、返回）= 用户拒绝授权，焦点回到购买按钮。正在确认授权结果时关不掉，
  * 【去授权】也点不了。正文先用后台配置的说明，没有配置用包内的几句。
  */
 @Composable
-private fun AuthSheet(
+internal fun AuthSheet(
     dialog: PurchaseDialog.AuthSheet,
-    controller: OpenPurchaseController,
+    controller: AuthSheetActions,
     texts: TradeTexts,
     vars: Map<String, String>,
     buyFocus: FocusRequester?,

@@ -481,18 +481,16 @@ class PostLoginInviteTest {
         assertTrue("购买接着往下走", host.purchase.dialog is PurchaseDialog.JumpTip)
     }
 
-    /** 「将通过浏览器打开」开着：不盖住。 */
-    @Test fun theBrowserNoticeIsNotCovered() {
+    /** 下单须知开着：不盖住。 */
+    @Test fun anOpenPurchaseTipIsNotCovered() {
         whileTheProfileLoads {
             purchase { buy() }
             purchase { unchanged() }
-            purchase { tipAlreadyRead() }
-            assertTrue(host.purchase.browserNotice)
+            purchase { tipNotRead() }
+            assertTrue(host.purchase.dialog is PurchaseDialog.JumpTip)
         }
-        assertStaysOn(why = "不出「填写邀请码」，留在原处")
-        assertTrue(host.purchase.browserNotice)
-        purchase { cancelBrowser() }
         assertOnlyTheReasonIsToasted()
+        assertTrue(host.purchase.dialog is PurchaseDialog.JumpTip)
     }
 
     /** 没带码的新号点了购买：不出页面，也没有任何提示。 */

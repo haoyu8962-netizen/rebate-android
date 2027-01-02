@@ -58,13 +58,11 @@ internal class PostLoginPurchase(
             baichuan = UnavailableBaichuan(),
             webCode = UnavailableWebCodeAuthorizer,
             ports = NoJumps,
-            browserNoticeMillis = NOTICE_STAYS,
             sessionAccount = account,
         )
     private val page by lazy { trade.purchaseController(purchasePage(trade), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) }
     val dialog: PurchaseDialog? get() = page.state.value.dialog
     val phase: String get() = page.state.value.phase
-    val browserNotice: Boolean get() = page.state.value.browserNotice
 
     /** 点【购买】：请求发出去，还没有回包。 */
     fun buy() = page.buy(CARD, null)
@@ -74,9 +72,6 @@ internal class PostLoginPurchase(
 
     /** 回包：价格没变，可以买；接着查下单须知读没读过。 */
     fun unchanged() = opened(changed = false, newFen = 4678)
-
-    /** 下单须知早就读过：不再问，直接去平台（这里走系统浏览器，先停在「将通过浏览器打开」）。 */
-    fun tipAlreadyRead() = tips.complete(MeVisualFixtures.ok(json("""{"jump_tip":{"taobao":"2026-10-01T00:00:00+08:00"}}""")))
 
     /** 下单须知还没读过：要先给用户看。 */
     fun tipNotRead() = tips.complete(MeVisualFixtures.ok(json("""{"jump_tip":{}}""")))
@@ -108,9 +103,6 @@ internal class PostLoginPurchase(
             ),
         )
 
-    /** 「将通过浏览器打开」点【取消】。 */
-    fun cancelBrowser() = page.cancelBrowser()
-
     /** 关掉眼前的弹层。 */
     fun dismiss() = page.dismissDialog()
 
@@ -129,9 +121,6 @@ internal class PostLoginPurchase(
 
     companion object {
         private const val UNAUTHORIZED = 30101
-
-        /** 「将通过浏览器打开」一直停着，用例自己点【取消】。 */
-        private const val NOTICE_STAYS = 600_000L
 
         private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
 

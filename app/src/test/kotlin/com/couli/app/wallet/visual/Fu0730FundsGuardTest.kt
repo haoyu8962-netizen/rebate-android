@@ -163,7 +163,11 @@ class Fu0730FundsGuardTest {
         // 没有下发时颜色不变，钱包和提现不用这个标签。文件数不变。旧值 51ac5930…9f7e
         // 取价提示（BR-PRICE-11）重钉：只改 ProductCardMapper.kt 取「价格可能已变化」那一行字的办法——没有取价时间时直接用不带时间的那一句；
         // 价格、券、返利怎么取、怎么格式化都没有动。文件数不变。旧值 65231ec5…064d
-        const val DESIGN_SYSTEM_DIGEST = "5ef229de2cb1b44a8fe5db5c23ad325a6edab4580ea005d095669129101c7b4e"
+        // 分享商品页看大图重钉：只改 ImageViewer.kt——看图外壳加可选的缩放、底栏和关闭后焦点回到哪里，缩放组件从商品详情搬进来；网页看大图不传，
+        // 画面不变。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 e7be1de1…c59d
+        // 看大图的顶栏重钉：只改 ImageViewer.kt——顶栏从叠在图上改成自己占一行，图片从它下面开始，白底图不再垫在关闭、页码下面；网页看大图跟着
+        // 往下挪一个顶栏。钱包和提现不用它，金额、格式化和提现组件没有改。文件数不变。旧值 b3ab873f…035e
+        const val DESIGN_SYSTEM_DIGEST = "15f93bf7d1e49f12f5184f6242d2312a5665f101c5fe4c7d19e4b122571e55d4"
         val AMOUNT_ENTRY = Regex("""model\.onAmountChange\([^()]*, owner\)""")
     }
 }

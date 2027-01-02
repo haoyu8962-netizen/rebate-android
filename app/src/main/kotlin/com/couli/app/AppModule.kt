@@ -65,6 +65,8 @@ import com.couli.app.search.SearchDraftTexts
 import com.couli.app.share.AndroidSharePanel
 import com.couli.app.share.AppShare
 import com.couli.app.share.BridgeShare
+import com.couli.app.share.ShareStopRecords
+import com.couli.app.share.shareStopPreferences
 import com.couli.app.trade.ActivityAuthReturnSignal
 import com.couli.app.trade.AndroidJumpPorts
 import com.couli.app.trade.AppProductImages
@@ -488,6 +490,8 @@ object AppModule {
             }
             // 剪贴板（APP-07）：本机的自写记录与 24 小时提示记录（只有 hash）一并删除；设备级开关不在撤回清理范围（BR-ID-16）
             register(CLIPBOARD_HASHES_CLEANER) { ClipboardPreferences(context).clearHashes() }
+            // 分享商品页的停用记录：各账号的那几条删掉，删除要确认落盘
+            register(SHARE_STOPS_CLEANER) { ShareStopRecords(shareStopPreferences(context)).forgetAccounts() }
             // 订单缓存（APP-08，G10；APP-03b 撤回清理名单）：删除要确认落盘，失败保留待清理标记、清理完成之前不读回旧数据
             register(AppOrders.ORDER_CACHE_CLEANER) { orderCacheStore(context).clearAll() }
             // 订单页恢复记录（FU-AND-0710 R1-03、R2-02）：直接登记在这里，Application 启动时 PrivacyGate 的补清理同样执行并计入成败，
@@ -1007,6 +1011,7 @@ object AppModule {
     @Singleton
     @Suppress("LongParameterList") // 网络、配置、路由、隐私、购买与剪贴板逐项注入
     fun appSearch(
+        @ApplicationContext context: Context,
         client: ApiClient,
         tokens: SessionTokens,
         config: AppConfig,
@@ -1040,6 +1045,8 @@ object AppModule {
                     copy = { text -> clipboard.writer.write(text) },
                     gallery = gallery,
                     track = { event -> tracker.get().track(event) },
+                    trade = trade,
+                    stopRecords = shareStopPreferences(context),
                 ),
             loginEpoch = { tokens.loginEpoch },
         )
@@ -1713,6 +1720,7 @@ object AppModule {
     private const val WEB_AUTH_ENVIRONMENT_SWITCH = "environment_switch"
     private const val WEB_AUTH_PRIVACY_WITHDRAWAL = "privacy_withdrawal"
     private const val CLIPBOARD_HASHES_CLEANER = "clipboard_hashes"
+    private const val SHARE_STOPS_CLEANER = "share_stops"
     private const val FAKE_ACCOUNT_CLEANER = "fake_account"
     private const val BAICHUAN_SDK_CLEANER = "baichuan_sdk_login"
 }

@@ -79,8 +79,11 @@ internal class PromotionAccess(
         }
     }
 
+    /** 此刻能不能去看分享订单。 */
+    val canOpenOrders: Boolean get() = allows(HUB) && "OrderList" in deps.env.availableRoutes()
+
     fun orders() {
-        if (allows(HUB) && "OrderList" in deps.env.availableRoutes()) {
+        if (canOpenOrders) {
             deps.env.open("OrderList", JsonObject(mapOf("scope" to JsonPrimitive("share"))))
         }
     }

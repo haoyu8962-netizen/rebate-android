@@ -48,7 +48,7 @@
   {"h": "8227121db2ea5192ed8de1afaa3538342c49f4f541db311d2b81379155c1ff50", "p": "app/src/debugFeatures/kotlin/com/couli/app/update/DebugUpdateChecker.kt"},
   {"h": "787c693e2313703181ae6e871a3fd925d7f6a38451f692c609754a0b52d93eca", "p": "app/src/debugFeatures/kotlin/com/couli/app/web/DebugConformance.kt"},
   {"h": "8be1446e0e5980c2abbca7d2743bd4589ddfda4b1dbac544aa2804e6f3806b60", "p": "app/src/main/AndroidManifest.xml"},
-  {"h": "b68419e9b1d9a60d51aa551dba5ee90e811720b4e79fa058871a2ab0d99e1572", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
+  {"h": "49a21ac110d6b975fa1e0c296cdd700709b8ab2b8bf7ee2d38eded7dd32f739a", "p": "app/src/main/kotlin/com/couli/app/AppModule.kt"},
   {"h": "45a5f4b91c50b1c43c8f55af05597bb9b45ba1634ec34b57bd2846f6503fc278", "p": "app/src/main/kotlin/com/couli/app/AppStartup.kt"},
   {"h": "c742721e056764261710fcaa130aafc3bf5eb3d403792272c6558db116c00b1c", "p": "app/src/main/kotlin/com/couli/app/CouliApplication.kt"},
   {"h": "1e0710fd3dde6cc5efbaa7756c29d2065ee3f3b282c10e62d041966842c877ed", "p": "app/src/main/kotlin/com/couli/app/CredentialBarrierWiring.kt"},
@@ -95,7 +95,7 @@
   {"h": "58f30a1821fc40bcd06d1184b28548f2047619966cab60bcf49eb56a8d540a16", "p": "app/src/main/kotlin/com/couli/app/shell/TabShell.kt"},
   {"h": "baddf687847daa2ce222a07573a7f75ed8bc5095b76dee656c17e24400329198", "p": "app/src/main/kotlin/com/couli/app/trade/AndroidJumpPorts.kt"},
   {"h": "e6734a15dff88f8aaedd40917ecb2320ba9f3ef00fe084fc601a80bb286c28e9", "p": "app/src/main/kotlin/com/couli/app/trade/AppProductImages.kt"},
-  {"h": "6d87a7bfd9319f0342d126b3da4df4ca4ad06d795d4e824cff87a939b6c218f1", "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt"},
+  {"h": "081b720bddf9c249f62c8427337712017ebee7a8960c89f134d3db20e68db070", "p": "app/src/main/kotlin/com/couli/app/trade/AppTrade.kt"},
   {"h": "c1a59d014b51b100a6e2c71d3b48403e801427a0cfc68132e76a25b5bfa666b1", "p": "app/src/main/kotlin/com/couli/app/trade/AuthManageRoute.kt"},
   {"h": "5c4741c6ca6f5070e9170b1a7cb85271fa69b2fdab50e1880e0250ac6d0c15f2", "p": "app/src/main/kotlin/com/couli/app/trade/TradeDraftTexts.kt"},
   {"h": "966baeb2f2cba220886a7940efb5c7cf870d2316c011dc57c59d98e2dd280c5d", "p": "app/src/main/kotlin/com/couli/app/update/AndroidStoreAccess.kt"},
@@ -2176,7 +2176,7 @@
   {"h": "4a32c7fd6a9263244e197f78c2f7243df054db3f1300b124714a4004a41ad929", "p": "core/config/src/main/kotlin/com/couli/core/config/EnvironmentGate.kt"},
   {"h": "1a2c47bcfa4cfee755e8249e4d568f0ce5ee638b979152620f333fb709d5ce45", "p": "core/config/src/main/kotlin/com/couli/core/config/EnvironmentStartupReconciler.kt"},
   {"h": "70cf15b7b856ac5dd9e429fcb8ac82c2ba56a1215f6989aaf4effe4dc59e07ce", "p": "core/config/src/main/kotlin/com/couli/core/config/EnvironmentSwitchCleaner.kt"},
-  {"h": "f7aeb241b53c34ab4234d5bd220aed928d56f85d548869c30b3943df10528135", "p": "core/config/src/main/kotlin/com/couli/core/config/SharedPreferencesNamespaceCleaner.kt"},
+  {"h": "a13bddf9254f6deea7e150759559353017ff60ea229aaccc16ad42fbdd64c277", "p": "core/config/src/main/kotlin/com/couli/core/config/SharedPreferencesNamespaceCleaner.kt"},
   {"h": "050e09d5c69426d77bc08a9d12fa530c50ef6fb0ed677246ff3a4c1f593d32b0", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateCheckAdapter.kt"},
   {"h": "eac71c5a081b1b4c81a049e06ed6747477b4889a50f27d46324aac4acdae2929", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateGate.kt"},
   {"h": "f0605acaa7d97538da8fb355ab2d3bf2d195c7b38aea0aa5c7b7b6bf4535b007", "p": "core/config/src/main/kotlin/com/couli/core/update/UpdateModels.kt"},
@@ -2753,7 +2753,7 @@
   {"h": "90477c9a7ed448a281d61af5808c94553823b5ce9d4ca9a8a11b2e32ed4338d5", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TaobaoAuthFlow.kt"},
   {"h": "ac4e0f3187fdb20c7ced2d1f7748fe2de0d7fd4b4702cf520de94382f4cd07fb", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeJump.kt"},
   {"h": "39310f204257784aa44ddafd50ba0102ad36964da4015a8b5860bc57c37f689a", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeServices.kt"},
-  {"h": "37925d1d7bb18f40d514b941aff0811c5fe80c4b8894289526f7b5ef0f7eff3d", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt"},
+  {"h": "b9cb62af13e927850973f14a6a0abb2773c60b28e5c90727ad56004084f2333d", "p": "feature/trade/src/main/kotlin/com/couli/feature/trade/TradeUi.kt"},
   {"h": "01053d4703a6642dacdbe27b7e26ed62b6f133ff7f10f6229e9bf37bff10bf8f", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageControllerTest.kt"},
   {"h": "f949d429778534128ba186f12d1798b2379272e02d9ce499c1086b608bd18d0e", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/AuthManageReviewR2Test.kt"},
   {"h": "49d4bd21be4d7b9033bce97f6687a633a334071cc67bdca341642d940dbc6a40", "p": "feature/trade/src/test/kotlin/com/couli/feature/trade/CtLock01JumpStepSdkTest.kt"},
@@ -2970,27 +2970,27 @@
  "mergedAm": [
   {
    "p": "app/src/test/resources/settings-visual/guard-baseline.json",
-   "h": "512fb488435a27dc8e90a9faa38d4ee15193776e11d2b614494cfbd7b98ae6c8",
+   "h": "ea29feeea36316a181327963abcb4562cbd5d43e8421292a87fd991d7163f15e",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/privacy-visual/guard-baseline.json",
-   "h": "4ae4c627211e9f8a1cad41ed3785ca410fc46968b906b2037a522a1d1644e00d",
+   "h": "5a7ac132090f16303e91c757054151032d7096a230d39252823aa716341b9c94",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/risk-visual/guard-baseline.json",
-   "h": "4cb15aad4b11c0da225f3a73520cd6c083893cef052fd7cd5660a846ba587cab",
+   "h": "c55da91c4ed484b080dd1450bb790a5c62b8da401c0da754afd3a2e171451917",
    "swaps": 1
   },
   {
    "p": "app/src/test/resources/account-visual/guard-baseline.json",
-   "h": "1f30d3111d76d1f0164068ae982504489497b134486ab2cb239fadd071d05d73",
+   "h": "8f4d757ae730f124f381a19bdb59cca8923b97475c5665d0ee16abb11b99f05f",
    "swaps": 0
   },
   {
    "p": "app/src/test/resources/account-visual-b/guard-baseline.json",
-   "h": "af8236aaf9f794ef252e58d13ad6ca69ea3ebdfcfc9978e8400453b6aefba419",
+   "h": "6049ccc1e41fc816f64a0cc9a869aedc09d2a381916bc6d3c2be8c0daf0557d3",
    "swaps": 1
   }
  ],
