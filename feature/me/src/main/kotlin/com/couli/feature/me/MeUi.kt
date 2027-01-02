@@ -73,7 +73,9 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
+import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.NavBar
+import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusRing
@@ -332,34 +334,30 @@ private fun TitleValue(
     }
 }
 
-/** 标签 + 值的只读行（RiskNotice、申诉对象）。 */
+/** 整块加载失败（BR-TEXT-14 表 C）：标题、说明与【重试】；[failure] 为 null（读到了但读不懂）时说没有加载出来；[enabled] 为 false（读取禁用期）时【重试】置灰。 */
+@Suppress("LongParameterList") // 说法、标记、能不能重试逐项给
 @Composable
-internal fun ValueRow(
-    label: String,
-    value: String,
-    tag: String = "",
+internal fun MeLoadError(
+    failure: MeLoadFailure?,
+    texts: MeTexts,
+    tag: String,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    actionModifier: Modifier = Modifier,
+    onRetry: () -> Unit,
 ) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = CouliSizes.touchTarget)
-                .semantics(mergeDescendants = true) {}
-                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
-                .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
-    ) {
-        Text(text = label, style = CouliTypography.body, color = CouliColors.textSecondary)
-        Text(
-            text = value,
-            style = CouliTextStyles.bodySemibold,
-            color = CouliColors.textPrimary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1f),
+    Box(modifier = modifier.fillMaxWidth().testTag(tag)) {
+        ErrorState(
+            title = texts.text(failure?.titleKey ?: MeErrors.LOAD_FAILED_KEY),
+            message = failure?.notice?.message(texts) ?: texts.text(MeErrors.LOAD_FAILED_DESC_KEY),
+            retry = StateAction(texts.text(RETRY_KEY), enabled = enabled, onClick = onRetry),
+            actionModifier = actionModifier,
         )
     }
 }
+
+internal const val LOADING_KEY = "state.loading"
+internal const val RETRY_KEY = "state.retry"
 
 /**
  * 开关行（A11yFocusStyles）：整行一个节点、角色为开关，读作「{名称}，开关，已打开 / 已关闭」（名称 + 状态由系统按 Switch 角色读出）。[enabled] 为 false 时不可切换。

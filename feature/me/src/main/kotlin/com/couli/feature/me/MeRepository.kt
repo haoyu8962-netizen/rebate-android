@@ -138,7 +138,7 @@ class MeRepository(
     private fun gated(identity: MeIdentity) {
         if (s.identity != identity) return
         val notice = MeNotice(RATE_KEY, ++ids)
-        failed(notice, MeLoadFailure(MeErrors.LOAD_FAILED_KEY, notice))
+        failed(notice, MeErrors.loadFailure(notice))
     }
 
     /** 失败：没有快照 → 加载失败态（不回落游客）；已有快照 → 保留并给一次提示。 */

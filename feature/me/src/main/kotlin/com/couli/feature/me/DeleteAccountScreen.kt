@@ -27,8 +27,7 @@ import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ErrorState
-import com.couli.core.designsystem.StateAction
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.me.account.AccountRaw
 import com.couli.core.me.account.DeletionPresentation
 import com.couli.core.me.account.DeletionSummary
@@ -85,6 +84,9 @@ fun DeleteAccountScreen(config: DeleteAccountConfig) {
     val texts = deps.texts
     val version = state.version
     val view = remember(state, identity) { controller.view() }
+    val skeleton = rememberSkeletonVisible(view == null)
+    // 资金骨架还在时不能勾选，和两个金额一起恢复
+    val fundsSkeleton = rememberSkeletonVisible(!state.fundsLoaded)
     val back = {
         if (source == AccountRaw.FORCE_UPDATE) {
             if (!deps.env.finishDeletion(config.entryId, AccountRaw.FORCE_UPDATE, null)) config.onBack()
@@ -102,7 +104,10 @@ fun DeleteAccountScreen(config: DeleteAccountConfig) {
                 state.toast?.id?.let(controller::consumeToast)
             }
         },
-        bottom = view?.let { v -> { DeleteBottom(deps, controller, v, state, version, gateBlocked, cancelBlocked) } },
+        bottom =
+            view?.takeUnless { skeleton }?.let { it.copy(waiverEnabled = it.waiverEnabled && !fundsSkeleton) }?.let { v ->
+                { DeleteBottom(deps, controller, v, state, version, gateBlocked, cancelBlocked) }
+            },
         // APP-13v D1 / D10：内容上 8 左右 16（设置一族同一常量）；底栏通栏白底固定（上沿 1px border.subtle）
         contentPadding = SETTINGS_CONTENT_PADDING,
         bottomSurface = true,
@@ -125,14 +130,14 @@ fun DeleteAccountScreen(config: DeleteAccountConfig) {
                 )
             }
         }
-        if (view == null) {
+        if (view == null || skeleton) {
             pendingCard()
-            Text(
-                text = texts.text("me.loading"),
-                style = CouliTypography.footnote,
-                color = CouliColors.textSecondary,
-                modifier = Modifier.testTag(AccountTags.DELETE_LOADING),
-            )
+            if (skeleton) {
+                NoticeCardSkeleton(texts.text(LOADING_KEY), AccountTags.DELETE_LOADING)
+            } else {
+                // 刚开始等：先留空，够久了才画骨架
+                Box(Modifier.testTag(AccountTags.DELETE_LOADING))
+            }
             return@MeSubPage
         }
         // APP-13v D3：统一错误（30412 等）改页首警告提示条，assertive 原样
@@ -147,13 +152,14 @@ fun DeleteAccountScreen(config: DeleteAccountConfig) {
         }
         when (view.stateRaw) {
             DeletionView.LOAD_FAILED -> {
-                Box(modifier = Modifier.fillMaxWidth().testTag(AccountTags.DELETE_LOAD_ERROR)) {
-                    ErrorState(
-                        title = texts.text("deletion.load_failed"),
-                        message = state.readError?.message(texts),
-                        // R2-09：getDeletion 读闸门（Retry-After）未到期时【重试】置灰，到期随订阅同步恢复；执行层检查照旧
-                        retry = StateAction(texts.text("deletion.retry"), enabled = !deletionReadBlocked) { controller.retry(version) },
-                    )
+                // R2-09：getDeletion 读闸门（Retry-After）未到期时【重试】置灰，到期随订阅同步恢复；执行层检查照旧
+                MeLoadError(
+                    state.readError?.let(MeErrors::loadFailure),
+                    texts,
+                    AccountTags.DELETE_LOAD_ERROR,
+                    enabled = !deletionReadBlocked,
+                ) {
+                    controller.retry(version)
                 }
             }
 
@@ -177,7 +183,7 @@ fun DeleteAccountScreen(config: DeleteAccountConfig) {
                 NoticeStrip(texts.text("deletion.intro"), NoticeTone.WARNING, AccountTags.DELETE_INTRO)
                 // APP-13v D4：负余额句 +【联系客服】移到页首警告条（资金卡之前），句子与金额、显示条件、回调原样
                 if (view.stateRaw == DeletionView.NEGATIVE) NegativeNotice(deps, controller, view, version)
-                FundsSection(deps, controller, view, state, version, walletReadBlocked)
+                FundsSection(deps, controller, view, state, version, walletReadBlocked, fundsSkeleton)
                 // APP-13v D9：须知卡内标题 + 圆点列表（G-D09：画板末尾的全文须知新入口不做）
                 BulletListCard(
                     title = texts.text("deletion.notice.title"),
@@ -286,17 +292,24 @@ private fun FundsSection(
     state: DeleteAccountState,
     version: Long,
     walletReadBlocked: Boolean,
+    skeleton: Boolean,
 ) {
     val texts = deps.texts
-    // APP-13v D5：卡内标题 + 两列大数；读取中 / 失败 / 重试结构原样
+    // APP-13v D5：卡内标题 + 两列大数；读取中是两列骨架，失败说清原因并给【重试】
     TitledCard(texts.text("deletion.funds.title"), AccountTags.DELETE_FUNDS) {
-        if (!state.fundsLoaded) {
-            Text(text = texts.text("me.loading"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+        if (skeleton) {
+            AmountColumnsSkeleton(texts.text(LOADING_KEY))
+        } else if (!state.fundsLoaded) {
+            Box(Modifier)
         } else if (view.funds == null) {
-            AccountError(state.fundsError?.message(texts) ?: texts.text("deletion.funds_failed"), AccountTags.DELETE_FUNDS_ERROR)
-            Text(text = texts.text("deletion.funds_failed"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            val failure = state.fundsError?.let(MeErrors::loadFailure)
+            CardLoadError(
+                title = texts.text(failure?.titleKey ?: MeErrors.LOAD_FAILED_KEY),
+                desc = failure?.notice?.message(texts) ?: texts.text(MeErrors.LOAD_FAILED_DESC_KEY),
+                tag = AccountTags.DELETE_FUNDS_ERROR,
+            )
             CouliButton(
-                text = texts.text("deletion.retry"),
+                text = texts.text(RETRY_KEY),
                 onClick = { controller.retryWallet(version) },
                 // R2-09：钱包摘要读闸门（42901 Retry-After）未到期时置灰，到期同步恢复；执行层检查照旧
                 enabled = !walletReadBlocked,

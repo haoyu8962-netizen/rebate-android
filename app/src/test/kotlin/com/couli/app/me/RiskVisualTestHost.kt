@@ -52,6 +52,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.test.core.app.ApplicationProvider
+import com.couli.app.account.AccountVisualFixtures
 import com.couli.app.account.AppAccountTexts
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliTheme
@@ -65,6 +66,9 @@ import com.couli.core.wallet.stepup.StepUpDeps
 import com.couli.feature.me.AccountDeps
 import com.couli.feature.me.AppealConfig
 import com.couli.feature.me.AppealScreen
+import com.couli.feature.me.DeleteAccountConfig
+import com.couli.feature.me.DeleteAccountController
+import com.couli.feature.me.DeleteAccountScreen
 import com.couli.feature.me.LocalAccountDeps
 import com.couli.feature.me.MeDeps
 import com.couli.feature.me.MeGates
@@ -76,6 +80,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.robolectric.Shadows.shadowOf
 
 /**
@@ -167,6 +175,18 @@ internal class RiskVisualTestHost(
             }
         }
         if (seenFreeze) resume()
+    }
+
+    /** 注销页：注销进度默认从未申请，资金默认读得到；[RiskVisualApi.answers] 里先放好的不覆盖。 */
+    fun launchDeletion() {
+        prime("risk_banned", "appeals_empty", "withdrawals_none", entered10006 = null, public = true)
+        api.answers.getOrPut(DeleteAccountController.GET_DELETION) { RiskVisualFixtures.ok(JsonNull) }
+        api.answers.getOrPut(DeleteAccountController.GET_WALLET) { RiskVisualFixtures.ok(FUNDS) }
+        prepareDeps()
+        show(dark = false, fontScale = 1f) {
+            DeleteAccountScreen(DeleteAccountConfig(account, entryId = null, onBack = { backs += 1 }))
+        }
+        idle()
     }
 
     /** 按 fixture 画板登记的状态打开对应页面（截图入口与逐张对照用）。 */
@@ -447,6 +467,9 @@ internal class RiskVisualTestHost(
         const val SCRIM_WHITE = "risk_visual_scrim_white"
         val PANE: SemanticsMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)
         const val FOCUS_SETTLE_MS = 200L
+
+        /** 读得到的钱包摘要。 */
+        val FUNDS: JsonObject = Json.parseToJsonElement(AccountVisualFixtures.wallet("funds")).jsonObject
         private const val IDLE_ROUNDS = 4
         private const val SETTLE_ROUNDS = 200
         private const val SETTLE_SLEEP_MS = 10L

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,6 +34,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +60,7 @@ import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.KeyValueRow
 import com.couli.core.designsystem.LoadingSize
 import com.couli.core.designsystem.NumberLine
+import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 import com.couli.core.designsystem.couliFocusRing
@@ -196,6 +200,41 @@ internal fun TitledCard(
             modifier = Modifier.semantics { heading() },
         )
         content()
+    }
+}
+
+/** 资金两列大数的骨架：两列各一条标签、一条金额；只读一次 [spoken]（加载中）。 */
+@Composable
+internal fun AmountColumnsSkeleton(spoken: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken },
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        repeat(2) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+                Skeleton(Modifier.fillMaxWidth(SKELETON_LABEL).height(CouliSpacing.space4))
+                Skeleton(Modifier.fillMaxWidth(SKELETON_AMOUNT).height(CouliSpacing.space8))
+            }
+        }
+    }
+}
+
+private const val SKELETON_LABEL = 0.4f
+private const val SKELETON_AMOUNT = 0.7f
+
+/** 卡内一块没读到：标题与说明合成一个读屏节点，出现时播报一次；[tag] 挂在说明上。 */
+@Composable
+internal fun CardLoadError(
+    title: String,
+    desc: String,
+    tag: String,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Assertive },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+    ) {
+        Text(text = title, style = CouliTextStyles.footnoteSemibold, color = CouliColors.textPrimary)
+        Text(text = desc, style = CouliTypography.footnote, color = CouliColors.statusErrorText, modifier = Modifier.testTag(tag))
     }
 }
 

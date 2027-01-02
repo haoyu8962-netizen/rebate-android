@@ -38,6 +38,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.designsystem.CouliColors
@@ -214,6 +217,7 @@ internal class PrivacyVisualTestHost(
     ) {
         rule.setContent {
             val density = LocalDensity.current
+            lifecycle = LocalLifecycleOwner.current.lifecycle
             CompositionLocalProvider(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalCouliAnnouncer provides announcements.announcer,
@@ -234,6 +238,18 @@ internal class PrivacyVisualTestHost(
                 }
             }
         }
+    }
+
+    private lateinit var lifecycle: Lifecycle
+
+    /** 去了系统设置再回来。 */
+    fun resume() {
+        rule.runOnUiThread {
+            val registry = lifecycle as LifecycleRegistry
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        idle()
     }
 
     // ---------------------------------------------------------------- 操作（真实触摸）

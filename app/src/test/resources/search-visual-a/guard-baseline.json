@@ -39,7 +39,7 @@
     },
     {
       "p": "contract.lock",
-      "h": "8ade2aac6d601f0a8c6f81aaca89c6ac7d095cdac29907b4dec4804cff351401"
+      "h": "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6"
     },
     {
       "p": "contracts/snapshot/contracts/agent-stream.schema.json",
@@ -148,6 +148,10 @@
     {
       "p": "contracts/snapshot/contracts/fixtures/agent-streams/unknown-card.ndjson",
       "h": "5ec8039c7a83687bc226b15cd57129aacc677f0ebc2ffccf900d07a6f0a6749c"
+    },
+    {
+      "p": "contracts/snapshot/contracts/home-schema.json",
+      "h": "dcabddf53a5e6d7d02da9feb2c88f998e2a0812b45feea1d9d896c925145a0b1"
     },
     {
       "p": "contracts/snapshot/contracts/openapi.json",

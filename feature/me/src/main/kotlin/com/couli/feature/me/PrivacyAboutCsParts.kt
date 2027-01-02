@@ -1,12 +1,17 @@
 package com.couli.feature.me
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -21,21 +26,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.couli.core.clientcore.PermissionTypeRaw
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliLogo
 import com.couli.core.designsystem.CouliLogoVariant
 import com.couli.core.designsystem.CouliRadius
+import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.couliCard
+import com.couli.core.designsystem.couliFocusRing
+import com.couli.core.designsystem.focusRingVisible
 import com.couli.core.me.MeTexts
 
 /*
@@ -66,6 +77,60 @@ internal fun PrivacyActionCard(
         }
         Spacer(Modifier.height(CouliSpacing.space3))
         action()
+    }
+}
+
+/** 系统权限的图标：通知是铃铛，其余（相册）是图片。 */
+internal fun permissionIcon(type: String): ImageVector = if (type == PermissionTypeRaw.PUSH) CouliIcons.bell else CouliIcons.image
+
+/**
+ * 系统权限的一行（画板 privacy.main）：图标、权限名与下面一行用途，右边是状态与箭头。用途放不下就折行，状态始终完整；整行一个按钮，读名字、用途、状态。
+ */
+@Suppress("LongParameterList") // 一行里的五样内容逐项给
+@Composable
+internal fun PermissionNavRow(
+    icon: ImageVector,
+    name: String,
+    desc: String,
+    status: String,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CouliSizes.touchTarget)
+                .couliFocusRing(focusRingVisible(interaction), CouliRadius.card)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = LocalIndication.current,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) {}
+                .padding(horizontal = CouliSpacing.space4, vertical = CouliSpacing.space3)
+                .testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        Icon(icon, contentDescription = null, tint = CouliColors.textPrimary, modifier = Modifier.size(CouliSizes.iconMedium))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
+            Text(text = name, style = CouliTypography.body, color = CouliColors.textPrimary)
+            if (desc.isNotEmpty()) Text(text = desc, style = CouliTypography.caption, color = CouliColors.textSecondary)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(CouliSpacing.space1),
+        ) {
+            Text(text = status, style = CouliTypography.footnote, color = CouliColors.textSecondary)
+            Icon(
+                CouliIcons.chevron,
+                contentDescription = null,
+                tint = CouliColors.textSecondary,
+                modifier = Modifier.size(CouliSizes.iconMedium),
+            )
+        }
     }
 }
 

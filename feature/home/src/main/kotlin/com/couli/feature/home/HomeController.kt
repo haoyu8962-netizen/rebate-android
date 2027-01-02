@@ -162,7 +162,7 @@ class HomeController(
     }
 
     /**
-     * 今日精选的几组：看过的组留着，可以来回换。每组件数与第一组相同；[spare] 是已经取到、还没凑满一组的。
+     * 今日精选的几组：看过的组留着，可以来回换。每组件数 [size] 与第一组取到时相同；[spare] 是已经取到、还没凑满一组的。
      * [cursor] 接着取的位置，null 表示服务端没有更多了。
      */
     private class Picks(
@@ -171,32 +171,92 @@ class HomeController(
         val shown: Int = 0,
         val spare: List<HomeProductUi> = emptyList(),
         val loading: Boolean = false,
+        val size: Int = groups.first().size,
     ) {
-        val size: Int get() = groups.first().size
         val items: List<HomeProductUi> get() = groups[shown]
         val known: List<HomeProductUi> get() = groups.flatten() + spare
 
         /** 不用联网就能换到的下一组；要先联网，或者根本没有，为 null。 */
         fun next(): Picks? =
             when {
-                shown < groups.lastIndex -> Picks(groups, cursor, shown + 1, spare)
-                spare.size >= size -> Picks(groups.plusElement(spare.take(size).slotted()), cursor, groups.size, spare.drop(size))
-                cursor == null && groups.size > 1 -> Picks(groups, null, 0, spare)
-                else -> null
+                shown < groups.lastIndex -> {
+                    Picks(groups, cursor, shown + 1, spare, size = size)
+                }
+
+                spare.size >= size -> {
+                    Picks(
+                        groups.plusElement(spare.take(size).slotted()),
+                        cursor,
+                        groups.size,
+                        spare.drop(size),
+                        size = size,
+                    )
+                }
+
+                cursor == null && groups.size > 1 -> {
+                    Picks(groups, null, 0, spare, size = size)
+                }
+
+                else -> {
+                    null
+                }
             }
 
-        fun loading(value: Boolean) = Picks(groups, cursor, shown, spare, value)
+        fun loading(value: Boolean) = Picks(groups, cursor, shown, spare, value, size)
 
         fun fetched(
             fresh: List<HomeProductUi>,
             next: String?,
-        ) = Picks(groups, next, shown, spare + fresh, loading)
+        ) = Picks(groups, next, shown, spare + fresh, loading, size)
 
-        /** 坑位按这一组里的位置从 1 编。 */
-        private fun List<HomeProductUi>.slotted() = mapIndexed { index, item -> item.copy(tap = item.tap?.copy(slot = index + 1)) }
+        /**
+         * 收起 [gone] 的商品：同一组里后面的往前补；正看的这组先用已经取到的补足。整组都没了就看下一组，一件都不剩为 null。
+         */
+        fun without(gone: (HomeProductUi) -> Boolean): Picks? {
+            if (known.none(gone)) return this
+            val rest = spare.filterNot(gone).toMutableList()
+            val kept =
+                groups.mapIndexed { index, group ->
+                    val left = group.filterNot(gone)
+                    val fill = if (index == shown && left.size < group.size) rest.take(group.size - left.size) else emptyList()
+                    rest.subList(0, fill.size).clear()
+                    (left + fill).slotted()
+                }
+            val alive = kept.filter { it.isNotEmpty() }
+            val at = kept.take(shown).count { it.isNotEmpty() }
+            return if (alive.isEmpty()) null else Picks(alive, cursor, at.coerceAtMost(alive.lastIndex), rest, loading, size)
+        }
     }
 
     private val picks = mutableMapOf<String, Picks>()
+
+    /** 这次使用里已经知道买不了（BR-PRICE-14）。预览给运营看原样，不收；进不了详情的卡没有记录可对。 */
+    private fun gone(item: HomeProductUi): Boolean {
+        val goods = item.tap?.target?.routeParams
+        val platform = (goods?.get("platform") as? JsonPrimitive)?.content
+        val key = (goods?.get("product_key") as? JsonPrimitive)?.content
+        return !preview && platform != null && key != null && deps.unbuyable(platform, key)
+    }
+
+    /** 出画面之前收起买不了的，后面的往前补、坑位重新连着编；别的商品和看到哪里都不动。 */
+    private fun dropGone() {
+        products.keys.toList().forEach { id ->
+            val data = products.getValue(id)
+            if (data.items.any(::gone)) products[id] = data.having(data.items.filterNot(::gone).slotted())
+        }
+        picks.keys.toList().forEach { id ->
+            val left = picks.getValue(id).without(::gone)
+            if (left == null) picks.remove(id) else picks[id] = left
+        }
+    }
+
+    /** 物料流里取到的全收起了而服务端还有：接着取，不让整块就此消失。商品池收完就隐藏。 */
+    private fun refillFeeds() {
+        products.toList().forEach { (id, data) ->
+            val more = data.cursor?.takeIf { data.items.isEmpty() && !data.loading && !data.failed }
+            if (more != null && isFeed(id) && id !in resumeProducts) loadProducts(id, more, emptyRefetches = 1)
+        }
+    }
 
     private fun picksOf(sectionId: String): Picks? =
         picks[sectionId] ?: products[sectionId]?.takeIf { it.items.isNotEmpty() }?.let { Picks(listOf(it.items), it.cursor) }
@@ -212,6 +272,8 @@ class HomeController(
         val offline: Boolean = false,
     ) {
         val failed: Boolean get() = error != null
+
+        fun having(items: List<HomeProductUi>) = ProductState(items, cursor, loading, error, loaded, offline)
     }
 
     /** 公告 api 来源的失败（卡隐藏、不提示，G10；只留实际错误码，R2-04）。 */
@@ -591,6 +653,7 @@ class HomeController(
     }
 
     private fun publish(showing: String = mutable.value.showing) {
+        dropGone()
         val ticket = HomeRenderTicket(id, renderGen)
         val current = page
         val cards = if (current == null) emptyList() else cardsUi(current, ticket, showing)
@@ -865,8 +928,11 @@ class HomeController(
             // 10405：不在页面结算，强更与否只认网络层 Update.on10405 的结论（D10-618）；这里照常按失败隐藏卡片、记 sectionErrors
             val data = (result as? ApiResult.Success)?.data as? JsonObject
             val items = data?.get(ITEMS) as? JsonArray
-            // 尚未取得商品的加载链（r1 S1）：首取，或 D4 空页续取（emptyRefetches > 0，带游标但卡上仍没有商品）
-            val chain = previous?.items.isNullOrEmpty() && (cursor == null || emptyRefetches > 0)
+            // 按此刻还留着的商品算（BR-PRICE-14）：请求在路上时，已有的可能已经收起、甚至一件不剩
+            dropGone()
+            val kept = products[sectionId]?.items.orEmpty()
+            // 卡上没有商品的加载链（r1 S1）：首取、D4 空页续取，或翻页途中商品全收起了（后两种带游标）
+            val chain = kept.isEmpty()
             val gated = probe.gated(result)
             products[sectionId] =
                 when {
@@ -874,10 +940,10 @@ class HomeController(
                         // 坑位按画出来的顺序连着编：残缺卡不占坑位
                         val mapped = mutableListOf<HomeProductUi>()
                         items.forEach { element ->
-                            product(sectionId, element, (previous?.items?.size ?: 0) + mapped.size + 1)?.let(mapped::add)
+                            product(sectionId, element, kept.size + mapped.size + 1)?.let(mapped::add)
                         }
                         val next = nextCursor(data)
-                        val all = previous?.items.orEmpty() + mapped
+                        val all = kept + mapped
                         // D10-607 D4：这张卡还没有任何商品、这页空但带游标 → 不等触底接着取，最多 EMPTY_PAGE_REFETCH_MAX 次（之后按空卡隐藏）；
                         // 已有商品时照常等触底。商品池卡同样适用，取到一页商品后不翻页（D6）。
                         // 有商品但整页都被滤掉的也接着取（含翻页）：画面没变，触底项不会再触发一次
@@ -886,14 +952,15 @@ class HomeController(
                             loadProducts(sectionId, next, emptyRefetches + 1)
                             return@launch
                         }
-                        ProductState(all, next, loaded = true)
+                        // 取到上限仍是空的：游标不留，回到首页不再往下取（[refillFeeds]）；换页、换身份后从头来
+                        ProductState(all, next.takeIf { all.isNotEmpty() }, loaded = true)
                     }
 
                     gated -> {
                         // 被本地限流拦下（没有发出，R2-03）：不算失败、不显示错误；首屏到期由控制器重做，翻页保留游标，到期由仍在组合中的触底项再试
                         if (chain) resumeProducts[sectionId] = PendingLoad(cursor, emptyRefetches)
                         ProductState(
-                            previous?.items.orEmpty(),
+                            kept,
                             previous?.cursor,
                             loaded = previous?.loaded == true,
                             offline = previous?.offline == true,
@@ -902,13 +969,12 @@ class HomeController(
 
                     else -> {
                         // 实际失败：保留错误码与 trace_id（R2-04）。商品池首屏被服务端 42901 拦下也在到期后重做（卡片没有别的入口）
-                        // 空页续取中途被服务端 42901 拦下（r1 S1）：两种数据源都按原游标与已用次数到期续上；信息流这时不当失败显示（卡仍隐藏、没有触底入口）
+                        // 带游标的加载链中途被服务端 42901 拦下（r1 S1）：两种数据源都按原游标与已用次数到期续上；信息流这时不当失败显示（卡仍隐藏、没有触底入口）
                         val failure = HomeErrors.failure(result)
-                        val refetch = chain && failure.rateLimited && emptyRefetches > 0
+                        val refetch = chain && failure.rateLimited && cursor != null
                         val resume = refetch || (chain && failure.rateLimited && !isFeed(sectionId))
                         if (resume) resumeProducts[sectionId] = PendingLoad(cursor, emptyRefetches)
                         val shown = failure.takeUnless { refetch && isFeed(sectionId) }
-                        val kept = previous?.items.orEmpty()
                         ProductState(kept, cursor, error = shown, loaded = true, offline = failure.offline && kept.isEmpty())
                     }
                 }
@@ -964,7 +1030,7 @@ class HomeController(
                 HomeTap(HomeRenderTicket(id, renderGen), sectionId, slot, RouteTarget(PRODUCT_DETAIL, JsonObject(params)))
             }
         val stable = key ?: (json["link_id"] as? JsonPrimitive)?.content ?: "$sectionId-$slot"
-        return HomeProductUi(stable, mapped.data, HomeAdLabel.of(card.adLabel, itemLabel), tap)
+        return HomeProductUi(stable, mapped.data, HomeAdLabel.of(card.adLabel, itemLabel), tap).takeUnless(::gone)
     }
 
     /**
@@ -1251,6 +1317,8 @@ class HomeController(
         if (!owned() || page == null) return
         val since = deps.clock()
         loadSections()
+        publish()
+        refillFeeds()
         publish()
         expirePopup()
         scheduleNoticeExpiry()
@@ -1570,3 +1638,6 @@ class HomeController(
         ): String? = (badge as? HomeBadge.Text)?.takeIf { it.liveAt(nowMs) }?.text
     }
 }
+
+/** 坑位按画出来的位置从 1 连着编。 */
+private fun List<HomeProductUi>.slotted() = mapIndexed { index, item -> item.copy(tap = item.tap?.copy(slot = index + 1)) }

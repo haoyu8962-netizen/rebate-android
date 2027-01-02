@@ -4,7 +4,9 @@ package com.couli.app.me
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.couli.feature.me.MeTags
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -85,6 +87,27 @@ class PrivacyVisualSnapshotTest {
     @Test
     @Config(qualifiers = "w390dp-h844dp-xhdpi")
     fun privacyBasicDark() = privacy("PrivacyCenterBasic-v2-dark", session = "privacy_basic", dark = true)
+
+    // ---------------------------------------------------------------- 系统权限一节（本端登记了条目以后的样子）
+
+    @Test fun permissionRows() = permissions("privacy-permission-rows-light")
+
+    @Test fun permissionRowsDark() = permissions("privacy-permission-rows-dark", dark = true)
+
+    @Test
+    @Config(qualifiers = "w320dp-h864dp-xhdpi")
+    fun permissionRowsFont200W320() = permissions("privacy-permission-rows-font200-w320-light", fontScale = 2f)
+
+    private fun permissions(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.env.entries = PrivacyVisualFixtures.behaviorPermissionEntries()
+        host.launchPrivacy(dark = dark, fontScale = fontScale)
+        rule.onNodeWithTag(MeTags.PRIVACY_PERMISSION_PREFIX + "photos", useUnmergedTree = true).performScrollTo()
+        shot(name)
+    }
 
     // ---------------------------------------------------------------- 关于
 

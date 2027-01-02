@@ -12,6 +12,8 @@ import androidx.navigation.NavBackStackEntry
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.RouteDestination
+import com.couli.app.shell.ShellTab
+import com.couli.app.shell.rememberTabAgain
 import com.couli.core.clientcore.AmountMaskStore
 import com.couli.core.clientcore.ConfigStore
 import com.couli.core.clientcore.PermissionStatusRaw
@@ -571,7 +573,7 @@ fun OrderListRoute(
     orders: AppOrders,
     destination: RouteDestination,
 ) {
-    OrderListScreen(orders.listConfig(destination))
+    OrderListScreen(orders.listConfig(destination), rememberTabAgain(ShellTab.ORDERS))
 }
 
 /** OrderDetail 路由：真实订单详情（APP-08）。参数不全时返回。 */

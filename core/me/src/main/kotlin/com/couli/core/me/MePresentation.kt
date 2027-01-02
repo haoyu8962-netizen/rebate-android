@@ -347,7 +347,13 @@ data class PermissionRow(
     val type: String,
     val purposeKey: String?,
     val statusKey: String,
-)
+) {
+    /** 权限的名字（BR-TEXT-14 表 D）。 */
+    val nameKey: String get() = "privacy.system_permissions.$type.name"
+
+    /** 名字下面那行用途：通知有专门的一句，其余用权限清单给的。 */
+    val descKey: String? get() = if (type == PermissionTypeRaw.PUSH) "privacy.system_permissions.push.desc" else purposeKey
+}
 
 data class PrivacyCenterModel(
     val lists: List<String>,

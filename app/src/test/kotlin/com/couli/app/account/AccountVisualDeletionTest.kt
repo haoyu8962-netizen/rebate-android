@@ -400,7 +400,7 @@ class AccountVisualDeletionTest : AccountVisualDeletionHarness() {
         serverState.wallet = walletFixture("funds")
         enterVia { failAlways("GET", DELETION, 50001) }
         idleUntil { has(AccountTags.DELETE_LOAD_ERROR) }
-        assertTrue("错误态 + 重试（结构不改）", hasText(t("deletion.load_failed")) && hasText(t("deletion.retry")))
+        assertTrue("错误态 + 重试（结构不改）", hasText(t("state.load_failed.title")) && hasText(t("state.retry")))
         assertFalse("读取失败无底栏勾选", has(AccountTags.DELETE_WAIVER))
     }
 
@@ -409,6 +409,12 @@ class AccountVisualDeletionTest : AccountVisualDeletionHarness() {
         enterVia { failAlways("GET", WALLET, 50001) }
         awaitFunds()
         assertTrue(has(AccountTags.DELETE_FUNDS_ERROR))
+        assertEquals(
+            "只说一遍",
+            1,
+            composeRule.onAllNodes(textMatcher(t("state.load_failed.title")), useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
+        assertFalse("不再另写一句", hasText(t("deletion.funds_failed")))
         assertTrue("资金重试按钮仍在资金卡内", has(AccountTags.DELETE_FUNDS_RETRY))
         assertTrue(boxOf(AccountTags.DELETE_FUNDS).contains(boxOf(AccountTags.DELETE_FUNDS_RETRY).center))
     }

@@ -421,6 +421,7 @@ class MeTabScroll {
 /**
  * 读请求失败的统一处理（Android R1-04 / 05 / 07，共性第 22、23 条）：先处理这一个响应自己的限流与统一副作用（42901 → 共用读取闸门按 Retry-After 启动禁用期，
  * 缺省或非法按 5 秒；10405 → 强更分流），再给页面要显示的提示（统一错误文案 + trace6）。返回 null = 静默（被页面作废、非限流的本地拒绝）。
+ * 怎么说按 [MeErrors.loadFailure] 分：[handle] 是只有一句话的地方（页内一节）用的，[load] 是带标题的加载失败。
  */
 object MeReadFailure {
     fun handle(
@@ -429,14 +430,22 @@ object MeReadFailure {
         gate: WalletRateGate,
         env: MeEnv,
         nextId: () -> Long,
-    ): MeNotice? {
+    ): MeNotice? = load(result, probe, gate, env, nextId)?.sentence()
+
+    fun load(
+        result: ApiResult,
+        probe: com.couli.core.wallet.SendProbe,
+        gate: WalletRateGate,
+        env: MeEnv,
+        nextId: () -> Long,
+    ): MeLoadFailure? {
         val error = MeErrors.of(result)
         if (error.kind == com.couli.core.wallet.WalletError.CANCELLED) {
-            return if (probe.gated(error)) MeNotice(RATE_KEY, nextId()) else null
+            return if (probe.gated(error)) MeErrors.loadFailure(MeNotice(RATE_KEY, nextId())) else null
         }
         if (error.kind == com.couli.core.wallet.WalletError.RETRY_AFTER) gate.start(error.disableMillis)
         if (error.kind == com.couli.core.wallet.WalletError.FORCE_UPDATE) env.forceUpdate()
-        return MeErrors.notice(error, nextId())
+        return MeErrors.loadFailure(result, error, nextId())
     }
 
     const val RATE_KEY = "error.42901"
@@ -538,24 +547,27 @@ data class MeNotice(
     }
 }
 
-/** 整页加载失败的标题与说明（BR-TEXT-14 表 C）。 */
+/** 加载失败的标题与说明（BR-TEXT-14 表 C）。 */
 data class MeLoadFailure(
     val titleKey: String,
     val notice: MeNotice,
-)
+) {
+    /** 只放得下一句话时：没有网络的把标题并进来，其余说明本身就是完整的一句。 */
+    internal fun sentence(): MeNotice = if (titleKey == MeErrors.OFFLINE_KEY) notice.copy(key = MeDraftTexts.NETWORK_KEY) else notice
+}
 
 /** 读请求失败的分类（复用 APP-09 WalletErrors，网络错误换成本任务的键）。 */
 object MeErrors {
     const val LOAD_FAILED_KEY = "state.load_failed.title"
     const val LOAD_FAILED_DESC_KEY = "state.load_failed.desc"
-    private const val OFFLINE_KEY = "net.unavailable"
+    internal const val OFFLINE_KEY = "net.unavailable"
     private const val OFFLINE_DESC_KEY = "net.unavailable.desc"
     private const val TIMEOUT_KEY = "state.timeout"
     private const val TRANSPORT_TIMEOUT = "timeout"
     private const val TRANSPORT_DISCONNECT = "disconnect"
 
     /**
-     * 「我的」整页加载失败怎么说（与钱包页同一分法）：断网说网络不可用，超时说网络不稳定，有错误码的用那个码的文案（5xxxx 带 trace6）；没有统一外壳的响应、
+     * 加载失败怎么说（与钱包页同一分法）：断网说网络不可用，超时说网络不稳定，有错误码的用那个码的文案（5xxxx 带 trace6）；没有统一外壳的响应、
      * 坏数据、本机没发出的说没有加载出来。
      */
     fun loadFailure(
@@ -571,6 +583,14 @@ object MeErrors {
             else -> MeLoadFailure(LOAD_FAILED_KEY, MeNotice(LOAD_FAILED_DESC_KEY, id))
         }
     }
+
+    /** 只有一句话的失败补上标题：没有网络的拆成标题与说明，其余（限流、没读完、错误码）标题一律是「加载失败」。 */
+    fun loadFailure(notice: MeNotice): MeLoadFailure =
+        if (notice.key == MeDraftTexts.NETWORK_KEY) {
+            MeLoadFailure(OFFLINE_KEY, notice.copy(key = OFFLINE_DESC_KEY))
+        } else {
+            MeLoadFailure(LOAD_FAILED_KEY, notice)
+        }
 
     fun of(result: ApiResult): WalletError {
         val error = WalletErrors.of(result)
@@ -625,7 +645,6 @@ object MeTags {
     const val AGREEMENT_SHEET = "settings_agreement_sheet"
     const val AGREEMENT_USER = "settings_agreement_user"
     const val AGREEMENT_PRIVACY = "settings_agreement_privacy"
-    const val SETTINGS_ME_LOADING = "settings_me_loading"
     const val SETTINGS_ME_ERROR = "settings_me_error"
     const val SETTINGS_ME_RETRY = "settings_me_retry"
 
@@ -671,6 +690,7 @@ object MeTags {
     const val RISK_CS = "risk_cs"
     const val RISK_LOGOUT = "risk_logout"
     const val RISK_BACK = "risk_back"
+    const val RISK_LOADING = "risk_loading"
     const val RISK_ERROR = "risk_error"
     const val RISK_RETRY = "risk_retry"
     const val RISK_APPEALS_ERROR = "risk_appeals_error"
@@ -691,6 +711,7 @@ object MeTags {
     const val APPEAL_CS = "appeal_cs"
     const val APPEAL_LOGOUT = "appeal_logout"
     const val APPEAL_ACTION_PREFIX = "appeal_action_"
+    const val APPEAL_LOADING = "appeal_loading"
     const val APPEAL_LOAD_ERROR = "appeal_load_error"
     const val APPEAL_RETRY = "appeal_retry"
     const val APPEAL_LOGOUT_DIALOG = "appeal_logout_dialog"

@@ -83,17 +83,24 @@ import com.couli.core.orders.PendingTrackCards
 import com.couli.core.orders.PendingTrackService
 import com.couli.core.orders.PendingTrackState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 
 /**
  * 订单列表（OrderList 路由，订单 Tab 根；稿 orders.self / orders.share / orders.month / orders.shareHelp）：标题「我的订单」+ 金额隐藏的眼睛 + 右上
  * 「订单帮助」（自购）或「分享订单说明」（分享）；子 Tab「自购订单 / 分享订单」；搜索框（自购「搜订单号或商品名」、分享「搜商品名」，最多 40 字，
  * 按键盘「搜索」或清空才发请求）；状态 / 平台 / 月份一行筛选，各自半屏单选；列表卡（整卡打开详情，卡内【复制】【重试】是独立目标）；下拉刷新、滚到
  * 底自动加载更多；末尾【联系客服】。自购子 Tab 的待跟单卡、置顶「订单帮助」、同步说明都在列表第一项里，随列表滚动。大屏内容限宽 600 居中。
+ * [scrollToTop] 每发一次，列表平滑回到顶部（停在订单 Tab 时再点订单 Tab）；选好的筛选、搜索词和已加载的订单都不变，也不重新请求。
  */
 @Composable
-fun OrderListScreen(config: OrderListConfig) {
+fun OrderListScreen(
+    config: OrderListConfig,
+    scrollToTop: Flow<Unit> = emptyFlow(),
+) {
     val model: OrderListViewModel = viewModel(key = LIST_VM_KEY) { OrderListViewModel(config, createSavedStateHandle()) }
     model.update(config)
     val state by model.controller.state.collectAsStateWithLifecycle()
@@ -130,7 +137,7 @@ fun OrderListScreen(config: OrderListConfig) {
                     ?.value
             val placement = orderHelpPlacement(state.scope, state.claimPinned, pendingState)
             ListHeader(config, actions, state, input, sheet, masked, placement, focus)
-            OrderListBody(model, actions, config, state, pendingState, placement, masked, Modifier.weight(1f))
+            OrderListBody(model, actions, config, state, pendingState, placement, masked, scrollToTop, Modifier.weight(1f))
         }
         state.toast?.let { toast ->
             // 错误提示经统一的错误消息生成（带 trace6；APP-08 共性第 8 条）
@@ -320,6 +327,7 @@ private fun OrderListBody(
     pendingState: PendingTrackState?,
     placement: OrderHelpPlacement,
     masked: Boolean,
+    scrollToTop: Flow<Unit>,
     modifier: Modifier,
 ) {
     val texts = config.texts
@@ -334,6 +342,13 @@ private fun OrderListBody(
         leading = if (head.shown) 1 else 0,
         restoreGuard,
     )
+    LaunchedEffect(listState, restoreGuard, scrollToTop) {
+        scrollToTop.collectLatest {
+            // 还在恢复上次的位置时，要求回顶等于用户接管：不再把列表拉回旧位置
+            restoreGuard.touched()
+            if (listState.canScrollBackward) listState.animateScrollToItem(0)
+        }
+    }
     val pullState = rememberPullToRefreshState()
     // 下拉刷新：42901 禁用期内手势不可用（enabled = false；执行层也拦）
     BoxWithConstraints(

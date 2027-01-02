@@ -50,7 +50,7 @@
     "core/wallet/src/main/kotlin/com/couli/core/wallet/WithdrawalText.kt": "a9ed21346b6fb137cc69d80482fd4af15d956b9fc0bce0c0092deb67a40569ab",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/stepup/StepUpController.kt": "a2495ff04f5a98c12a098f10c8c62e3d9585f2d559d8d9184e0348be94d23953",
     "core/wallet/src/main/kotlin/com/couli/core/wallet/stepup/StepUpPorts.kt": "2b55bff671b37553acdcaaf214dd48b304936da5f6a3cd578818532488d1580e",
-    "feature/me/src/main/kotlin/com/couli/feature/me/DeleteAccountController.kt": "0c93bf7cebfa8855c666457aabe10d1a6938428530589f00949a4f7840541e34",
+    "feature/me/src/main/kotlin/com/couli/feature/me/DeleteAccountController.kt": "08cf9d0660e870a8d294ae9e639ad85216656f7ff2bb32ac76ad8d182971e67a",
     "feature/me/src/main/kotlin/com/couli/feature/me/PhoneChangeController.kt": "5e2f2e1fc50c361f322036db8dcace0de5f30cba1e127b8bcffff39ffc15ebbf",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/IdentityControllers.kt": "dd494280b9596437841340e6f88a51aae160d18bc7b4510262d699576a613666",
     "feature/wallet/src/main/kotlin/com/couli/feature/wallet/PayoutAccountController.kt": "8191fc8172de6eab0fe8a070f9162a2a1b44397782b667ea19a336567ae90482",

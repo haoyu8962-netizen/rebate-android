@@ -83,10 +83,28 @@ class AccountVisualSourceContractTest {
         assertEquals("D10 bottomSurface = true", 1, count(page, "bottomSurface=true"))
     }
 
-    @Test fun pageNoLongerCallsTheFrozenOldParts() {
-        listOf("AccountPendingCard(", "AccountAbandonDialog(", "AccountCheckRow(", "GroupLabel(")
-            .forEach { assertEquals("注销页不再调旧件 $it（新写法在 AccountVisualParts.kt；旧件留在 AccountUi.kt 原处不删）", 0, count(page, it)) }
-        assertTrue("旧件本体仍在（AccountUi.kt 冻结）", File(dir, "AccountUi.kt").readText().contains("internal fun AccountPendingCard("))
+    /** 换成新写法以后，旧件整个删掉：谁也不再调，也不留着。 */
+    @Test fun theOldPartsAreGone() {
+        assertEquals("注销页不用旧的 GroupLabel", 0, count(page, "GroupLabel("))
+        val sources =
+            dir
+                .listFiles()
+                .orEmpty()
+                .filter { it.extension == "kt" }
+                .associate { it.name to it.readText() }
+        assertTrue("读到了「我的」的源码", sources.size > 1)
+        listOf(
+            "AccountPendingCard(",
+            "AccountAbandonDialog(",
+            "AccountCheckRow(",
+            "AccountInput(",
+            "AmountRow(",
+            "SummaryRow(",
+            "ValueRow(",
+        ).forEach { old ->
+            val name = Regex("(?<![A-Za-z])" + Regex.escape(old))
+            assertEquals("旧件 $old 已删", emptySet<String>(), sources.filterValues(name::containsMatchIn).keys)
+        }
     }
 
     @Test fun gd12HintIsChosenFromShowGoWithdrawOnly() {

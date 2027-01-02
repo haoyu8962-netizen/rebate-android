@@ -76,8 +76,9 @@ internal class RiskAppealKit(
 
     /** 读取都有了结果：不再显示加载中。 */
     fun read() {
-        val loading = AppMeTexts.text("me.loading")
-        eventually("页面读完") { api.count(RiskVisualApi.GET_ME) > 0 && says().none { it.contains(loading) } }
+        eventually("页面读完") {
+            api.count(RiskVisualApi.GET_ME) > 0 && !host.has(MeTags.RISK_LOADING) && !host.has(MeTags.APPEAL_LOADING)
+        }
     }
 
     /** 等到 [condition] 成立；等不到就是断言失败，并带上页面上的文字。 */

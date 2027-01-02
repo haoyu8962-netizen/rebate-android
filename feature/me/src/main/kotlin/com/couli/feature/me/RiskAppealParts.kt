@@ -46,6 +46,7 @@ import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
 import com.couli.core.designsystem.KeyValueRow
+import com.couli.core.designsystem.Skeleton
 import com.couli.core.designsystem.WholeNumberText
 import com.couli.core.designsystem.couliCard
 
@@ -125,6 +126,72 @@ internal fun RiskHeader(
         }
     }
 }
+
+/** 账号状态页的骨架：图标块、标题与说明两条、一张三行的信息卡；整块只读一次 [spoken]（加载中）。 */
+@Composable
+internal fun RiskSkeleton(
+    spoken: String,
+    tag: String,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(tag).clearAndSetSemantics { contentDescription = spoken },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space6),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Skeleton(Modifier.size(HEADER_BLOCK))
+            Spacer(Modifier.height(CouliSpacing.space4))
+            Skeleton(Modifier.fillMaxWidth(SKELETON_TITLE).height(CouliSpacing.space6))
+            Spacer(Modifier.height(CouliSpacing.space2))
+            Skeleton(Modifier.fillMaxWidth(SKELETON_DESC).height(CouliSpacing.space4))
+        }
+        SkeletonDetailCard()
+    }
+}
+
+/** 申诉页、注销页的骨架：提示条位置的两行，加一张明细卡；整块只读一次 [spoken]（加载中）。 */
+@Composable
+internal fun NoticeCardSkeleton(
+    spoken: String,
+    tag: String,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag(tag).clearAndSetSemantics { contentDescription = spoken },
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space3),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
+            verticalArrangement = Arrangement.spacedBy(CouliSpacing.space2),
+        ) {
+            Skeleton(Modifier.fillMaxWidth().height(CouliSpacing.space4))
+            Skeleton(Modifier.fillMaxWidth(SKELETON_DESC).height(CouliSpacing.space4))
+        }
+        SkeletonDetailCard()
+    }
+}
+
+@Composable
+private fun SkeletonDetailCard() {
+    Column(
+        modifier = Modifier.fillMaxWidth().couliCard().padding(CouliSpacing.space4),
+        verticalArrangement = Arrangement.spacedBy(CouliSpacing.space4),
+    ) {
+        repeat(SKELETON_ROWS) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Skeleton(Modifier.fillMaxWidth(SKELETON_LABEL).height(CouliSpacing.space5))
+                Skeleton(Modifier.fillMaxWidth(SKELETON_VALUE).height(CouliSpacing.space5))
+            }
+        }
+    }
+}
+
+private const val SKELETON_TITLE = 0.5f
+private const val SKELETON_DESC = 0.7f
+private const val SKELETON_LABEL = 0.25f
+private const val SKELETON_VALUE = 0.5f
+private const val SKELETON_ROWS = 3
 
 /** 信息卡（画板 padding 4/16）：行通栏、行间 1px border.subtle 齐卡内边距 16。 */
 @Composable

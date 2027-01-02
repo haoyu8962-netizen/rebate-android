@@ -4,6 +4,7 @@ import android.app.Application
 import android.os.Bundle
 import android.os.Looper
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,6 +43,7 @@ import com.couli.core.orders.OrderRestoreStore
 import com.couli.core.orders.OrderStaleCache
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -148,6 +150,7 @@ class FollowupAnd0717OrderRestoreTest {
     private val pages = Pages()
     private var handle: OrderListHandle? = null
     private lateinit var owner: Owner
+    private val top = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     private fun item(id: String) =
         """{"order_id":"$id","platform":"taobao","title":"样例商品 A","image_url":null,"pay_amount_fen":4560,"quantity":2,""" +
@@ -189,7 +192,7 @@ class FollowupAnd0717OrderRestoreTest {
             )
         composeRule.setContent {
             CompositionLocalProvider(LocalViewModelStoreOwner provides owner, LocalLifecycleOwner provides owner) {
-                CouliTheme { OrderListScreen(config) }
+                CouliTheme { OrderListScreen(config, top) }
             }
         }
     }
@@ -228,6 +231,52 @@ class FollowupAnd0717OrderRestoreTest {
         assertEquals(OrderListViewModel.RESTORE_LANDED, model()?.restoreEnd)
         assertTrue(model()!!.restored)
         assertTopAligned("ord-12")
+    }
+
+    /** 列表到顶了：第一张订单露出来（它上面还有随列表滚动的说明），再往上没有了。 */
+    private fun assertAtTheTop() {
+        assertTrue(hasCard("ord-0"))
+        val range = composeRule.onNodeWithTag(OrderTags.LIST).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
+        assertEquals(0f, range.value(), 0f)
+    }
+
+    private fun tapOrdersAgain() {
+        composeRule.runOnUiThread { assertTrue(top.tryEmit(Unit)) }
+        idleUntil("回到顶部") { hasCard("ord-0") }
+    }
+
+    /** 停在订单 Tab 再点一次：平滑回到顶部，不重新请求；每次都有效。 */
+    @Test
+    fun tappingOrdersAgainScrollsToTheTopWithoutLoading() {
+        val (_, args) = seed("ord-12")
+        launch(args)
+        idleUntil("恢复结束") { restoreFinished() }
+        val loaded = pages.count()
+        repeat(2) {
+            composeRule.onNodeWithTag(OrderTags.LIST).performScrollToIndex(12)
+            assertFalse(hasCard("ord-0"))
+            tapOrdersAgain()
+            assertAtTheTop()
+        }
+        assertEquals("只滚动，不重新请求", loaded, pages.count())
+    }
+
+    /** 还在翻页找上次位置时要求回顶：算用户接管，翻页回来也不再拉回去。 */
+    @Test
+    fun tappingOrdersAgainWhileRestoringStaysAtTheTop() {
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        pages.hold = hold
+        val (_, args) = seed("ord-19")
+        launch(args)
+        idleUntil("停在等第二页") { pages.secondPages() == 1 }
+        tapOrdersAgain()
+        assertEquals(OrderListViewModel.RESTORE_TAKEN_OVER, model()?.restoreEnd)
+        hold.complete(Unit)
+        repeat(10) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+        }
+        assertAtTheTop()
     }
 
     @Test

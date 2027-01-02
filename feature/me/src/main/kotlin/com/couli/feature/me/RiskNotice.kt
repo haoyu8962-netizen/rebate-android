@@ -23,10 +23,9 @@ import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextStyles
 import com.couli.core.designsystem.CouliTextStyles.tabular
 import com.couli.core.designsystem.CouliTypography
-import com.couli.core.designsystem.ErrorState
 import com.couli.core.designsystem.PriceTerms
-import com.couli.core.designsystem.StateAction
 import com.couli.core.designsystem.WholeNumberText
+import com.couli.core.designsystem.rememberSkeletonVisible
 import com.couli.core.me.AppealView
 import com.couli.core.me.MeJson
 import com.couli.core.me.PendingWithdrawals
@@ -73,7 +72,8 @@ data class RiskState(
     val appealsClosed: Boolean = false,
     val withdrawals: List<PendingWithdrawalRow> = emptyList(),
     val withdrawalsError: MeNotice? = null,
-    val error: MeNotice? = null,
+    /** 一次都没读到时的加载失败。 */
+    val error: MeLoadFailure? = null,
     /**
      * 已有说明内容时的刷新失败（Android R2-04，共性第 31 条）：本地读取禁用期拦下、42901、5xxxx 等。保留上次读到的内容，但在页面上明确标示「没有刷新」并给受
      * 共享截止时间控制的【重试】——不把上次的账号状态当成刚读到的结果，也不静默。
@@ -152,18 +152,19 @@ class RiskNoticeController(
                 val error = MeErrors.of(result)
                 if (error.kind == WalletError.RETRY_AFTER) deps.gates.read.start(error.disableMillis)
                 if (error.kind == WalletError.FORCE_UPDATE) deps.env.forceUpdate()
-                val notice =
+                val id = ++ids
+                val failure =
                     when {
-                        probe.gated(error) -> MeNotice(RATE_KEY, ++ids)
+                        probe.gated(error) -> MeErrors.loadFailure(MeNotice(RATE_KEY, id))
 
                         // 页面还在而请求被静默作废：照读取失败给提示和【重试】，不停在「还在读」
-                        error.kind == WalletError.CANCELLED -> MeNotice(MeNotice.UNFINISHED_KEY, ++ids)
+                        error.kind == WalletError.CANCELLED -> MeErrors.loadFailure(MeNotice(MeNotice.UNFINISHED_KEY, id))
 
-                        else -> MeErrors.notice(error, ++ids)
+                        else -> MeErrors.loadFailure(result, error, id)
                     }
                 // 上一轮没读完的申诉记录已随这次刷新作废，不再算「还在读」
                 update { it.copy(appealsReading = false) }
-                refreshFailed(notice)
+                refreshFailed(failure)
                 return@launch
             }
             deps.gates.appealUsedUp.observe(mark, identity, RiskStanding.penalty(me.risk, enteredBy10006))
@@ -239,7 +240,7 @@ class RiskNoticeController(
                     current = { current(request) && section() },
                 ) { ++ids } ?: return@launch
             if (found.failure != null) {
-                appealsFailed(found.failure, found.capped)
+                appealsFailed(found.failure.sentence(), found.capped)
                 return@launch
             }
             deps.gates.appealUsedUp.observe(mark, identity, latest = found.latest)
@@ -309,14 +310,14 @@ class RiskNoticeController(
     }
 
     /** 本地读取禁用期拦下（页面层）：与收到 42901 同样处理（R2-04：已有内容时也要显示，不静默）。 */
-    private fun gated() = refreshFailed(MeNotice(RATE_KEY, ++ids))
+    private fun gated() = refreshFailed(MeErrors.loadFailure(MeNotice(RATE_KEY, ++ids)))
 
     /** 读取失败：没有内容 → 错误态（统一错误 + trace6 +【重试】）；已有内容 → 保留内容并标示「没有刷新」+【重试】（R2-04）。 */
-    private fun refreshFailed(notice: MeNotice) {
+    private fun refreshFailed(failure: MeLoadFailure) {
         if (mutable.value.risk == null) {
-            update { RiskState(RiskState.ERROR, error = notice, logoutDialog = it.logoutDialog, version = it.version + 1) }
+            update { RiskState(RiskState.ERROR, error = failure, logoutDialog = it.logoutDialog, version = it.version + 1) }
         } else {
-            update { it.copy(refreshError = notice, version = it.version + 1) }
+            update { it.copy(refreshError = failure.sentence(), version = it.version + 1) }
         }
     }
 
@@ -409,6 +410,7 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
         .collectAsStateWithLifecycle()
     val texts = deps.texts
     val model = controller.model(usedUp)
+    val skeleton = rememberSkeletonVisible(model == null && state.phase != RiskState.ERROR)
     val banned = model?.layoutRaw?.let(RiskLayout::isBanned) ?: false
     // 加载中、出错、原处罚不明时也不给返回（可能是封禁）；frozen 与 normal 有返回
     val onBack = if (model != null && model.showBack) config.onBack else null
@@ -426,7 +428,9 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
                 bottom = CouliSpacing.space4,
             ),
         bottom =
-            if (model != null && (model.primaryRaw != null || model.footer.isNotEmpty())) {
+            if (skeleton) {
+                null
+            } else if (model != null && (model.primaryRaw != null || model.footer.isNotEmpty())) {
                 {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -454,24 +458,23 @@ fun RiskNoticeScreen(config: RiskNoticeConfig) {
             },
     ) {
         when {
+            skeleton -> {
+                RiskSkeleton(texts.text(LOADING_KEY), MeTags.RISK_LOADING)
+            }
+
             model != null -> {
                 RiskContent(deps, controller, state, model, blocked)
             }
 
             state.phase == RiskState.ERROR -> {
-                Box(modifier = Modifier.fillMaxWidth().testTag(MeTags.RISK_ERROR)) {
-                    ErrorState(
-                        title = texts.text("me.load_failed"),
-                        message = state.error?.message(texts),
-                        retry = StateAction(texts.text("me.retry"), enabled = !blocked) { controller.load() },
-                    )
-                }
+                MeLoadError(state.error, texts, MeTags.RISK_ERROR, enabled = !blocked) { controller.load() }
                 // 读取失败时联系客服与退出登录始终可用（封禁场景，brief §2.10）；出口行与封禁态同一个 RiskFooter
                 RiskFooter(texts, controller)
             }
 
             else -> {
-                Text(text = texts.text("me.loading"), style = CouliTypography.footnote, color = CouliColors.textSecondary)
+                // 刚开始等：先留空，够久了才画骨架
+                Box(Modifier.testTag(MeTags.RISK_LOADING))
             }
         }
     }

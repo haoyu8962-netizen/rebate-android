@@ -6,6 +6,8 @@ import android.app.Application
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.couli.core.designsystem.SKELETON_DELAY_MILLIS
+import com.couli.core.network.ApiResult
 import com.couli.feature.me.MeTags
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -81,6 +83,38 @@ class RiskVisualSnapshotTest {
         shot("risk-load-error-dark")
     }
 
+    @Test fun loading() = loading("risk-loading-light")
+
+    @Test fun loadingDark() = loading("risk-loading-dark", dark = true)
+
+    @Test fun loadingFont200() = loading("risk-loading-font200-light", fontScale = 2f)
+
+    private fun loading(
+        name: String,
+        dark: Boolean = false,
+        fontScale: Float = 1f,
+    ) {
+        host.holdSubmit()
+        host.api.holdOp = RiskVisualApi.GET_ME
+        host.launchRisk(dark = dark, fontScale = fontScale, wait = false)
+        rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
+        shot(name)
+    }
+
+    @Test fun appealLoading() {
+        host.holdSubmit()
+        host.api.holdOp = RiskVisualApi.GET_ME
+        host.launchAppeal(wait = false)
+        rule.mainClock.advanceTimeBy(SKELETON_DELAY_MILLIS * 2)
+        shot("appeal-loading-light")
+    }
+
+    @Test fun offline() {
+        host.api.answers[RiskVisualApi.GET_ME] = ApiResult.TransportFailure("disconnect", null, null, false)
+        host.launchRisk()
+        shot("risk-offline-light")
+    }
+
     @Test fun sectionsError() {
         host.api.answers[RiskVisualApi.LIST_APPEALS] = RiskVisualFixtures.failure()
         host.api.answers[RiskVisualApi.LIST_WITHDRAWALS] = RiskVisualFixtures.failure()
@@ -141,7 +175,7 @@ class RiskVisualSnapshotTest {
 
     @Test fun appealNeutral() {
         host.launchAppeal(risk = "risk_normal", wait = false)
-        host.settle("已读完") { host.api.count(RiskVisualApi.GET_ME) == 1 && host.count(AppMeTexts.text("me.loading")) == 0 }
+        host.settle("已读完") { host.api.count(RiskVisualApi.GET_ME) == 1 && !host.has(MeTags.APPEAL_LOADING) }
         shot("appeal-submit-neutral-light")
     }
 
