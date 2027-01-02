@@ -2,6 +2,7 @@ package com.couli.app.product
 
 import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,10 +11,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onRoot
@@ -38,8 +43,10 @@ import com.couli.core.network.PageApi
 import com.couli.core.network.ReplayMode
 import com.couli.feature.product.ProductDetailController
 import com.couli.feature.product.ProductDetailScreen
+import com.couli.feature.product.ProductFavoriteControl
 import com.couli.feature.product.ProductPageActions
 import com.couli.feature.product.ProductPageConfig
+import com.couli.feature.product.ProductPurchaseSlots
 import java.util.TimeZone
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,10 +62,20 @@ internal class ProductVisualTestHost(
     private var leave: () -> Unit = {}
     val api = ProductVisualApi()
     val spoken = mutableListOf<String>()
+    val vibrations = mutableListOf<HapticFeedbackType>()
     val similar = mutableListOf<JsonObject>()
     val buys = mutableListOf<Pair<JsonObject, Boolean>>()
     val aiVisible = MutableStateFlow(true)
+
+    /** 离开本页的次数：顶栏【返回】，或没被页面拦下、交给导航的系统返回。 */
     var backs = 0
+
+    /** 其中系统返回交给导航的次数（页面外层的 BackHandler 代替导航栈）。 */
+    var popped = 0
+    var favorite: ProductFavoriteControl? = null
+
+    /** 内容与底栏之间的提示条（购买流程给的那一格）。 */
+    var banner: @Composable () -> Unit = {}
     var asks = 0
     var researches = 0
     var services = 0
@@ -94,6 +111,7 @@ internal class ProductVisualTestHost(
                 LocalDensity provides Density(density.density, fontScale),
                 LocalProductImageLoader provides imageLoader,
                 LocalCouliAnnouncer provides CouliAnnouncer { spoken += it },
+                LocalHapticFeedback provides Vibrations(vibrations),
             ) {
                 CouliTheme(darkTheme = dark) {
                     placeholder = CouliColors.backgroundPlaceholder
@@ -103,6 +121,10 @@ internal class ProductVisualTestHost(
                     Box(Modifier.fillMaxSize()) {
                         Column(Modifier.fillMaxSize().background(CouliColors.backgroundCanvas)) {
                             if (statusBar) Spacer(Modifier.height(54.dp))
+                            BackHandler {
+                                popped += 1
+                                back()
+                            }
                             ProductDetailScreen(config)
                         }
                     }
@@ -141,10 +163,7 @@ internal class ProductVisualTestHost(
             },
             actions =
                 ProductPageActions(
-                    onBack = {
-                        backs += 1
-                        leave()
-                    },
+                    onBack = ::back,
                     onBuyIntent = { product, public -> buys += product to public },
                     onSimilar = { similar += it },
                     onResearch = { researches += 1 },
@@ -153,7 +172,14 @@ internal class ProductVisualTestHost(
                     onCustomerService = { services += 1 },
                 ),
             jdPlusNote = { plusNote },
+            favorite = favorite?.let { control -> { control } },
+            purchase = ProductPurchaseSlots(banner = { banner() }),
         )
+
+    private fun back() {
+        backs += 1
+        leave()
+    }
 
     /** 卡上还带着比价原因的暂无返利商品：先进有返利的卡，再换成它。 */
     fun launchCompare(
@@ -201,6 +227,14 @@ internal class ProductVisualTestHost(
     override fun close() {
         rule.runOnIdle { leave() }
         TimeZone.setDefault(oldZone)
+    }
+}
+
+private class Vibrations(
+    private val sink: MutableList<HapticFeedbackType>,
+) : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        sink += hapticFeedbackType
     }
 }
 

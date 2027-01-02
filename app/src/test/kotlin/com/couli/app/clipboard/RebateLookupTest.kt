@@ -615,15 +615,19 @@ class RebateLookupTest {
 
     // ---------------------------------------------------------------- 页面来回与离开
 
-    @Test fun lessonsOnlyExistForPlatformsThatAreOn() =
+    /** 维护中只是暂停购买，平台和教程都还在；即将开放、没有状态的不列（BR-PROD-10）。 */
+    @Test fun lessonsStayForPlatformsUnderMaintenanceButNotForOnesNotLaunched() =
         lookup {
             desk.reset()
-            f.clipboard.purchaseStatus = { if (it == "jd") "on" else "maintenance" }
-            assertEquals(listOf("jd"), desk.platforms())
+            f.clipboard.purchaseStatus = { mapOf("taobao" to "on", "jd" to "maintenance", "pdd" to "not_launched")[it] }
+            assertEquals(setOf("taobao", "jd"), desk.platforms().toSet())
             desk.show(RebatePage.LESSON, "pdd")
             assertNull(desk.page)
             desk.show(RebatePage.LESSON, "jd")
             assertEquals(RebatePage.LESSON, desk.page)
+            assertEquals("jd", desk.platform)
+            f.clipboard.purchaseStatus = { null }
+            assertTrue("没有状态的不列", desk.platforms().isEmpty())
         }
 
     @Test fun backGoesOneStepAtATime() =

@@ -20,7 +20,8 @@
 #      Unicode 行终止符按扫不完整——运行前同样核对样例里确实有 U+2028 字节）；百川 SDK 绑定的单文件放行（D10-3717 Q2 甲）：
 #      放行样例必须通过，同目录别的文件、别的目录里同名的 AlibcSdkPort.kt 必须被拦
 #   5. ./gradlew assembleDebug assembleStaging assembleRelease assembleDebugAndroidTest
-#   6. ./gradlew testDebugUnitTest（含 Robolectric、ContractConformanceTest 与 DS-01 格式向量 FormatVectorTest）；
+#   6. ./gradlew testDebugUnitTest -Proborazzi.test.verify=true（含 Robolectric、ContractConformanceTest、DS-01 格式向量 FormatVectorTest，
+#      以及全部快照用例与入库基准图的比对）；
 #      ./gradlew :core:designsystem:verifyRoborazziDebug :feature:home:verifyRoborazziDebug :feature:agent:verifyRoborazziDebug（DS-01 组件快照、APP-11 首页 golden 页、
 #      APP-10 Agent 页 15 个流 fixture 与构造样例，与入库基准图 src/test/snapshots 比对）
 #   6b. tools/ci/ui-tests.sh：feature:web 真实 WebView 仪器测试（installDebugAndroidTest + am instrument，以「OK (N tests)」为准），
@@ -270,7 +271,8 @@ step "LINT-STYLE 写死样式规则与基线样例（违反样例失败、合法
 
 step "构建 debug / staging / release 与 androidTest" \
   $GRADLE assembleDebug assembleStaging assembleRelease assembleDebugAndroidTest
-step "单元测试（testDebugUnitTest，含 Robolectric 与格式向量）" $GRADLE testDebugUnitTest
+# 带上快照比对：下面逐组点名的只是一部分快照用例，没点名的（搜索、分享、热销榜等）在这一步一起和入库基准图比
+step "单元测试（testDebugUnitTest，含 Robolectric、格式向量与全部快照比对）" $GRADLE testDebugUnitTest -Proborazzi.test.verify=true
 step "组件快照测试（Roborazzi verifyRoborazziDebug；含首页 golden 页 APP-11 G29、Agent 页流 fixture 快照 APP-10 G32）" $GRADLE :core:designsystem:verifyRoborazziDebug :feature:home:verifyRoborazziDebug :feature:agent:verifyRoborazziDebug
 step "DS-02 目录组件浅 / 深快照（仅 golden 用例）" $GRADLE :app:verifyRoborazziDebug --tests "*Ds02CatalogSnapshotTest"
 step "首页视觉整页浅 / 深快照（APP-11v：Main-v3 / HomeGuest-v3 / MainDark-v3 / 200% / 840；b：弹窗、剪贴板浮层、⑥独立展示 fixture）" $GRADLE :app:verifyRoborazziDebug --tests "*HomeVisualSnapshotTest" --tests "*HomePopupVisualSnapshotTest" --tests "*ClipboardVisualSnapshotTest" --tests "*ClipboardMaterialVisualSnapshotTest"

@@ -23,7 +23,7 @@
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/RebateLookup.kt",
-      "h": "e2928666fcf4f66e66a9471ed9a6f670be641767c29da710324df145c82540b7"
+      "h": "8907bf6de0548e4069935c8e710dccd44e59481910b9a4533a776a9c47938a7a"
     },
     {
       "p": "app/src/main/kotlin/com/couli/app/clipboard/ShareReceiverActivity.kt",
@@ -39,7 +39,7 @@
     },
     {
       "p": "contract.lock",
-      "h": "672f755912f6a071a0a579d60fee8f2487959147f60257a2a046121798e0bdb6"
+      "h": "81c1fad916c6e5aacf97a762e45c6ce81980e568ab788606d2470e56e03b6e0b"
     },
     {
       "p": "contracts/snapshot/contracts/agent-stream.schema.json",
@@ -182,12 +182,60 @@
       "h": "0a5399fd8be85c108daacc56e0897e8c3c3ce5af338ec435f2211f1112da2719"
     },
     {
+      "p": "contracts/snapshot/specs/client/clipboard-candidates-vectors.json",
+      "h": "a97c2f124ff6196676f92bbd66f096f6cbd5500950a0af197a47464321966e74"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/clipboard-vectors.json",
+      "h": "01b01f0172c25954ea397402f5a9cdef742a5f024bae1e150a01b07ed4d113d7"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/format-vectors.json",
+      "h": "69e1fbd9bf6044ae4ec844686d0afcbb2c6526d682de2143404c8d8205021a98"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/home-sdui-vectors.json",
+      "h": "ad1668e89b8f1e4d32773ae7adabfec5ee206dfeb5b1880e720e22352c69bf5d"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/login-vectors.json",
+      "h": "1c400c92741824cbb6890e161b95cebb90ff0e8c7e9c1b66af9e8b2da1eeb2e1"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/manifest.json",
+      "h": "d002b6baa92af7a536b318fe5a6038482b41f2f5861184e76570db16b51823e6"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/me-vectors.json",
+      "h": "d63b7360d7fc1ff421929ec622ea82063ad095a60ac3a8b6bfa756e15d2cba3b"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/oauth-login-vectors.json",
+      "h": "9c7611b341a843fe1a97cd45913ca3796d4a50f9ca3832cc643b0caca78aa85f"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/order-vectors.json",
+      "h": "8bf935d528a1d1cf447a9ac9371a18a5b01285da6d8052549f3c8746798bc74d"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/privacy-visual-vectors.json",
+      "h": "ba1cc1bee7b92d2dabddc742f72532fdb909e6ea380d361d0e99547a5016be5b"
+    },
+    {
+      "p": "contracts/snapshot/specs/client/risk-appeal-visual-vectors.json",
+      "h": "28cf2d63714c368304bd06fe6d7cb7634eb3fc9a50a05675b594205d9df07ac5"
+    },
+    {
       "p": "contracts/snapshot/specs/device-hash.vectors.json",
       "h": "9c679ba2d4a7a0c5723602dd8879f251ae5250663702b3ef6e3ad0ba359065aa"
     },
     {
       "p": "contracts/snapshot/specs/events.json",
       "h": "015106231d21ba8e569fc0300c209b847000df98f011653131e32baa2ebd3831"
+    },
+    {
+      "p": "contracts/snapshot/specs/link-patterns.json",
+      "h": "2d8ad644e5eba33a98a812ac268d0091d89a446f2934d5994dd72a5a438f2f9e"
     },
     {
       "p": "contracts/snapshot/specs/request-sign.vectors.json",

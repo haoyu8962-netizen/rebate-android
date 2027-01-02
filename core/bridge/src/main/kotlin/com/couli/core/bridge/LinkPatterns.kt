@@ -152,7 +152,7 @@ internal object PathPattern {
  * - union_host：整域阻断，不看 path_patterns（APP-04 三端共性第 18 条：不因路径规则失效而放行）；
  * - product、promo：path_patterns 为空表示整域命中；非空时路径（规范化、解码一次后）与其中任一模式整条匹配才算。
  * path_patterns 是通配符，不是正则（写法见 rebate-platform specs/link-patterns.yaml 文件头，与服务端同一解释）：见 [PathPattern]。
- * 整表完整校验（第 18、40 条）：任何一条缺字段、类别不在契约枚举里、主机不是合法主机名（为空、不是字符串、带协议 / 路径 / 端口）、
+ * 整表完整校验（第 18、40 条）：任何一条缺字段、类别不在契约枚举里、主机不是合法域名（为空、不是字符串、带协议 / 路径 / 端口、单段、IP）、
  * 路径模式不合写法，整张表都算坏表，[parse] 返回 null，
  * 由调用方整表回落到上一层（当前 → 有效的 LKG → 包内），不逐条跳过、不与其他层合并。
  */
@@ -191,14 +191,20 @@ class LinkPatterns private constructor(
 
         /**
          * 合法主机名（共性第 40 条）：只含字母、数字、连字符与点，每段 1–63 个字符、不以连字符开头或结尾，总长不超过 253；
-         * 允许末尾一个点。带协议、路径、端口、用户信息、通配符、空白的一律不合法（整表回落）。
+         * 允许末尾一个点。带协议、路径、端口、用户信息、通配符、空白的一律不合法（整表回落）。平台文件头另规定只收带「.」的域名：
+         * 单段主机名、任何写法的 IP（最后一段是数字或 0x 开头的十六进制数）同样不合法——这种规则命中不了平台网页，等于漏拦。
          */
         private val HOST_LABEL = Regex("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", RegexOption.IGNORE_CASE)
+        private val NUMERIC_LABEL = Regex("^([0-9]+|0x[0-9a-f]*)$", RegexOption.IGNORE_CASE)
         private const val MAX_HOST_LENGTH = 253
 
         internal fun isValidHost(host: String): Boolean {
             val trimmed = host.removeSuffix(".")
-            return trimmed.isNotEmpty() && trimmed.length <= MAX_HOST_LENGTH && trimmed.split('.').all { HOST_LABEL.matches(it) }
+            val labels = trimmed.split('.')
+            return trimmed.length <= MAX_HOST_LENGTH &&
+                labels.size > 1 &&
+                labels.all { HOST_LABEL.matches(it) } &&
+                !NUMERIC_LABEL.matches(labels.last())
         }
 
         fun hostMatches(
@@ -219,6 +225,9 @@ class LinkPatterns private constructor(
 
         /** 表是否完整有效（与 [parse] 同一口径）。 */
         fun isValid(table: JsonObject?): Boolean = parse(table) != null
+
+        /** 能不能拿来判定：完整有效且至少有一条规则。空表什么都拦不住，按没有这张表处理，用上一份有效的或包内的（BR-ATTR-29）。 */
+        fun isUsable(table: JsonObject?): Boolean = (parse(table)?.size ?: 0) > 0
 
         @Suppress("ReturnCount")
         private fun rule(item: JsonObject): Rule? {

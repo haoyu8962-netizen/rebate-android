@@ -33,6 +33,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import gen  # noqa: E402
+from test_contract_lock import (  # noqa: E402,F401
+    BundledLinkPatternsTest,
+    ClientVectorsLockTest,
+    VectorDifferencesTest,
+)
 
 REAL_SNAPSHOT = gen.SNAPSHOT
 

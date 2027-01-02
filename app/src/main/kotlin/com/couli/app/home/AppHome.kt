@@ -6,6 +6,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph
 import com.couli.app.clientcore.EventDiagnostics
+import com.couli.app.clipboard.AppClipboard
 import com.couli.app.privacy.AppPrivacy
 import com.couli.app.routing.AppRouting
 import com.couli.app.routing.HomeDestination
@@ -49,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -544,3 +546,11 @@ class AppHome(
         const val HOME_PREFS_CLEANER = "home_prefs"
     }
 }
+
+/** 剪贴板占着首页时弹窗让路：提示条在、或正在识别商品（识别中的半屏在）都算，结束后首页按原规则再判一次。 */
+internal fun AppHome.yieldToClipboard(clipboard: AppClipboard) =
+    addBlocker(
+        "clipboard_prompt",
+        { clipboard.prompt.value != null || clipboard.recognizing.value != null },
+        merge(clipboard.prompt, clipboard.recognizing),
+    )

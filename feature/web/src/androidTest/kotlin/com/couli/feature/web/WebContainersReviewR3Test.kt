@@ -41,8 +41,9 @@ import org.junit.runner.RunWith
  * 测试专用 CA；`https://127.0.0.1:port` 与 `https://localhost:port` 是两个 origin）：
  * - R3-01（S0，共性第 56 条）：可信页里的跨源子框架，第一跳不是可信源，服务器 302 到可信源的独立子文档——可信容器在第一跳就取消
  *   网络子框架文档，跨源服务器与可信子文档都收不到请求，子文档没有载入，父页面的桥（auth.getH5Token）一次也没被调用；
- * - R3-02（共性第 57 条）：第三方页向允许的地址提交 POST，服务器 307（保持 POST）到平台域——外部容器在第一跳取消主框架 POST
- *   （204），平台域一个请求都没收到，原页面（地址、DOM）不变。
+ * - R3-02（共性第 57 条）：第三方页向允许的地址提交 POST，服务器 307（保持 POST）到另一个主机（代表平台域）——外部容器在第一跳取消主框架
+ *   POST（204），那个主机一个请求都没收到，原页面（地址、DOM）不变。规则表只收带「.」的域名，写不进 localhost；它没有规则拦着，POST 一旦
+ *   发出就真的会到，所以「没收到」只能是第一跳取消的结果。
  */
 @RunWith(AndroidJUnit4::class)
 class WebContainersReviewR3Test {
@@ -142,7 +143,7 @@ class WebContainersReviewR3Test {
                         Reply(OK, html = FORM_PAGE.replace("{ACTION}", "$allowed/submit"))
                     }
 
-                    // 允许的地址收到 POST：307 保持 POST 重定向进平台域（localhost 在本测试的规则表里是联盟平台域）
+                    // 允许的地址收到 POST：307 保持 POST 重定向到 localhost（代表平台域，本机服务真的收得到）
                     request.host == LOOPBACK && request.path == "/submit" -> {
                         Reply(TEMPORARY_REDIRECT, mapOf("Location" to "https://$LOCALHOST:${server?.port}/cart"))
                     }
@@ -159,8 +160,8 @@ class WebContainersReviewR3Test {
             onMain {
                 ExternalWebViewController(
                     webView,
-                    ExternalNavPolicy(PLATFORM_LOCALHOST),
-                    linkPatterns = { PLATFORM_LOCALHOST },
+                    ExternalNavPolicy(PLATFORM_RULES),
+                    linkPatterns = { PLATFORM_RULES },
                     flags = { ExternalNavFlags(consented = true, productIntercept = true) },
                     track = {},
                     callbacks = callbacks,
@@ -329,11 +330,11 @@ class WebContainersReviewR3Test {
                 "<form id=\"f\" method=\"post\" action=\"{ACTION}\"><input id=\"q\" name=\"q\"></form>" +
                 "<script>window.ready = true;</script></body></html>"
 
-        /** 本测试的规则表：localhost 是联盟平台域（union_host）。 */
-        val PLATFORM_LOCALHOST: JsonObject =
+        /** 一张有效的规则表（没有可用规则时外部容器什么都不打开）。 */
+        val PLATFORM_RULES: JsonObject =
             Json
                 .parseToJsonElement(
-                    """{"version":"r3","rules":[{"platform":"taobao","category":"union_host","hosts":["localhost"],"path_patterns":[]}]}""",
+                    """{"version":"r3","rules":[{"platform":"taobao","category":"union_host","hosts":["shop.test"],"path_patterns":[]}]}""",
                 ).jsonObject
     }
 }

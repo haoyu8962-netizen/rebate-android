@@ -22,6 +22,7 @@ import com.couli.core.network.PendingKeyStore
 import com.couli.core.network.PendingTarget
 import com.couli.core.network.ResultSignals
 import com.couli.core.network.SessionTokens
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -287,7 +288,7 @@ class BindPhoneService(
     }
 
     /** 绑定（首次绑定，不带 step-up）。 */
-    @Suppress("LongMethod", "CyclomaticComplexMethod") // 本地校验、发出、成功刷新、各错误分流按顺序写在一处
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "TooGenericExceptionCaught", "SwallowedException") // 各步按顺序写在一处；存储任何异常都不发
     suspend fun bind(
         rawPhone: String,
         code: String,
@@ -314,7 +315,15 @@ class BindPhoneService(
         val fixed = owner ?: owner().copy(epoch = epoch)
         val account = fixed.account
         // G58：本账号保留着（held）的键沿用原键原体（不重新生成）；结果未知的键只能确认或放弃（页面显示待确认卡）
-        val record = readPending()
+        // 存储读不出：不能确认有没有上一笔，不发出，提示同网络层登记失败（pending_store_failed）；取消与 Error 照常抛出
+        val record =
+            try {
+                readPending()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return BindOutcome(BindPhoneAction.ERROR, LoginService.GENERIC_KEY)
+            }
         if (record?.stateRaw == PendingKeyStore.UNKNOWN) return BindOutcome(BindOutcome.PENDING)
         val held = record?.takeIf { it.stateRaw == PendingKeyStore.HELD && it.account == account }
         val key =

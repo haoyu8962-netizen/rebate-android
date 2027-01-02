@@ -149,7 +149,8 @@ internal fun ShareSummary(
         )
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CouliSpacing.space1)) {
             BadgedTitle(
-                platformName = texts.text(ProductCardKeys.platform(platform)),
+                // 有商品卡时用卡上的字（天猫店铺写「天猫」，和详情一样）；没有卡就不知道店铺类型，写平台名
+                platformName = card?.platformName?.takeIf(String::isNotEmpty) ?: texts.text(ProductCardKeys.platform(platform)),
                 title = card?.title ?: materials?.parts?.get(SharePart.TITLE).orEmpty(),
                 platformCode = platform,
                 style = CouliTextStyles.footnoteSemibold,

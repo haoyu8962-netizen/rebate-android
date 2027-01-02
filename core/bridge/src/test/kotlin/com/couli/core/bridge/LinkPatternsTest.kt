@@ -104,6 +104,14 @@ class LinkPatternsTest {
     }
 
     @Test
+    fun aTableIsUsableOnlyWhenItIsValidAndNotEmpty() {
+        assertTrue(LinkPatterns.isUsable(products))
+        val empty = table("""{"version":"x","rules":[]}""")
+        val broken = table("""{"version":"x","rules":["not an object"]}""")
+        listOf(empty, broken, JsonObject(emptyMap()), null).forEach { assertFalse("$it", LinkPatterns.isUsable(it)) }
+    }
+
+    @Test
     fun noUsableTableAnywhereRefusesToLoad() {
         val empty = ExternalNavPolicy(table("""{"version":"empty","rules":[]}"""))
         val broken =
@@ -123,4 +131,30 @@ class LinkPatternsTest {
         assertTrue(good.linkAllowedForBrowser("https://page.example.test/"))
         assertFalse(good.linkAllowedForBrowser("https://item.jd.example.test/a/../item/1"))
     }
+
+    @Test
+    fun bridgeLinkChecksDenyEverythingWhenTheTableIsEmpty() {
+        val origin = "https://h5.example.test"
+        val empty = BridgeProtocol(setOf(origin), table("""{"version":"x","rules":[]}"""), emptySet())
+        listOf("https://item.jd.example.test/item/1", "https://page.example.test/").forEach { url ->
+            assertFalse(url, empty.linkAllowedForBrowser(url))
+            assertEquals(url, BridgeDecision.deny(BridgeCode.NOT_ALLOWED), empty.decide(shareLink(origin, url)))
+        }
+        val good = BridgeProtocol(setOf(origin), products, emptySet())
+        assertEquals(BridgeDecision.ALLOW, good.decide(shareLink(origin, "https://page.example.test/")))
+    }
+
+    private fun shareLink(
+        origin: String,
+        url: String,
+    ): BridgeContext =
+        BridgeContext(
+            method = "share.open",
+            origin = origin,
+            isMainFrame = true,
+            userGesture = true,
+            privacy = BridgePrivacy.CONSENTED,
+            loggedIn = true,
+            params = table("""{"channel":"system","content":{"type":"link","title":"t","url":"$url"}}"""),
+        )
 }

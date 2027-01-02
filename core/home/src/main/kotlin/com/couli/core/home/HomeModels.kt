@@ -109,7 +109,7 @@ data class BannerItem(
 
 /**
  * 金刚区条目的徽标（契约 `$defs/badge`，BR-TEXT-29）：kind 为 text / dot / none 三种之一。[expireMs] 是 `expire_at` 换成的绝对毫秒（没给为 null）：
- * 本机时刻到点起隐藏徽标、保留条目。dot 只钉解析、首页暂不显示（D10-2998 (b)，红点样式见 FU-AND-HOME-BADGE-DOT）。
+ * 本机时刻到点起隐藏徽标、保留条目。
  */
 sealed interface HomeBadge {
     val expireMs: Long?

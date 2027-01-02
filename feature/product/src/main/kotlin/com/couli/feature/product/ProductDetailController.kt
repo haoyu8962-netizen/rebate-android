@@ -29,7 +29,9 @@ object ProductPhase {
     const val LOADING = "loading"
     const val CONTENT = "content"
 
-    /** 进页就没有返利：只有提示与【搜相似商品】，没有商品卡与购买区（BR-PRICE-08 细则「无返利不出卡」）。 */
+    /**
+     * 进页就没有返利，或取商品时服务端答不可推广（30148）：只有提示与【搜相似商品】，没有商品卡与购买区（BR-PRICE-08 细则「无返利不出卡」）。
+     */
     const val NO_REBATE = "no_rebate"
     const val ERROR = "error"
 }
@@ -258,22 +260,7 @@ class ProductDetailController(
                 }
 
                 is ApiResult.Failure -> {
-                    val reason = (result.data["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content
-                    // 10405 按网络层 Effect 判（F-X-09，第 1 轮评审 R1-03）：不是强更（REFRESH_ONLY、刷新失败）→ 统一错误文案 + 【重试】（错误码不在
-                    // 30141 / 30143 之列，页面给重试），不显示「版本过低」；强更照旧 error.10405（强更页由网络层打开）
-                    val key =
-                        if (ResultSignals.nonForcedUpdate(result)) {
-                            GENERIC_ERROR_KEY
-                        } else {
-                            ErrorActionMapper.resolveTextKey(result.code, reason) { DefaultTexts.text(it) != null }
-                        }
-                    ProductSnapshot(
-                        phase = ProductPhase.ERROR,
-                        errorCode = result.code,
-                        errorTextKey = key,
-                        traceId = result.traceId,
-                        shownSeq = seq,
-                    )
+                    failed(result, seq)
                 }
 
                 else -> {
@@ -289,6 +276,43 @@ class ProductDetailController(
         mutableState.value = next.copy(retryBlocked = millis > 0 || gate.active)
         if (millis > 0) startBlock(millis)
     }
+
+    private fun failed(
+        result: ApiResult.Failure,
+        seq: Long,
+    ): ProductSnapshot {
+        if (result.code == UnbuyableProduct.NO_REBATE) {
+            return ProductSnapshot(phase = ProductPhase.NO_REBATE, product = origin(), traceId = result.traceId, shownSeq = seq)
+        }
+        val reason = (result.data["reason"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        // 10405 按网络层 Effect 判（F-X-09，第 1 轮评审 R1-03）：不是强更（REFRESH_ONLY、刷新失败）→ 统一错误文案 + 【重试】（错误码不在
+        // 30141 / 30143 之列，页面给重试），不显示「版本过低」；强更照旧 error.10405（强更页由网络层打开）
+        val key =
+            if (ResultSignals.nonForcedUpdate(result)) {
+                GENERIC_ERROR_KEY
+            } else {
+                ErrorActionMapper.resolveTextKey(result.code, reason) { DefaultTexts.text(it) != null }
+            }
+        return ProductSnapshot(
+            phase = ProductPhase.ERROR,
+            errorCode = result.code,
+            errorTextKey = key,
+            traceId = result.traceId,
+            shownSeq = seq,
+        )
+    }
+
+    /** 没取到商品时，【搜相似商品】要用的那几项：本页的平台与商品键，加上本页此前取到过的标题（没有就不带）。 */
+    private fun origin(): JsonObject =
+        JsonObject(
+            buildMap {
+                put("platform", JsonPrimitive(platform))
+                put("product_key", JsonPrimitive(productKey))
+                mutableState.value.product
+                    ?.textOf("title")
+                    ?.let { put("title", JsonPrimitive(it)) }
+            },
+        )
 
     private fun startBlock(millis: Long) {
         gate.start(millis)

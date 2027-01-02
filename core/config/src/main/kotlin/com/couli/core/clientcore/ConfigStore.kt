@@ -65,7 +65,7 @@ data class BridgeOriginsLastGood(
  *
  * LKG 文件内容（[readFile] / [writeFile] 存取的字节对调用方不透明）：
  * `{"format":1,"saved_at":…,"data":{…},"link_patterns":{…},"search_status":{…},"bridge_origins_last_good":{"version":n,"origins":[…]}}`，
- * link_patterns 是上一次成功的完整链接形态表（某次成功响应缺它时沿用，03 §4.3「当前版本、上一次成功的版本、包内」）；search_status 是
+ * link_patterns 是上一次成功的完整链接形态表（某次成功响应缺它或它不能用时沿用，03 §4.3「当前版本、上一次成功的版本、包内」）；search_status 是
  * 逐平台最近一次成功的取值；bridge_origins_last_good 是上次可用白名单（N-22，只写验签通过的值，没有就不写这个键）。
  *
  * 上次可用白名单（N-22，D10-2539；契约 ConfigBridgeOrigins「Client」段）：
@@ -98,6 +98,11 @@ class ConfigStore(
      * 已经下发的配置。
      */
     private val enforceMaxAge: Boolean = false,
+    /**
+     * 下发的链接形态表能不能用（BR-ATTR-29 细则「平台链接形态表」）：不能用的不当作「上一次成功的版本」存下来，也不顶掉原来那份。
+     * 整表校验在 core:bridge，由 App 注入；缺省只看形状（[ConfigResolver.linkPatternsIn]）。
+     */
+    private val linkPatternsUsable: (JsonObject) -> Boolean = { true },
 ) {
     private val lock = Any()
 
@@ -189,7 +194,7 @@ class ConfigStore(
             val stored = runCatching { readFile() }.getOrNull()?.let(::decode)
             lkg = stored?.data
             if (current == null) confirmedAt = stored?.savedAt
-            lastPatterns = stored?.patterns ?: stored?.data?.let(ConfigResolver::linkPatternsIn)
+            lastPatterns = stored?.patterns?.takeIf(linkPatternsUsable) ?: stored?.data?.let(::patternsIn)
             lastSearch = stored?.let { it.search ?: searchIn(it.data) }.orEmpty()
             // 带字段的 LKG 是本 App 验过后才写的，直接用；升级前的旧 LKG（没有该字段）用它的 data 现验一次
             lastGoodOrigins = stored?.let { it.bridgeOrigins ?: verifyLocked(it.data, null) }
@@ -304,17 +309,14 @@ class ConfigStore(
      */
     fun linkPatternLayers(): List<String> =
         synchronized(lock) {
-            listOfNotNull(current?.let(ConfigResolver::linkPatternsIn), lastPatterns, ConfigResolver.linkPatternsIn(bundledObject))
-                .map { it.toString() }
+            listOfNotNull(current?.let(::patternsIn), lastPatterns, patternsIn(bundledObject)).map { it.toString() }
         }
 
     /** 带版本的链接形态表：当前 → 上一次成功 → 包内（JSON 文本）。 */
-    fun linkPatterns(): String? =
-        synchronized(lock) {
-            listOfNotNull(current?.let(ConfigResolver::linkPatternsIn), lastPatterns, ConfigResolver.linkPatternsIn(bundledObject))
-                .firstOrNull()
-                ?.toString()
-        }
+    fun linkPatterns(): String? = linkPatternLayers().firstOrNull()
+
+    /** 一层里能用的链接形态表；没有、不完整或 [linkPatternsUsable] 不认为 null。 */
+    private fun patternsIn(layer: JsonObject): JsonObject? = ConfigResolver.linkPatternsIn(layer)?.takeIf(linkPatternsUsable)
 
     /**
      * 切换环境（03 §3.6）：作废在途拉取，删除 LKG 文件，回到包内配置。删除失败照样清内存（不再用旧环境的配置）并把错误抛给
@@ -429,7 +431,7 @@ class ConfigStore(
         }
         if (reply.kindRaw != ConfigReply.OK) return false
         val body = ConfigResolver.parseObject(reply.bodyJson) ?: return false
-        val patterns = ConfigResolver.linkPatternsIn(body) ?: lastPatterns
+        val patterns = patternsIn(body) ?: lastPatterns
         // 每次成功都推进「上一次成功」这一层（R1-07）：带了取值的平台更新，缺的沿用更早一次成功的
         val search = lastSearch + searchIn(body)
         // 上次可用白名单（N-22）：每次 200 都用当前上次可用的 version 验新文档（缺字段、旧数组形状也交给验签方判拒）；

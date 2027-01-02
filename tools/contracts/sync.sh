@@ -110,6 +110,7 @@ mkdir -p "$OUT"
 # APP-03a 加入 specs/request-sign.vectors.json（BR-ID-09 服务端与三端共用的签名测试向量）。
 # APP-03b 加入 specs/device-hash.vectors.json（BR-ID-09 device_hash 服务端与三端共用的向量）；events、system-permissions、
 # client-security-baseline 已在列表里。
+# specs/link-patterns.yaml：平台链接形态表（BR-ATTR-29），gen.py 由它生成包内默认配置的 link_patterns。
 # contracts/home-schema.json：首页、我的、搜索运营位等页面配置的 schema，core:home 的测试拿它核对 golden 样例与包内默认首页。
 FILES="$(git -C "$RP_DIR" ls-tree --name-only "$RP_COMMIT" contracts/enums/ | grep '\.yaml$' | sort)"
 FILES="$FILES
@@ -126,6 +127,7 @@ specs/client-security-baseline.yaml
 specs/system-permissions.yaml
 contracts/openapi.yaml
 specs/app-stores.yaml
+specs/link-patterns.yaml
 specs/request-sign.vectors.json
 specs/device-hash.vectors.json"
 
@@ -143,6 +145,20 @@ if [ -z "$AGENT_FIXTURES" ]; then
 fi
 FILES="$FILES
 $AGENT_FIXTURES"
+
+# 三端共用样例 specs/client/*.json（含 manifest.json）：逐字节原样拷贝，lock 里的哈希才等于平台清单里的 sha256
+# （平台 specs/client/README.md「三端怎么锁」）。安卓 specs/ 里的同名文件与它的差异登记在 specs/client-known-differences.json。
+CLIENT_VECTORS="$(git -C "$RP_DIR" ls-tree -r --name-only "$RP_COMMIT" specs/client/)" || {
+  echo "sync.sh: 取不到 specs/client/ 列表" >&2
+  exit 1
+}
+CLIENT_VECTORS="$(printf '%s\n' "$CLIENT_VECTORS" | grep -E '\.json$' | sort || true)"
+if [ -z "$CLIENT_VECTORS" ]; then
+  echo "sync.sh: specs/client/ 下没有 json" >&2
+  exit 1
+fi
+FILES="$FILES
+$CLIENT_VECTORS"
 
 normalize_json() {
   # $1 输入 JSON 文件，$2 输出文件
@@ -189,15 +205,15 @@ echo "$FILES" | while IFS= read -r path; do
       yaml_to_json "$raw" "$TMP/converted.json"
       normalize_json "$TMP/converted.json" "$dest"
       ;;
+    specs/client/*.json | contracts/fixtures/agent-streams/*.ndjson)
+      dest="$OUT/$path"
+      mkdir -p "$(dirname "$dest")"
+      cp "$raw" "$dest"
+      ;;
     *.json)
       dest="$OUT/$path"
       mkdir -p "$(dirname "$dest")"
       normalize_json "$raw" "$dest"
-      ;;
-    contracts/fixtures/agent-streams/*.ndjson)
-      dest="$OUT/$path"
-      mkdir -p "$(dirname "$dest")"
-      cp "$raw" "$dest"
       ;;
     *)
       echo "sync.sh: 不支持的文件类型 $path" >&2

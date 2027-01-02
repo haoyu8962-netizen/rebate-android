@@ -1,0 +1,428 @@
+{
+  "format": "couli-client-vector-differences/1",
+  "differences": [
+    {
+      "file": "clipboard-vectors.json",
+      "path": "/importGate/fields/route/homeRoot",
+      "platform": "e676d26f17019e96",
+      "android": "eedff7aac14ac55d",
+      "fix": "platform",
+      "rule": "BR-ID-16 自动任务的读取门槛；规划/03 §4.6「AgentChat 页」",
+      "why": "AgentChat 回到前台也启动自动任务。平台这里还是 Android 一度只读首页时的写法"
+    },
+    {
+      "file": "clipboard-vectors.json",
+      "path": "/importGate/cases/G11_agent_chat_android_0724_g27",
+      "platform": "c5f8708cc87b7486",
+      "android": null,
+      "fix": "platform",
+      "rule": "BR-ID-16 自动任务的读取门槛；规划/03 §4.6「AgentChat 页」",
+      "why": "AgentChat 回到前台也启动自动任务。平台这里还是 Android 一度只读首页时的写法"
+    },
+    {
+      "file": "clipboard-vectors.json",
+      "path": "/importGate/cases/G11_agent_chat_wait_ready_android_0724_g27",
+      "platform": "334f86763b0d2fb0",
+      "android": null,
+      "fix": "platform",
+      "rule": "BR-ID-16 自动任务的读取门槛；规划/03 §4.6「AgentChat 页」",
+      "why": "AgentChat 回到前台也启动自动任务。平台这里还是 Android 一度只读首页时的写法"
+    },
+    {
+      "file": "clipboard-vectors.json",
+      "path": "/importGate/cases/G11_agent_chat_android",
+      "platform": null,
+      "android": "984ceaebdab8812b",
+      "fix": "platform",
+      "rule": "BR-ID-16 自动任务的读取门槛；规划/03 §4.6「AgentChat 页」",
+      "why": "AgentChat 回到前台也启动自动任务。平台这里还是 Android 一度只读首页时的写法"
+    },
+    {
+      "file": "clipboard-vectors.json",
+      "path": "/importGate/cases/G11_agent_chat_wait_ready_android",
+      "platform": null,
+      "android": "dade3340e14977dd",
+      "fix": "platform",
+      "rule": "BR-ID-16 自动任务的读取门槛；规划/03 §4.6「AgentChat 页」",
+      "why": "AgentChat 回到前台也启动自动任务。平台这里还是 Android 一度只读首页时的写法"
+    },
+    {
+      "file": "home-sdui-vectors.json",
+      "path": "/schedule",
+      "platform": null,
+      "android": "f5aa812ff4105d95",
+      "fix": "platform",
+      "rule": "BR-TEXT-29",
+      "why": "客户端按本机时间再过滤一次运营位的起止时刻，认不出的时刻按不显示。平台没有这组用例"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/AC-S1-62_已绑定_G04_G05_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/AC-S1-62_未绑定_G04_G05_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/AC-S1-62_无邀请码_G04_G05_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/负available且隐藏金额_G04_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/收益开关开但路由不可用_G04_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/meView/收益开关和路由均可用_G04_G06_G31_G35/expect/balance/withdrawRoute",
+      "platform": "77b2648fc94a4636",
+      "android": "be45fe4becb48f8a",
+      "fix": "platform",
+      "rule": "规划/01 §4.2 Me 行、Withdraw 行；design/specs/app-me.md「还差哪一步」",
+      "why": "余额卡上的【提现】进提现页，钱包另有「钱包 ›」入口。平台还写着进钱包"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/guideBar/服务类推送开着_ID13",
+      "platform": null,
+      "android": "98e34c69b9ff5ad9",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "关掉服务类推送后「我的」引导条不出；没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/guideBar/服务类推送关着_ID13",
+      "platform": null,
+      "android": "08678f4be631a04b",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "关掉服务类推送后「我的」引导条不出；没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/guideBar/服务类推送没读到_ID13",
+      "platform": null,
+      "android": "f69a39499d0e56f2",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "关掉服务类推送后「我的」引导条不出；没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/diagnostics/九项白名单值不比字段名_G23/expect/forbiddenAbsent",
+      "platform": "212ae3ec27de8418",
+      "android": "62ed355ef3002de0",
+      "fix": "android",
+      "rule": "平台 specs/client/README.md「改动流程」",
+      "why": "两边的内容相同，只是排列顺序不同，以平台的为准"
+    },
+    {
+      "file": "me-vectors.json",
+      "path": "/diagnostics/缺首页版本省略整行_G23/expect/forbiddenAbsent",
+      "platform": "50d0e56a46e5afc6",
+      "android": "3068667d10d86818",
+      "fix": "android",
+      "rule": "平台 specs/client/README.md「改动流程」",
+      "why": "两边的内容相同，只是排列顺序不同，以平台的为准"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/sources",
+      "platform": "95dacbbe99ac8fbb",
+      "android": "66c26bba2c9f0c3a",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 细则「预售单的付款金额」；BR-TEXT-10 细则「金额缺失」",
+      "why": "说明文字：多一句 omitted 与缺金额的区别，随金额用例一起补"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/query/clear_filters_keeps_scope_and_q",
+      "platform": null,
+      "android": "c180299babee0728",
+      "fix": "platform",
+      "rule": "规划/01 F-ORD-15；design/specs/app-order-list.md L-ORD-4",
+      "why": "【清除筛选条件】只清筛选，保留子 Tab 和搜索词。平台没有这个操作的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/G01_unknown_no_right/expect/left",
+      "platform": null,
+      "android": "74234e98afe7498f",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 状态映射表「未知编码」行",
+      "why": "未知状态不显示金额，左右两格都为空，也不算整块缺失。平台只写了右边"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/G01_unknown_no_right/expect/allMissing",
+      "platform": null,
+      "android": "fcbcf165908dd18a",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 状态映射表「未知编码」行",
+      "why": "未知状态不显示金额，左右两格都为空，也不算整块缺失。平台只写了右边"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_rebate_only",
+      "platform": null,
+      "android": "12befe0dde63e916",
+      "fix": "platform",
+      "rule": "BR-TEXT-10 细则「金额缺失」",
+      "why": "只缺一个金额时这一位写「—」，整块都缺时进错误态。平台没有缺金额的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_all",
+      "platform": null,
+      "android": "334b16eb81df15b9",
+      "fix": "platform",
+      "rule": "BR-TEXT-10 细则「金额缺失」",
+      "why": "只缺一个金额时这一位写「—」，整块都缺时进错误态。平台没有缺金额的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_deposit_is_not_missing",
+      "platform": null,
+      "android": "f302f07e623200f2",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 细则「预售单的付款金额」；BR-TEXT-10 细则「金额缺失」",
+      "why": "平台没返回定金时整格不显示，不算金额缺失"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_paid_invalid_keeps_zero",
+      "platform": null,
+      "android": "a06c753eedc71b98",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 状态映射表 INVALID 行；BR-TEXT-10 细则「金额缺失」",
+      "why": "失效单的返利固定是 0，只有实付缺失时实付写「—」，不算整块缺失"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_presale_unpaid_deposit_is_not_missing",
+      "platform": null,
+      "android": "7962e3c8d1b14fd8",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 细则「预售单的付款金额」；BR-TEXT-10 细则「金额缺失」",
+      "why": "平台没返回定金时整格不显示，不算金额缺失"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/presale_unpaid_deposit_shown_as_paid",
+      "platform": null,
+      "android": "d059c7524992afe2",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 细则「预售单的付款金额」",
+      "why": "尾款未付而失效的预售单，已付定金写在「实付金额」一栏。平台没有这个用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/amountCells/missing_masked",
+      "platform": null,
+      "android": "1ae99e2f964fd993",
+      "fix": "platform",
+      "rule": "BR-TEXT-10 细则「金额缺失」「金额隐藏」",
+      "why": "打开金额隐藏时，缺失的金额和其他金额一样写「****」，不透露缺了哪个"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/whyNoRebate/sub_punish_fake_trade",
+      "platform": null,
+      "android": "c5de914e9322eaa8",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 正文 reason_sub",
+      "why": "有子原因时用子原因的说明；没有或认不出时用原因本身的说明。平台没有子原因的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/whyNoRebate/sub_punish_none",
+      "platform": null,
+      "android": "1b15ae355144d578",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 正文 reason_sub",
+      "why": "有子原因时用子原因的说明；没有或认不出时用原因本身的说明。平台没有子原因的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/whyNoRebate/sub_punish_unknown",
+      "platform": null,
+      "android": "6ecdc0567f85d3a4",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 正文 reason_sub",
+      "why": "有子原因时用子原因的说明；没有或认不出时用原因本身的说明。平台没有子原因的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/whyNoRebate/sub_refund_after_settle",
+      "platform": null,
+      "android": "de3e89d973e0c46d",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 正文 reason_sub",
+      "why": "有子原因时用子原因的说明；没有或认不出时用原因本身的说明。平台没有子原因的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/whyNoRebate/sub_rights_after_sale",
+      "platform": null,
+      "android": "26281caf818f15eb",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 正文 reason_sub",
+      "why": "有子原因时用子原因的说明；没有或认不出时用原因本身的说明。平台没有子原因的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/priceCompareEntry/tag_waiting_linked",
+      "platform": null,
+      "android": "ac837cca27d14f7a",
+      "fix": "platform",
+      "rule": "BR-TEXT-03 细则「比价说明入口」",
+      "why": "入口先跟在差额行或比价无返利那一行，两者都没有才挂在「比价订单」标识旁；没配置文章就不出。平台没有标识旁和无返利行的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/priceCompareEntry/tag_waiting_no_link",
+      "platform": null,
+      "android": "ed7421f84f1717da",
+      "fix": "platform",
+      "rule": "BR-TEXT-03 细则「比价说明入口」",
+      "why": "入口先跟在差额行或比价无返利那一行，两者都没有才挂在「比价订单」标识旁；没配置文章就不出。平台没有标识旁和无返利行的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/priceCompareEntry/row_wins_over_tag",
+      "platform": null,
+      "android": "72840e98b72ecf39",
+      "fix": "platform",
+      "rule": "BR-TEXT-03 细则「比价说明入口」",
+      "why": "入口先跟在差额行或比价无返利那一行，两者都没有才挂在「比价订单」标识旁；没配置文章就不出。平台没有标识旁和无返利行的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/priceCompareEntry/other_diff_row_keeps_tag",
+      "platform": null,
+      "android": "9cec966694d540e3",
+      "fix": "platform",
+      "rule": "BR-TEXT-03 细则「比价说明入口」",
+      "why": "入口先跟在差额行或比价无返利那一行，两者都没有才挂在「比价订单」标识旁；没配置文章就不出。平台没有标识旁和无返利行的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/priceCompareEntry/no_rebate_row",
+      "platform": null,
+      "android": "cd46ae9967e0786e",
+      "fix": "platform",
+      "rule": "BR-TEXT-03 细则「比价说明入口」",
+      "why": "入口先跟在差额行或比价无返利那一行，两者都没有才挂在「比价订单」标识旁；没配置文章就不出。平台没有标识旁和无返利行的用例"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/detailActions/G08_appeal_pending_block/expect/buttons",
+      "platform": "ed7e644978f5b99d",
+      "android": "4f53cda18c2baa0c",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 BLACKLIST 行；BR-ID-36 细则「维持后再申诉」",
+      "why": "申诉处理中不出【去申诉】。平台还留着按钮"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/detailActions/appeal_processing_record",
+      "platform": null,
+      "android": "4f2e43d5841f446f",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 BLACKLIST 行；BR-ID-36 细则「维持后再申诉」",
+      "why": "按这笔订单最近一次申诉的结果决定能不能再申诉：处理中、不能再申诉都不出按钮，维持且可以再提交时才出。平台没有申诉结果这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/detailActions/appeal_upheld_can_resubmit",
+      "platform": null,
+      "android": "57dea45aba2cfeed",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 BLACKLIST 行；BR-ID-36 细则「维持后再申诉」",
+      "why": "按这笔订单最近一次申诉的结果决定能不能再申诉：处理中、不能再申诉都不出按钮，维持且可以再提交时才出。平台没有申诉结果这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/detailActions/appeal_upheld_final",
+      "platform": null,
+      "android": "930b5f4505212839",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 BLACKLIST 行；BR-ID-36 细则「维持后再申诉」",
+      "why": "按这笔订单最近一次申诉的结果决定能不能再申诉：处理中、不能再申诉都不出按钮，维持且可以再提交时才出。平台没有申诉结果这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/detailActions/appeal_revoked",
+      "platform": null,
+      "android": "e274bffd798d088a",
+      "fix": "platform",
+      "rule": "BR-TEXT-05 BLACKLIST 行；BR-ID-36 细则「维持后再申诉」",
+      "why": "按这笔订单最近一次申诉的结果决定能不能再申诉：处理中、不能再申诉都不出按钮，维持且可以再提交时才出。平台没有申诉结果这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/pendingTracks/ID13_notification_row_only_on_first_card",
+      "platform": null,
+      "android": "a613936f6b37d92d",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "待跟单卡的【开启通知】只在服务类推送开着时出，没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/pendingTracks/ID13_service_push_off_hides_notification_row",
+      "platform": null,
+      "android": "8c5d8addb4a233cb",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "待跟单卡的【开启通知】只在服务类推送开着时出，没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/pendingTracks/ID13_service_push_unread_hides_notification_row",
+      "platform": null,
+      "android": "85a83896a71ad68b",
+      "fix": "platform",
+      "rule": "BR-ID-13 细则「服务类推送关着时」",
+      "why": "待跟单卡的【开启通知】只在服务类推送开着时出，没读到开关时按不出。平台没有 servicePush 这项输入"
+    },
+    {
+      "file": "order-vectors.json",
+      "path": "/gaps",
+      "platform": "09aac73462b3e342",
+      "android": "31c64751cd2ac574",
+      "fix": "platform",
+      "rule": "BR-TEXT-02 状态映射表「未知编码」行；BR-TEXT-05；BR-TEXT-10 细则「金额缺失」",
+      "why": "说明文字：未知状态的金额、子原因、缺金额又隐藏这三处规则已经写清，不再是待定"
+    }
+  ]
+}

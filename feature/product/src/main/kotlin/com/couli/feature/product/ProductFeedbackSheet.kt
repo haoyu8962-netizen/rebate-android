@@ -5,19 +5,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -35,7 +29,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.couli.core.designsystem.CouliButton
 import com.couli.core.designsystem.CouliColors
 import com.couli.core.designsystem.CouliDialogScrim
-import com.couli.core.designsystem.CouliIcons
 import com.couli.core.designsystem.CouliLoading
 import com.couli.core.designsystem.CouliRadio
 import com.couli.core.designsystem.CouliRadioGroup
@@ -44,12 +37,7 @@ import com.couli.core.designsystem.CouliSheet
 import com.couli.core.designsystem.CouliSizes
 import com.couli.core.designsystem.CouliSpacing
 import com.couli.core.designsystem.CouliTextField
-import com.couli.core.designsystem.CouliToast
 import com.couli.core.designsystem.CouliTypography
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-
-private const val NOTICE_MILLIS = 2_000L
 
 @Composable
 internal fun ProductFeedbackEntry(
@@ -88,22 +76,6 @@ internal fun ProductFeedbackOverlay(
 ) {
     val state by controller.state.collectAsStateWithLifecycle()
     if (state.open && controller.showable) ProductFeedbackSheet(state, controller, texts)
-    var message by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(controller) {
-        controller.notices.collectLatest {
-            message = it
-            delay(NOTICE_MILLIS)
-            message = null
-        }
-    }
-    val notice = message ?: return
-    Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
-        CouliToast(
-            message = texts.text(notice),
-            icon = CouliIcons.check.takeIf { notice == "feedback.sent" },
-            modifier = Modifier.padding(top = CouliSpacing.space12, start = CouliSpacing.space4, end = CouliSpacing.space4),
-        )
-    }
 }
 
 @Composable

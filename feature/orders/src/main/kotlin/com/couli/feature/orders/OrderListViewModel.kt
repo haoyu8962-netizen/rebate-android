@@ -670,8 +670,12 @@ class OrderListViewModel(
         identity: OrderListIdentity?,
     ): Boolean = live(t) && controller.retryAmounts(orderId, round, identity)
 
-    /** 回到前台（含从外跳的平台 App 回来）：重拉待跟单卡，按最新通知权限重算通知行。 */
+    /**
+     * 进入订单 Tab、从详情返回、回到前台（含从外跳的平台 App 回来）：静默更新第一页，重拉待跟单卡，按最新通知权限重算通知行。
+     * 还在恢复上次的滚动位置时不更新列表（恢复要按保存的条件翻页找目标）。
+     */
     fun onStarted() {
+        if (pendingRestore == null) controller.refreshQuietly()
         if (controller.state.value.scope == OrderQuery.SELF) refreshPending() else pending?.recompute()
     }
 

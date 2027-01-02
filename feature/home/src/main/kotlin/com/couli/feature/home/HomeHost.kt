@@ -181,6 +181,8 @@ data class HomeIconCell(
     val tap: HomeTap,
     /** 推广标识（G22：条目级优先，否则卡片级；非 null 原样显示并读出，R1-03）。 */
     val adLabel: String? = null,
+    /** 右上角有红点（运营配的徽标，与文字徽标只有一种）。 */
+    val dot: Boolean = false,
 )
 
 @Immutable
@@ -396,6 +398,7 @@ object HomeTags {
     const val POPUP_CLOSE = "home_popup_close"
     const val POPUP_IMAGE = "home_popup_image"
     const val DISCLAIMER = "home_disclaimer"
+    const val BADGE_DOT = "home_badge_dot"
     const val CARD_PREFIX = "home_card_"
     const val TAP_PREFIX = "home_tap_"
     const val NOTICE_CLOSE_PREFIX = "home_notice_close_"

@@ -106,8 +106,8 @@ class BridgeProtocol(
     private val trusted: Set<String> = trustedOrigins.mapNotNull { normalizeOrigin(it, allowHttp = false) }.toSet()
     private val loopback: Set<String> = loopbackOrigins.mapNotNull { normalizeOrigin(it, allowHttp = true) }.toSet()
 
-    /** 规则表；坏表或缺表为 null：凡要按链接形态表放行的地址一律拒绝（APP-04 三端共性第 18 条，保守）。 */
-    private val patterns: LinkPatterns? = LinkPatterns.parse(linkPatterns)
+    /** 规则表；坏表、空表或缺表为 null：凡要按链接形态表放行的地址一律拒绝（APP-04 三端共性第 18 条，保守）。 */
+    private val patterns: LinkPatterns? = LinkPatterns.parse(linkPatterns)?.takeIf { it.size > 0 }
     private val shareHosts: Set<String> = shareDomains.map { it.lowercase().trimEnd('.') }.toSet()
 
     /** origin 是否为可信源（白名单或 Debug 本机源）。 */
